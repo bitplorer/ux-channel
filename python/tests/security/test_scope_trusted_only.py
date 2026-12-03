@@ -19,7 +19,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Intent, Result
-from ux_channel.host.context import Principal
+from ux_channel.host.context import Principal, freeze
 from ux_channel.transport.batch import dispatch_batch, dispatch_batch_async
 
 SECRET = "dev-scope-trusted-only-32chars-min!"
@@ -127,7 +127,7 @@ def test_args_never_enter_scope_without_principal(cek, path):
 @pytest.mark.parametrize("principal", [BOB, None], ids=["bob", "anon"])
 def test_client_args_are_in_ctx_args_only(cek, path, principal):
     seen = _run(cek, path, "Doc.on", principal=principal)
-    assert seen["on.args"] == ARGS
+    assert seen["on.args"] == dict(freeze(ARGS))
 
 
 @CEK
@@ -150,3 +150,23 @@ def test_ctx_args_is_read_only():
 
     args = {"tenant_id": "t1"}
     assert ch.registry.dispatch(Intent(action="Doc.write", args=args, cap=ch.mint("Doc.write", args))).ok
+
+
+def test_ctx_args_is_deeply_read_only():
+    ch, _app, _seen = _boot("off")
+    tried: list[str] = []
+
+    @ch.on("Doc.nest")
+    def nest(ctx, **_kw):
+        for name, write in (
+            ("dict", lambda: ctx.args["scope"].__setitem__("tenant_id", "t-evil")),
+            ("list", lambda: ctx.args["roles"].append("admin")),
+        ):
+            with pytest.raises((TypeError, AttributeError)):
+                write()
+            tried.append(name)
+
+    args = {"scope": {"tenant_id": "t1"}, "roles": ["viewer"]}
+    assert ch.registry.dispatch(Intent(action="Doc.nest", args=args, cap=ch.mint("Doc.nest", args))).ok
+    assert tried == ["dict", "list"]
+    assert args == {"scope": {"tenant_id": "t1"}, "roles": ["viewer"]}

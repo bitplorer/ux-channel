@@ -54,7 +54,7 @@ badge(order_id="ord-1")  # __call__ → html(**scope)
 
 In an `@ch.on` action and the regions it refreshes, `ctx.scope` holds only the principal's id,
 `roles` and `*_id` claims (`tenant_id`, …). The action's Intent args are untrusted client data in
-`ctx.args` (read-only); they never enter `ctx.scope`. To refresh a region for an arg, pass it
+`ctx.args` (deeply read-only); they never enter `ctx.scope`. To refresh a region for an arg, pass it
 explicitly: `ch.done(refresh=[cart], scope={"cart_id": cart_id})`.
 
 ## Not regions

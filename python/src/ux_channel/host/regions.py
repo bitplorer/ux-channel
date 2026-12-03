@@ -60,7 +60,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
 from ux_channel.render.html_safe import SafeHtml
 from ux_channel.protocol.types import Result
-from ux_channel.host.context import IDENTITY_KEYS, VerifiedContext
+from ux_channel.host.context import IDENTITY_KEYS, VerifiedContext, freeze
 
 
 def _principal_scope(principal: Any) -> dict[str, Any]:
@@ -487,7 +487,7 @@ class RegionBook:
                     principal = _principal_override.get()
                 scope = _principal_scope(principal)
                 ctx = self.context(principal=principal, scope=scope)
-                ctx.args = MappingProxyType(dict(kwargs))
+                ctx.args = freeze(kwargs)
                 ctx.verified = getattr(existing_ctx, "verified", None)
                 try:
                     sig = inspect.signature(fn)
