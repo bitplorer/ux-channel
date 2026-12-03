@@ -84,3 +84,28 @@ def test_file_sequence_starts_above_existing_versions(tmp_path):
             stale.__exit__(None, None, None)
     finally:
         st.close()
+
+
+def test_file_reopen_reseeds_a_rolled_back_sequence(tmp_path):
+    """A sequence row behind kv (restored file, older writer) is reseeded on open."""
+    path = tmp_path / "s.sqlite"
+    editor = FileStateStore(path)
+    other = None
+    try:
+        editor.set("k", "A")
+        slot = editor.edit("k")
+        slot.value = "stale"
+        conn = sqlite3.connect(path)
+        conn.execute("UPDATE kv_seq SET n = 0")
+        conn.commit()
+        conn.close()
+        other = FileStateStore(path)
+        other.delete("k")
+        other.set("k", "B")
+        with pytest.raises(StateConflict):
+            slot.__exit__(None, None, None)
+        assert editor.get("k") == "B"
+    finally:
+        editor.close()
+        if other is not None:
+            other.close()

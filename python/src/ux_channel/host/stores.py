@@ -328,6 +328,11 @@ class FileStateStore:
         self._conn.execute(
             "INSERT OR IGNORE INTO kv_seq(id, n) SELECT 1, COALESCE(MAX(ver), 0) FROM kv"
         )
+        # Reseed on every open: a sequence row rolled back behind kv (restored
+        # file, older writer) must not hand out a version a stale slot holds.
+        self._conn.execute(
+            "UPDATE kv_seq SET n = MAX(n, (SELECT COALESCE(MAX(ver), 0) FROM kv))"
+        )
 
     @contextmanager
     def _tx(self) -> Iterator[None]:
