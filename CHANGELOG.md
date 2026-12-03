@@ -2,6 +2,24 @@
 
 - A push published from another thread reaches an idle `/push` or `/ws` reader at once. Each subscriber's event loop is recorded at `subscribe_local`, and `MemoryPushBackend.publish` and the `RedisPushBackend` listener hand the item over with `loop.call_soon_threadsafe`. Before, a put from the Redis listener thread, or from a sync action in the threadpool, did not wake the loop, so the reader waited for its keepalive timeout (15 s SSE, 20 s WS). A full Redis subscriber queue now drops its oldest item, the same as the memory backend.
 - An error on the Cap or ticket path now raises instead of allowing. `mint_continuation` raises on an unknown `cek` mode or a broken `ux_channel.cek.surface_adapter` import; it no longer falls back to native continuations under `cek=require`. When the revocation store raises, push subscribe, RTC ticket verify, and workplace ticket verify raise, and `POST /mcp/session/revoke` returns 500 instead of reporting the ticket revoked. A topic policy engine that raises, or a confirm-token nonce store that raises, propagates instead of allowing the subscribe or accepting the token.
+- `ctx.principal` comes only from `auth_resolver` or `dispatch(principal=)`,
+  never from Intent args (#72). A `user_id`, `sub`, `subject`, `principal` or
+  `scope` arg no longer becomes the principal, `ctx.subject` / `ctx.user_id`,
+  or the identity keys of `ctx.meta` / `ctx.scope`, on sync, async, batch,
+  WebSocket and `@ch.on` dispatch. It no longer satisfies `@ch.on(auth=True)`
+  or `require_principal`, and a handler `principal` parameter is never bound
+  from args. Classic `CapService` now refuses a whitespace-only Cap subject,
+  as the cek-runtime Host does.
+- `ux-bridge.js` is opt-in. `ch.runtime()`, `demo_scripts(ch)` and
+  `demo_page(ch, ...)` default to `bridge=False`, and the media plane's
+  scripts no longer include it. That script runs any method a `bridge.call`
+  op names on a bridged widget, so a page without bridges must not ship it.
+  Pages with bridges pass `bridge=True` (as `examples/ux_dom_chartjs` and
+  `examples/ux_dom_threejs` now do) or load `bridge_script_tags()` /
+  `builtins_script_tags()` / `widgets_script_tags()`, which exist only to
+  load bridge adapters and keep loading it. `uxchannel create-app --bridge`
+  pages pass `bridge=True`, and the `full` template without `--bridge` no
+  longer loads it.
 - `data-ux-keep-value` keeps the visitor's live `.value` across a morph or
   outer swap for a `textarea`, or for an `input` of type `password`, `text`,
   `email`, `search`, `tel`, or `url`. Those six types are one class, so Show
