@@ -59,6 +59,15 @@ def _publish_on_channel(ch: Any, topic: str, result: Any) -> None:
     bus.publish(topic, result)
 
 
+def _publish_refresh(ch: Any, topic: str, uids: list[str]) -> None:
+    """Repaint ``uids`` for everyone on ``topic``: no visitor's session values."""
+    from ux_channel.host.ssr_state import no_visitor
+
+    with no_visitor():
+        result = ch.refresh(*uids)
+    _publish_on_channel(ch, topic, result)
+
+
 def class_to_uid(cls_or_name: Any) -> str:
     """CartBadge -> cart.badge; Already.dotted -> already.dotted."""
     name = cls_or_name if isinstance(cls_or_name, str) else getattr(cls_or_name, "__name__", "region")
@@ -274,7 +283,7 @@ class Region:
                 if live is not None:
                     live.publish(topic, *refresh_uids)
                 else:
-                    _publish_on_channel(self.ch, topic, self.ch.refresh(*refresh_uids))
+                    _publish_refresh(self.ch, topic, refresh_uids)
             except Exception:
                 log.warning(
                     "region push publish failed topic=%s region=%s",
@@ -367,7 +376,7 @@ class Region:
                         if live is not None:
                             live.publish(topic, *rev)
                         else:
-                            _publish_on_channel(owner.ch, topic, owner.ch.refresh(*rev))
+                            _publish_refresh(owner.ch, topic, rev)
                     except Exception:
                         log.warning(
                             "region action push failed topic=%s action=%s",

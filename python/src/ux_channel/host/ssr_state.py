@@ -75,6 +75,24 @@ def reading_as(subject: str) -> Iterator[None]:
     finally:
         _reader.reset(token)
 
+
+@contextmanager
+def no_visitor() -> Iterator[None]:
+    """Paint with no session subject: for HTML that goes to many visitors.
+
+    A push rendered inside an action would otherwise show the actor's
+    session values to everyone on the topic. Session reads give defaults.
+    """
+    from ux_channel.host.context import _verified
+
+    v_token, r_token = _verified.set(None), _reader.set(None)
+    try:
+        yield
+    finally:
+        _reader.reset(r_token)
+        _verified.reset(v_token)
+
+
 Mutator = Callable[[Any], Any]
 _KEY_PART = re.compile(r"^[A-Za-z0-9_.:@+-]+$")
 
@@ -578,11 +596,14 @@ class SsrState:
         """App-wide cell: every visitor reads and writes the same value."""
         return self._cell(key, default, refresh=refresh, shared=True)
 
-    def _cell(self, key: str, default: Any, *, refresh: Any, shared: bool) -> SessionVar:
+    def _norm_key(self, key: str) -> str:
         raw = str(key).strip()
         if not raw:
             raise ValueError("session key cannot be empty")
-        k = self._logical_key(raw if ":" in raw else join_key(raw))
+        return self._logical_key(raw if ":" in raw else join_key(raw))
+
+    def _cell(self, key: str, default: Any, *, refresh: Any, shared: bool) -> SessionVar:
+        k = self._norm_key(key)
         with self._lock:
             if (shared, k) in self._vars:
                 a = self._vars[(shared, k)]
@@ -619,7 +640,13 @@ class SsrState:
     def snapshot(self, *keys: str) -> dict[str, Any]:
         if not keys:
             keys = tuple(self._subs.keys()) or tuple(k for _shared, k in self._vars)
-        return {str(k): self.session(k).peek() for k in keys}
+        out: dict[str, Any] = {}
+        for key in keys:
+            k = self._norm_key(key)
+            # A key only declared shared reads its shared cell, not a new session one.
+            cell = self._vars.get((False, k)) or self._vars.get((True, k)) or self.session(k)
+            out[str(key)] = cell.peek()
+        return out
 
 # batch
 

@@ -125,6 +125,64 @@ def test_dispatch_keys_by_the_cap_subject():
         assert n() == 1
 
 
+def _capture_pushes(ch):
+    sent: list = []
+    bus = ch.registry.push_bus or ch.push_bus
+    orig = bus.publish
+    bus.publish = lambda topic, body: (sent.append(body), orig(topic, body))[1]
+    return sent
+
+
+def test_live_push_from_an_action_never_carries_the_actors_session():
+    ch, st = _boot()
+    note = st.session("cart_note", "empty")
+
+    @st.region("note")
+    def _note(ctx):
+        return f"<p>{note()}</p>"
+
+    @st.action
+    def save(text: str = ""):
+        note.set(text)
+        ch.live.publish("room", "note")
+
+    sent = _capture_pushes(ch)
+    _as_caller(ch, "alice")
+    args = {"text": "alice-private"}
+    r = ch.registry.dispatch(Intent(action="save", args=args, cap=ch.mint("save", args, sub="alice")))
+    assert r.ok, r
+    assert sent and "alice-private" not in str(sent)
+    assert "<p>empty</p>" in str(sent)
+
+
+def test_region_push_fallback_paints_for_no_visitor():
+    from ux_channel.host.region_component import _publish_refresh
+
+    ch, st = _boot()
+    note = st.session("cart_note", "empty")
+
+    @st.region("note")
+    def _note(ctx):
+        return f"<p>{note()}</p>"
+
+    sent = _capture_pushes(ch)
+    with as_visitor("alice"):
+        note.set("alice-private")
+        _publish_refresh(ch, "room", ["note"])
+        assert note() == "alice-private"  # the actor's own view is untouched
+    assert "alice-private" not in str(sent)
+
+
+def test_snapshot_reads_a_shared_cell():
+    from ux_channel.host.ssr_state import ssr_state
+
+    ch, _ = _boot()
+    ui = ssr_state(ch)
+    ui.shared("hits", 0).set(5)
+    assert ui.snapshot("hits") == {"hits": 5}
+    assert not any(not shared for shared, _k in ui._vars)  # no stray session cell
+
+
 def test_dispatch_without_cap_subject_cannot_write_session():
     ch, st = _boot()
     n = st.session("n", 0)
