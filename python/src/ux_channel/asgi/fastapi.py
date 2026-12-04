@@ -44,6 +44,14 @@ _log = logging.getLogger(__name__)
 # Generic close reason: the limiter's own error text can hold a Redis URL.
 _LIMITER_DOWN = "rate limiter unavailable"
 
+
+def _rtc_store_error(exc: Exception) -> str:
+    """Client text for an RTC store error: input checks pass through, the rest is logged."""
+    if isinstance(exc, (ValueError, OverflowError)):
+        return str(exc)
+    _log.exception("rtc store call failed")
+    return "store unavailable"
+
 try:
     from fastapi import APIRouter, FastAPI, Request, Response, WebSocket
     from fastapi.responses import HTMLResponse, JSONResponse
@@ -1505,7 +1513,7 @@ def mount_channel(
                                 )
                             except Exception as exc:
                                 await websocket.send_json(
-                                    {"type": "error", "error": str(exc)}
+                                    {"type": "error", "error": _rtc_store_error(exc)}
                                 )
                             continue
                         if op == "leave":
@@ -1528,7 +1536,7 @@ def mount_channel(
                                 )
                             except Exception as exc:
                                 await websocket.send_json(
-                                    {"type": "error", "error": str(exc)}
+                                    {"type": "error", "error": _rtc_store_error(exc)}
                                 )
                             continue
                         await websocket.send_json(
@@ -1632,7 +1640,7 @@ def mount_channel(
                     payload={"type": "offer", "sdp": sdp},
                 )
             except Exception as exc:
-                return JSONResponse({"error": str(exc)}, status_code=409)
+                return JSONResponse({"error": _rtc_store_error(exc)}, status_code=409)
             # look for answer in publisher inbox
             inbox = store.poll(room, pub, since=0)
             for s in inbox.get("signals") or []:

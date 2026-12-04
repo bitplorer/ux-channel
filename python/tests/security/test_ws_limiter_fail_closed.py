@@ -96,6 +96,39 @@ def test_dispatch_error_text_never_reaches_the_client(make_client):
     assert "hunter2" not in str(msg)
 
 
+def test_rtc_store_error_text_never_reaches_the_client(monkeypatch):
+    from ux_channel.realtime.webrtc import get_rtc_store, reset_rtc_store
+
+    reset_rtc_store()
+    cfg = ChannelConfig.development(
+        secret=SECRET, enforce_same_origin=False, require_channel_header=False,
+        allow_memory_stores=True, webrtc_enabled=True, rate_limit_per_minute=0,
+    )
+    app = FastAPI()
+    mount_channel(app, ActionRegistry.from_config(cfg), config=cfg)
+    client = TestClient(app)
+    store = get_rtc_store(cfg)
+
+    def down(*a, **kw):
+        raise _LimiterDown(f"Error connecting to {LEAK}")
+
+    try:
+        with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p1") as ws:
+            assert ws.receive_json()["type"] == "hello"
+            ws.send_json({"op": "signal", "to": "p2", "kind": "nope", "payload": {}})
+            assert "kind must be one of" in ws.receive_json()["error"]  # input errors still explain
+            monkeypatch.setattr(store, "poll", down)
+            monkeypatch.setattr(store, "signal", down)
+            ws.send_json({"op": "poll"})
+            polled = ws.receive_json()
+            ws.send_json({"op": "signal", "to": "p2", "kind": "offer", "payload": {}})
+            signalled = ws.receive_json()
+    finally:
+        reset_rtc_store()
+    assert polled == {"type": "error", "error": "store unavailable"}
+    assert signalled == {"type": "error", "error": "store unavailable"}
+
+
 def test_redis_limiter_that_cannot_be_built_raises(monkeypatch):
     def broken_client(url):
         raise ImportError("redis package required")
