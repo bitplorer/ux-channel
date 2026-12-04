@@ -341,13 +341,15 @@ class FileStateStore:
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 yield
+                # Inside the try: a failed COMMIT (disk full, busy) must roll
+                # back too, or every later BEGIN fails on this connection.
+                self._conn.execute("COMMIT")
             except BaseException:
                 try:
                     self._conn.execute("ROLLBACK")
                 except sqlite3.Error:
                     pass
                 raise
-            self._conn.execute("COMMIT")
 
     def _put(self, key: str, payload: str) -> None:
         """Write ``payload`` at the next version. Call inside ``_tx``."""

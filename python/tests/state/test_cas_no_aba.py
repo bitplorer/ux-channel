@@ -86,6 +86,30 @@ def test_file_sequence_starts_above_existing_versions(tmp_path):
         st.close()
 
 
+def test_file_store_recovers_after_a_failed_commit(tmp_path):
+    """A COMMIT that fails rolls back, so the next write still works."""
+    st = FileStateStore(tmp_path / "s.sqlite")
+    real = st._conn
+    failed: list[str] = []
+
+    class _CommitFailsOnce:
+        def execute(self, sql, *args):
+            if sql == "COMMIT" and not failed:
+                failed.append(sql)
+                raise sqlite3.OperationalError("database or disk is full")
+            return real.execute(sql, *args)
+
+    st._conn = _CommitFailsOnce()
+    try:
+        with pytest.raises(sqlite3.OperationalError):
+            st.set("k", "A")
+        st.set("k", "B")
+        assert st.get("k") == "B"
+    finally:
+        st._conn = real
+        st.close()
+
+
 def test_file_reopen_reseeds_a_rolled_back_sequence(tmp_path):
     """A sequence row behind kv (restored file, older writer) is reseeded on open."""
     path = tmp_path / "s.sqlite"
