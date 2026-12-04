@@ -102,7 +102,10 @@ class LivePlane:
                 # empty success — still useful as heartbeat
                 result = Result.success()
             else:
-                result = self.ch.refresh(*uids)
+                from ux_channel.host.ssr_state import no_visitor
+
+                with no_visitor():
+                    result = self.ch.refresh(*uids)
                 if notice and hasattr(result, "ops"):
                     # append toast if builder available
                     try:
