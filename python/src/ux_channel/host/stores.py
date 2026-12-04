@@ -353,9 +353,9 @@ class FileStateStore:
 
     def _put(self, key: str, payload: str) -> None:
         """Write ``payload`` at the next version. Call inside ``_tx``."""
-        ver = self._conn.execute(
-            "UPDATE kv_seq SET n = n + 1 RETURNING n"
-        ).fetchall()[0][0]
+        # No RETURNING: it needs SQLite 3.35+, and Python may link an older one.
+        self._conn.execute("UPDATE kv_seq SET n = n + 1")
+        ver = self._conn.execute("SELECT n FROM kv_seq").fetchone()[0]
         self._conn.execute(
             "INSERT INTO kv(k, v, ver) VALUES (?, ?, ?) "
             "ON CONFLICT(k) DO UPDATE SET v = excluded.v, ver = excluded.ver",

@@ -110,6 +110,27 @@ def test_file_store_recovers_after_a_failed_commit(tmp_path):
         st.close()
 
 
+def test_file_store_writes_without_returning(tmp_path):
+    """Writes work on SQLite older than 3.35, which has no ``RETURNING``."""
+    st = FileStateStore(tmp_path / "s.sqlite")
+    real = st._conn
+
+    class _NoReturning:
+        def execute(self, sql, *args):
+            if "RETURNING" in sql.upper():
+                raise sqlite3.OperationalError('near "RETURNING": syntax error')
+            return real.execute(sql, *args)
+
+    st._conn = _NoReturning()
+    try:
+        st.set("k", "A")
+        st.change("k", lambda _: "B")
+        assert st.get("k") == "B"
+    finally:
+        st._conn = real
+        st.close()
+
+
 def test_file_reopen_reseeds_a_rolled_back_sequence(tmp_path):
     """A sequence row behind kv (restored file, older writer) is reseeded on open."""
     path = tmp_path / "s.sqlite"
