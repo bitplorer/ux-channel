@@ -132,6 +132,9 @@ class ChannelConfig:
     mcp_verticals: tuple[str, ...] = ()
     # Claim-bound MCP session TTL (seconds)
     mcp_session_ttl_s: int = 900
+    # Idle life of a per-visitor session value (seconds; each write restarts
+    # it). Bounds the store against visitors who never return. 0 = forever.
+    session_ttl_s: int = 7 * 24 * 3600
     # Region uids exposeable as MCP resources
     mcp_resource_regions: tuple[str, ...] = ()
     # CSRF: require X-Channel on JSON POSTs (production default True)
@@ -469,6 +472,7 @@ class ChannelConfig:
                 x.strip() for x in (os.environ.get(f"{prefix}MCP_VERTICALS") or "").split(",") if x.strip()
             ),
             "mcp_session_ttl_s": int(os.environ.get(f"{prefix}MCP_SESSION_TTL_S") or "900"),
+            "session_ttl_s": int(os.environ.get(f"{prefix}SESSION_TTL_S") or str(7 * 24 * 3600)),
             "mcp_resource_regions": tuple(
                 x.strip() for x in (os.environ.get(f"{prefix}MCP_RESOURCE_REGIONS") or "").split(",") if x.strip()
             ),

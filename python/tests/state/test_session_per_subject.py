@@ -193,6 +193,7 @@ def test_dispatch_without_cap_subject_cannot_write_session():
 
     r = ch.registry.dispatch(Intent(action="bump", args={}, cap=ch.mint("bump", {})))
     assert not r.ok
-    assert r.error.code == "internal"
+    # A Cap with no subject is the caller's problem (401), not a server error.
+    assert r.error.code == "unauthorized"
     with reading_as("anyone"):
         assert n() == 0

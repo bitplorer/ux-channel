@@ -535,6 +535,10 @@ class RedisStateStore:
     def delete(self, key: str) -> None:
         self.r.delete(self._k(key))
 
+    def expire(self, key: str, ttl_s: float) -> None:
+        """Expire *key* ``ttl_s`` seconds from now. A later write clears it (Redis ``SET``)."""
+        self.r.expire(self._k(key), max(1, int(ttl_s)))
+
     def patch(self, key: str, updates: dict, *, default: Any = None) -> Any:
         """Merge under WATCH/MULTI (retry). Safer than bare get→set."""
         return self.update(

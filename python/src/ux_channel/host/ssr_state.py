@@ -36,6 +36,7 @@ import threading
 from typing import Any, Callable, Iterator, Optional, Sequence, Union
 
 from ux_channel.host.context import current_verified
+from ux_channel.protocol.errors import ActionError
 from ux_channel.protocol.types import Result
 
 __all__ = [
@@ -50,8 +51,15 @@ __all__ = [
 ]
 
 
-class NoSessionSubject(RuntimeError):
-    """A session write with no verified Cap subject to key it by."""
+class NoSessionSubject(ActionError):
+    """A session write with no verified Cap subject to key it by.
+
+    An ``ActionError``: from an action it is an ``unauthorized`` Result (401),
+    not an internal error.
+    """
+
+    def __init__(self, message: str):
+        super().__init__("unauthorized", message)
 
 
 _reader: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
@@ -224,6 +232,8 @@ class SessionVar:
         else:
             self._ui.ch.draft.set(full, value)
             new = value
+        if not self.shared:
+            self._ui._expire(full)
         self._ui._mark_dirty(self.key)
         return new
 
@@ -505,6 +515,13 @@ class SsrState:
         with self._lock:
             for uid in _resolve_refresh(list(regions) if regions else None):
                 self._subs.setdefault(logical, set()).add(str(uid))
+
+    def _expire(self, full: str) -> None:
+        """Restart the idle life of a per-visitor value (``session_ttl_s``)."""
+        ttl = int(getattr(getattr(self.ch, "config", None), "session_ttl_s", 0) or 0)
+        expire = getattr(getattr(self.ch, "state", None), "expire", None)
+        if ttl > 0 and callable(expire):
+            expire(full, ttl)
 
     def _mark_dirty(self, key: str) -> None:
         bag = _dirty_keys.get()
