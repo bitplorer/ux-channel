@@ -1,0 +1,163 @@
+"""A WebSocket rate limiter that raises refuses the socket; it never allows.
+
+The client gets close code 1013 and a generic reason, never the limiter's
+own error text (which can hold a Redis URL with its password).
+"""
+
+from __future__ import annotations
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
+
+from ux_channel import ChannelConfig
+from ux_channel.asgi.fastapi import mount_channel
+from ux_channel.host.registry import ActionRegistry
+from ux_channel.transport.ws_limits import WsRateLimiter, get_ws_limiter, set_ws_limiter
+
+SECRET = "dev-secret-key-32chars-minimum!!!!"
+LEAK = "redis://:hunter2@cache:6379/0"
+
+
+class _LimiterDown(ConnectionError):
+    pass
+
+
+class _BrokenLimiter:
+    def __init__(self, *, connect: bool, message: bool) -> None:
+        self.connect, self.message = connect, message
+
+    def allow_connect(self, key):
+        if self.connect:
+            raise _LimiterDown(f"Error connecting to {LEAK}")
+        return True, "ok"
+
+    def allow_message(self, key):
+        if self.message:
+            raise _LimiterDown(f"Error connecting to {LEAK}")
+        return True, "ok"
+
+
+@pytest.fixture
+def make_client():
+    prev = get_ws_limiter()
+
+    def make(registry=None):
+        cfg = ChannelConfig.development(
+            secret=SECRET, enforce_same_origin=False, rate_limit_per_minute=0
+        )
+        app = FastAPI()
+        mount_channel(app, registry or ActionRegistry.from_config(cfg), config=cfg)
+        return TestClient(app)
+
+    yield make
+    set_ws_limiter(prev)
+
+
+def test_connect_limiter_error_closes_1013_without_detail(make_client):
+    client = make_client()
+    set_ws_limiter(_BrokenLimiter(connect=True, message=False))
+    with pytest.raises(WebSocketDisconnect) as info:
+        with client.websocket_connect("/ux-channel/ws") as ws:
+            ws.receive_json()
+    assert info.value.code == 1013
+    assert "hunter2" not in (info.value.reason or "")
+
+
+def test_message_limiter_error_closes_1013_without_detail(make_client):
+    client = make_client()
+    set_ws_limiter(_BrokenLimiter(connect=False, message=True))
+    with client.websocket_connect("/ux-channel/ws") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        ws.send_json({"type": "ping"})
+        with pytest.raises(WebSocketDisconnect) as info:
+            while True:
+                ws.receive_json()
+    assert info.value.code == 1013
+    assert "hunter2" not in (info.value.reason or "")
+
+
+def test_dispatch_error_text_never_reaches_the_client(make_client):
+    class _Raising(ActionRegistry):
+        async def async_dispatch(self, intent):
+            raise _LimiterDown(f"Error connecting to {LEAK}")
+
+    cfg = ChannelConfig.development(
+        secret=SECRET, enforce_same_origin=False, rate_limit_per_minute=0
+    )
+    set_ws_limiter(None)
+    client = make_client(_Raising.from_config(cfg))
+    with client.websocket_connect("/ux-channel/ws") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        ws.send_json({"type": "intent", "action": "x.y", "args": {}})
+        msg = ws.receive_json()
+    assert msg["type"] == "error"
+    assert "hunter2" not in str(msg)
+
+
+def test_rtc_store_error_text_never_reaches_the_client(monkeypatch):
+    from ux_channel.realtime.webrtc import get_rtc_store, reset_rtc_store
+
+    reset_rtc_store()
+    cfg = ChannelConfig.development(
+        secret=SECRET, enforce_same_origin=False, require_channel_header=False,
+        allow_memory_stores=True, webrtc_enabled=True, rate_limit_per_minute=0,
+    )
+    app = FastAPI()
+    mount_channel(app, ActionRegistry.from_config(cfg), config=cfg)
+    client = TestClient(app)
+    store = get_rtc_store(cfg)
+
+    def down(*a, **kw):
+        raise _LimiterDown(f"Error connecting to {LEAK}")
+
+    try:
+        with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p1") as ws:
+            assert ws.receive_json()["type"] == "hello"
+            ws.send_json({"op": "signal", "to": "p2", "kind": "nope", "payload": {}})
+            assert "kind must be one of" in ws.receive_json()["error"]  # input errors still explain
+            monkeypatch.setattr(store, "poll", down)
+            monkeypatch.setattr(store, "signal", down)
+            ws.send_json({"op": "poll"})
+            polled = ws.receive_json()
+            ws.send_json({"op": "signal", "to": "p2", "kind": "offer", "payload": {}})
+            signalled = ws.receive_json()
+    finally:
+        reset_rtc_store()
+    assert polled == {"type": "error", "error": "store unavailable"}
+    assert signalled == {"type": "error", "error": "store unavailable"}
+
+
+def test_rtc_room_full_still_tells_the_peer():
+    from ux_channel.realtime.webrtc import reset_rtc_store
+
+    reset_rtc_store()
+    cfg = ChannelConfig.development(
+        secret=SECRET, enforce_same_origin=False, require_channel_header=False,
+        allow_memory_stores=True, webrtc_enabled=True, rate_limit_per_minute=0,
+        webrtc_max_peers=1,
+    )
+    app = FastAPI()
+    mount_channel(app, ActionRegistry.from_config(cfg), config=cfg)
+    client = TestClient(app)
+    try:
+        with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p1") as ws1:
+            assert ws1.receive_json()["type"] == "hello"
+            with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p2") as ws2:
+                msg = ws2.receive_json()
+                with pytest.raises(WebSocketDisconnect) as info:
+                    ws2.receive_json()
+    finally:
+        reset_rtc_store()
+    assert msg == {"type": "error", "error": "room full (max 1 peers)"}
+    assert info.value.code == 1000
+
+
+def test_redis_limiter_that_cannot_be_built_raises(monkeypatch):
+    def broken_client(url):
+        raise ImportError("redis package required")
+
+    monkeypatch.setattr("ux_channel.redis_extra._client", broken_client)
+    with pytest.raises(ImportError):
+        WsRateLimiter(redis_url="redis://cache:6379/0")

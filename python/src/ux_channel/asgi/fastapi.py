@@ -14,6 +14,7 @@ from ux_channel.protocol import serde as _serde
 from ux_channel.wire.negotiate import decode_http_body, encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
+import logging
 import secrets
 
 from pathlib import Path
@@ -38,6 +39,18 @@ from ux_channel.security.security import (
 )
 from ux_channel.protocol.types import Intent, Result
 from ux_channel.devtools.trace import FrameKind, get_tracer
+
+_log = logging.getLogger(__name__)
+# Generic close reason: the limiter's own error text can hold a Redis URL.
+_LIMITER_DOWN = "rate limiter unavailable"
+
+
+def _rtc_store_error(exc: Exception) -> str:
+    """Client text for an RTC store error: input checks pass through, the rest is logged."""
+    if isinstance(exc, (ValueError, OverflowError)):
+        return str(exc)
+    _log.exception("rtc store call failed")
+    return "store unavailable"
 
 try:
     from fastapi import APIRouter, FastAPI, Request, Response, WebSocket
@@ -94,9 +107,7 @@ def mount_channel(
     static_path: Optional[str] = None,
     config: Any = None,
     trusted_proxy: bool = False,
-    include_bridge_js: bool = True,
     mount_agent_mcp: bool = False,
-    **kwargs: Any,
 ) -> APIRouter:
     """
     Mount Channel routes + static assets.
@@ -107,12 +118,14 @@ def mount_channel(
         Optional ChannelConfig — enables body limits, origin checks, IP limits.
     trusted_proxy:
         Honor X-Forwarded-For only when behind a known reverse proxy.
+    mount_agent_mcp:
+        Mount the agent MCP routes under ``{path}/mcp``. ``config.mount_agent_mcp``
+        also mounts them.
     """
     path = path.rstrip("/") or "/ux-channel"
     if config is not None and getattr(config, "path", None):
         path = str(config.path).rstrip("/") or path
     static_path = static_path or f"{path}/static"
-    _ = include_bridge_js
 
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
     allowed_origins = tuple(getattr(config, "allowed_origins", ()) or ())
@@ -581,20 +594,24 @@ def mount_channel(
             await websocket.close(code=1008, reason=(why_o or "origin")[:120])
             return
 
-        # Wave 1: connect rate limit (client host / IP key)
+        # Wave 1: connect rate limit (client host / IP key). A limiter that
+        # raises (Redis down) refuses the socket, like the HTTP limiters.
+        from ux_channel.transport.ws_limits import get_ws_limiter
+
         client_key = (websocket.client.host if websocket.client else None) or "unknown"
-        try:
-            from ux_channel.transport.ws_limits import get_ws_limiter
-            lim = get_ws_limiter()
-            if lim is not None:
+        lim = get_ws_limiter()
+        if lim is not None:
+            try:
                 ok_c, why_c = lim.allow_connect(client_key)
-                if not ok_c:
-                    from ux_channel.security.security_events import emit_security
-                    emit_security("ws_rate_connect", reason=why_c, client=client_key)
-                    await websocket.close(code=1008, reason=(why_c or "rate")[:120])
-                    return
-        except Exception:
-            pass
+            except Exception:
+                _log.exception("ws connect rate limiter failed; refusing socket")
+                await websocket.close(code=1013, reason=_LIMITER_DOWN)
+                return
+            if not ok_c:
+                from ux_channel.security.security_events import emit_security
+                emit_security("ws_rate_connect", reason=why_c, client=client_key)
+                await websocket.close(code=1008, reason=(why_c or "rate")[:120])
+                return
 
         header_map: dict[str, str] = {}
         for k, v in websocket.scope.get("headers", []):
@@ -789,18 +806,20 @@ def mount_channel(
                     break
                 try:
                     raw = await websocket.receive_text()
-                    try:
-                        from ux_channel.transport.ws_limits import get_ws_limiter
-                        lim = get_ws_limiter()
-                        if lim is not None:
-                            ok_m, why_m = lim.allow_message(client_key)
-                            if not ok_m:
-                                await websocket.send_json(error_message("rate", why_m or "rate limit"))
-                                continue
-                    except Exception:
-                        pass
                 except Exception:
                     break
+                # A limiter that raises ends the socket (fail closed).
+                lim = get_ws_limiter()
+                if lim is not None:
+                    try:
+                        ok_m, why_m = lim.allow_message(client_key)
+                    except Exception:
+                        _log.exception("ws message rate limiter failed; closing socket")
+                        await websocket.close(code=1013, reason=_LIMITER_DOWN)
+                        break
+                    if not ok_m:
+                        await websocket.send_json(error_message("rate", why_m or "rate limit"))
+                        continue
                 try:
                     msg = parse_client_message(raw, max_bytes=max_msg)
                 except Exception as exc:
@@ -833,9 +852,12 @@ def mount_channel(
                             result = await registry.async_dispatch(intent)
                         else:
                             result = await asyncio.to_thread(registry.dispatch, intent)
-                    except Exception as exc:
+                    except Exception:
+                        # Exception text can hold secrets (a Redis URL with its
+                        # password); log it, send the client a generic error.
+                        _log.exception("ws intent dispatch failed")
                         await websocket.send_json(
-                            error_message("dispatch_error", str(exc)[:200])
+                            error_message("dispatch_error", "dispatch failed")
                         )
                         continue
                     await websocket.send_json(result_message(result))
@@ -965,7 +987,7 @@ def mount_channel(
 
 
     # --- Agent / MCP modular surface (opt-in) ---
-    if getattr(config, "mount_agent_mcp", False) or kwargs.get("mount_agent_mcp"):
+    if mount_agent_mcp or getattr(config, "mount_agent_mcp", False):
         agent_token = getattr(config, "agent_token", None) if config else None
         confirm_secret = getattr(config, "agent_confirmation_secret", None) if config else None
         mcp_verticals = tuple(getattr(config, "mcp_verticals", ()) or ()) if config else ()
@@ -1422,8 +1444,12 @@ def mount_channel(
             try:
                 snap = store.poll(room, peer, name=name, since=0, conn_id=conn_id)
             except Exception as exc:
-                await websocket.send_json({"type": "error", "error": str(exc)})
-                await websocket.close()
+                why = _rtc_store_error(exc)
+                await websocket.send_json({"type": "error", "error": why})
+                if why == "store unavailable":
+                    await websocket.close(code=1011, reason=why)
+                else:  # room full / bad input: the peer's problem, normal close as before
+                    await websocket.close()
                 return
 
             await websocket.send_json(
@@ -1490,7 +1516,7 @@ def mount_channel(
                                 )
                             except Exception as exc:
                                 await websocket.send_json(
-                                    {"type": "error", "error": str(exc)}
+                                    {"type": "error", "error": _rtc_store_error(exc)}
                                 )
                             continue
                         if op == "leave":
@@ -1513,7 +1539,7 @@ def mount_channel(
                                 )
                             except Exception as exc:
                                 await websocket.send_json(
-                                    {"type": "error", "error": str(exc)}
+                                    {"type": "error", "error": _rtc_store_error(exc)}
                                 )
                             continue
                         await websocket.send_json(
@@ -1617,7 +1643,7 @@ def mount_channel(
                     payload={"type": "offer", "sdp": sdp},
                 )
             except Exception as exc:
-                return JSONResponse({"error": str(exc)}, status_code=409)
+                return JSONResponse({"error": _rtc_store_error(exc)}, status_code=409)
             # look for answer in publisher inbox
             inbox = store.poll(room, pub, since=0)
             for s in inbox.get("signals") or []:

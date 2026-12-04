@@ -68,13 +68,14 @@ def cap_subject(claims: Mapping[str, Any]) -> Optional[str]:
     return None if subject is None else str(subject)
 
 
-def _freeze(value: Any) -> Any:
+def freeze(value: Any) -> Any:
+    """A deeply read-only copy: mappings become ``MappingProxyType``, lists tuples, sets frozensets."""
     if isinstance(value, Mapping):
-        return MappingProxyType({k: _freeze(v) for k, v in value.items()})
+        return MappingProxyType({k: freeze(v) for k, v in value.items()})
     if isinstance(value, (list, tuple)):
-        return tuple(_freeze(v) for v in value)
+        return tuple(freeze(v) for v in value)
     if isinstance(value, (set, frozenset)):
-        return frozenset(_freeze(v) for v in value)
+        return frozenset(freeze(v) for v in value)
     return copy.deepcopy(value)
 
 
@@ -95,7 +96,7 @@ class VerifiedContext:
 
     @classmethod
     def from_claims(cls, claims: Mapping[str, Any]) -> "VerifiedContext":
-        frozen = _freeze(claims)
+        frozen = freeze(claims)
         return cls(
             action=str(frozen["action"]),
             subject=cap_subject(frozen),
@@ -133,9 +134,9 @@ class ActionContext:
 
     ``principal`` is the authenticated principal (``dispatch(principal=)`` or
     ``auth_resolver``) or ``None``; ``subject`` and ``user_id`` are its id.
-    None of them, nor the identity keys of ``meta``, ever come from Intent
-    args. ``verified`` is the verified Cap, or ``None`` when the Intent carried
-    no Cap.
+    None of them, nor ``meta`` or ``key()``, ever see Intent args: those are
+    the handler's own parameters. ``verified`` is the verified Cap, or
+    ``None`` when the Intent carried no Cap.
     """
 
     request_id: str
