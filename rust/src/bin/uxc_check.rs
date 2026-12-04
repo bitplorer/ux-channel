@@ -187,7 +187,10 @@ fn check_cap_oracle(raw: &[u8], name: &str) -> Result<usize, String> {
         ));
     }
 
-    let svc = CapService::with_salt(secret, salt, 10_000_000, None)
+    // A frozen vector token checks signature, action and args hash, not the
+    // clock: 10_000_000 s made it expire ~115 days after it was minted.
+    // 20 years, the same window python/tests/gate/test_interop_conformance.py uses.
+    let svc = CapService::with_salt(secret, salt, 86_400 * 365 * 20, None)
         .map_err(|e| format!("{name}: svc {e}"))?;
 
     svc.verify(token, action, &sealed)
