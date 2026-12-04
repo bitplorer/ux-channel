@@ -1443,10 +1443,13 @@ def mount_channel(
             conn_id = secrets.token_hex(16)
             try:
                 snap = store.poll(room, peer, name=name, since=0, conn_id=conn_id)
-            except Exception:
-                _log.exception("rtc store poll failed")
-                await websocket.send_json({"type": "error", "error": "store unavailable"})
-                await websocket.close(code=1011, reason="store unavailable")
+            except Exception as exc:
+                why = _rtc_store_error(exc)
+                await websocket.send_json({"type": "error", "error": why})
+                if why == "store unavailable":
+                    await websocket.close(code=1011, reason=why)
+                else:  # room full / bad input: the peer's problem, normal close as before
+                    await websocket.close()
                 return
 
             await websocket.send_json(

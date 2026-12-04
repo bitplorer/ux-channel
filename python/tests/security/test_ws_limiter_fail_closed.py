@@ -129,6 +129,31 @@ def test_rtc_store_error_text_never_reaches_the_client(monkeypatch):
     assert signalled == {"type": "error", "error": "store unavailable"}
 
 
+def test_rtc_room_full_still_tells_the_peer():
+    from ux_channel.realtime.webrtc import reset_rtc_store
+
+    reset_rtc_store()
+    cfg = ChannelConfig.development(
+        secret=SECRET, enforce_same_origin=False, require_channel_header=False,
+        allow_memory_stores=True, webrtc_enabled=True, rate_limit_per_minute=0,
+        webrtc_max_peers=1,
+    )
+    app = FastAPI()
+    mount_channel(app, ActionRegistry.from_config(cfg), config=cfg)
+    client = TestClient(app)
+    try:
+        with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p1") as ws1:
+            assert ws1.receive_json()["type"] == "hello"
+            with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p2") as ws2:
+                msg = ws2.receive_json()
+                with pytest.raises(WebSocketDisconnect) as info:
+                    ws2.receive_json()
+    finally:
+        reset_rtc_store()
+    assert msg == {"type": "error", "error": "room full (max 1 peers)"}
+    assert info.value.code == 1000
+
+
 def test_redis_limiter_that_cannot_be_built_raises(monkeypatch):
     def broken_client(url):
         raise ImportError("redis package required")
