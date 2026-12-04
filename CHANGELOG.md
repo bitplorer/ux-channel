@@ -1,5 +1,6 @@
 ## Unreleased
 
+- A push published from another thread reaches an idle `/push` or `/ws` reader at once. Each subscriber's event loop is recorded at `subscribe_local`, and `MemoryPushBackend.publish` and the `RedisPushBackend` listener hand the item over with `loop.call_soon_threadsafe`. Before, a put from the Redis listener thread, or from a sync action in the threadpool, did not wake the loop, so the reader waited for its keepalive timeout (15 s SSE, 20 s WS). A full Redis subscriber queue now drops its oldest item, the same as the memory backend.
 - In an `@ch.on` action, `ctx.scope` (and the scope of the regions it
   refreshes) now holds only what the authenticated principal vouches for:
   its id, `roles` and `*_id` claims such as `tenant_id`. Intent args
