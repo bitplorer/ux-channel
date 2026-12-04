@@ -43,7 +43,14 @@ ux-compose does both with its visitor cookie.
 |-------|------|-------|
 | Action whose Cap has `sub=` | that subject's value | that subject's value |
 | Page GET inside `reading_as(subject)` | that subject's value | `NoSessionSubject` |
-| No subject (push render, Cap without `sub=`) | the default | `NoSessionSubject` |
+| No subject (Cap without `sub=` and no `reading_as`; a topic push) | the default | `NoSessionSubject` |
+
+A topic push paints for no visitor when the framework renders it:
+`ch.live.publish(topic, *uids)`, `@Region.action(broadcast=...)`,
+`broadcast_on`. If your action renders a push itself (`ch.refresh(...)`
+passed as `result=` or to a bus), wrap that render in
+`ux_channel.host.ssr_state.no_visitor()`, or it carries the acting
+visitor's session values to everyone on the topic.
 
 `st.shared` is the explicit app-wide cell: every visitor reads and writes
 the same value. Use it only for state that really is global.
