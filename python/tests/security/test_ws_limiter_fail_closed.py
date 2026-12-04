@@ -1,17 +1,23 @@
-"""A WebSocket rate limiter that raises refuses the socket; it never allows."""
+"""A WebSocket rate limiter that raises refuses the socket; it never allows.
+
+The client gets close code 1013 and a generic reason, never the limiter's
+own error text (which can hold a Redis URL with its password).
+"""
 
 from __future__ import annotations
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from starlette.websockets import WebSocketDisconnect
 
 from ux_channel import ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.registry import ActionRegistry
-from ux_channel.transport.ws_limits import get_ws_limiter, set_ws_limiter
+from ux_channel.transport.ws_limits import WsRateLimiter, get_ws_limiter, set_ws_limiter
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
+LEAK = "redis://:hunter2@cache:6379/0"
 
 
 class _LimiterDown(ConnectionError):
@@ -24,38 +30,76 @@ class _BrokenLimiter:
 
     def allow_connect(self, key):
         if self.connect:
-            raise _LimiterDown("limiter store unreachable")
+            raise _LimiterDown(f"Error connecting to {LEAK}")
         return True, "ok"
 
     def allow_message(self, key):
         if self.message:
-            raise _LimiterDown("limiter store unreachable")
+            raise _LimiterDown(f"Error connecting to {LEAK}")
         return True, "ok"
 
 
 @pytest.fixture
-def client():
-    cfg = ChannelConfig.development(
-        secret=SECRET, enforce_same_origin=False, rate_limit_per_minute=0
-    )
-    app = FastAPI()
-    mount_channel(app, ActionRegistry.from_config(cfg), config=cfg)
+def make_client():
     prev = get_ws_limiter()
-    yield TestClient(app)
+
+    def make(registry=None):
+        cfg = ChannelConfig.development(
+            secret=SECRET, enforce_same_origin=False, rate_limit_per_minute=0
+        )
+        app = FastAPI()
+        mount_channel(app, registry or ActionRegistry.from_config(cfg), config=cfg)
+        return TestClient(app)
+
+    yield make
     set_ws_limiter(prev)
 
 
-def test_connect_limiter_error_refuses_socket(client):
+def test_connect_limiter_error_closes_1013_without_detail(make_client):
+    client = make_client()
     set_ws_limiter(_BrokenLimiter(connect=True, message=False))
-    with pytest.raises(_LimiterDown):
+    with pytest.raises(WebSocketDisconnect) as info:
         with client.websocket_connect("/ux-channel/ws") as ws:
             ws.receive_json()
+    assert info.value.code == 1013
+    assert "hunter2" not in (info.value.reason or "")
 
 
-def test_message_limiter_error_ends_socket(client):
+def test_message_limiter_error_closes_1013_without_detail(make_client):
+    client = make_client()
     set_ws_limiter(_BrokenLimiter(connect=False, message=True))
-    with pytest.raises(_LimiterDown):
-        with client.websocket_connect("/ux-channel/ws") as ws:
-            assert ws.receive_json()["type"] == "hello"
-            ws.send_json({"type": "ping"})
-            ws.receive_json()
+    with client.websocket_connect("/ux-channel/ws") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        ws.send_json({"type": "ping"})
+        with pytest.raises(WebSocketDisconnect) as info:
+            while True:
+                ws.receive_json()
+    assert info.value.code == 1013
+    assert "hunter2" not in (info.value.reason or "")
+
+
+def test_dispatch_error_text_never_reaches_the_client(make_client):
+    class _Raising(ActionRegistry):
+        async def async_dispatch(self, intent):
+            raise _LimiterDown(f"Error connecting to {LEAK}")
+
+    cfg = ChannelConfig.development(
+        secret=SECRET, enforce_same_origin=False, rate_limit_per_minute=0
+    )
+    set_ws_limiter(None)
+    client = make_client(_Raising.from_config(cfg))
+    with client.websocket_connect("/ux-channel/ws") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        ws.send_json({"type": "intent", "action": "x.y", "args": {}})
+        msg = ws.receive_json()
+    assert msg["type"] == "error"
+    assert "hunter2" not in str(msg)
+
+
+def test_redis_limiter_that_cannot_be_built_raises(monkeypatch):
+    def broken_client(url):
+        raise ImportError("redis package required")
+
+    monkeypatch.setattr("ux_channel.redis_extra._client", broken_client)
+    with pytest.raises(ImportError):
+        WsRateLimiter(redis_url="redis://cache:6379/0")

@@ -206,16 +206,10 @@ def create_channel(
 
     # Wave 1: WS rate limits + Redis ticket revocation
     if mount_config is not None:
-        try:
-            from ux_channel.transport.ws_limits import configure_ws_limiter_from_config
+        from ux_channel.transport.ws_limits import configure_ws_limiter_from_config
 
-            configure_ws_limiter_from_config(mount_config, redis_url=redis_url)
-        except Exception:
-            import logging
-
-            logging.getLogger("ux_channel.host.factory").exception(
-                "ws limiter configure failed (non-fatal; ws rate limits may be off)"
-            )
+        # A limiter that cannot be built fails boot; it never runs unlimited.
+        configure_ws_limiter_from_config(mount_config, redis_url=redis_url)
     if redis_url:
         try:
             from ux_channel.devtools.ticket_revoke import (

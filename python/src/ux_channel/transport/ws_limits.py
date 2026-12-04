@@ -32,12 +32,11 @@ class WsRateLimiter:
         self.prefix = prefix
         self._redis = None
         if redis_url:
-            try:
-                from ux_channel.redis_extra import _client
+            # No silent fallback: an in-memory limiter per worker would let
+            # N workers each grant the full limit.
+            from ux_channel.redis_extra import _client
 
-                self._redis = _client(redis_url)
-            except Exception:
-                self._redis = None
+            self._redis = _client(redis_url)
         self._lock = threading.Lock()
         self._connect: DefaultDict[str, list[float]] = defaultdict(list)
         self._msgs: DefaultDict[str, list[float]] = defaultdict(list)
