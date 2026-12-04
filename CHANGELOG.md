@@ -1,5 +1,6 @@
 ## Unreleased
 
+- `mount_channel(..., mount_agent_mcp=True)` mounts the agent MCP routes; before, only `config.mount_agent_mcp` did and the argument was ignored. `include_bridge_js` is removed, and an unknown keyword (including through `FastAPIHostAdapter.mount`) raises `TypeError` instead of being dropped.
 - An error on the Cap or ticket path now raises instead of allowing. `mint_continuation` raises on an unknown `cek` mode or a broken `ux_channel.cek.surface_adapter` import; it no longer falls back to native continuations under `cek=require`. When the revocation store raises, push subscribe, RTC ticket verify, and workplace ticket verify raise, and `POST /mcp/session/revoke` returns 500 instead of reporting the ticket revoked. A topic policy engine that raises, or a confirm-token nonce store that raises, propagates instead of allowing the subscribe or accepting the token.
 - `ctx.principal` comes only from `auth_resolver` or `dispatch(principal=)`,
   never from Intent args (#72). A `user_id`, `sub`, `subject`, `principal` or
