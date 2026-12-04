@@ -50,7 +50,9 @@ fastapi = { version = ">=0.100", optional = true }
 starlette = { version = ">=0.27", optional = true }
 redis = { version = ">=5.0", optional = true }
 pydantic = { version = ">=2.0", optional = true }
-opentelemetry-api = { version = ">=1.20", optional = true }
+# <1.46: FastAPI 0.165.1 breaks on otel-api 1.46 (get_logger args went keyword-only).
+# shortcut: lift once a FastAPI release works with 1.46. In the host extras so they get the cap.
+opentelemetry-api = { version = ">=1.20,<1.46", optional = true }
 opentelemetry-sdk = { version = ">=1.20", optional = true }
 orjson = { version = ">=3.9", optional = true }
 # 0.2.0 is the catalog Host. Older wheels teach cek_host.legal. Do not pin them.
@@ -63,8 +65,8 @@ html5lib = ">=1.1,<2"
 
 [tool.poetry.extras]
 # Door F — host adapters
-asgi = ["fastapi", "starlette"]
-fastapi = ["fastapi", "starlette"]
+asgi = ["fastapi", "starlette", "opentelemetry-api"]
+fastapi = ["fastapi", "starlette", "opentelemetry-api"]
 starlette = ["starlette"]
 # Door B — durable backends
 redis = ["redis"]
