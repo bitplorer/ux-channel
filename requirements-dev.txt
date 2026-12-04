@@ -7,6 +7,9 @@ hypothesis>=6.100
 pytest-cov>=5.0
 # Test-only. 2.40.0 (2026-10-14) is newer than 14 days. Intake: python/docs/security/fakeredis-intake.md
 fakeredis>=2.39,<2.40
+# fakeredis 2.39 cannot wrap redis 8.x ('method_descriptor' has no __closure__).
+# Test-only pin; the `redis` extra stays >=5.0. Lift it with the fakeredis bump.
+redis>=5.0,<8
 # Default Cap machine (cut #3). Escape: UX_CHANNEL_CEK=off
 # Floor is 0.2.0. Older wheels teach cek_host.legal. Do not pin them.
 cek-host>=0.2.0
