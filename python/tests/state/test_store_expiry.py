@@ -88,6 +88,58 @@ def test_sweep_deletes_expired_keys(store, clock):
     # Every expired v* key is gone from storage, not only hidden.
     assert not [k for k in _stored(store) if k.startswith("v")]
     assert store.get("keep") == "app-wide"
+    if isinstance(store, MemoryStateStore):
+        # Version counters go too, or they leak one entry per old visitor.
+        assert not [k for k in store._ver if k.startswith("v")]
+
+
+def _open_old_file(path: str, barrier) -> str:
+    barrier.wait()
+    try:
+        FileStateStore(path).close()
+        return "ok"
+    except Exception as exc:  # pragma: no cover - the failure we lock out
+        return repr(exc)
+
+
+def test_many_processes_open_a_file_from_before_expiry(tmp_path):
+    """serve dev opens the store from two processes; the ALTER must not race."""
+    import multiprocessing as mp
+
+    ctx = mp.get_context("spawn")
+    for i in range(6):
+        path = str(tmp_path / f"old{i}.sqlite")
+        conn = sqlite3.connect(path)
+        conn.execute("PRAGMA journal_mode=WAL")
+        conn.execute("CREATE TABLE kv (k TEXT PRIMARY KEY NOT NULL, v TEXT NOT NULL, ver INTEGER NOT NULL)")
+        conn.commit()
+        conn.close()
+        with ctx.Manager() as m:
+            barrier = m.Barrier(4)
+            with ctx.Pool(4) as pool:
+                out = pool.starmap(_open_old_file, [(path, barrier)] * 4)
+        assert out == ["ok"] * 4, out
+
+
+def test_session_ttl_from_env(monkeypatch):
+    monkeypatch.setenv("UX_CHANNEL_SECRET", "s" * 40)
+    monkeypatch.setenv("UX_CHANNEL_SESSION_TTL_S", "120")
+    assert ChannelConfig.from_env().session_ttl_s == 120
+
+
+def test_negative_session_ttl_is_refused():
+    with pytest.raises(Exception, match="session_ttl_s"):
+        ChannelConfig.development(secret="s" * 40, session_ttl_s=-1).validate()
+
+
+def test_no_subject_error_does_not_show_the_key_to_the_client():
+    from ux_channel.host.ssr_state import NoSessionSubject
+    from ux_channel.protocol.encode import encode_result
+
+    r = encode_result(NoSessionSubject("secret_key_name"))
+    assert r.error.code == "unauthorized"
+    assert "secret_key_name" not in r.error.message
+    assert "secret_key_name" in str(NoSessionSubject("secret_key_name"))  # dev hint
 
 
 def test_file_store_opens_a_file_from_before_expiry(tmp_path):

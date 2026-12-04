@@ -308,12 +308,20 @@ class ChannelConfig:
                     "webrtc_require_origin=False weakens RTC CSRF protection",
                     stacklevel=2,
                 )
+            if self.session_ttl_s == 0:
+                warnings.warn(
+                    "session_ttl_s=0 keeps every visitor's session values forever; "
+                    "the state store grows with anonymous traffic",
+                    stacklevel=2,
+                )
         elif len(self.secret) < 8:
             raise ValueError("secret too short even for development")
         if self.max_request_bytes < 1024:
             raise ValueError("max_request_bytes too small")
         if self.action_timeout_s < 0:
             raise ValueError("action_timeout_s must be >= 0")
+        if self.session_ttl_s < 0:
+            raise ValueError("session_ttl_s must be >= 0 (0 keeps session values forever)")
         if parse_cek(self.cek) == "require" and any(
             str(s).strip() for s in (self.previous_secrets or ()) if s is not None
         ):
@@ -472,7 +480,7 @@ class ChannelConfig:
                 x.strip() for x in (os.environ.get(f"{prefix}MCP_VERTICALS") or "").split(",") if x.strip()
             ),
             "mcp_session_ttl_s": int(os.environ.get(f"{prefix}MCP_SESSION_TTL_S") or "900"),
-            "session_ttl_s": int(os.environ.get(f"{prefix}SESSION_TTL_S") or str(7 * 24 * 3600)),
+            "session_ttl_s": _int("SESSION_TTL_S", 7 * 24 * 3600),
             "mcp_resource_regions": tuple(
                 x.strip() for x in (os.environ.get(f"{prefix}MCP_RESOURCE_REGIONS") or "").split(",") if x.strip()
             ),

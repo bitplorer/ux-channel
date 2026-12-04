@@ -189,6 +189,24 @@ def test_redis_state_change(r):
     assert st.get("form")["a"] == 1
 
 
+def test_redis_state_expire_and_writes_clear_it(r):
+    st = RedisStateStore(r)
+    st.set("n", 1)
+    st.expire("n", 60)
+    assert 0 < r.ttl(st._k("n")) <= 60
+    for write in (
+        lambda: st.set("n", 2),
+        lambda: st.change("n", lambda x: (x or 0) + 1, default=0),
+    ):
+        st.expire("n", 60)
+        write()
+        assert r.ttl(st._k("n")) == -1  # a write clears the expiry, as SET does
+    st.expire("n", 60)
+    with st.edit("n", default=0) as slot:
+        slot.value = 9
+    assert r.ttl(st._k("n")) == -1
+
+
 def test_redis_push_publish_local(r):
     backend = RedisPushBackend(r)
     bus = PushBus(backend)

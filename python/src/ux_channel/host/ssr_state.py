@@ -55,11 +55,23 @@ class NoSessionSubject(ActionError):
     """A session write with no verified Cap subject to key it by.
 
     An ``ActionError``: from an action it is an ``unauthorized`` Result (401),
-    not an internal error.
+    not an internal error. The client gets a fixed message; ``key`` and
+    ``str(exc)``'s hint are for the developer (logs, tracebacks).
     """
 
-    def __init__(self, message: str):
-        super().__init__("unauthorized", message)
+    CLIENT_MESSAGE = "this action has no verified visitor for per-visitor state"
+
+    def __init__(self, key: str):
+        self.key = key
+        super().__init__("unauthorized", self.CLIENT_MESSAGE)
+        self.hint = (
+            f"session value {key!r} is per visitor and this action has no "
+            "verified Cap subject. Mint its Cap with sub=, or use shared() for "
+            "app-wide state."
+        )
+
+    def __str__(self) -> str:
+        return self.hint
 
 
 _reader: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
@@ -188,11 +200,7 @@ class SessionVar:
     def _write_key(self) -> str:
         full = self._ui._key(self.key, shared=self.shared, write=True)
         if full is None:
-            raise NoSessionSubject(
-                f"session value {self.key!r} is per visitor and this action has no "
-                "verified Cap subject. Mint its Cap with sub=, or use shared() for "
-                "app-wide state."
-            )
+            raise NoSessionSubject(self.key)
         return full
 
     def peek(self, default: Any = None) -> Any:
@@ -233,6 +241,8 @@ class SessionVar:
             self._ui.ch.draft.set(full, value)
             new = value
         if not self.shared:
+            # shortcut: write then expire is two store calls; a crash between them
+            # leaves one key with no expiry. Fold into a set(ttl=) store call if that matters.
             self._ui._expire(full)
         self._ui._mark_dirty(self.key)
         return new

@@ -153,10 +153,19 @@ class MemoryStateStore:
         """Is *key* stored and unexpired? Drops it when expired. Call under the lock."""
         deadline = self._exp.get(key)
         if deadline is not None and deadline <= time.monotonic():
-            self._data.pop(key, None)
-            self._exp.pop(key, None)
+            self._drop(key)
             return False
         return key in self._data
+
+    def _drop(self, key: str) -> None:
+        """Forget *key* entirely (value, version, expiry). Call under the lock.
+
+        Safe for ``edit``: versions come from the store-wide sequence, so a
+        later write never reuses a version a stale slot holds.
+        """
+        self._data.pop(key, None)
+        self._ver.pop(key, None)
+        self._exp.pop(key, None)
 
     def expire(self, key: str, ttl_s: float) -> None:
         """Expire *key* ``ttl_s`` seconds from now (until its next write)."""
@@ -168,8 +177,7 @@ class MemoryStateStore:
                 self._expires = 0
                 now = time.monotonic()
                 for k in [k for k, d in self._exp.items() if d <= now]:
-                    self._data.pop(k, None)
-                    self._exp.pop(k, None)
+                    self._drop(k)
 
     def get(self, key: str, default: Any = None) -> Any:
         with self._lock:
@@ -190,9 +198,7 @@ class MemoryStateStore:
 
     def delete(self, key: str) -> None:
         with self._lock:
-            self._data.pop(key, None)
-            self._ver.pop(key, None)
-            self._exp.pop(key, None)
+            self._drop(key)
 
     def _snapshot(self, key: str, default: Any) -> tuple[Any, int]:
         with self._lock:
@@ -356,10 +362,17 @@ class FileStateStore:
             ")"
         )
         # Wall-clock expiry (NULL = never), shared by every process. Older
-        # files gain the column on open.
-        cols = {r[1] for r in self._conn.execute("PRAGMA table_info(kv)")}
-        if "exp" not in cols:
-            self._conn.execute("ALTER TABLE kv ADD COLUMN exp REAL")
+        # files gain the column on open. Check and ALTER under one write lock:
+        # two processes opening an old file at once must not both ALTER.
+        self._conn.execute("BEGIN IMMEDIATE")
+        try:
+            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(kv)")}
+            if "exp" not in cols:
+                self._conn.execute("ALTER TABLE kv ADD COLUMN exp REAL")
+            self._conn.execute("COMMIT")
+        except BaseException:
+            self._conn.execute("ROLLBACK")
+            raise
         self._conn.execute("CREATE INDEX IF NOT EXISTS kv_exp ON kv(exp)")
         self._expires = 0
         # The never-reset version sequence (see MemoryStateStore), seeded
