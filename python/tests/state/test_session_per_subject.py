@@ -9,7 +9,12 @@ from __future__ import annotations
 import pytest
 
 from ux_channel import Channel, ChannelConfig, Intent, Principal, state
-from ux_channel.host.ssr_state import NoSessionSubject, reading_as
+from ux_channel.host.ssr_state import (
+    NoSessionSubject,
+    no_visitor,
+    reading_as,
+    reading_subject,
+)
 
 from helpers.channel import as_visitor
 
@@ -97,6 +102,21 @@ def test_reading_as_paints_that_subjects_values_and_cannot_write():
             n.add(1)
     with reading_as("bob"):
         assert n() == 0
+
+
+def test_reading_subject_is_the_reading_as_subject_or_none():
+    assert reading_subject() is None
+    with reading_as("alice"):
+        assert reading_subject() == "alice"
+        with reading_as("bob"):
+            assert reading_subject() == "bob"
+        assert reading_subject() == "alice"
+        with no_visitor():
+            assert reading_subject() is None
+    assert reading_subject() is None
+    # A verified Cap subject is not a reading subject.
+    with as_visitor("alice"):
+        assert reading_subject() is None
 
 
 def test_dispatch_keys_by_the_cap_subject():

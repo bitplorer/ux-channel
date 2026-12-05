@@ -41,6 +41,7 @@ from ux_channel.protocol.types import Result
 
 __all__ = [
     "reading_as",
+    "reading_subject",
     "ssr_state",
     "attach_ssr_state",
     "SsrState",
@@ -94,6 +95,15 @@ def reading_as(subject: str) -> Iterator[None]:
         yield
     finally:
         _reader.reset(token)
+
+
+def reading_subject() -> Optional[str]:
+    """The ``reading_as`` subject now in effect, or None.
+
+    Read-only, for a library that keeps its own per-visitor reads (as session
+    values do). It is not a verified Cap subject: never key a write by it.
+    """
+    return _reader.get()
 
 
 @contextmanager

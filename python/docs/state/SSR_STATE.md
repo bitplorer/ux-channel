@@ -25,7 +25,9 @@ button("+", **ui.bind(inc))
 Same key → same local, one value per visitor: the subject of the action's
 verified Cap (see [STATE.md](STATE.md#who-a-session-value-belongs-to)).
 `ui.shared(key, default)` is the one cell every visitor shares. A page GET
-paints a visitor's values inside `reading_as(subject)`.
+paints a visitor's values inside `reading_as(subject)`; `reading_subject()`
+returns that subject (or None) for a library that keeps its own per-visitor
+reads. It is for reads only, never to key a write.
 
 ## Many cells — `namespace` only
 
