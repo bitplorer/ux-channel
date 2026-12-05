@@ -137,3 +137,5 @@ CI runs the same on every push (`.github/workflows/ci.yml`).
 | Thin Python→Rust forward | `demos/python_forward/` |
 | Design / arch overviews | package `__init__.py` + `PACKAGE_MAP` `package_docs` + `ARCHITECTURE.md` |
 | Docs routing | `docs/INDEX.md` · `DOCS.md` |
+
+Repo map (overview, features, API, risks; stamped with the mapped sha): [.claude/repo-map/](.claude/repo-map/), plus ECOSYSTEM.md for the cross-repo graph.
