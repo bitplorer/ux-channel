@@ -11,13 +11,14 @@ from __future__ import annotations
 
 import logging
 import os
+import warnings
 
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
 from ux_channel.host.config import ChannelConfig
 from ux_channel.protocol.navigate_markers import Go
-from ux_channel.host.factory import create_channel
+from ux_channel.host.factory import create_channel, resolve_redis_url
 from ux_channel.render.html_safe import esc
 from ux_channel.protocol.ops import (
     Op,
@@ -366,8 +367,10 @@ class Channel:
                 path=path,
                 require_cap=require_cap,
             )
-        if redis_url is None and config is not None:
-            redis_url = getattr(config, "redis_url", None)
+        # One URL for nonce / idempotency / push (create_channel) and state.
+        redis_url = resolve_redis_url(
+            redis_url, config, auto_redis=kwargs.get("auto_redis", True)
+        )
         reg, hub = create_channel(
             secret=secret,
             config=config,
@@ -386,18 +389,30 @@ class Channel:
                 from ux_channel.redis_extra import RedisStateStore
 
                 ch.state = RedisStateStore(redis_url)
-            except Exception:
+            except Exception as exc:
+                env = getattr(config, "environment", environment) if config else environment
+                if env == "production":
+                    # Per-process state behind a Redis URL splits every visitor's
+                    # session across workers. Refuse to boot instead.
+                    raise RuntimeError(
+                        f"RedisStateStore attach failed: {type(exc).__name__}: {exc}"
+                    ) from exc
                 logging.getLogger("ux_channel.boot").exception(
-                    "RedisStateStore attach failed for redis_url — using default state"
+                    "RedisStateStore attach failed for redis_url — session state "
+                    "is per-process MEMORY (development only; production refuses)"
+                )
+                warnings.warn(
+                    "RedisStateStore attach failed; ch.state is a per-process "
+                    "MemoryStateStore. Production boot refuses this.",
+                    RuntimeWarning,
+                    stacklevel=2,
                 )
         elif state is None:
             # File is the serve-dev share (compose prepares the path).
-            # Precedence: explicit state= > redis_url > File (env) > Memory.
-            # REDIS_URL in the environment skips File even when Redis
-            # attach did not run — do not silently share a cwd sqlite
-            # when the author asked for Redis.
+            # Precedence: explicit state= > redis_url (arg, config or env
+            # REDIS_URL) > File (env) > Memory.
             file_path = os.environ.get("UXCOMPOSE_STATE_STORE")
-            if file_path and not os.environ.get("REDIS_URL"):
+            if file_path:
                 from ux_channel.host.stores import FileStateStore
 
                 ch.state = FileStateStore(file_path)

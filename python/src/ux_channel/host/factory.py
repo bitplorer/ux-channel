@@ -16,6 +16,15 @@ if TYPE_CHECKING:
 from ux_channel.host.registry import ActionRegistry
 
 
+def resolve_redis_url(
+    redis_url: str | None, config: Any = None, *, auto_redis: bool = True
+) -> str | None:
+    """The one Redis URL every backend uses: ``redis_url=`` > config > env ``REDIS_URL``."""
+    if redis_url is None and config is not None:
+        redis_url = getattr(config, "redis_url", None) or None
+    return redis_url or (os.environ.get("REDIS_URL") if auto_redis else None) or None
+
+
 def _maybe_redis_stores(redis_url: str | None):
     if not redis_url:
         return None, None, None
@@ -78,9 +87,7 @@ def create_channel(
     if load_entry_points:
         hub.load_entry_points()
 
-    if redis_url is None and config is not None:
-        redis_url = getattr(config, "redis_url", None) or None
-    redis_url = redis_url or (os.environ.get("REDIS_URL") if auto_redis else None)
+    redis_url = resolve_redis_url(redis_url, config, auto_redis=auto_redis)
     nonce_store = registry_kwargs.pop("nonce_store", None)
     idempotency_store = registry_kwargs.pop("idempotency_store", None)
     redis_limiter = None
