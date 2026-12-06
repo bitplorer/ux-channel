@@ -24,6 +24,7 @@ from ux_channel.host.context import (
     AuthResolver,
     Principal,
     VerifiedContext,
+    _client_ops,
     _verified,
     cap_subject,
 )
@@ -114,6 +115,15 @@ def _sync_owner(handler: ActionHandler) -> Any:
     """Component instance for a bound method, otherwise the function itself."""
     component = getattr(handler, "__self__", None)
     return component if component is not None else handler
+
+
+def _with_client_ops(result: Result) -> Result:
+    """Append the ``st.client`` ops this dispatch queued and nothing took."""
+    pending = _client_ops.get()
+    if pending and result.ok:
+        result.ops = list(result.ops or []) + pending
+        pending.clear()
+    return result
 
 
 class ActionRegistry:
@@ -1401,6 +1411,7 @@ class ActionRegistry:
         # (they read ContextVar; principal= on dispatch already set it).
         resolver_token = None
         verified_token = None
+        client_token = None
         claim_token: Optional[str] = None
         if principal is not None and _principal_override.get() is None:
             resolver_token = _principal_override.set(principal)
@@ -1422,6 +1433,7 @@ class ActionRegistry:
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set(ctx.verified)
+            client_token = _client_ops.set([])
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -1494,13 +1506,17 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            return self._finalize(intent, result, t0, claim_token=claim_token)
+            return self._finalize(
+                intent, _with_client_ops(result), t0, claim_token=claim_token
+            )
         finally:
             self._idem_release(intent.idempotency_key, claim_token)
             if resolver_token is not None:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
+            if client_token is not None:
+                _client_ops.reset(client_token)
 
     async def _join_cancelled_thread(self, work: "asyncio.Future[Any]") -> Any:
         """Wait until a shielded sync worker finishes.
@@ -1556,6 +1572,7 @@ class ActionRegistry:
 
         resolver_token = None
         verified_token = None
+        client_token = None
         claim_token: Optional[str] = None
         if principal is not None and _principal_override.get() is None:
             resolver_token = _principal_override.set(principal)
@@ -1577,6 +1594,7 @@ class ActionRegistry:
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set(ctx.verified)
+            client_token = _client_ops.set([])
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -1687,13 +1705,17 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            return self._finalize(intent, result, t0, claim_token=claim_token)
+            return self._finalize(
+                intent, _with_client_ops(result), t0, claim_token=claim_token
+            )
         finally:
             self._idem_release(intent.idempotency_key, claim_token)
             if resolver_token is not None:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
+            if client_token is not None:
+                _client_ops.reset(client_token)
 
 
 __all__ = ["ActionRegistry", "Navigate", "ActionHandler"]

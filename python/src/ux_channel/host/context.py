@@ -109,6 +109,14 @@ _verified: ContextVar[Optional[VerifiedContext]] = ContextVar(
 )
 
 
+# ``st.client`` ops queued by the running action. The registry binds a fresh
+# list per dispatch and appends what is left to that dispatch's Result, so
+# one visitor's ops never reach another visitor's Result.
+_client_ops: ContextVar[Optional[list[dict[str, Any]]]] = ContextVar(
+    "ux_channel_client_ops", default=None
+)
+
+
 def current_verified() -> Optional[VerifiedContext]:
     """The verified Cap of the action running now, or ``None``.
 

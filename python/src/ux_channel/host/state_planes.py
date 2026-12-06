@@ -12,6 +12,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Sequence
 
+from ux_channel.host.context import _client_ops
 from ux_channel.protocol.ops import signal_set, toast
 from ux_channel.host.ssr_state import SsrState, ssr_state
 from ux_channel.protocol.types import Result
@@ -137,7 +138,15 @@ class ClientPlane:
     ) -> None:
         self._allow = {str(x) for x in persist_allowlist}
         self.strict = bool(strict)
-        self._pending: list[dict[str, Any]] = []
+
+    @staticmethod
+    def _queue() -> list[dict[str, Any]]:
+        """Pending ops of the running dispatch (registry-bound), else of this context."""
+        q = _client_ops.get()
+        if q is None:
+            q = []
+            _client_ops.set(q)
+        return q
 
     def configure(
         self,
@@ -194,7 +203,7 @@ class ClientPlane:
         return body
 
     def set(self, path: str, value: Any, *, persist: bool = False) -> "ClientPlane":
-        self._pending.append(self.op(path, value, persist=persist))
+        self._queue().append(self.op(path, value, persist=persist))
         return self
 
     def push(self, mapping: Mapping[str, Any], *, persist: bool = False) -> "ClientPlane":
@@ -203,7 +212,11 @@ class ClientPlane:
         return self
 
     def take(self) -> list[dict[str, Any]]:
-        ops, self._pending = self._pending, []
+        q = _client_ops.get()
+        if not q:
+            return []
+        ops = list(q)
+        q.clear()  # in place: a worker thread shares this list with the dispatch
         return ops
 
     def flush(self, *, notice: Optional[str] = None) -> Result:
@@ -228,7 +241,7 @@ class ClientPlane:
             "kind": "client",
             "strict": self.strict,
             "persist_allowlist": sorted(self._allow),
-            "pending": len(self._pending),
+            "pending": len(_client_ops.get() or ()),
         }
 
 
