@@ -23,6 +23,7 @@ from ux_channel.host.context import (
     ActionContext,
     AuthResolver,
     Principal,
+    ClientOps,
     VerifiedContext,
     _client_ops,
     _verified,
@@ -1433,7 +1434,7 @@ class ActionRegistry:
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set(ctx.verified)
-            client_token = _client_ops.set([])
+            client_token = _client_ops.set(ClientOps())
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -1516,6 +1517,8 @@ class ActionRegistry:
             if verified_token is not None:
                 _verified.reset(verified_token)
             if client_token is not None:
+                # A task the action spawned keeps this list; closed, it drops.
+                _client_ops.get().close()
                 _client_ops.reset(client_token)
 
     async def _join_cancelled_thread(self, work: "asyncio.Future[Any]") -> Any:
@@ -1594,7 +1597,7 @@ class ActionRegistry:
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set(ctx.verified)
-            client_token = _client_ops.set([])
+            client_token = _client_ops.set(ClientOps())
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -1715,6 +1718,8 @@ class ActionRegistry:
             if verified_token is not None:
                 _verified.reset(verified_token)
             if client_token is not None:
+                # A task the action spawned keeps this list; closed, it drops.
+                _client_ops.get().close()
                 _client_ops.reset(client_token)
 
 

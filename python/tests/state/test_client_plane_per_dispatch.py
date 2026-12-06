@@ -104,3 +104,87 @@ def test_failed_action_drops_its_client_ops():
     assert r.ok is False
     assert _colors(r) == []
     assert st.client.take() == []
+
+
+def _fresh():
+    return state(Channel.boot(config=ChannelConfig.development(secret=SECRET)))
+
+
+def test_ops_queued_outside_a_dispatch_reach_no_request():
+    st = _fresh()
+    st.client.set("ui.boot", "STARTUP")  # startup / import time, no dispatch
+
+    async def page(tag):  # a page render: also outside any dispatch
+        st.client.set("ui.page", tag)
+        await asyncio.sleep(0.01)
+        return st.client.take()
+
+    async def main():
+        return await asyncio.gather(page("p1"), page("p2"))
+
+    assert asyncio.run(main()) == [[], []]
+    assert st.client.describe()["pending"] == 0
+
+
+def test_background_worker_outside_a_dispatch_does_not_grow():
+    import contextvars
+
+    st = _fresh()
+    st.client.set("ui.boot", 1)
+    ctx = contextvars.copy_context()  # a worker started from the startup context
+
+    def worker():
+        for i in range(5000):
+            st.client.set("ui.bg", i)
+        return st.client.describe()["pending"]
+
+    assert ctx.run(worker) == 0
+    assert st.client.describe()["pending"] == 0
+
+
+def test_ops_set_after_the_dispatch_returned_are_dropped():
+    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET))
+    st = state(ch)
+    seen = {}
+
+    @ch.on
+    async def spawn():
+        async def later():
+            await asyncio.sleep(0.01)  # the dispatch has returned by now
+            for i in range(1000):
+                st.client.set("ui.tick", i)
+            seen["pending"] = st.client.describe()["pending"]
+
+        seen["task"] = asyncio.create_task(later())
+        return ch.done()
+
+    async def main():
+        cap = ch.registry.mint("spawn", {}, sub="alice")
+        r = await ch.registry.async_dispatch(
+            Intent(action="spawn", args={}, cap=cap), principal=Principal(id="alice")
+        )
+        await seen["task"]
+        return r
+
+    r = asyncio.run(main())
+    assert _colors(r) == []
+    assert seen["pending"] == 0
+
+
+def test_returned_failure_drops_its_client_ops():
+    from ux_channel.protocol.types import Result
+
+    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET))
+    st = state(ch)
+
+    @ch.on
+    def refuse():
+        st.client.set("ui.theme", "dark")
+        return Result.failure("bad_request", "no")
+
+    cap = ch.registry.mint("refuse", {}, sub="alice")
+    r = ch.registry.dispatch(
+        Intent(action="refuse", args={}, cap=cap), principal=Principal(id="alice")
+    )
+    assert r.ok is False
+    assert _colors(r) == []

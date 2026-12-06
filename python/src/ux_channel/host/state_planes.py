@@ -8,6 +8,7 @@ Path risk set is **sector-neutral authority** (payments, inventory, clinical, se
 
 from __future__ import annotations
 
+import logging
 import re
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Sequence
@@ -16,6 +17,8 @@ from ux_channel.host.context import _client_ops
 from ux_channel.protocol.ops import signal_set, toast
 from ux_channel.host.ssr_state import SsrState, ssr_state
 from ux_channel.protocol.types import Result
+
+_log = logging.getLogger("ux_channel.state.client")
 
 __all__ = [
     "planes",
@@ -139,15 +142,6 @@ class ClientPlane:
         self._allow = {str(x) for x in persist_allowlist}
         self.strict = bool(strict)
 
-    @staticmethod
-    def _queue() -> list[dict[str, Any]]:
-        """Pending ops of the running dispatch (registry-bound), else of this context."""
-        q = _client_ops.get()
-        if q is None:
-            q = []
-            _client_ops.set(q)
-        return q
-
     def configure(
         self,
         *,
@@ -203,7 +197,19 @@ class ClientPlane:
         return body
 
     def set(self, path: str, value: Any, *, persist: bool = False) -> "ClientPlane":
-        self._queue().append(self.op(path, value, persist=persist))
+        """Queue a ``signal.set`` op for the running action's Result.
+
+        Outside an action dispatch there is no Result to carry it, so the op
+        is dropped (debug log): at import or startup, in a page render, in a
+        bare thread, or in a task the action spawned that runs after the action
+        returned. The path is still checked.
+        """
+        op = self.op(path, value, persist=persist)
+        q = _client_ops.get()
+        if q is None or q.closed:
+            _log.debug("st.client.set(%r) outside an action dispatch: dropped", op["path"])
+            return self
+        q.append(op)
         return self
 
     def push(self, mapping: Mapping[str, Any], *, persist: bool = False) -> "ClientPlane":
