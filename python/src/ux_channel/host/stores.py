@@ -435,6 +435,27 @@ class FileStateStore:
                     "DELETE FROM kv WHERE exp IS NOT NULL AND exp <= ?", (now,)
                 )
 
+    def set_if_absent(self, key: str, value: Any, *, ttl_s: float) -> bool:
+        """Write *key* expiring in ``ttl_s`` only if it is missing or expired.
+
+        One write transaction, so of two processes racing exactly one gets
+        True. Once-Cap use is recorded this way.
+        """
+        payload = _json_dump(copy.deepcopy(value))
+        now = time.time()
+        with self._tx():
+            row = self._conn.execute(
+                "SELECT 1 FROM kv WHERE k = ? AND (exp IS NULL OR exp > ?)",
+                (key, now),
+            ).fetchone()
+            if row is not None:
+                return False
+            self._put(key, payload)
+            self._conn.execute(
+                "UPDATE kv SET exp = ? WHERE k = ?", (now + float(ttl_s), key)
+            )
+        return True
+
     def get(self, key: str, default: Any = None) -> Any:
         with self._lock:
             row = self._conn.execute(

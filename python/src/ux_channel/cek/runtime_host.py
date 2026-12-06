@@ -167,6 +167,59 @@ class RuntimeHostBind:
     bin_path: str | None
 
 
+class StateStoreOnceBackend:
+    """cek_host ``OnceBackend`` over a shared StateStore (File sqlite / Redis).
+
+    Every worker sharing the store, and the next process after a restart,
+    sees a used jti (ADR 0006). ``commit`` is the store's atomic
+    ``set_if_absent``. A store error is ``StoreDown``: the Host refuses.
+    """
+
+    PREFIX = "cek.once."
+
+    def __init__(self, store: Any, *, ttl_s: int) -> None:
+        self._store = store
+        # The backend gets only the jti, not the Cap's not_after. Every Cap
+        # this Host mints expires ttl_s after mint, so ttl_s outlives it.
+        self._ttl_s = int(ttl_s)
+
+    def ensure_available(self, jti: str) -> None:
+        from cek_host import OnceUsed, StoreDown
+
+        try:
+            used = self._store.get(self.PREFIX + jti) is not None
+        except Exception as exc:
+            raise StoreDown(f"once store down: {exc}") from exc
+        if used:
+            raise OnceUsed("once cap already used")
+
+    def commit(self, jti: str) -> None:
+        from cek_host import OnceUsed, StoreDown
+
+        try:
+            fresh = self._store.set_if_absent(self.PREFIX + jti, 1, ttl_s=self._ttl_s)
+        except Exception as exc:
+            raise StoreDown(f"once store down: {exc}") from exc
+        if not fresh:
+            raise OnceUsed("once cap already used")
+
+    def label(self) -> str:
+        return "state-store"
+
+
+def port_host(secret: str | bytes, *, max_age: int = 3600, once: Any = None) -> Any:
+    """The documented port Host. ``once`` defaults to a per-process memory set."""
+    from cek_host import Host, MemoryOnceBackend
+
+    raw = secret.encode("utf-8") if isinstance(secret, str) else bytes(secret)
+    return Host(
+        secret=raw,
+        ttl_s=int(max_age or 3600),
+        once=once if once is not None else MemoryOnceBackend(),
+        require_cap=True,
+    )
+
+
 def bind_runtime_host(
     secret: str,
     *,
@@ -183,15 +236,7 @@ def bind_runtime_host(
     is a hard refuse (cut #5D) — never a silent ``_ = previous_secrets``.
     """
     refuse_previous_secrets_on_require(previous_secrets, mode="require")
-    from cek_host import Host, MemoryOnceBackend
-
-    raw = secret.encode("utf-8") if isinstance(secret, str) else bytes(secret)
-    port = Host(
-        secret=raw,
-        ttl_s=int(max_age or 3600),
-        once=MemoryOnceBackend(),
-        require_cap=True,
-    )
+    port = port_host(secret, max_age=max_age)
     bin_path = find_runtime_cek_bin()
     backend = "rust_wrap" if bin_path else "port_host"
     if bin_path:

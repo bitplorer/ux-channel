@@ -29,7 +29,9 @@ from ux_channel.cek.encode import (
 from ux_channel.cek.runtime_host import (
     KERNEL_SSOT,
     KERNEL_SSOT_ADR,
+    StateStoreOnceBackend,
     bind_runtime_host,
+    port_host,
     previous_secrets_nonempty,
     refuse_previous_secrets_on_require,
 )
@@ -110,6 +112,15 @@ class CekHostCapService:
     def host(self) -> Any:
         return self._host
 
+    def use_once_store(self, store: Any) -> None:
+        """Record once-use in a shared StateStore instead of process memory.
+
+        Rebuilds the port Host with that backend (cek_host takes ``once`` at
+        construction only). Call at boot, before any Cap is minted or used.
+        """
+        once = StateStoreOnceBackend(store, ttl_s=self.max_age)
+        self._host = port_host(self._host.secret, max_age=self.max_age, once=once)
+
     def hash_args(self, args: Mapping[str, Any] | None = None) -> str:
         # Seal canon is the Host's. Channel's hash_args stays on cek=off only.
         from cek_host import args_hash
@@ -174,7 +185,8 @@ class CekHostCapService:
             missing = [s for s in required_scopes if s not in have]
             if missing:
                 raise CapError("capability missing required scopes")
-        # Host already consumed once (cek_host / MemoryOnceBackend). Do not
+        # Host already consumed once (its OnceBackend: memory, or the shared
+        # StateStore after use_once_store). Do not
         # re-consume on a Channel nonce_store — that is a second machine.
         return claims
 
