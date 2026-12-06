@@ -63,3 +63,87 @@ def test_development_failed_redis_state_attach_warns(monkeypatch):
     with pytest.warns(RuntimeWarning, match="MemoryStateStore"):
         ch = Channel.boot(config=ChannelConfig.development(secret=SECRET), redis_url=URL)
     assert isinstance(ch.state, MemoryStateStore)
+
+
+def test_mcp_session_store_uses_the_same_env_url(monkeypatch):
+    from fastapi import FastAPI
+
+    from ux_channel.mcp import sessions
+
+    monkeypatch.setenv("REDIS_URL", URL)
+    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    sessions.set_session_store(None)
+    try:
+        cfg = ChannelConfig.development(secret=SECRET, mount_agent_mcp=True)
+        ch = Channel.boot(FastAPI(), config=cfg)
+        store = sessions.get_session_store()
+        assert isinstance(store, sessions.RedisMcpSessionStore)
+        assert isinstance(ch.state, RedisStateStore)
+    finally:
+        sessions.set_session_store(None)
+
+
+def test_production_unreachable_redis_refuses_boot_without_password(monkeypatch):
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    cfg = ChannelConfig.production(SECRET).with_redis("redis://:hunter2pw@127.0.0.1:1/0")
+    with pytest.raises(RuntimeError, match="RedisStateStore attach failed") as err:
+        Channel.boot(config=cfg)
+    assert "hunter2pw" not in str(err.value)
+
+
+class _BrokenWithSecret:
+    def __init__(self, *a, **k):
+        raise ValueError("redis://:hunter2pw@cache:6379/0 is bad")
+
+
+def test_production_refusal_message_has_no_url(monkeypatch):
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setattr(redis_extra, "RedisStateStore", _BrokenWithSecret)
+    cfg = ChannelConfig.production(SECRET).with_redis(URL)
+    with pytest.raises(RuntimeError) as err:
+        Channel.boot(config=cfg)
+    assert "hunter2pw" not in str(err.value)
+
+
+def test_auto_redis_false_with_config_url_keeps_state_and_nonce_together(monkeypatch):
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    cfg = ChannelConfig.development(secret=SECRET, redis_url=URL)
+    ch = Channel.boot(config=cfg, auto_redis=False)
+    assert not isinstance(ch.registry.nonce_store, RedisNonceStore)
+    assert isinstance(ch.state, MemoryStateStore)
+
+
+def test_auto_redis_false_env_redis_url_keeps_file_store(tmp_path, monkeypatch):
+    monkeypatch.setenv("REDIS_URL", URL)
+    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "x.sqlite"))
+    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET), auto_redis=False)
+    assert isinstance(ch.state, FileStateStore)
+    ch.state.close()
+
+
+def test_development_failed_redis_state_falls_back_to_file(tmp_path, monkeypatch):
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "x.sqlite"))
+    monkeypatch.setattr(redis_extra, "RedisStateStore", _Broken)
+    with pytest.warns(RuntimeWarning):
+        ch = Channel.boot(config=ChannelConfig.development(secret=SECRET), redis_url=URL)
+    assert isinstance(ch.state, FileStateStore)
+    ch.state.close()
+
+
+def test_auto_redis_false_keeps_mcp_sessions_off_redis(monkeypatch):
+    from fastapi import FastAPI
+
+    from ux_channel.mcp import sessions
+
+    monkeypatch.setenv("REDIS_URL", URL)
+    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    sessions.set_session_store(None)
+    try:
+        cfg = ChannelConfig.development(secret=SECRET, mount_agent_mcp=True)
+        ch = Channel.boot(FastAPI(), config=cfg, auto_redis=False)
+        assert not isinstance(sessions.get_session_store(), sessions.RedisMcpSessionStore)
+        assert isinstance(ch.state, MemoryStateStore)
+    finally:
+        sessions.set_session_store(None)

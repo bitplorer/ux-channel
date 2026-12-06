@@ -175,6 +175,10 @@ def create_channel(
             mount_path = path
             mount_config = None
 
+    # The URL automatic Redis stores use; mount_channel's MCP session store
+    # reads it so it never disagrees with nonce / state.
+    reg.redis_url = redis_url if auto_redis else None
+
     if redis_limiter is not None:
         from ux_channel.security.ratelimit import rate_limit_hook
 
