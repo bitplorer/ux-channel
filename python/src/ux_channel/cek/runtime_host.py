@@ -18,6 +18,7 @@ from __future__ import annotations
 import logging
 import os
 import subprocess
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Sequence
@@ -175,12 +176,16 @@ class StateStoreOnceBackend:
     ``set_if_absent``. A store error is ``StoreDown``: the Host refuses.
     """
 
-    PREFIX = "cek.once."
+    # "/" never appears in a state key (session/shared keys forbid it), so no
+    # st.shared / st.session key can read or overwrite a once record.
+    PREFIX = "cek/once/"
+    # Workers' clocks and the store's clock (Redis TTL) may disagree.
+    SKEW_S = 300
 
     def __init__(self, store: Any, *, ttl_s: int) -> None:
         self._store = store
-        # The backend gets only the jti, not the Cap's not_after. Every Cap
-        # this Host mints expires ttl_s after mint, so ttl_s outlives it.
+        # Fallback when the caller has no not_after: Caps minted through
+        # CekHostCapService expire ttl_s after mint.
         self._ttl_s = int(ttl_s)
 
     def ensure_available(self, jti: str) -> None:
@@ -193,11 +198,17 @@ class StateStoreOnceBackend:
         if used:
             raise OnceUsed("once cap already used")
 
-    def commit(self, jti: str) -> None:
+    def commit(self, jti: str, *, not_after: float | None = None) -> None:
+        """Record *jti* until the Cap's own ``not_after`` plus ``SKEW_S``.
+
+        cek_host calls ``commit(jti)`` without it; then the record lasts
+        ``ttl_s`` (the Host's mint lifetime) plus ``SKEW_S``.
+        """
         from cek_host import OnceUsed, StoreDown
 
+        ttl = self._ttl_s if not_after is None else max(0.0, float(not_after) - time.time())
         try:
-            fresh = self._store.set_if_absent(self.PREFIX + jti, 1, ttl_s=self._ttl_s)
+            fresh = self._store.set_if_absent(self.PREFIX + jti, 1, ttl_s=ttl + self.SKEW_S)
         except Exception as exc:
             raise StoreDown(f"once store down: {exc}") from exc
         if not fresh:

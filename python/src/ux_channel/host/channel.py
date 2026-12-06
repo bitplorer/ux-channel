@@ -404,9 +404,19 @@ class Channel:
         # A shared store (File / Redis) also records once-Cap use, so a
         # once-Cap is not replayable per worker or after a restart (ADR 0006).
         # Memory has no set_if_absent: the Host keeps its memory once set.
+        from ux_channel.host.stores import MemoryStateStore
+
         use_once_store = getattr(reg._caps, "use_once_store", None)
         if use_once_store is not None and hasattr(ch.state, "set_if_absent"):
             use_once_store(ch.state)
+        elif use_once_store is not None and not isinstance(ch.state, MemoryStateStore):
+            env = getattr(config, "environment", environment) if config else environment
+            if env == "production":
+                logging.getLogger("ux_channel.boot").warning(
+                    "%s has no set_if_absent: once-Caps are recorded per process, "
+                    "so each worker accepts a once-Cap again (ADR 0006)",
+                    type(ch.state).__name__,
+                )
         # agents façade always available
         import logging as _logging
         _blog = _logging.getLogger("ux_channel.boot")

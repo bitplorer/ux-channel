@@ -428,12 +428,14 @@ class FileStateStore:
             self._conn.execute(
                 "UPDATE kv SET exp = ? WHERE k = ?", (now + float(ttl_s), key)
             )
-            self._expires += 1
-            if self._expires >= _SWEEP_EVERY:
-                self._expires = 0
-                self._conn.execute(
-                    "DELETE FROM kv WHERE exp IS NOT NULL AND exp <= ?", (now,)
-                )
+            self._sweep(now)
+
+    def _sweep(self, now: float) -> None:
+        """Delete expired rows every ``_SWEEP_EVERY`` expiring writes. Call inside ``_tx``."""
+        self._expires += 1
+        if self._expires >= _SWEEP_EVERY:
+            self._expires = 0
+            self._conn.execute("DELETE FROM kv WHERE exp IS NOT NULL AND exp <= ?", (now,))
 
     def set_if_absent(self, key: str, value: Any, *, ttl_s: float) -> bool:
         """Write *key* expiring in ``ttl_s`` only if it is missing or expired.
@@ -454,6 +456,7 @@ class FileStateStore:
             self._conn.execute(
                 "UPDATE kv SET exp = ? WHERE k = ?", (now + float(ttl_s), key)
             )
+            self._sweep(now)
         return True
 
     def get(self, key: str, default: Any = None) -> Any:

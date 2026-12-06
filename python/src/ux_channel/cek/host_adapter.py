@@ -107,6 +107,7 @@ class CekHostCapService:
         self.nonce_store = nonce_store
         self.previous_secrets: tuple[str, ...] = ()
         self.name = "cek-runtime.Host"
+        self._once: StateStoreOnceBackend | None = None  # set by use_once_store
 
     @property
     def host(self) -> Any:
@@ -120,6 +121,7 @@ class CekHostCapService:
         """
         once = StateStoreOnceBackend(store, ttl_s=self.max_age)
         self._host = port_host(self._host.secret, max_age=self.max_age, once=once)
+        self._once = once
 
     def hash_args(self, args: Mapping[str, Any] | None = None) -> str:
         # Seal canon is the Host's. Channel's hash_args stays on cek=off only.
@@ -170,14 +172,25 @@ class CekHostCapService:
     ) -> dict[str, Any]:
         if not token:
             raise CapError("missing capability")
+        from cek_host import OnceUsed, StoreDown
+
+        once = self._once
         try:
             claims = self._host.caps.verify(
                 token,
                 action,
                 dict(args or {}),
-                consume_once=consume_once,
+                consume_once=consume_once and once is None,
                 subject=expected_sub,
             )
+            if consume_once and once is not None and claims.get("once"):
+                # The shared record lives as long as this Cap does, whatever
+                # not_after it was minted with.
+                once.commit(str(claims.get("jti") or ""), not_after=claims.get("not_after"))
+        except OnceUsed as exc:
+            raise CapError("once cap already used") from exc
+        except StoreDown as exc:
+            raise CapError("once store down") from exc
         except Exception as exc:
             raise CapError(str(exc)) from exc
         if required_scopes:
