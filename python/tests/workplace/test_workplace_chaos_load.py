@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from hypothesis import given, settings, strategies as st
 
 from ux_channel import Channel, ChannelConfig, Principal, attach_audit
+from ux_channel.protocol.capability import CapError
 from ux_channel.io_adapters import LabDutAdapter, LightsAdapter, ScannerAdapter
 from ux_channel.foundations.io_channel import IoChannelError
 from ux_channel.foundations.quantity import Quantity
@@ -182,7 +183,7 @@ def test_load_concurrent_dispatch_and_io():
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=CapError,
     reason="cek reads workplace claim scopes as resource scopes (401); "
     "https://github.com/bitplorer/ux-channel/issues/94",
 )
@@ -214,6 +215,8 @@ def test_load_http_actions_with_workplace_caps():
             "cap": cap,
         },
     )
+    if "scope does not allow resource" in r.text:
+        raise CapError(r.text)  # the #94 refusal; any other failure stays a failure
     assert r.status_code == 200
     body = r.json()
     assert body.get("ok") is True or body.get("v") == "1"

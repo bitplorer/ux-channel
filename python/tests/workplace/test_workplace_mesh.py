@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Principal
+from ux_channel.protocol.capability import CapError
 from ux_channel.io_adapters import ScannerAdapter
 from ux_channel.realtime.webrtc import verify_rtc_ticket
 from ux_channel.workplace import (
@@ -70,7 +71,7 @@ def test_workplace_from_rtc_server_scopes():
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=CapError,
     reason="cek reads workplace claim scopes as resource scopes (401); "
     "https://github.com/bitplorer/ux-channel/issues/94",
 )
@@ -113,6 +114,8 @@ def test_three_surfaces_same_action():
         },
         headers={"X-Channel": "1"},
     )
+    if "scope does not allow resource" in r.text:
+        raise CapError(r.text)  # the #94 refusal; any other failure stays a failure
     assert r.status_code == 200
     assert "A" in seen
 

@@ -71,9 +71,11 @@ jobs:
           python-version: "3.14"
       - name: Install Python host test deps
         run: python3 -m pip install -q -r requirements-dev.txt
+      # The `otel` extra's SDK, for the request-span test; api stays under the requirements-dev cap.
+      - name: Install otel SDK
+        run: python3 -m pip install -q "opentelemetry-sdk>=1.20,<1.46" "opentelemetry-api<1.46"
       # gate/core run in `verify`; Chrome tests live in gate and keep their own jobs.
       # Redis tests use fakeredis. The ux-dom shop example skips without ux-dom.
-      # shortcut: draft_rmw is deselected until #90 merges its fix; drop the flag then.
       - name: pytest python/tests (minus gate/core)
         working-directory: python
         env:
@@ -82,7 +84,6 @@ jobs:
         run: >-
           python3 -m pytest tests -q --tb=line -ra
           --ignore=tests/gate --ignore=tests/core
-          --deselect tests/state/test_draft_rmw.py::test_draft_async_with_edit_in_action
 
   keep-value-browser:
     name: keep-value chromium

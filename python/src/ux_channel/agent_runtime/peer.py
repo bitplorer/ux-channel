@@ -76,7 +76,8 @@ def dispatch_peer(
             sub = None
             if principal is not None:
                 sub = getattr(principal, "id", None) or str(principal)
-            cap = mint_fn(action, args_d, sub=sub)
+            # An unbound Cap is single-use, so a leaked one cannot be replayed.
+            cap = mint_fn(action, args_d, sub=sub, once=sub is None)
     intent = Intent(action=action, args=dict(args_d), cap=cap)
     if async_:
         return reg.async_dispatch(intent, principal=principal)

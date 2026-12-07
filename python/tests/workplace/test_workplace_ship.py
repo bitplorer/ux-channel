@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Principal
+from ux_channel.protocol.capability import CapError
 from ux_channel.io_adapters import LabDutAdapter, ScannerAdapter
 from ux_channel.foundations.quantity import Quantity
 from ux_channel.workplace import (
@@ -81,7 +82,7 @@ def test_webrtc_issue_membership_and_flash():
 
 @pytest.mark.xfail(
     strict=True,
-    raises=AssertionError,
+    raises=CapError,
     reason="cek reads workplace claim scopes as resource scopes (401); "
     "https://github.com/bitplorer/ux-channel/issues/94",
 )
@@ -114,6 +115,8 @@ def test_client_header_required_http():
         json={"v": "1", "action": "add_line", "args": {"sku": "X"}, "cap": cap},
         headers={"X-Channel": "1"},
     )
+    if "scope does not allow resource" in r_ok.text:
+        raise CapError(r_ok.text)  # the #94 refusal; any other failure stays a failure
     assert r_ok.status_code == 200
 
 
