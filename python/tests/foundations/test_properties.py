@@ -161,19 +161,45 @@ def test_session_nested_scan_is_depth_bounded():
     refuse_session_quantity("ui", deep)  # deeper than the scan limit: unchecked
 
 
-def test_session_nested_scan_cost_is_bounded():
-    import time
+def test_session_nested_scan_cost_is_bounded(monkeypatch):
+    from ux_channel.foundations import quantity
 
-    big = ["sku-%d" % i for i in range(1_000_000)]
-    t0 = time.perf_counter()
-    refuse_session_quantity("ui.recent", big)
-    assert time.perf_counter() - t0 < 1.0
-
+    calls = []
+    real = quantity.path_looks_like_quantity
+    monkeypatch.setattr(
+        quantity, "path_looks_like_quantity", lambda p: calls.append(p) or real(p)
+    )
+    refuse_session_quantity("ui.recent", ["sku-%d" % i for i in range(100_000)])
+    assert len(calls) == 1  # once per container, not per item
+    calls.clear()
     loop: list = []
     loop.extend([loop] * 6)  # self-references at every level
-    t0 = time.perf_counter()
     refuse_session_quantity("cart", loop)
-    assert time.perf_counter() - t0 < 0.1
+    assert len(calls) <= 7  # root + one per reference, then the seen set stops it
+
+
+def test_session_nested_scan_keeps_built_on_access_values_alive():
+    from collections.abc import Mapping
+
+    q = Quantity.from_store(1, "kg", source="db.x")
+
+    class Fresh(Mapping):
+        """Builds a new value on each access, so a scanned one can be freed."""
+
+        def __len__(self):
+            return 50
+
+        def __iter__(self):
+            return iter(range(50))
+
+        def __getitem__(self, i):
+            return [[q]] if i == 49 else [["x"]]
+
+    with pytest.raises(QuantityError):
+        refuse_session_quantity("ui", Fresh())
+
+
+def test_session_refuses_ids_and_sets_under_risky_keys():
     with pytest.raises(QuantityError):
         refuse_session_quantity("cart.lines", ("1001", "1002"))
     with pytest.raises(QuantityError):

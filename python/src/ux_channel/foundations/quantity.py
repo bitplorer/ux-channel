@@ -134,10 +134,10 @@ _SCALAR_TYPES = frozenset({str, int, float, bool, Decimal})
 
 def refuse_session_quantity(key: str, value: Any) -> None:
     """Session chrome must not hold bare numeric quantity authority (nested too)."""
-    _scan_session_value(key, value, 0, set())
+    _scan_session_value(key, value, 0, {})
 
 
-def _scan_session_value(key: str, value: Any, depth: int, seen: set) -> None:
+def _scan_session_value(key: str, value: Any, depth: int, seen: dict) -> None:
     if value is None:
         return
     if isinstance(value, Quantity):
@@ -151,10 +151,14 @@ def _scan_session_value(key: str, value: Any, depth: int, seen: set) -> None:
         return
     # Each container is scanned at most once per (risky) state: cycles and
     # shared references cannot multiply the work.
+    # shortcut: a shared container first reached near the depth limit is not
+    # rescanned from a shorter path, so its deeper items can go unchecked.
     mark = (id(value), risky)
     if depth >= _SESSION_SCAN_DEPTH or mark in seen:
         return
-    seen.add(mark)
+    # Hold the value: a Mapping that builds values on access would free them,
+    # and a reused id() would skip the next one as already seen.
+    seen[mark] = value
     if isinstance(value, Mapping):
         # A nested dict key is one more path segment: cart -> cart.price.
         for k, v in value.items():
