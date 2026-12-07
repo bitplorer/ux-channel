@@ -334,7 +334,10 @@ class FileStateStore:
     JSON values — same domain as ``RedisStateStore`` (``default=str``).
     Not pickle. Compose serve-dev prepares the path and exports
     ``UXCOMPOSE_STATE_STORE``. ``Channel.boot`` opens this store when
-    that env is set and ``REDIS_URL`` is not. Reuses ``EditSlot`` /
+    that env is set and no Redis store is attached. The order is ``state=`` >
+    Redis (``redis_url=`` > ``config.redis_url`` > env ``REDIS_URL``; none
+    with ``auto_redis=False``) > File > Memory; see docs/state/STATE.md.
+    Reuses ``EditSlot`` /
     ``StateConflict`` from this module.
 
     ``change`` uses ``BEGIN IMMEDIATE`` so two processes cannot lose

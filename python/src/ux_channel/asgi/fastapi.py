@@ -1005,7 +1005,14 @@ def mount_channel(
 
         # P7: prefer Redis session store when redis_url set
         from ux_channel.mcp.sessions import get_session_store, set_session_store, build_session_store
-        _ru = getattr(config, "redis_url", None) if config else None
+        # Same URL as state / nonce: create_channel records it on the registry;
+        # a bare mount_channel resolves it the same way.
+        if hasattr(registry, "redis_url"):
+            _ru = registry.redis_url
+        else:
+            from ux_channel.host.factory import resolve_redis_url
+
+            _ru = resolve_redis_url(None, config)
         if _ru:
             try:
                 set_session_store(build_session_store(_ru))
