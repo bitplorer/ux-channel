@@ -194,7 +194,7 @@ def test_all_catalog_presets_generate_and_import():
             code = (root / "preset.py").read_text()
             assert "def __call__" in code and "def commit" in code
             # no invented css teach
-            assert "css={" not in code.split("Public API")[1][:400]
+            assert "css={" not in code
             # import & exercise
             mod_name = f"preset_{row['key'].replace('.', '_')}"
             spec = importlib.util.spec_from_file_location(mod_name, root / "preset.py")

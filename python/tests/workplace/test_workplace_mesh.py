@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig
+from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.io_adapters import ScannerAdapter
 from ux_channel.realtime.webrtc import verify_rtc_ticket
 from ux_channel.workplace import (
@@ -94,7 +94,8 @@ def test_three_surfaces_same_action():
     assert wp.dispatch("add_line", {"sku": args.get("sku") or "C"}).ok
     assert seen == ["B", "C"]
 
-    # HTTP with channel header + cap
+    # HTTP with channel header + cap, authenticated as the Cap subject (#68)
+    ch.registry.auth_resolver = lambda _request: Principal.of("clerk")
     client = TestClient(app)
     r = client.post(
         "/ux-channel/action",

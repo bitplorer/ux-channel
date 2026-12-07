@@ -11,7 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from hypothesis import given, settings, strategies as st
 
-from ux_channel import Channel, ChannelConfig, attach_audit
+from ux_channel import Channel, ChannelConfig, Principal, attach_audit
 from ux_channel.io_adapters import LabDutAdapter, LightsAdapter, ScannerAdapter
 from ux_channel.foundations.io_channel import IoChannelError
 from ux_channel.foundations.quantity import Quantity
@@ -196,6 +196,8 @@ def test_load_http_actions_with_workplace_caps():
     cap = attrs.get("data-channel-cap")
     assert cap
 
+    # The Cap is bound to sub "http"; HTTP must authenticate as "http" (#68).
+    ch.registry.auth_resolver = lambda _request: Principal.of("http")
     client = TestClient(app)
     r = client.post(
         "/ux-channel/action",

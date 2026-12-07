@@ -22,7 +22,7 @@ REMOVED = (
 
 REQUIRED = (
     "region", "on", "done", "fail", "html", "refresh", "patch", "notice",
-    "filter", "draft", "control", "runtime", "body_attrs", "sign", "regions",
+    "filter", "draft", "control", "runtime", "body_attrs", "mint", "regions",
 )
 
 

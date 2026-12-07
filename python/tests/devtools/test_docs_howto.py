@@ -136,7 +136,7 @@ def test_catalog_http_dev():
 
 
 def test_sse_doc_has_security_bottom_line():
-    text = (DOCS / "asgi" / "SSE.md").read_text()
+    text = (DOCS / "asgi" / "SSE.md").read_text(encoding="utf-8")
     assert "Bottom line" in text
     assert "Issue catalog" in text
     assert "Solutions matrix" in text

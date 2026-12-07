@@ -25,7 +25,8 @@ def test_codegen_mount_prop_keys_from_contract():
         for k in keys:
             assert f'"{k}"' in code
         assert "invented css" in code.lower() or "No invented css" in code
-        assert 'css=' not in code.split("Public API")[1][:500]
+        # The generated preset has no "Public API" section; css= may appear only in the note.
+        assert "css=" not in code.replace("No invented css=", "")
 
 
 def test_leaflet_props_in_codegen():

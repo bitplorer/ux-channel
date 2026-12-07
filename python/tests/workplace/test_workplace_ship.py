@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig
+from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.io_adapters import LabDutAdapter, ScannerAdapter
 from ux_channel.foundations.quantity import Quantity
 from ux_channel.workplace import (
@@ -95,6 +95,8 @@ def test_client_header_required_http():
     wp = workplace_from_membership(ch, mem)
     # allow add via scope "add" - action add_line
     cap = wp.control(add_line, trust_sku="X").as_dict()["data-channel-cap"]
+    # The Cap is bound to sub "c"; HTTP must authenticate as "c" (#68).
+    ch.registry.auth_resolver = lambda _request: Principal.of("c")
     client = TestClient(app)
     r_no = client.post(
         "/ux-channel/action",

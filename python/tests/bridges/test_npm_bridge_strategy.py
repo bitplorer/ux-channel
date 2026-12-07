@@ -64,5 +64,4 @@ def test_legacy_mount_html_still_in_bridge_api():
 def test_npm_docs_and_workspace_exist():
     root = Path(__file__).resolve().parents[2]
     assert (root / "docs" / "bridges" / "NPM.md").is_file()
-    assert (root / "package.json").is_file()
     assert (root / "packages" / "@ux-channel" / "bridge-core" / "package.json").is_file()

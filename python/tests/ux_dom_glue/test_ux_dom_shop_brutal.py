@@ -15,6 +15,8 @@ from typing import Any
 import pytest
 from starlette.testclient import TestClient
 
+pytest.importorskip("ux_dom")  # the shop example needs the ux-dom peer package
+
 # shop app
 from examples.ux_dom_shop import app as shop_app
 from examples.ux_dom_shop.app import DB, SECRET, ch, reset_db

@@ -20,7 +20,10 @@ def test_async_on_handler_runs_and_returns_ops():
         return ch.done(notice="pong")
 
     assert inspect.iscoroutinefunction(ch.registry.get("A.ping"))
-    r = ch.registry.dispatch(Intent(action="A.ping", args={}, cap=ch.mint("A.ping", {})))
+    # Async handlers need async_dispatch; sync dispatch refuses them (6e56a68).
+    r = asyncio.run(
+        ch.registry.async_dispatch(Intent(action="A.ping", args={}, cap=ch.mint("A.ping", {})))
+    )
     assert r.ok
     assert any(o.get("message") == "pong" for o in r.ops)
 
@@ -34,7 +37,9 @@ def test_async_timeout():
         await asyncio.sleep(0.5)
         return ch.done(notice="late")
 
-    r = ch.registry.dispatch(Intent(action="A.slow", args={}, cap=ch.mint("A.slow", {})))
+    r = asyncio.run(
+        ch.registry.async_dispatch(Intent(action="A.slow", args={}, cap=ch.mint("A.slow", {})))
+    )
     assert not r.ok
     assert r.error and r.error.code == "timeout"
 
