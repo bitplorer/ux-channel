@@ -143,6 +143,24 @@ def test_prop_session_refuses_numeric_under_quantity_key(value):
         refuse_session_quantity("inventory.quota", float(value))
 
 
+def test_session_refuses_quantity_nested_in_containers():
+    with pytest.raises(QuantityError, match="items.price"):
+        refuse_session_quantity("items", [{"sku": "x", "price": 96}])
+    with pytest.raises(QuantityError):
+        refuse_session_quantity("cart", ("sku-1", "12.50"))
+    q = Quantity.from_store(1, "kg", source="db.x")
+    with pytest.raises(QuantityError):
+        refuse_session_quantity("ui", {"rows": [{"w": q}]})
+    refuse_session_quantity("items", [{"sku": "x", "page": 2}])  # ids + chrome pass
+
+
+def test_session_nested_scan_is_depth_bounded():
+    deep: object = 96
+    for _ in range(50):
+        deep = {"price": deep}
+    refuse_session_quantity("ui", deep)  # deeper than the scan limit: unchecked
+
+
 @given(
     path=st.sampled_from(
         ["amount", "checkout.amount", "pay.total", "access_token", "inventory.stock"]

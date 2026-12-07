@@ -125,14 +125,29 @@ def path_looks_like_quantity(path: str) -> bool:
     return path_is_risky(path)
 
 
-def refuse_session_quantity(key: str, value: Any) -> None:
-    """Session chrome must not hold bare numeric quantity authority."""
+# shortcut: values nested deeper than this pass unchecked; raise it if real session data nests deeper.
+_SESSION_SCAN_DEPTH = 8
+
+
+def refuse_session_quantity(key: str, value: Any, *, _depth: int = 0) -> None:
+    """Session chrome must not hold bare numeric quantity authority (nested too)."""
     if value is None:
         return
     if isinstance(value, Quantity):
         raise QuantityError(
             f"session key {key!r} must not store Quantity — keep ids, load from store"
         )
+    if isinstance(value, (dict, list, tuple)):
+        if _depth >= _SESSION_SCAN_DEPTH:
+            return
+        if isinstance(value, dict):
+            # A nested dict key is one more path segment: cart -> cart.price.
+            for k, v in value.items():
+                refuse_session_quantity(f"{key}.{k}", v, _depth=_depth + 1)
+        else:
+            for v in value:
+                refuse_session_quantity(key, v, _depth=_depth + 1)
+        return
     if not path_looks_like_quantity(key):
         return
     if isinstance(value, bool):
