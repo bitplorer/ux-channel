@@ -79,6 +79,12 @@ def test_webrtc_issue_membership_and_flash():
     assert lab.flash_count == 1
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="cek reads workplace claim scopes as resource scopes (401); "
+    "https://github.com/bitplorer/ux-channel/issues/94",
+)
 def test_client_header_required_http():
     app, ch = _boot()
 

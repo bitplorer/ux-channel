@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import importlib.util
 import unittest
 
 from ux_channel.devtools.dashboard import (
@@ -92,8 +93,9 @@ class TestOtelDashboard(unittest.TestCase):
         self.assertFalse(status()["attached"])
 
     def test_request_scoped_spans_when_sdk_present(self):
-        if not otel_available():
-            self.skipTest("opentelemetry not installed")
+        # The API alone (requirements-dev pins it) is not enough: spans need the SDK.
+        if not otel_available() or importlib.util.find_spec("opentelemetry.sdk") is None:
+            self.skipTest("opentelemetry sdk not installed")
         from opentelemetry import trace as otel_trace
         from opentelemetry.sdk.trace import TracerProvider
         from opentelemetry.sdk.trace.export.in_memory_span_exporter import (

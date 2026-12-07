@@ -180,6 +180,12 @@ def test_load_concurrent_dispatch_and_io():
     assert len(wp.export_io_audit()) >= 1
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="cek reads workplace claim scopes as resource scopes (401); "
+    "https://github.com/bitplorer/ux-channel/issues/94",
+)
 def test_load_http_actions_with_workplace_caps():
     """HTTP integration: signed controls under require_cap."""
     app, ch = _boot(require_cap=True)

@@ -77,7 +77,8 @@ jobs:
       - name: pytest python/tests (minus gate/core)
         working-directory: python
         env:
-          PYTHONPATH: src
+          # Absolute: some tests start subprocesses in another directory.
+          PYTHONPATH: ${{ github.workspace }}/python/src
         run: >-
           python3 -m pytest tests -q --tb=line -ra
           --ignore=tests/gate --ignore=tests/core

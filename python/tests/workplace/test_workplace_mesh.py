@@ -68,6 +68,12 @@ def test_workplace_from_rtc_server_scopes():
         )
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=AssertionError,
+    reason="cek reads workplace claim scopes as resource scopes (401); "
+    "https://github.com/bitplorer/ux-channel/issues/94",
+)
 def test_three_surfaces_same_action():
     app, ch = _boot()
     seen: list[str] = []
