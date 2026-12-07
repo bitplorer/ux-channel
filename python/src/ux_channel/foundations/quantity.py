@@ -12,6 +12,7 @@ Session/client may hold **references** (order_id, sku) — never bare quantities
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Optional, Union
@@ -127,30 +128,50 @@ def path_looks_like_quantity(path: str) -> bool:
 
 # shortcut: values nested deeper than this pass unchecked; raise it if real session data nests deeper.
 _SESSION_SCAN_DEPTH = 8
+_CONTAINERS = (Mapping, list, tuple, set, frozenset)
+_SCALAR_TYPES = frozenset({str, int, float, bool, Decimal})
 
 
-def refuse_session_quantity(key: str, value: Any, *, _depth: int = 0) -> None:
+def refuse_session_quantity(key: str, value: Any) -> None:
     """Session chrome must not hold bare numeric quantity authority (nested too)."""
+    _scan_session_value(key, value, 0, set())
+
+
+def _scan_session_value(key: str, value: Any, depth: int, seen: set) -> None:
     if value is None:
         return
     if isinstance(value, Quantity):
         raise QuantityError(
             f"session key {key!r} must not store Quantity — keep ids, load from store"
         )
-    if isinstance(value, (dict, list, tuple)):
-        if _depth >= _SESSION_SCAN_DEPTH:
-            return
-        if isinstance(value, dict):
-            # A nested dict key is one more path segment: cart -> cart.price.
-            for k, v in value.items():
-                refuse_session_quantity(f"{key}.{k}", v, _depth=_depth + 1)
-        else:
-            for v in value:
-                refuse_session_quantity(key, v, _depth=_depth + 1)
+    risky = path_looks_like_quantity(key)  # once per value, not per list item
+    if not isinstance(value, _CONTAINERS):
+        if risky:
+            _refuse_session_scalar(key, value)
         return
-    if not path_looks_like_quantity(key):
+    # Each container is scanned at most once per (risky) state: cycles and
+    # shared references cannot multiply the work.
+    mark = (id(value), risky)
+    if depth >= _SESSION_SCAN_DEPTH or mark in seen:
         return
-    if isinstance(value, bool):
+    seen.add(mark)
+    if isinstance(value, Mapping):
+        # A nested dict key is one more path segment: cart -> cart.price.
+        for k, v in value.items():
+            _scan_session_value(f"{key}.{k}", v, depth + 1, seen)
+        return
+    for v in value:
+        # Exact scalar types first: an ABC isinstance per item is too slow for big lists.
+        if type(v) in _SCALAR_TYPES:
+            if risky:
+                _refuse_session_scalar(key, v)
+        elif v is not None:
+            _scan_session_value(key, v, depth + 1, seen)
+
+
+def _refuse_session_scalar(key: str, value: Any) -> None:
+    """*value* sits under a risky key: refuse a bare number or numeric string."""
+    if value is None or isinstance(value, bool):
         return
     if isinstance(value, (int, float, Decimal)):
         raise QuantityError(

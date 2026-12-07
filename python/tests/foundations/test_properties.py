@@ -161,6 +161,25 @@ def test_session_nested_scan_is_depth_bounded():
     refuse_session_quantity("ui", deep)  # deeper than the scan limit: unchecked
 
 
+def test_session_nested_scan_cost_is_bounded():
+    import time
+
+    big = ["sku-%d" % i for i in range(1_000_000)]
+    t0 = time.perf_counter()
+    refuse_session_quantity("ui.recent", big)
+    assert time.perf_counter() - t0 < 1.0
+
+    loop: list = []
+    loop.extend([loop] * 6)  # self-references at every level
+    t0 = time.perf_counter()
+    refuse_session_quantity("cart", loop)
+    assert time.perf_counter() - t0 < 0.1
+    with pytest.raises(QuantityError):
+        refuse_session_quantity("cart.lines", ("1001", "1002"))
+    with pytest.raises(QuantityError):
+        refuse_session_quantity("items", {"price": {96}})  # sets are scanned too
+
+
 @given(
     path=st.sampled_from(
         ["amount", "checkout.amount", "pay.total", "access_token", "inventory.stock"]
