@@ -22,7 +22,7 @@ from ux_channel import (
 )
 from ux_channel.host.state_planes import ClientSafetyError
 from ux_channel.host.ssr_state import ssr_state
-from helpers.channel import VISITOR, as_visitor, visitor_caller
+from helpers.channel import VISITOR, as_visitor, in_dispatch, visitor_caller
 
 
 @pytest.fixture(autouse=True)
@@ -274,10 +274,11 @@ def test_nested_changes_defers_once():
 
 def test_client_push_flush_take():
     _, _, st = _boot()
-    st.client.push({"ui.a": 1, "ui.b": 2})
-    ops = st.client.take()
-    assert len(ops) == 2
-    assert st.client.take() == []
+    with in_dispatch():
+        st.client.push({"ui.a": 1, "ui.b": 2})
+        ops = st.client.take()
+        assert len(ops) == 2
+        assert st.client.take() == []
 
 
 def test_client_allow_chain_and_configure():
@@ -299,8 +300,9 @@ def test_client_path_traversal_and_empty():
 
 def test_client_flush_with_notice():
     _, _, st = _boot()
-    st.client.set("ui.x", 1)
-    r = st.client.flush(notice="ok")
+    with in_dispatch():
+        st.client.set("ui.x", 1)
+        r = st.client.flush(notice="ok")
     assert r.ok
     assert any(o.get("op") == "signal.set" for o in r.ops)
 

@@ -44,6 +44,21 @@ def as_visitor(subject: str = VISITOR) -> Iterator[None]:
         _verified.reset(token)
 
 
+@contextmanager
+def in_dispatch() -> Iterator[None]:
+    """Bind the ``st.client`` queue the registry binds around an action.
+
+    Outside it, ``st.client.set`` drops its op (there is no Result to carry it).
+    """
+    from ux_channel.host.context import ClientOps, _client_ops
+
+    token = _client_ops.set(ClientOps())
+    try:
+        yield
+    finally:
+        _client_ops.reset(token)
+
+
 def visitor_caller(ch: Channel, subject: str = VISITOR) -> None:
     """Every request to ``ch`` is from ``subject``: Caps minted ``sub=subject`` run."""
     from ux_channel import Principal
