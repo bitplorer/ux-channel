@@ -9,10 +9,14 @@ Architecture
 Implementation
     Preferred::
 
+        from ux_channel.io_adapters import LabDutAdapter, LightsAdapter, ScannerAdapter
         from ux_channel.io_adapters import lab_dut, lights, scanner
 """
 from __future__ import annotations
 
 from . import lab_dut, lights, scanner
+from .lab_dut import LabDutAdapter
+from .lights import LightsAdapter
+from .scanner import ScannerAdapter
 
-__all__ = ["lab_dut", "lights", "scanner"]
+__all__ = ["LabDutAdapter", "LightsAdapter", "ScannerAdapter", "lab_dut", "lights", "scanner"]

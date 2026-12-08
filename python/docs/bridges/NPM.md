@@ -42,7 +42,6 @@ Result ops            ←──  ch.bridge.mount_ops(...)   →   ux-bridge.js
 ### Monorepo (this repo)
 
 ```text
-package.json                 # workspaces root
 packages/
   @ux-channel/
     bridge-core/             # defineAdapter() helper

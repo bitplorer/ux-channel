@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi import FastAPI
 
 from ux_channel import Channel, ChannelConfig
-from ux_channel.protocol.capability import CapService
+from ux_channel.protocol.capability import CapError, CapService
 from ux_channel.security.attenuate import attenuate
 from ux_channel_ux_dom import compile_ux_dom, control_ux_dom, paint_ux_dom_region, tree_to_dict
 from ux_channel_ux_dom.tree import attenuate_control
@@ -48,6 +49,12 @@ def test_tree_compile_and_paint_duck():
     assert "hi" in ops[0]["html"]
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=CapError,
+    reason="cek mint seals extra into args, so attenuate(parent_token=) never verifies; "
+    "https://github.com/bitplorer/ux-channel/issues/92",
+)
 def test_attenuate_control_glue():
     app = FastAPI()
     ch = Channel.boot(

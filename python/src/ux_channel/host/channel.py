@@ -621,7 +621,7 @@ class Channel:
         if not topic:
             return decision_tree() + "\nRecipes: " + ", ".join(RECIPE_NAMES)
         key = topic.strip().lower().replace("_", "-")
-        if key in ("public_api", "describe", "architecture", "overview"):
+        if key in ("public-api", "describe", "architecture", "overview"):
             return cls.describe()
         if key in ("alias", "aliases", "rename", "prefer", "codec"):
             return (

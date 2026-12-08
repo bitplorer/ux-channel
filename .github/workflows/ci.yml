@@ -59,6 +59,32 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/python/src
         run: make verify-sec
 
+  python-suite:
+    name: python suite (all tests outside gate/core)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install Python host test deps
+        run: python3 -m pip install -q -r requirements-dev.txt
+      # The `otel` extra's SDK, for the request-span test; api stays under the requirements-dev cap.
+      - name: Install otel SDK
+        run: python3 -m pip install -q "opentelemetry-sdk>=1.20,<1.46" "opentelemetry-api<1.46"
+      # gate/core run in `verify`; Chrome tests live in gate and keep their own jobs.
+      # Redis tests use fakeredis. The ux-dom shop example skips without ux-dom.
+      - name: pytest python/tests (minus gate/core)
+        working-directory: python
+        env:
+          # Absolute: some tests start subprocesses in another directory.
+          PYTHONPATH: ${{ github.workspace }}/python/src
+        run: >-
+          python3 -m pytest tests -q --tb=line -ra
+          --ignore=tests/gate --ignore=tests/core
+
   keep-value-browser:
     name: keep-value chromium
     runs-on: ubuntu-latest

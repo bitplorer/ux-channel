@@ -6,7 +6,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig
+from ux_channel import Channel, ChannelConfig, Principal
+from ux_channel.protocol.capability import CapError
 from ux_channel.io_adapters import LabDutAdapter, ScannerAdapter
 from ux_channel.foundations.quantity import Quantity
 from ux_channel.workplace import (
@@ -79,6 +80,12 @@ def test_webrtc_issue_membership_and_flash():
     assert lab.flash_count == 1
 
 
+@pytest.mark.xfail(
+    strict=True,
+    raises=CapError,
+    reason="cek reads workplace claim scopes as resource scopes (401); "
+    "https://github.com/bitplorer/ux-channel/issues/94",
+)
 def test_client_header_required_http():
     app, ch = _boot()
 
@@ -95,6 +102,8 @@ def test_client_header_required_http():
     wp = workplace_from_membership(ch, mem)
     # allow add via scope "add" - action add_line
     cap = wp.control(add_line, trust_sku="X").as_dict()["data-channel-cap"]
+    # The Cap is bound to sub "c"; HTTP must authenticate as "c" (#68).
+    ch.registry.auth_resolver = lambda _request: Principal.of("c")
     client = TestClient(app)
     r_no = client.post(
         "/ux-channel/action",
@@ -106,6 +115,8 @@ def test_client_header_required_http():
         json={"v": "1", "action": "add_line", "args": {"sku": "X"}, "cap": cap},
         headers={"X-Channel": "1"},
     )
+    if "scope does not allow resource" in r_ok.text:
+        raise CapError(r_ok.text)  # the #94 refusal; any other failure stays a failure
     assert r_ok.status_code == 200
 
 

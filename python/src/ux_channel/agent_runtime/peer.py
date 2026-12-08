@@ -70,8 +70,14 @@ def dispatch_peer(
     if should_mint and getattr(reg, "require_cap", False):
         mint_fn = getattr(reg, "mint", None)
         if callable(mint_fn):
-            sub = getattr(peer, "id", None) if peer else None
-            cap = mint_fn(action, args_d, sub=sub)
+            # Bind the Cap to the authenticated principal only, as tools_for does.
+            # A peer id is attribution, not identity: a Cap bound to it is refused
+            # (subject bind mismatch) because no principal carries that id.
+            sub = None
+            if principal is not None:
+                sub = getattr(principal, "id", None) or str(principal)
+            # An unbound Cap is single-use, so a leaked one cannot be replayed.
+            cap = mint_fn(action, args_d, sub=sub, once=sub is None)
     intent = Intent(action=action, args=dict(args_d), cap=cap)
     if async_:
         return reg.async_dispatch(intent, principal=principal)
