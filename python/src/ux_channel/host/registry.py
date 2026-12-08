@@ -1586,7 +1586,9 @@ class ActionRegistry:
             if inspect.isawaitable(value):
                 value = await value
             result = self._encode(value, intent, meta)
-            await self._finalize_async(intent, result, t0, claim_token=claim_token)
+            await self._finalize_async(
+                intent, result, t0, claim_token=claim_token
+            )
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -1683,7 +1685,9 @@ class ActionRegistry:
                 )
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
-                return await self._finalize_async(intent, result, t0, claim_token=claim_token)
+                return await self._finalize_async(
+                    intent, result, t0, claim_token=claim_token
+                )
             except SyncLockTimeout as exc:
                 return await self._finalize_async(
                     intent,

@@ -1,5 +1,6 @@
 ## Unreleased
 
+- `await registry.async_dispatch(...)` runs async after-hooks (`@ch.after async def ...`) (#91). Before, it raised `AsyncDispatchRequired` ("use async_dispatch") on every action once one was registered. An async hook's Result goes through the same limits, idempotency store and outbound op filter as a sync hook's. Sync `dispatch` still raises `AsyncDispatchRequired` for an async after-hook and never runs it.
 - CI runs every Python test folder. A new `python suite` job runs `python/tests` outside `tests/gate` and `tests/core` (which `verify` already runs); before, `tests/state`, `tests/asgi`, `tests/agents`, `tests/workplace` and the rest never ran. Fixes the failures that turned up:
   - `agents(ch).dispatch(..., peer=...)` and `dispatch_peer` with `require_cap` were refused with "subject bind mismatch": they bound the Cap to the peer id, which no principal carries (#68 rule). The Cap is now bound to `principal=` when given, as `tools_for` already did; with no principal it is unbound and single-use (`once=True`). The peer stays attribution only.
   - `from ux_channel.io_adapters import LabDutAdapter, LightsAdapter, ScannerAdapter` now works, as the docs, examples and `scripts/io_channel_soak.py` already wrote it.
