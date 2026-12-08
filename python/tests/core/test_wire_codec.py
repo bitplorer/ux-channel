@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import sys
 import unittest
 
 from ux_channel.wire import (
@@ -235,6 +236,33 @@ class TestAsgiWire(unittest.TestCase):
         # HTTP /action is JSON-only (#27): a binary request body fails closed.
         self.assertEqual(r.status_code, 400)
         self.assertFalse(r.json()["ok"])
+
+
+class _CountLookups:
+    """meta_path finder that only records which modules Python searched for."""
+
+    def __init__(self):
+        self.names: list[str] = []
+
+    def find_spec(self, name, path=None, target=None):
+        self.names.append(name)
+        return None
+
+
+class TestWireOptionalImports(unittest.TestCase):
+    def test_decode_does_not_search_for_missing_engines_again(self):
+        # Each search for a missing engine is a sys.path scan; per decode it
+        # made the fuzz test run out of its time budget under load.
+        decode(b"{}", format="json")
+        finder = _CountLookups()
+        sys.meta_path.insert(0, finder)
+        try:
+            for _ in range(20):
+                decode(b"{}", format="json")
+                decode(b"\x80", format="msgpack")
+        finally:
+            sys.meta_path.remove(finder)
+        self.assertEqual(finder.names, [])
 
 
 if __name__ == "__main__":

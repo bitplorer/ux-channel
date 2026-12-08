@@ -6,6 +6,7 @@ Full long runs: ``PYTHONPATH=src python scripts/fuzz_wire.py --seconds 60``
 
 from __future__ import annotations
 
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -22,8 +23,9 @@ class TestWireFuzz(unittest.TestCase):
         self.assertIn(b"", seeds)
 
     def test_mutational_fuzz_no_crashes(self):
-        stats = fuzz_for(seconds=2.0, seed=42, max_iters=4000)
-        self.assertGreater(stats.iterations, 100)
+        # Fixed seed and count, no time budget: the same 4000 inputs every run.
+        stats = fuzz_for(seconds=math.inf, seed=42, max_iters=4000)
+        self.assertEqual(stats.iterations, 4000)
         self.assertEqual(
             stats.crashes,
             0,
