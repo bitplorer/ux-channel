@@ -29,6 +29,42 @@ def _inc_in_child(path: str, n: int) -> None:
         store.close()
 
 
+def _open_in_lockstep(paths: list[str], barrier, out) -> None:
+    """Spawn target: open each fresh store the moment every peer does; report errors."""
+    errors = []
+    for path in paths:
+        barrier.wait(timeout=60)
+        try:
+            FileStateStore(path).close()
+        except Exception as exc:  # report, so the parent shows every failure
+            errors.append(f"{type(exc).__name__}: {exc}")
+    out.put(errors)
+
+
+def test_processes_opening_a_new_file_at_once_do_not_lock(tmp_path):
+    # serve-dev: the ui worker and the channel worker open one new store together.
+    workers, rounds = 4, 20
+    paths = [str(tmp_path / f"s{i}.sqlite") for i in range(rounds)]
+    ctx = get_context("spawn")
+    barrier, out = ctx.Barrier(workers), ctx.Queue()
+    procs = [
+        ctx.Process(target=_open_in_lockstep, args=(paths, barrier, out))
+        for _ in range(workers)
+    ]
+    for p in procs:
+        p.start()
+    errors = [e for _ in procs for e in out.get(timeout=120)]
+    for p in procs:
+        p.join(timeout=60)
+    assert errors == []
+    for path in paths:
+        store = FileStateStore(path)
+        try:
+            assert store._conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        finally:
+            store.close()
+
+
 def test_two_file_stores_share_json_values(tmp_path):
     path = tmp_path / "draft.sqlite"
     writer = FileStateStore(path)

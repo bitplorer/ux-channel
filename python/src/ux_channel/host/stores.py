@@ -355,7 +355,17 @@ class FileStateStore:
             check_same_thread=False,
             isolation_level=None,
         )
-        self._conn.execute("PRAGMA journal_mode=WAL")
+        try:
+            self._conn.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.OperationalError as exc:
+            # Another process is switching this new file to WAL. SQLite skips
+            # the busy handler for our read-to-write upgrade, so wait for its
+            # write lock (timeout= applies here) and the file is WAL already.
+            if exc.sqlite_errorcode != sqlite3.SQLITE_BUSY:
+                raise
+            self._conn.execute("BEGIN IMMEDIATE")
+            self._conn.execute("ROLLBACK")
+            self._conn.execute("PRAGMA journal_mode=WAL")
         self._conn.execute("PRAGMA busy_timeout=8000")
         self._conn.execute(
             "CREATE TABLE IF NOT EXISTS kv ("
