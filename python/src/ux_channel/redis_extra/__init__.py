@@ -539,6 +539,11 @@ class RedisStateStore:
         """Expire *key* ``ttl_s`` seconds from now. A later write clears it (Redis ``SET``)."""
         self.r.expire(self._k(key), max(1, int(ttl_s)))
 
+    def set_if_absent(self, key: str, value: Any, *, ttl_s: float) -> bool:
+        """``SET NX EX``: write *key* expiring in ``ttl_s`` only if absent. Atomic."""
+        payload = _serde.dumps(value, default=str)
+        return bool(self.r.set(self._k(key), payload, nx=True, ex=max(1, int(ttl_s))))
+
     def patch(self, key: str, updates: dict, *, default: Any = None) -> Any:
         """Merge under WATCH/MULTI (retry). Safer than bare get→set."""
         return self.update(
