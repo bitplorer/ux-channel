@@ -7,6 +7,7 @@ and a Redis rate-limit before-hook (requires redis package).
 
 from __future__ import annotations
 
+import logging
 import os
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
@@ -25,7 +26,7 @@ def resolve_redis_url(
     return redis_url or (os.environ.get("REDIS_URL") if auto_redis else None) or None
 
 
-def _maybe_redis_stores(redis_url: str | None):
+def _maybe_redis_stores(redis_url: str | None, *, production: bool = False):
     if not redis_url:
         return None, None, None
     try:
@@ -45,7 +46,17 @@ def _maybe_redis_stores(redis_url: str | None):
             RedisIdempotencyStore(redis_url),
             RedisRateLimiter(redis_url),
         )
-    except ImportError:
+    except ImportError as exc:
+        # Per-process stores behind a Redis URL split once/idempotency/push across workers.
+        if production:
+            raise RuntimeError(
+                "REDIS_URL is set but the redis extra is missing: "
+                "pip install 'ux-channel[redis]'"
+            ) from exc
+        logging.getLogger("ux_channel.host.factory").warning(
+            "REDIS_URL is set but the redis extra is missing (pip install "
+            "'ux-channel[redis]'): nonce/idempotency/push stay per-process"
+        )
         return None, None, None
 
 
@@ -91,13 +102,13 @@ def create_channel(
     nonce_store = registry_kwargs.pop("nonce_store", None)
     idempotency_store = registry_kwargs.pop("idempotency_store", None)
     redis_limiter = None
+    env = getattr(config, "environment", environment) if config is not None else environment
     if auto_redis and redis_url and nonce_store is None:
-        ns, ids, rl = _maybe_redis_stores(redis_url)
+        ns, ids, rl = _maybe_redis_stores(redis_url, production=env == "production")
         nonce_store = ns
         idempotency_store = idempotency_store or ids
         redis_limiter = rl
 
-    env = getattr(config, "environment", environment) if config is not None else environment
     allow_mem = (
         bool(getattr(config, "allow_memory_stores", False))
         if config is not None

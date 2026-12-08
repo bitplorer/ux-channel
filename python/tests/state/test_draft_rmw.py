@@ -131,8 +131,12 @@ def test_draft_async_with_edit_in_action():
             slot.value += 1
         return ch.done(notice=str(ch.draft.get("n")))
 
-    r = ch.registry.dispatch(Intent(action="A.bump", args={}, cap=ch.mint("A.bump", {})))
-    assert r.ok
+    def bump_once():
+        # Async handlers need async_dispatch; sync dispatch refuses them (6e56a68).
+        intent = Intent(action="A.bump", args={}, cap=ch.mint("A.bump", {}))
+        return asyncio.run(ch.registry.async_dispatch(intent))
+
+    assert bump_once().ok
     assert ch.draft.get("n") == 1
-    r = ch.registry.dispatch(Intent(action="A.bump", args={}, cap=ch.mint("A.bump", {})))
+    assert bump_once().ok
     assert ch.draft.get("n") == 2

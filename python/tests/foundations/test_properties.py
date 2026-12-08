@@ -143,6 +143,69 @@ def test_prop_session_refuses_numeric_under_quantity_key(value):
         refuse_session_quantity("inventory.quota", float(value))
 
 
+def test_session_refuses_quantity_nested_in_containers():
+    with pytest.raises(QuantityError, match="items.price"):
+        refuse_session_quantity("items", [{"sku": "x", "price": 96}])
+    with pytest.raises(QuantityError):
+        refuse_session_quantity("cart", ("sku-1", "12.50"))
+    q = Quantity.from_store(1, "kg", source="db.x")
+    with pytest.raises(QuantityError):
+        refuse_session_quantity("ui", {"rows": [{"w": q}]})
+    refuse_session_quantity("items", [{"sku": "x", "page": 2}])  # ids + chrome pass
+
+
+def test_session_nested_scan_is_depth_bounded():
+    deep: object = 96
+    for _ in range(50):
+        deep = {"price": deep}
+    refuse_session_quantity("ui", deep)  # deeper than the scan limit: unchecked
+
+
+def test_session_nested_scan_cost_is_bounded(monkeypatch):
+    from ux_channel.foundations import quantity
+
+    calls = []
+    real = quantity.path_looks_like_quantity
+    monkeypatch.setattr(
+        quantity, "path_looks_like_quantity", lambda p: calls.append(p) or real(p)
+    )
+    refuse_session_quantity("ui.recent", ["sku-%d" % i for i in range(100_000)])
+    assert len(calls) == 1  # once per container, not per item
+    calls.clear()
+    loop: list = []
+    loop.extend([loop] * 6)  # self-references at every level
+    refuse_session_quantity("cart", loop)
+    assert len(calls) <= 7  # root + one per reference, then the seen set stops it
+
+
+def test_session_nested_scan_keeps_built_on_access_values_alive():
+    from collections.abc import Mapping
+
+    q = Quantity.from_store(1, "kg", source="db.x")
+
+    class Fresh(Mapping):
+        """Builds a new value on each access, so a scanned one can be freed."""
+
+        def __len__(self):
+            return 50
+
+        def __iter__(self):
+            return iter(range(50))
+
+        def __getitem__(self, i):
+            return [[q]] if i == 49 else [["x"]]
+
+    with pytest.raises(QuantityError):
+        refuse_session_quantity("ui", Fresh())
+
+
+def test_session_refuses_ids_and_sets_under_risky_keys():
+    with pytest.raises(QuantityError):
+        refuse_session_quantity("cart.lines", ("1001", "1002"))
+    with pytest.raises(QuantityError):
+        refuse_session_quantity("items", {"price": {96}})  # sets are scanned too
+
+
 @given(
     path=st.sampled_from(
         ["amount", "checkout.amount", "pay.total", "access_token", "inventory.stock"]
