@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import sys
+
 import pytest
 
 from ux_channel import ChannelConfig
@@ -34,3 +37,24 @@ def test_boot_still_refuses_prod_without_durable_or_opt_in():
     cfg = ChannelConfig.production("s" * 32)
     with pytest.raises(ValueError, match="durable stores"):
         create_channel(config=cfg, app=None, host=None)
+
+
+def test_production_redis_url_without_redis_extra_refuses(monkeypatch):
+    from ux_channel.host.factory import create_channel
+
+    monkeypatch.setitem(sys.modules, "redis", None)  # import redis -> ImportError
+    cfg = ChannelConfig.production("s" * 32, redis_url="redis://localhost:6379/0")
+    with pytest.raises(RuntimeError, match=r"ux-channel\[redis\]"):
+        create_channel(config=cfg, app=None, host=None)
+
+
+def test_dev_redis_url_without_redis_extra_warns(monkeypatch, caplog):
+    from ux_channel.host.factory import create_channel
+
+    monkeypatch.setitem(sys.modules, "redis", None)
+    with caplog.at_level(logging.WARNING, logger="ux_channel.host.factory"):
+        create_channel("s" * 32, redis_url="redis://localhost:6379/0", app=None, host=None)
+    assert any(
+        r.levelno == logging.WARNING and "redis extra is missing" in r.getMessage()
+        for r in caplog.records
+    )

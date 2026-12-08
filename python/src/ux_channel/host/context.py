@@ -109,6 +109,24 @@ _verified: ContextVar[Optional[VerifiedContext]] = ContextVar(
 )
 
 
+class ClientOps(list):
+    """``st.client`` ops queued by one dispatch; closed once its Result is built."""
+
+    closed = False
+
+    def close(self) -> None:
+        self.closed = True
+        self.clear()
+
+
+# The registry binds a fresh ClientOps per dispatch and appends what is left to
+# that dispatch's Result, so one visitor's ops never reach another visitor's
+# Result. Unbound (None) outside a dispatch: ops queued there are dropped.
+_client_ops: ContextVar[Optional[ClientOps]] = ContextVar(
+    "ux_channel_client_ops", default=None
+)
+
+
 def current_verified() -> Optional[VerifiedContext]:
     """The verified Cap of the action running now, or ``None``.
 

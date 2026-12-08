@@ -10,7 +10,6 @@ import pytest
 from ux_channel import Channel
 from ux_channel.host.stores import StateConflict
 from ux_channel.host.stores import MemoryStateStore
-from ux_channel.host.registry import AsyncDispatchRequired
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
 
@@ -121,11 +120,6 @@ def test_async_with_edit():
     assert asyncio.run(run()) == 5
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AsyncDispatchRequired,
-    reason="sync dispatch of an async handler; fixed by #90, drop this marker when it lands",
-)
 def test_draft_async_with_edit_in_action():
     from ux_channel import Intent
 
@@ -137,8 +131,12 @@ def test_draft_async_with_edit_in_action():
             slot.value += 1
         return ch.done(notice=str(ch.draft.get("n")))
 
-    r = ch.registry.dispatch(Intent(action="A.bump", args={}, cap=ch.mint("A.bump", {})))
-    assert r.ok
+    def bump_once():
+        # Async handlers need async_dispatch; sync dispatch refuses them (6e56a68).
+        intent = Intent(action="A.bump", args={}, cap=ch.mint("A.bump", {}))
+        return asyncio.run(ch.registry.async_dispatch(intent))
+
+    assert bump_once().ok
     assert ch.draft.get("n") == 1
-    r = ch.registry.dispatch(Intent(action="A.bump", args={}, cap=ch.mint("A.bump", {})))
+    assert bump_once().ok
     assert ch.draft.get("n") == 2

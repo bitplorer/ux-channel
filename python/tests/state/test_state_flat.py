@@ -7,7 +7,7 @@ from fastapi import FastAPI
 
 from ux_channel import Channel, ChannelConfig, Intent, state
 from ux_channel.host.state_planes import ClientSafetyError
-from helpers.channel import VISITOR, as_visitor, visitor_caller
+from helpers.channel import VISITOR, as_visitor, in_dispatch, visitor_caller
 
 
 @pytest.fixture(autouse=True)
@@ -75,8 +75,9 @@ def test_db_guard_require():
 
 def test_done_merges_client_queue():
     _, _, st = _boot()
-    st.client.set("ui.sidebar", True)
-    r = st.done()
+    with in_dispatch():
+        st.client.set("ui.sidebar", True)
+        r = st.done()
     assert any(o.get("op") == "signal.set" for o in r.ops)
 
 

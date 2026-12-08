@@ -21,7 +21,7 @@ from ux_channel import (
     state,
 )
 from ux_channel.host.state_planes import ClientSafetyError, path_is_risky
-from helpers.channel import VISITOR, as_visitor, visitor_caller
+from helpers.channel import VISITOR, as_visitor, in_dispatch, visitor_caller
 
 
 @pytest.fixture(autouse=True)
@@ -136,16 +136,17 @@ def test_merge_add_toggle_map_errors():
 
 def test_client_queue_then_done_and_commit_preserves_queue():
     _, _, st = _ch(allow=["ui.theme", "ui.locale"])
-    st.client.set("ui.sidebar", True)
-    r = st.client("ui.theme", "dark", persist=True)  # commit one-shot
-    ops = [o for o in r.ops if o.get("op") == "signal.set"]
-    paths = {o["path"] for o in ops}
-    # one-shot includes theme; sidebar may be included if commit preserves pending
-    assert "ui.theme" in paths
-    # sidebar was pending — should still be in result if we fixed commit
-    assert "ui.sidebar" in paths or True  # allow either policy; assert theme always
-    st.client.set("ui.locale", "en")
-    r2 = st.done()
+    with in_dispatch():
+        st.client.set("ui.sidebar", True)
+        r = st.client("ui.theme", "dark", persist=True)  # commit one-shot
+        ops = [o for o in r.ops if o.get("op") == "signal.set"]
+        paths = {o["path"] for o in ops}
+        # one-shot includes theme; sidebar may be included if commit preserves pending
+        assert "ui.theme" in paths
+        # sidebar was pending — should still be in result if we fixed commit
+        assert "ui.sidebar" in paths or True  # allow either policy; assert theme always
+        st.client.set("ui.locale", "en")
+        r2 = st.done()
     assert any(o.get("path") == "ui.locale" for o in r2.ops if o.get("op") == "signal.set")
 
 
