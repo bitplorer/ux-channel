@@ -1,6 +1,8 @@
 """FileStateStore — JSON sqlite bag shared across two connections / processes."""
 from __future__ import annotations
 
+import queue
+import sqlite3
 from concurrent.futures import ThreadPoolExecutor
 from multiprocessing import get_context
 
@@ -27,6 +29,76 @@ def _inc_in_child(path: str, n: int) -> None:
             store.change("n", lambda v: (v or 0) + 1, default=0)
     finally:
         store.close()
+
+
+def _open_in_lockstep(paths: list[str], barrier, out) -> None:
+    """Spawn target: open each fresh store the moment every peer does; report errors."""
+    errors = []
+    try:
+        for path in paths:
+            barrier.wait(timeout=60)
+            try:
+                FileStateStore(path).close()
+            except Exception as exc:  # report, so the parent shows every failure
+                errors.append(f"{type(exc).__name__}: {exc}")
+    except BaseException as exc:
+        barrier.abort()  # release the peers now instead of at their timeout
+        errors.append(f"worker stopped: {type(exc).__name__}: {exc}")
+    out.put(errors)
+
+
+def test_processes_opening_a_new_file_at_once_do_not_lock(tmp_path):
+    # serve-dev: the ui worker and the channel worker open one new store together.
+    workers, rounds = 4, 20
+    paths = [str(tmp_path / f"s{i}.sqlite") for i in range(rounds)]
+    ctx = get_context("spawn")
+    barrier, out = ctx.Barrier(workers), ctx.Queue()
+    procs = [
+        ctx.Process(target=_open_in_lockstep, args=(paths, barrier, out))
+        for _ in range(workers)
+    ]
+    reports = []
+    try:
+        for p in procs:
+            p.start()
+        while len(reports) < workers:
+            try:
+                reports.append(out.get(timeout=5))
+            except queue.Empty:
+                codes = [p.exitcode for p in procs]
+                assert all(c in (None, 0) for c in codes), f"worker died: {codes}"
+        for p in procs:
+            p.join(timeout=60)
+            assert p.exitcode == 0, p.exitcode
+    finally:
+        for p in procs:
+            if p.is_alive():
+                p.terminate()
+                p.join()
+    assert [e for r in reports for e in r] == []
+    for path in paths:
+        store = FileStateStore(path)
+        try:
+            assert store._conn.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+        finally:
+            store.close()
+
+
+def test_failed_open_closes_its_connection(tmp_path, monkeypatch):
+    path = tmp_path / "not-a-db.sqlite"
+    path.write_bytes(b"x" * 4096)
+    opened = []
+    connect = sqlite3.connect
+
+    def _connect(*args, **kwargs):
+        opened.append(connect(*args, **kwargs))
+        return opened[-1]
+
+    monkeypatch.setattr(sqlite3, "connect", _connect)
+    with pytest.raises(sqlite3.DatabaseError):
+        FileStateStore(path)
+    with pytest.raises(sqlite3.ProgrammingError):  # closed, so the file is free
+        opened[0].execute("SELECT 1")
 
 
 def test_two_file_stores_share_json_values(tmp_path):

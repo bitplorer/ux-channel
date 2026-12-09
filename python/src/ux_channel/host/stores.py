@@ -355,45 +355,61 @@ class FileStateStore:
             check_same_thread=False,
             isolation_level=None,
         )
-        self._conn.execute("PRAGMA journal_mode=WAL")
-        self._conn.execute("PRAGMA busy_timeout=8000")
-        self._conn.execute(
-            "CREATE TABLE IF NOT EXISTS kv ("
-            " k TEXT PRIMARY KEY NOT NULL,"
-            " v TEXT NOT NULL,"
-            " ver INTEGER NOT NULL"
-            ")"
-        )
-        # Wall-clock expiry (NULL = never), shared by every process. Older
-        # files gain the column on open. Check and ALTER under one write lock:
-        # two processes opening an old file at once must not both ALTER.
-        self._conn.execute("BEGIN IMMEDIATE")
+        # A failed open must not hold the file (Windows keeps it locked).
         try:
-            cols = {r[1] for r in self._conn.execute("PRAGMA table_info(kv)")}
-            if "exp" not in cols:
-                self._conn.execute("ALTER TABLE kv ADD COLUMN exp REAL")
-            self._conn.execute("COMMIT")
+            try:
+                self._conn.execute("PRAGMA journal_mode=WAL")
+            except sqlite3.OperationalError as exc:
+                # Another process is switching this new file to WAL. SQLite skips
+                # the busy handler for our read-to-write upgrade, so wait for its
+                # write lock (timeout= applies here) and the file is WAL already.
+                if exc.sqlite_errorcode & 0xFF != sqlite3.SQLITE_BUSY:
+                    raise
+                self._conn.execute("BEGIN IMMEDIATE")
+                self._conn.execute("ROLLBACK")
+                self._conn.execute("PRAGMA journal_mode=WAL")
+            self._conn.execute("PRAGMA busy_timeout=8000")
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS kv ("
+                " k TEXT PRIMARY KEY NOT NULL,"
+                " v TEXT NOT NULL,"
+                " ver INTEGER NOT NULL"
+                ")"
+            )
+            # Wall-clock expiry (NULL = never), shared by every process. Older
+            # files gain the column on open. Check and ALTER under one write lock:
+            # two processes opening an old file at once must not both ALTER.
+            self._conn.execute("BEGIN IMMEDIATE")
+            try:
+                cols = {r[1] for r in self._conn.execute("PRAGMA table_info(kv)")}
+                if "exp" not in cols:
+                    self._conn.execute("ALTER TABLE kv ADD COLUMN exp REAL")
+                self._conn.execute("COMMIT")
+            except BaseException:
+                self._conn.execute("ROLLBACK")
+                raise
+            self._conn.execute("CREATE INDEX IF NOT EXISTS kv_exp ON kv(exp)")
+            self._expires = 0
+            # The never-reset version sequence (see MemoryStateStore), seeded
+            # above any version an older file already holds.
+            self._conn.execute(
+                "CREATE TABLE IF NOT EXISTS kv_seq ("
+                " id INTEGER PRIMARY KEY CHECK (id = 1),"
+                " n INTEGER NOT NULL"
+                ")"
+            )
+            self._conn.execute(
+                "INSERT OR IGNORE INTO kv_seq(id, n)"
+                " SELECT 1, COALESCE(MAX(ver), 0) FROM kv"
+            )
+            # Reseed on every open: a sequence row rolled back behind kv (restored
+            # file, older writer) must not hand out a version a stale slot holds.
+            self._conn.execute(
+                "UPDATE kv_seq SET n = MAX(n, (SELECT COALESCE(MAX(ver), 0) FROM kv))"
+            )
         except BaseException:
-            self._conn.execute("ROLLBACK")
+            self._conn.close()
             raise
-        self._conn.execute("CREATE INDEX IF NOT EXISTS kv_exp ON kv(exp)")
-        self._expires = 0
-        # The never-reset version sequence (see MemoryStateStore), seeded
-        # above any version an older file already holds.
-        self._conn.execute(
-            "CREATE TABLE IF NOT EXISTS kv_seq ("
-            " id INTEGER PRIMARY KEY CHECK (id = 1),"
-            " n INTEGER NOT NULL"
-            ")"
-        )
-        self._conn.execute(
-            "INSERT OR IGNORE INTO kv_seq(id, n) SELECT 1, COALESCE(MAX(ver), 0) FROM kv"
-        )
-        # Reseed on every open: a sequence row rolled back behind kv (restored
-        # file, older writer) must not hand out a version a stale slot holds.
-        self._conn.execute(
-            "UPDATE kv_seq SET n = MAX(n, (SELECT COALESCE(MAX(ver), 0) FROM kv))"
-        )
 
     @contextmanager
     def _tx(self) -> Iterator[None]:
