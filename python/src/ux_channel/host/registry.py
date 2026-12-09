@@ -1558,18 +1558,14 @@ class ActionRegistry:
     async def _join_through_cancel(self, work: "asyncio.Future[Any]") -> Any:
         """Wait until ``work`` finishes, after this task was cancelled.
 
-        ``work`` is shielded, and each further cancellation is cleared, so
-        it runs to completion. The caller re-raises ``CancelledError``.
+        A further cancel is not passed on to ``work``, so it runs to
+        completion. The caller re-raises ``CancelledError``.
         """
         while not work.done():
             try:
-                return await asyncio.shield(work)
+                await asyncio.wait({work})
             except asyncio.CancelledError:
-                current = asyncio.current_task()
-                if current is None:
-                    raise
-                while current.cancelling():
-                    current.uncancel()
+                pass  # keep the cancel count for timeout()/TaskGroup; caller re-raises
         return work.result()
 
     async def _finish_sync_worker_after_cancel(
@@ -1609,13 +1605,14 @@ class ActionRegistry:
             self._finalize_async(intent, result, t0, claim_token=claim_token)
         )
         try:
-            return await asyncio.shield(fin)
+            await asyncio.wait({fin})
         except asyncio.CancelledError:
             try:
                 await self._join_through_cancel(fin)
             except Exception:
                 logger.exception("finalize after cancel action=%s", intent.action)
             raise
+        return fin.result()
 
     async def _run_with_timeout(self, handler: ActionHandler, bound: dict[str, Any]) -> Any:
         if self.action_timeout_s and self.action_timeout_s > 0:
