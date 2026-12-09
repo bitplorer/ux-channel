@@ -1555,15 +1555,15 @@ class ActionRegistry:
                 _client_ops.get().close()
                 _client_ops.reset(client_token)
 
-    async def _join_cancelled_thread(self, work: "asyncio.Future[Any]") -> Any:
-        """Wait until a shielded sync worker finishes.
+    async def _join_through_cancel(self, work: "asyncio.Future[Any]") -> Any:
+        """Wait until ``work`` finishes, after this task was cancelled.
 
-        Another cancellation is cleared so this wait can run to completion.
-        The caller re-raises ``CancelledError`` afterwards.
+        ``work`` is shielded, and each further cancellation is cleared, so
+        it runs to completion. The caller re-raises ``CancelledError``.
         """
         while not work.done():
             try:
-                return await work
+                return await asyncio.shield(work)
             except asyncio.CancelledError:
                 current = asyncio.current_task()
                 if current is None:
@@ -1582,17 +1582,40 @@ class ActionRegistry:
     ) -> None:
         """Store the worker's result, or leave a failure for ``finally`` to release."""
         try:
-            value = await self._join_cancelled_thread(work)
+            value = await self._join_through_cancel(work)
             if inspect.isawaitable(value):
                 value = await value
             result = self._encode(value, intent, meta)
-            await self._finalize_async(
-                intent, result, t0, claim_token=claim_token
-            )
+            await self._finalize_committed(intent, result, t0, claim_token)
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("sync handler cancelled action=%s", intent.action)
+
+    async def _finalize_committed(
+        self,
+        intent: Intent,
+        result: Result,
+        t0: float,
+        claim_token: Optional[str],
+    ) -> Result:
+        """Finalize a handler's Result even if this task is cancelled meanwhile.
+
+        An async after-hook awaits between the handler and the idempotency
+        store. A cancel there would free the slot, and a retry would run the
+        handler again. The caller still gets ``CancelledError``.
+        """
+        fin = asyncio.create_task(
+            self._finalize_async(intent, result, t0, claim_token=claim_token)
+        )
+        try:
+            return await asyncio.shield(fin)
+        except asyncio.CancelledError:
+            try:
+                await self._join_through_cancel(fin)
+            except Exception:
+                logger.exception("finalize after cancel action=%s", intent.action)
+            raise
 
     async def _run_with_timeout(self, handler: ActionHandler, bound: dict[str, Any]) -> Any:
         if self.action_timeout_s and self.action_timeout_s > 0:
@@ -1746,8 +1769,8 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            return await self._finalize_async(
-                intent, _with_client_ops(result), t0, claim_token=claim_token
+            return await self._finalize_committed(
+                intent, _with_client_ops(result), t0, claim_token
             )
         finally:
             self._idem_release(intent.idempotency_key, claim_token)
