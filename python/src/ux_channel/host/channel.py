@@ -831,6 +831,14 @@ class Channel:
         return fn
 
     def after(self, fn: Handler) -> Handler:
+        """Register ``fn(intent, result)``, which may return a new Result.
+
+        An async hook needs ``async_dispatch``. After a successful action,
+        a cancel or timeout of the dispatch waits for the hooks to finish,
+        so the idempotency store keeps the success. A hook that never
+        returns therefore blocks shutdown: give a slow async hook its own
+        ``asyncio.timeout``.
+        """
         self.registry.after(fn)
         return fn
 

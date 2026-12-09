@@ -6,7 +6,7 @@ import asyncio
 
 import pytest
 
-from ux_channel import Channel, Intent, Principal, Result
+from ux_channel import Channel, Intent, Principal, Result, toast
 from ux_channel.host.registry import AsyncDispatchRequired
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
@@ -54,12 +54,6 @@ def test_async_before_hook_on_async_dispatch():
     assert r.error and r.error.code == "forbidden"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    raises=AsyncDispatchRequired,
-    reason="async_dispatch finalizes through sync _finalize; "
-    "https://github.com/bitplorer/ux-channel/issues/91",
-)
 def test_async_after_hook_on_async_dispatch():
     ch = Channel.boot(secret=SECRET)
     seen = []
@@ -78,3 +72,40 @@ def test_async_after_hook_on_async_dispatch():
     )
     assert r.ok
     assert seen == ["H.ok"]
+
+
+def test_sync_dispatch_refuses_async_after_hook():
+    ch = Channel.boot(secret=SECRET)
+    seen = []
+
+    @ch.after
+    async def mark(intent, result):
+        seen.append(intent.action)
+        return result
+
+    @ch.on(name="H.ok")
+    def ok():
+        return ch.done(notice="y")
+
+    with pytest.raises(AsyncDispatchRequired):
+        ch.registry.dispatch(Intent(action="H.ok", args={}, cap=ch.mint("H.ok", {})))
+    assert seen == []
+
+
+def test_async_after_hook_result_still_limited():
+    ch = Channel.boot(secret=SECRET)
+    ch.registry.max_ops = 1
+
+    @ch.after
+    async def grow(intent, result):
+        return Result.success(*([toast("x")] * 5))
+
+    @ch.on(name="H.ok")
+    def ok():
+        return ch.done(notice="y")
+
+    r = asyncio.run(
+        ch.registry.async_dispatch(Intent(action="H.ok", args={}, cap=ch.mint("H.ok", {})))
+    )
+    assert not r.ok
+    assert r.error and r.error.code == "payload_too_large"
