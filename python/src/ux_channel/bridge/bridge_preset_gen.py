@@ -20,6 +20,7 @@ from pathlib import Path
 from typing import Any, Sequence
 
 from ux_channel.bridge.bridge_scaffold import (
+    check_adapter_names,
     create_bridge_package,
     default_methods,
     slugify,
@@ -42,7 +43,7 @@ KNOWN_PRESETS: dict[str, dict[str, Any]] = {
     "chartjs": {
         "package": "chart.js",
         "npm": "chart.js",
-        "import": "chart.js",
+        "import": "chart.js/auto",  # the root entry has no default export
         "global": "Chart",
         "methods": ("update", "destroy", "setType", "setData"),
         "method_specs": {
@@ -86,7 +87,7 @@ KNOWN_PRESETS: dict[str, dict[str, Any]] = {
     "chart.js": {
         "package": "chart.js",
         "npm": "chart.js",
-        "import": "chart.js",
+        "import": "chart.js/auto",
         "global": "Chart",
         "methods": ("update", "destroy", "setType", "setData"),
         "kind": "chart",
@@ -297,6 +298,9 @@ def resolve_preset_spec(
             code="bridge.preset_name",
             hint="uxchannel bridge preset chartjs  OR  uxchannel bridge catalog",
         )
+    check_adapter_names(
+        key, methods=methods or (), npm_import=npm_import, global_name=global_name
+    )
     low = key.lower()
     if low.startswith("builtin/"):
         raise DxUsageError(
@@ -757,7 +761,6 @@ def create_bridge_preset(
             hint="pass --force to overwrite",
             details={"path": str(root)},
         )
-    root.mkdir(parents=True, exist_ok=True)
 
     create_bridge_package(
         root,
@@ -770,7 +773,6 @@ def create_bridge_preset(
         flat=True,
         mount_props=spec.get("mount_props") or None,
         method_specs=spec.get("method_specs") or None,
-        builtin=bool(spec["catalog_key"]) and not spec["npm"],
     )
     cls = class_name_for(pkg)
     (root / "preset.py").write_text(render_preset_py(spec), encoding="utf-8")

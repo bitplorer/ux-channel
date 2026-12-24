@@ -24,6 +24,25 @@ from typing import Any, Sequence
 CONTRACT_SCHEMA_VERSION = 1
 LIFECYCLE_OPS = ("mount", "update", "call", "destroy")
 
+# Keys widgets.js registers. tests/bridges/test_generated_adapters.py locks the two together.
+_WIDGETS_JS_PACKAGES = frozenset(
+    {
+        "leaflet",
+        "codemirror",
+        "tom-select",
+        "flatpickr",
+        "sortablejs",
+        "swiper",
+        "mermaid",
+        "quill",
+        "lottie-web",
+    }
+)
+
+# npm names, versions, paths and URLs: nothing that ends a JS or Python string or comment.
+_SAFE_NAME = re.compile(r"[\w@.~/:?&=%+,#-]+")
+_GLOBAL_NAME = re.compile(r"[\w$]+(?:\.[\w$]+)*")
+
 __all__ = [
     "slugify",
     "default_methods",
@@ -61,6 +80,35 @@ def default_methods(extra: Sequence[str] | None = None) -> tuple[str, ...]:
     return tuple(base)
 
 
+def check_adapter_names(
+    package: str,
+    *,
+    methods: Sequence[str] = (),
+    npm_import: str = "",
+    global_name: str = "",
+) -> None:
+    """Refuse a name that could inject code: codegen puts these in JS and Python source."""
+    bad = [n for n in (package, npm_import) if n and not _SAFE_NAME.fullmatch(n)]
+    bad += [m for m in methods if not m.isidentifier()]
+    if global_name and not _GLOBAL_NAME.fullmatch(global_name):
+        bad.append(global_name)
+    if bad:
+        raise DxValidationError(
+            f"refusing to generate code from the name {bad[0]!r}",
+            code="bridge.unsafe_name",
+            hint="package/import: an npm name, path or URL; method: an identifier; global: Name or Name.sub",
+        )
+
+
+def _shipped_script(package: str) -> str:
+    """The script that already registers *package*, or "" when none does."""
+    from ux_channel.bridges import BUILTINS_SCRIPT, WIDGETS_SCRIPT
+
+    if package.startswith("builtin/"):
+        return BUILTINS_SCRIPT
+    return WIDGETS_SCRIPT if package in _WIDGETS_JS_PACKAGES else ""
+
+
 def render_adapter_js(
     package: str,
     *,
@@ -75,6 +123,9 @@ def render_adapter_js(
     * Or UMD ``global_name`` when loading from CDN.
     * Methods are string-dispatched in ``call``.
     """
+    check_adapter_names(
+        package, methods=methods, npm_import=npm_import, global_name=global_name
+    )
     pkg = package
     methods = list(methods) or ["update", "destroy"]
     method_cases = "\n".join(
@@ -108,11 +159,11 @@ def render_adapter_js(
  */
 {import_block}
 function resolveLib() {{
-  const Lib = {factory};
-  if (!Lib) {{
+  const lib = {factory};
+  if (!lib) {{
     console.warn("[ux-bridge:{pkg}] library not found — set npm_import or load UMD");
   }}
-  return Lib;
+  return lib;
 }}
 
 function createAdapter() {{
@@ -308,25 +359,30 @@ def render_contract_json(
     return json.dumps(body, indent=2, sort_keys=False) + "\n"
 
 
-def render_readme(
-    package: str, methods: Sequence[str], npm_dep: str = "", *, builtin: bool = False
-) -> str:
+def render_readme(package: str, methods: Sequence[str], npm_dep: str = "") -> str:
     from ux_channel.bridge.bridge_preset_gen import class_name_for
-    from ux_channel.bridges import BUILTINS_SCRIPT
 
     cls = class_name_for(package)
     methods_list = "\n".join(f"- `{m}`" for m in methods)
-    install = f"## Install npm dep\n\n```bash\nnpm i {npm_dep}\n```\n\n" if npm_dep else ""
-    if builtin:
+    install = ""
+    script = _shipped_script(package)
+    if script:
         browser = (
             "Ships inside ux-channel; nothing to import. Load it after ux-bridge.js:\n\n"
-            f'```html\n<script src="{BUILTINS_SCRIPT}" defer></script>\n```'
+            f'```html\n<script src="{script}" defer></script>\n```'
         )
+        if npm_dep:
+            browser += (
+                f"\n\nIt uses the `{npm_dep}` library already on the page (its browser global),"
+                " or loads a copy from a CDN on first mount."
+            )
     else:
         browser = (
             "```js\n// load ux-bridge.js from channel, then:\n"
             f'import "./ux-bridge-{slugify(package)}.js";\n```'
         )
+        if npm_dep:
+            install = f"## Install npm dep\n\n```bash\nnpm i {npm_dep}\n```\n\n"
     return f"""# Bridge preset: `{package}`
 
 Callable **factory façade** (default codegen).
@@ -368,13 +424,12 @@ def create_bridge_package(
     flat: bool = False,
     mount_props: dict | None = None,
     method_specs: dict | None = None,
-    builtin: bool = False,
 ) -> Path:
     """
     Write adapter package tree under *dest*.
 
-    A *builtin* is already registered by ``builtins.js``, so no adapter JS is
-    written: a generic one would overwrite the real registration.
+    No adapter JS is written for a package ``builtins.js`` or ``widgets.js``
+    already registers: a generic one would overwrite the real registration.
 
     Returns the package directory path.
     """
@@ -383,6 +438,10 @@ def create_bridge_package(
     if not pkg:
         raise ValueError("package name required")
     methods = default_methods(methods)
+    npm_import = npm_import or npm_dep.split("@")[0]
+    check_adapter_names(
+        pkg, methods=methods, npm_import=npm_import, global_name=global_name
+    )
     if flat:
         root = dest
     else:
@@ -401,12 +460,12 @@ def create_bridge_package(
             )
     root.mkdir(parents=True, exist_ok=True)
 
-    if not builtin:
+    if not _shipped_script(pkg):
         (root / f"ux-bridge-{slugify(pkg)}.js").write_text(
             render_adapter_js(
                 pkg,
                 methods=methods,
-                npm_import=npm_import or (npm_dep.split("@")[0] if npm_dep and not npm_dep.startswith("@") else npm_import),
+                npm_import=npm_import,
                 global_name=global_name,
             ),
             encoding="utf-8",
@@ -416,7 +475,7 @@ def create_bridge_package(
         encoding="utf-8",
     )
     (root / "README.md").write_text(
-        render_readme(pkg, methods, npm_dep=npm_dep, builtin=builtin),
+        render_readme(pkg, methods, npm_dep=npm_dep),
         encoding="utf-8",
     )
     (root / "register.py").write_text(

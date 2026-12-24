@@ -141,7 +141,7 @@ uxchannel bridge recipe
 
 Writes:
 
-* `ux-bridge-<pkg>.js` — adapter (`mount/update/call/destroy`)
+* `ux-bridge-<pkg>.js` — adapter (`mount/update/call/destroy`); not written for packages `builtins.js` / `widgets.js` already register
 * `register.py` — `ch.bridge.register(...)` snippet
 * `package.json` — peerDep on the real library
 
