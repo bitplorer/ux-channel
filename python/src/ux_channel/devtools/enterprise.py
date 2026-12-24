@@ -4,7 +4,10 @@ Patterns that show up in real commerce / admin products:
 1. **once=True capabilities** — money moves, refunds, irreversible deletes.
    Boot wires MemoryNonceStore so once-caps work without Redis in single-worker
    dev; multi-worker must use Redis nonce store.
-2. **roles=[...]** on @ch.on — handler runs…"""
+2. **ActionPolicy** — ``once`` / ``roles`` / ``scopes`` / ``audit`` of one action,
+   from ``@ch.on(...)`` or ``ch.policies.set(...)``. The registry checks it at
+   dispatch, so it holds for every Cap and every transport.
+"""
 
 from __future__ import annotations
 
@@ -16,12 +19,28 @@ from typing import Any, Mapping, Optional, Sequence
 from ux_channel.protocol.types import Result
 
 
-@dataclass
+@dataclass(frozen=True)
 class ActionPolicy:
+    """What a call must meet before the action runs, on every dispatch path.
+
+    ``once``: a single-use Cap. ``roles``: any one of them. ``scopes``: all of
+    them, held by the authenticated principal, never read from the Cap.
+    ``audit``: record each call whose handler returned in the audit log.
+    """
+
     once: bool = False
     roles: tuple[str, ...] = ()
     scopes: tuple[str, ...] = ()
     audit: bool = False
+
+    def __post_init__(self) -> None:
+        for name in ("roles", "scopes"):
+            value = getattr(self, name)
+            # tuple("admin") would be five one-letter roles.
+            names = () if isinstance(value, str) else tuple(value)
+            if isinstance(value, str) or not all(isinstance(n, str) and n.strip() for n in names):
+                raise TypeError(f"{name} must be a sequence of non-blank strings, got {value!r}")
+            object.__setattr__(self, name, names)
 
 
 @dataclass
@@ -109,36 +128,41 @@ def roles_of(principal: Any, ctx: Any = None) -> set[str]:
     return found
 
 
-def require_roles(
-    ch: Any,
-    allowed: Sequence[str],
-    *,
-    principal: Any = None,
-    ctx: Any = None,
-) -> Optional[Result]:
-    """Return err Result if role check fails; else None."""
-    if not allowed:
-        return None
-    have = roles_of(principal, ctx)
-    need = set(allowed)
-    if have & need:
-        return None
-    # also allow roles passed as kwargs key on ctx
-    return ch.fail.forbidden("insufficient role")
-
-
 class PolicyRegistry:
-    def __init__(self) -> None:
+    """The policies of one ActionRegistry, checked where its actions run."""
+
+    def __init__(self, registry: Any) -> None:
+        self._registry = registry
         self._policies: dict[str, ActionPolicy] = {}
-        self._lock = threading.Lock()
 
     def set(self, action: str, policy: ActionPolicy) -> None:
-        with self._lock:
-            self._policies[action] = policy
+        """Add ``policy`` to a registered action, next to the one it was registered with."""
+        if not isinstance(policy, ActionPolicy):
+            raise TypeError(f"policy must be an ActionPolicy, got {type(policy).__name__}")
+        if self._registry.get(action) is None:
+            raise ValueError(f"no action {action!r} to put a policy on: register it first")
+        self._policies[action] = policy
 
-    def get(self, action: str) -> ActionPolicy:
-        with self._lock:
-            return self._policies.get(action, ActionPolicy())
+    def get(self, action: str) -> tuple[ActionPolicy, ...]:
+        """Every policy on ``action``; a caller must meet all of them."""
+        both = self._registry.action_meta(action).get("policy"), self._policies.get(action)
+        return tuple(p for p in both if p is not None)
+
+    def refusal(
+        self, action: str, principal: Any, claims: Optional[Mapping[str, Any]]
+    ) -> Optional[Result]:
+        """Why this caller, with these verified Cap claims, may not run ``action``."""
+        for policy in self.get(action):
+            if policy.once and not (claims and claims.get("once")):
+                return Result.failure("unauthorized", "action needs a single-use (once) capability")
+            if (policy.roles or policy.scopes) and principal is None:
+                return Result.failure("unauthorized", "Please sign in")
+            if policy.roles and roles_of(principal).isdisjoint(policy.roles):
+                return Result.failure("forbidden", "insufficient role")
+            for scope in policy.scopes:
+                if not principal.has_scope(scope):
+                    return Result.failure("forbidden", f"missing scope: {scope}")
+        return None
 
 
 def attach_enterprise(channel: Any) -> None:
@@ -152,34 +176,10 @@ def attach_enterprise(channel: Any) -> None:
     if getattr(reg, "idempotency_store", None) is None:
         reg.idempotency_store = MemoryIdempotencyStore()
 
-    channel.audit_log = AuditLog()
-    channel.policies = PolicyRegistry()
+    channel.policies = reg.policies
 
     def audit(action: str, *, actor: Any = None, **detail: Any) -> AuditEvent:
         return channel.audit_log.emit(action, actor=actor, **detail)
 
     channel.audit = audit
     channel.paginate = paginate
-
-    # Patch mint/attrs/button to honor policy.once automatically
-    _orig_mint = channel.mint
-
-    def mint(action: str, args: Optional[Mapping[str, Any]] = None, **kwargs: Any) -> str:
-        pol = channel.policies.get(action)
-        if pol.once and "once" not in kwargs:
-            kwargs["once"] = True
-        if pol.scopes and "scopes" not in kwargs:
-            kwargs["scopes"] = list(pol.scopes)
-        return _orig_mint(action, args, **kwargs)
-
-    channel.mint = mint
-
-    _orig_attrs = channel._protocol_attrs
-
-    def attrs(action: str, **kwargs: Any) -> str:
-        pol = channel.policies.get(action)
-        if pol.once and not kwargs.get("once"):
-            kwargs["once"] = True
-        return _orig_attrs(action, **kwargs)
-
-    channel._protocol_attrs = attrs

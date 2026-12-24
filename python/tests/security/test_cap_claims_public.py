@@ -14,7 +14,6 @@ from fastapi import FastAPI
 from ux_channel import Channel, ChannelConfig, Intent, Principal
 from ux_channel.cek.host_adapter import CekHostCapService
 from ux_channel.components.primitive import RegistryHost
-from ux_channel.devtools.enterprise import ActionPolicy, attach_enterprise
 from ux_channel.host.ssr_state import ssr_state
 from ux_channel.protocol.capability import CapError, CapService
 from ux_channel.security.attenuate import AttenuationError, attenuate, verify_attenuated
@@ -212,9 +211,6 @@ def _forge_scope_doors(ch, scopes):
     parent = ch.registry.mint("add_line", ARGS, scopes=["*"], extra={"tenant": "t1"})
     extra = {"tenant": "t1"}
     host = RegistryHost(ch.registry)
-    ent = Channel.boot(FastAPI(), config=ch.config)
-    attach_enterprise(ent)
-    ent.policies.set("add_line", ActionPolicy(scopes=tuple(scopes)))
     return {
         "ch.mint": lambda: ch.mint("add_line", ARGS, scopes=scopes, extra=extra),
         "ch.mint without extra": lambda: ch.mint("add_line", ARGS, scopes=scopes),
@@ -235,7 +231,6 @@ def _forge_scope_doors(ch, scopes):
         "attenuate_control": lambda: attenuate_control(
             ch, "add_line", parent_cap=parent, caveats=scopes, trust_sku="X"
         ),
-        "ActionPolicy": lambda: ent.mint("add_line", ARGS),
     }
 
 

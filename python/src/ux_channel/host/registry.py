@@ -101,6 +101,7 @@ from ux_channel.protocol.json_codec import JsonLimitError, check_json_limits
 from ux_channel.protocol.types import Intent, Result
 
 if TYPE_CHECKING:
+    from ux_channel.devtools.enterprise import ActionPolicy
     from ux_channel.host.config import ChannelConfig
 
 ActionHandler = Callable[..., Any]
@@ -142,6 +143,16 @@ def _with_client_ops(result: Result) -> Result:
         result.ops = list(result.ops or []) + pending
         pending.clear()
     return result
+
+
+def _checked_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
+    """The given metadata without its None values; refuses a policy it cannot check."""
+    from ux_channel.devtools.enterprise import ActionPolicy
+
+    policy = meta.get("policy")
+    if policy is not None and not isinstance(policy, ActionPolicy):
+        raise TypeError(f"policy must be an ActionPolicy, got {type(policy).__name__}")
+    return {k: v for k, v in meta.items() if v is not None}
 
 
 class ActionRegistry:
@@ -202,8 +213,12 @@ class ActionRegistry:
         require_principal: bool = False,
         previous_secrets: Optional[Sequence[str]] = None,
     ):
+        from ux_channel.devtools.enterprise import AuditLog, PolicyRegistry
+
         self._actions: dict[str, ActionHandler] = {}
         self._action_meta: dict[str, dict[str, Any]] = {}
+        self.policies = PolicyRegistry(self)
+        self.audit_log = AuditLog()
         self._caps = CapService(
             secret,
             max_age=max_cap_age,
@@ -355,6 +370,7 @@ class ActionRegistry:
         name: str | None = None,
         *,
         idempotent: bool = False,
+        policy: Optional["ActionPolicy"] = None,
     ) -> Callable[[ActionHandler], ActionHandler]:
         """
         Register an action.
@@ -362,11 +378,13 @@ class ActionRegistry:
         ``idempotent=True`` means the handler is safe to auto-retry (batch /
         client). Mutations that are not safe under replay must leave this False
         (default). Once-caps remain single-use regardless.
+
+        ``policy`` (``ActionPolicy``) is checked on every dispatch.
         """
 
         def decorator(fn: ActionHandler) -> ActionHandler:
             key = name if name is not None else fn.__name__
-            self.register(key, fn, idempotent=idempotent)
+            self.register(key, fn, idempotent=idempotent, policy=policy)
             return fn
 
         return decorator
@@ -382,12 +400,11 @@ class ActionRegistry:
         name = validate_action_name(name)
         if name in self._actions:
             raise ValueError(f"action already registered: {name}")
-        self._actions[name] = fn
         meta = {"idempotent": bool(idempotent) or bool(getattr(fn, "idempotent", False))}
-        for k, v in extra_meta.items():
-            if v is not None:
-                meta[k] = v
+        meta.update(_checked_meta(extra_meta))
+        # Before the handler: a live registry never runs it without its policy.
         self._action_meta[name] = meta
+        self._actions[name] = fn
         try:
             setattr(fn, "idempotent", meta["idempotent"])
         except (AttributeError, TypeError):
@@ -403,17 +420,15 @@ class ActionRegistry:
     ) -> None:
         name = validate_action_name(name)
         prev = dict(self._action_meta.get(name, {}))
-        self._actions[name] = fn
         flag = (
             bool(idempotent)
             if idempotent is not None
             else bool(prev.get("idempotent") or getattr(fn, "idempotent", False))
         )
         prev["idempotent"] = flag
-        for k, v in extra_meta.items():
-            if v is not None:
-                prev[k] = v
+        prev.update(_checked_meta(extra_meta))
         self._action_meta[name] = prev
+        self._actions[name] = fn
         try:
             setattr(fn, "idempotent", flag)
         except (AttributeError, TypeError):
@@ -423,9 +438,7 @@ class ActionRegistry:
         """Merge optional AX/region metadata onto an existing action."""
         name = validate_action_name(name)
         cur = dict(self._action_meta.get(name, {}))
-        for k, v in extra.items():
-            if v is not None:
-                cur[k] = v
+        cur.update(_checked_meta(extra))
         self._action_meta[name] = cur
 
     def unregister(self, name: str) -> None:
@@ -463,7 +476,10 @@ class ActionRegistry:
         not_after: Optional[float] = None,
         extra: Optional[Mapping[str, Any]] = None,
     ) -> str:
-        """Sign a capability. ``extra`` is signed but opaque: no Cap check reads it."""
+        """Sign a capability. ``extra`` is signed but opaque: no Cap check reads it.
+
+        The Cap of an action whose policy says ``once`` is always single-use.
+        """
         action = validate_action_name(action)
         if action not in self._actions:
             # Cap can be minted before handler registration in some boot orders;
@@ -478,7 +494,7 @@ class ActionRegistry:
             extra=extra,
             sub=sub,
             scopes=scopes,
-            once=once,
+            once=once or any(p.once for p in self.policies.get(action)),
             jti=jti,
             not_after=not_after,
         )
@@ -823,6 +839,11 @@ class ActionRegistry:
                     principal,
                     None,
                 )
+
+        refusal = self.policies.refusal(intent.action, principal, cap_data)
+        if refusal is not None:
+            _sec("policy_deny", action=intent.action, reason=refusal.error.message)
+            return intent, args, refusal, principal, None
 
         # before-hooks run in _dispatch_sync / _async_dispatch (sync vs await)
         return intent, args, None, principal, cap_data
@@ -1229,7 +1250,21 @@ class ActionRegistry:
         return None
 
 
-    def _call_sync_handler(self, handler: ActionHandler, bound: dict[str, Any]) -> Any:
+    def _audit_ran(self, action: str) -> None:
+        """Audit a handler that returned, if a policy asks. Runs in its context."""
+        if any(p.audit for p in self.policies.get(action)):
+            from ux_channel.host.regions import _principal_scope
+
+            principal = _principal_override.get()
+            self.audit_log.emit(
+                action,
+                actor=getattr(principal, "id", None),
+                keys=_principal_scope(principal),
+            )
+
+    def _call_sync_handler(
+        self, handler: ActionHandler, bound: dict[str, Any], action: str
+    ) -> Any:
         """Run sync handler; apply timeout; never drop awaitables silently."""
         timeout = self.action_timeout_s if self.action_timeout_s and self.action_timeout_s > 0 else None
         if timeout:
@@ -1242,7 +1277,7 @@ class ActionRegistry:
             ctx = contextvars.copy_context()
 
             def _run() -> Any:
-                return ctx.run(self._run_sync_handler, handler, bound)
+                return ctx.run(self._run_sync_handler, handler, bound, action)
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                 fut = pool.submit(_run)
@@ -1251,7 +1286,7 @@ class ActionRegistry:
                 except concurrent.futures.TimeoutError as exc:
                     raise TimeoutError("action timed out") from exc
         else:
-            value = self._run_sync_handler(handler, bound)
+            value = self._run_sync_handler(handler, bound, action)
         if inspect.isawaitable(value):
             raise AsyncDispatchRequired(
                 "handler returned an awaitable; use await registry.async_dispatch(...) "
@@ -1442,7 +1477,9 @@ class ActionRegistry:
                 self._owner_locks[type(owner)] = lock
             return lock
 
-    def _run_sync_handler(self, handler: ActionHandler, bound: dict[str, Any]) -> Any:
+    def _run_sync_handler(
+        self, handler: ActionHandler, bound: dict[str, Any], action: str
+    ) -> Any:
         """Run one sync handler under its owner's lock.
 
         The owner is the bound component (``handler.__self__``) or, for a
@@ -1460,7 +1497,10 @@ class ActionRegistry:
         if not lock.acquire(timeout=max(0.0, timeout)):
             raise SyncLockTimeout(timeout)
         try:
-            return handler(**bound)
+            value = handler(**bound)
+            if not inspect.isawaitable(value):
+                self._audit_ran(action)
+            return value
         finally:
             lock.release()
 
@@ -1499,7 +1539,7 @@ class ActionRegistry:
                         f"action {intent.action!r} is async; use await registry.async_dispatch(...) "
                         "(sync dispatch does not run an event loop)"
                     )
-                value = self._call_sync_handler(handler, bound)
+                value = self._call_sync_handler(handler, bound, intent.action)
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
                 return self._finalize(intent, result, t0, claim_token=claim_token)
@@ -1607,6 +1647,7 @@ class ActionRegistry:
             value = await self._join_through_cancel(work)
             if inspect.isawaitable(value):
                 value = await value
+                self._audit_ran(intent.action)
             result = self._encode(value, intent, meta)
             await self._finalize_committed(intent, result, t0, claim_token)
         except asyncio.CancelledError:
@@ -1692,13 +1733,14 @@ class ActionRegistry:
                 t_handler = time.perf_counter()
                 if inspect.iscoroutinefunction(handler):
                     value = await self._run_with_timeout(handler, bound)
+                    self._audit_ran(intent.action)
                 else:
                     # Preserve ContextVars (principal) across threads
                     # (asyncio.to_thread does not copy context on all Pythons).
                     ctx_run = contextvars.copy_context()
                     work = asyncio.create_task(
                         asyncio.to_thread(
-                            ctx_run.run, self._run_sync_handler, handler, bound
+                            ctx_run.run, self._run_sync_handler, handler, bound, intent.action
                         )
                     )
                     try:
@@ -1714,6 +1756,7 @@ class ActionRegistry:
                         raise
                     if inspect.isawaitable(value):
                         value = await value  # type: ignore[misc]
+                        self._audit_ran(intent.action)
                 tr.emit(
                     _trace_api().FrameKind.HANDLER_END,
                     f"handler done {intent.action}",
