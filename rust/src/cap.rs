@@ -548,7 +548,7 @@ mod tests {
     fn not_after_ends_a_cap_before_max_age() {
         let svc = CapService::oracle();
         let args = json!({"sku": "x"});
-        let token = |not_after: f64| {
+        let token = |not_after: Value| {
             let payload = json!({
                 "action": "Cart.add",
                 "args_hash": CapService::hash_args(&args),
@@ -559,10 +559,23 @@ mod tests {
         };
         let now = unix_now() as f64;
         assert!(matches!(
-            svc.verify(&token(now - 1.0), "Cart.add", &args),
+            svc.verify(&token(json!(now - 1.0)), "Cart.add", &args),
             Err(CapError::Expired)
         ));
-        let live = svc.verify(&token(now + 1000.5), "Cart.add", &args).unwrap();
+        // The Cap ends at not_after itself, not after it.
+        assert!(matches!(
+            svc.verify(&token(json!(now)), "Cart.add", &args),
+            Err(CapError::Expired)
+        ));
+        for wrong in [json!("5"), json!(true), json!([now + 1000.0])] {
+            assert!(matches!(
+                svc.verify(&token(wrong), "Cart.add", &args),
+                Err(CapError::Payload(_))
+            ));
+        }
+        let live = svc
+            .verify(&token(json!(now + 1000.5)), "Cart.add", &args)
+            .unwrap();
         assert_eq!(live.not_after, Some(now + 1000.5));
     }
 

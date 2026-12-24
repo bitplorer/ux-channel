@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.cek.config import parse_cek, require_cek_installed
@@ -36,7 +37,7 @@ from ux_channel.cek.runtime_host import (
     previous_secrets_nonempty,
     refuse_previous_secrets_on_require,
 )
-from ux_channel.protocol.capability import CapError, checked_extra
+from ux_channel.protocol.capability import CapError, cap_end, checked_extra
 from ux_channel.protocol.types import ErrorObject, Result
 
 log = logging.getLogger("ux_channel.cek.host_adapter")
@@ -145,16 +146,21 @@ class CekHostCapService:
         sealed = dict(args or {})
         try:
             cek_scopes = [str(s) for s in scopes or ()] or None
+            # The hash is no secret: a caller's scope must not pass for the signed extra.
+            carrier = f"{self.hash_args(sealed)}:"
+            if any(s.strip().lower().startswith(carrier) for s in cek_scopes or ()):
+                raise CapError("a scope cannot start with the hash of the Cap's args")
             if extra:
                 # cek-host signs a fixed set of claims, so extra travels as one more
                 # scope. cek matches a scope against a resource kind or a name taken
                 # from the args; this one starts with the hash of those args, and no
                 # arg can contain the hash of itself. "*" keeps a Cap without scopes
                 # unrestricted; verify gives back the scopes the caller asked for.
+                # Narrow with security.attenuate: cek_host's own attenuate drops extra.
                 carried = {"extra": checked_extra(extra), "scopes": cek_scopes}
                 cek_scopes = [
                     *(cek_scopes or ["*"]),
-                    f"{self.hash_args(sealed)}:{json.dumps(carried)}",
+                    carrier + json.dumps(carried),
                 ]
             return self._host.mint(
                 action,
@@ -164,7 +170,7 @@ class CekHostCapService:
                 scopes=cek_scopes,
                 subject=sub,
                 jti=jti,
-                not_after=not_after,
+                not_after=cap_end(not_after, self._host.caps.now_fn() + self.max_age),
             )
         except Exception as exc:
             raise CapError(str(exc)) from exc
@@ -194,6 +200,7 @@ class CekHostCapService:
                 consume_once=consume_once and once is None,
                 subject=expected_sub,
             )
+            cap_end(claims.get("not_after"), math.inf)  # the Host lets NaN never expire
             if consume_once and once is not None and claims.get("once"):
                 # The shared record lives as long as this Cap does, whatever
                 # not_after it was minted with.
@@ -206,14 +213,14 @@ class CekHostCapService:
             raise CapError(str(exc)) from exc
         claims.setdefault("sub", claims.get("subject"))  # CapService's claim name
         prefix = f"{claims.get('args_hash')}:"
-        for scope in map(str, claims.get("scopes") or ()):
-            if scope.startswith(prefix):
-                try:
-                    carried = json.loads(scope.removeprefix(prefix))
-                    claims["extra"], claims["scopes"] = carried["extra"], carried["scopes"]
-                except (ValueError, TypeError, KeyError) as exc:
-                    raise CapError("malformed capability extra") from exc
-                break
+        carriers = [s for s in map(str, claims.get("scopes") or ()) if s.startswith(prefix)]
+        if carriers:
+            try:
+                (carrier,) = carriers
+                carried = json.loads(carrier.removeprefix(prefix))
+                claims["extra"], claims["scopes"] = carried["extra"], carried["scopes"]
+            except (ValueError, TypeError, KeyError) as exc:
+                raise CapError("malformed capability extra") from exc
         if required_scopes:
             have = set(claims.get("scopes") or [])
             if "*" not in have and not have.issuperset(required_scopes):

@@ -26,7 +26,7 @@ The client sends the token back on the Intent. The receiving peer verifies it *b
 {
   "action": "Cart.add",
   "args_hash": "<sha256-hex-32 of canonical sealed args>",
-  "extra": { ... },          // optional opaque claims
+  "extra": { ... },          // optional opaque claims, at most 4096 bytes of JSON
   "iat": 1710000000,         // unix seconds
   "not_after": 1710000600,   // optional, unix seconds; ends the Cap before iat + max_age
   "sub": "user:42",          // optional principal
@@ -49,7 +49,8 @@ Unknown fields in the payload are preserved by verifiers that understand the sam
 A peer must reject the Intent if any of the following fail:
 
 1. Signature invalid or unknown key (or previous-key window exhausted).
-2. Token expired (`iat + max_age`, or an earlier `not_after` claim, which attenuated Caps carry).
+2. Token expired (`iat + max_age`, or an earlier `not_after` claim, which attenuated Caps carry; a later one
+   changes nothing, and one that is not a finite number refuses the Cap).
 3. `action` in token ≠ `action` in Intent.
 4. `args_hash` ≠ hash of the sealed args actually presented.
 5. The Cap carries a subject and it does not match the caller's authenticated principal. This holds for
