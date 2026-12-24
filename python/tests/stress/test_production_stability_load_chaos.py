@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig
+from ux_channel.devtools.ticket_revoke import TicketRevocationList
 from ux_channel.realtime.sfu import handle_sfu_token
 from ux_channel.realtime.webrtc import get_rtc_store, reset_rtc_store, sign_rtc_ticket
 
@@ -153,19 +154,29 @@ def test_integration_sfu_ticket_subject_bind():
         webrtc_require_ticket=True,
     )
     ticket = sign_rtc_ticket(cfg, "room-x", sub="alice")
+    revocations = TicketRevocationList()
     st, body = handle_sfu_token(
         cfg,
         {"room": "room-x", "identity": "bob", "ticket": ticket},
         ticket=ticket,
+        revocations=revocations,
     )
     assert st == 403
     st2, body2 = handle_sfu_token(
         cfg,
         {"room": "room-x", "identity": "alice", "ticket": ticket},
         ticket=ticket,
+        revocations=revocations,
     )
     assert st2 == 200, body2
     assert body2["token"]
+    revocations.revoke(ticket)
+    assert handle_sfu_token(
+        cfg,
+        {"room": "room-x", "identity": "alice"},
+        ticket=ticket,
+        revocations=revocations,
+    ) == (403, {"ok": False, "error": "ticket revoked"})
 
 
 # ---------------------------------------------------------------------------

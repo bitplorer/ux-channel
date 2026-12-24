@@ -235,10 +235,17 @@ def create_channel(
     if redis_url:
         from ux_channel.devtools.ticket_revoke import revocations_from_config
 
-        # Fails boot too: a per-process list would miss other workers' revokes.
-        reg.revocations = revocations_from_config(
-            mount_config, redis_url=redis_url, path=mount_path
-        )
+        try:
+            reg.revocations = revocations_from_config(
+                mount_config, redis_url=redis_url, path=mount_path
+            )
+        except ImportError:
+            # A per-process list misses other workers' revokes: development only.
+            if env == "production":
+                raise
+            logging.getLogger("ux_channel.host.factory").warning(
+                "the redis extra is missing: ticket revokes stay per-process"
+            )
 
     if app is not None and host:
         # Always pass config when available (FastAPI + Starlette parity)
@@ -276,8 +283,6 @@ def create_channel(
         if eng:
             _configure_wire(engine=eng)
     except Exception:
-        import logging
-
         logging.getLogger("ux_channel.host.factory").exception(
             "concurrency/wire configure failed"
         )
@@ -299,15 +304,11 @@ def create_channel(
             setup_otel(service_name="ux_channel")
             ok = attach_otel(get_tracer())
             if not ok:
-                import logging
-
                 logging.getLogger("ux_channel.host.factory").warning(
                     "observe=otel but OpenTelemetry attach failed "
                     "(install ux-channel[otel])"
                 )
         except Exception as exc:
-            import logging
-
             logging.getLogger("ux_channel.host.factory").warning(
                 "observe=otel attach error: %s", exc
             )
