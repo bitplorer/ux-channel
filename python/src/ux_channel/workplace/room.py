@@ -8,8 +8,6 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Optional, Sequence
 
-from cek_host.cap import resource_of
-
 from ux_channel.devtools.agents_api import Agents, agents as agents_facade
 from ux_channel.foundations.io_channel import (
     IoAdapter,
@@ -303,11 +301,11 @@ class Workplace:
         """
         Mint control attrs under this room claim.
 
-        * ``enforce=True`` (default): refuse actions the claim cannot run.
-        * Claim scopes (or the narrower ``scopes=``) are signed into the Cap as
-          ``claim:<scope>``, which cek never reads as a resource. The Cap also
-          gets the action's cek resource kind only when those scopes allow the
-          action; without it the Host refuses the Cap, even with ``enforce=False``.
+        * Raises ``WorkplaceError`` instead of minting a Cap when the claim is
+          expired, or its scopes (or the narrower ``scopes=``) do not allow the action.
+        * ``enforce=False`` skips only the ``allow_actions`` lists.
+        * Those scopes are signed into the Cap as ``extra["claim_scopes"]``. They are
+          room permissions, not cek resource scopes.
         * ``sub`` defaults to ``claim.peer_id``.
         """
         action_name, _ = self.ch._resolve_action_target(action, target)
@@ -316,12 +314,14 @@ class Workplace:
         sc = list(scopes) if scopes is not None else list(sorted(self.claim.scopes))
         if self.claim.scopes and "*" not in self.claim.scopes:
             sc = [s for s in sc if self.claim.allows_scope(s) or s in self.claim.scopes]
-        if self.claim.scopes and not sc:
-            # A Cap without scopes is unrestricted.
-            raise WorkplaceError(f"no scope left for {action_name!r} under the room claim")
-        cap_scopes = [f"claim:{s}" for s in sc]
-        if sc and _action_allowed_by_claim(action_name, replace(self.claim, scopes=frozenset(sc))):
-            cap_scopes.append(resource_of(action_name, None)[0])
+        if cap is None and mint_cap:
+            emptied = not sc and (scopes is not None or self.claim.scopes)
+            narrowed = replace(self.claim, scopes=frozenset(sc))
+            if emptied or not _action_allowed_by_claim(action_name, narrowed):
+                raise WorkplaceError(
+                    f"no Cap for {action_name!r}: scopes {sorted(sc)} do not allow it, "
+                    f"or the claim on room {self.claim.room!r} expired"
+                )
         return self.ch.control(
             action,
             trust=trust,
@@ -330,8 +330,8 @@ class Workplace:
             mint_cap=mint_cap,
             sub=sub if sub is not None else self.claim.peer_id,
             once=once,
-            scopes=cap_scopes or None,
             extra=extra,
+            cap_extra={"claim_scopes": sorted(sc)} if sc else None,
             **trust_fields,
         )
 

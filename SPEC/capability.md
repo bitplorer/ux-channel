@@ -28,6 +28,7 @@ The client sends the token back on the Intent. The receiving peer verifies it *b
   "args_hash": "<sha256-hex-32 of canonical sealed args>",
   "extra": { ... },          // optional opaque claims
   "iat": 1710000000,         // unix seconds
+  "not_after": 1710000600,   // optional, unix seconds; ends the Cap before iat + max_age
   "sub": "user:42",          // optional principal
   "scopes": ["cart:write"],  // optional
   "jti": "<uuid>",           // required when once=true
@@ -96,6 +97,10 @@ Caps may be attenuated (narrowed) by a peer before forwarding:
 - Shorten remaining lifetime
 - Add hop limits (`max_hops`) for the causal spine
 - Require trace
+
+A child inherits every claim of its parent that is not narrowed: args hash, subject, expiry, scopes and
+`extra`. A child of a Cap with no scopes gets none, and a child's `extra` adds only `parent_fp`: `extra` is
+opaque, so a new key could grant as well as restrict. A child of a `once` Cap shares its `jti`.
 
 An attenuated cap must still verify under the same root keys (or a designated attenuation key hierarchy). The exact attenuation encoding is an extension point; the core requirement is that the final verifier can still check action + args_hash + expiry + principal.
 

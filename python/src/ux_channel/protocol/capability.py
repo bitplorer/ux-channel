@@ -48,6 +48,20 @@ class CapError(ChannelError):
     """Invalid, expired, or mismatched capability."""
 
 
+MAX_EXTRA_BYTES = 4096
+
+
+def checked_extra(extra: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    """``extra`` as plain JSON, the way a verifier reads it back. Bounded: a Cap travels in HTML."""
+    try:
+        raw = json.dumps(dict(extra or {}), default=str)
+    except (TypeError, ValueError) as exc:
+        raise CapError(f"capability extra is not JSON: {exc}") from exc
+    if len(raw) > MAX_EXTRA_BYTES:
+        raise CapError(f"capability extra is over {MAX_EXTRA_BYTES} bytes")
+    return json.loads(raw)
+
+
 class CapService:
     """
     HMAC capability tokens — **Rust-parity name** (``CapService`` / ``mint`` / ``verify``).
@@ -110,7 +124,7 @@ class CapService:
         payload = {
             "action": action,
             "args_hash": self.hash_args(args or {}),
-            "extra": dict(extra or {}),
+            "extra": checked_extra(extra),
             "iat": int(time.time()),
             "sub": sub,
             "scopes": list(scopes) if scopes else None,

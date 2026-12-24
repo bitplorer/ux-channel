@@ -90,6 +90,9 @@ pub struct CapPayload {
     pub scopes: Option<Vec<String>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub iat: Option<i64>,
+    /// Unix seconds. Attenuated Caps carry it; it can only shorten `max_age`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_after: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jti: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -276,6 +279,9 @@ impl CapService {
                 Ok(raw) => {
                     let data: CapPayload = serde_json::from_slice(&raw)
                         .map_err(|e| CapError::Payload(e.to_string()))?;
+                    if data.not_after.is_some_and(|t| unix_now() as f64 >= t) {
+                        return Err(CapError::Expired);
+                    }
                     if data.action != action {
                         return Err(CapError::ActionMismatch);
                     }
@@ -536,6 +542,28 @@ mod tests {
             svc.verify(&tok, "Cart.add", &bad),
             Err(CapError::ArgsMismatch)
         ));
+    }
+
+    #[test]
+    fn not_after_ends_a_cap_before_max_age() {
+        let svc = CapService::oracle();
+        let args = json!({"sku": "x"});
+        let token = |not_after: f64| {
+            let payload = json!({
+                "action": "Cart.add",
+                "args_hash": CapService::hash_args(&args),
+                "iat": unix_now(),
+                "not_after": not_after,
+            });
+            svc.dumps_timed(&serde_json::to_vec(&payload).unwrap()).unwrap()
+        };
+        let now = unix_now() as f64;
+        assert!(matches!(
+            svc.verify(&token(now - 1.0), "Cart.add", &args),
+            Err(CapError::Expired)
+        ));
+        let live = svc.verify(&token(now + 1000.5), "Cart.add", &args).unwrap();
+        assert_eq!(live.not_after, Some(now + 1000.5));
     }
 
     /// hash_args is pure + order-independent for object keys.

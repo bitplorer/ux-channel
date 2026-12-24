@@ -120,5 +120,3 @@ def test_cek_extra_is_signed_and_grants_nothing():
     assert claims["extra"] == {"tenant": "t1"}
     with pytest.raises(CapError, match="scope"):
         caps.verify(caps.mint("pay", ARGS, scopes=["refund"], extra={"a": 1}), "pay", ARGS)
-    with pytest.raises(CapError, match="reserved"):
-        caps.mint("pay", ARGS, scopes=['extra:{"parent_fp": "x"}'])

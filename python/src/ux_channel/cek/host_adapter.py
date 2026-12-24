@@ -36,7 +36,7 @@ from ux_channel.cek.runtime_host import (
     previous_secrets_nonempty,
     refuse_previous_secrets_on_require,
 )
-from ux_channel.protocol.capability import CapError
+from ux_channel.protocol.capability import CapError, checked_extra
 from ux_channel.protocol.types import ErrorObject, Result
 
 log = logging.getLogger("ux_channel.cek.host_adapter")
@@ -44,10 +44,6 @@ log = logging.getLogger("ux_channel.cek.host_adapter")
 ORACLE_ARGS = {"sku": "abc-123", "qty": 2}
 ORACLE_HASH = "96e4f83e3793b646323a67f314b51044"
 MIN_CEK = (0, 2, 0)
-
-# cek-host signs a fixed set of claims, so mint(extra=) travels as one scope token.
-# No cek resource has the kind "extra": the token never allows anything by itself.
-_EXTRA_SCOPE = "extra:"
 
 
 def _cek_version_tuple() -> tuple[int, int, int]:
@@ -145,22 +141,27 @@ class CekHostCapService:
         jti: str | None = None,
         once: bool = False,
         not_after: float | None = None,
-        **_kw: Any,
     ) -> str:
-        cek_scopes = [str(s) for s in scopes or ()]
-        if any(s.startswith(_EXTRA_SCOPE) for s in cek_scopes):
-            raise CapError(f"scope prefix {_EXTRA_SCOPE!r} is reserved for extra=")
+        sealed = dict(args or {})
         try:
+            cek_scopes = [str(s) for s in scopes or ()] or None
             if extra:
-                # "*" keeps a Cap without scopes unrestricted next to the extra token.
-                cek_scopes = cek_scopes or ["*"]
-                cek_scopes.append(_EXTRA_SCOPE + json.dumps(dict(extra), sort_keys=True, default=str))
+                # cek-host signs a fixed set of claims, so extra travels as one more
+                # scope. cek matches a scope against a resource kind or a name taken
+                # from the args; this one starts with the hash of those args, and no
+                # arg can contain the hash of itself. "*" keeps a Cap without scopes
+                # unrestricted; verify gives back the scopes the caller asked for.
+                carried = {"extra": checked_extra(extra), "scopes": cek_scopes}
+                cek_scopes = [
+                    *(cek_scopes or ["*"]),
+                    f"{self.hash_args(sealed)}:{json.dumps(carried)}",
+                ]
             return self._host.mint(
                 action,
                 once=bool(once),
-                args=dict(args or {}),
+                args=sealed,
                 seal_args=True,
-                scopes=cek_scopes or None,
+                scopes=cek_scopes,
                 subject=sub,
                 jti=jti,
                 not_after=not_after,
@@ -179,7 +180,6 @@ class CekHostCapService:
         required_scopes: Sequence[str] | None = None,
         consume_once: bool = True,
         nonce_store: Any = None,
-        **_kw: Any,
     ) -> dict[str, Any]:
         if not token:
             raise CapError("missing capability")
@@ -205,15 +205,18 @@ class CekHostCapService:
         except Exception as exc:
             raise CapError(str(exc)) from exc
         claims.setdefault("sub", claims.get("subject"))  # CapService's claim name
-        for scope in claims.get("scopes") or ():
-            if scope.startswith(_EXTRA_SCOPE):
-                claims["extra"] = json.loads(scope.removeprefix(_EXTRA_SCOPE))
-                claims["scopes"].remove(scope)
+        prefix = f"{claims.get('args_hash')}:"
+        for scope in map(str, claims.get("scopes") or ()):
+            if scope.startswith(prefix):
+                try:
+                    carried = json.loads(scope.removeprefix(prefix))
+                    claims["extra"], claims["scopes"] = carried["extra"], carried["scopes"]
+                except (ValueError, TypeError, KeyError) as exc:
+                    raise CapError("malformed capability extra") from exc
                 break
         if required_scopes:
             have = set(claims.get("scopes") or [])
-            missing = [s for s in required_scopes if s not in have]
-            if missing:
+            if "*" not in have and not have.issuperset(required_scopes):
                 raise CapError("capability missing required scopes")
         # Host already consumed once (its OnceBackend: memory, or the shared
         # StateStore after use_once_store). Do not

@@ -455,9 +455,15 @@ class ActionRegistry:
         self,
         action: str,
         args: Optional[Mapping[str, Any]] = None,
-        **extra: Any,
+        *,
+        sub: Optional[str] = None,
+        scopes: Optional[Sequence[str]] = None,
+        once: bool = False,
+        jti: Optional[str] = None,
+        not_after: Optional[float] = None,
+        extra: Optional[Mapping[str, Any]] = None,
     ) -> str:
-        """Sign capability; pass sub=, scopes=, once= as kwargs into CapService."""
+        """Sign a capability. ``extra`` is signed but opaque: no Cap check reads it."""
         action = validate_action_name(action)
         if action not in self._actions:
             # Cap can be minted before handler registration in some boot orders;
@@ -466,22 +472,19 @@ class ActionRegistry:
                 "sign_unknown_action action=%s (no handler registered yet)",
                 action,
             )
-        sub = extra.pop("sub", None)
-        scopes = extra.pop("scopes", None)
-        once = extra.pop("once", False)
-        jti = extra.pop("jti", None)
         return self._caps.mint(
             action,
             args,
-            extra=extra or None,
+            extra=extra,
             sub=sub,
             scopes=scopes,
             once=once,
             jti=jti,
+            not_after=not_after,
         )
 
-    def mint_loose(self, action: str, **extra: Any) -> str:
-        return self.mint(action, {}, **extra)
+    def mint_loose(self, action: str, **claims: Any) -> str:
+        return self.mint(action, {}, **claims)
 
     def bind_request(self, request: Any) -> None:
         """Host calls this before dispatch so auth_resolver can read the request.

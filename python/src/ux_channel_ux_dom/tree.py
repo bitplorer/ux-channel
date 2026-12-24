@@ -71,14 +71,16 @@ def attenuate_control(
     *,
     parent_cap: Optional[str] = None,
     caveats: Optional[Sequence[str]] = None,
+    sub: Optional[str] = None,
     **trust: Any,
 ) -> dict[str, str]:
     """
     Mint attenuated cap and return ux-dom kwargs (data_channel_*).
 
-    Glue only — uses ``ux_channel.attenuate`` + ``ch.control``.
+    Glue only — uses ``ux_channel.attenuate`` + ``ch.control``. Pass ``sub=`` when
+    ``parent_cap`` is bound to a subject, as every ``Workplace.control`` Cap is.
     """
-    base = channel.control(action, **trust).as_ux_dom()
+    base = channel.control(action, sub=sub, **trust).as_ux_dom()
     if parent_cap is None and not caveats:
         return base
 
@@ -103,6 +105,7 @@ def attenuate_control(
         args,
         parent_token=parent_cap,
         caveats=caveats,
+        sub=sub,
     )
     for k in list(base):
         if k.replace("-", "_").endswith("cap") or k.endswith("_cap") or "uid_cap" in k.replace("-", "_"):
