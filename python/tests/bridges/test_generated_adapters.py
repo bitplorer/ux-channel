@@ -200,7 +200,7 @@ def test_shipped_keys_are_the_ones_the_scripts_register(tmp_path):
     registered = _run(tmp_path, [])["registered"]
     for name, script in registered:
         assert _shipped_script(name) == f"/ux-channel/static/adapters/{Path(script).name}"
-    assert _WIDGETS_JS_PACKAGES <= {name for name, _script in registered}
+    assert _WIDGETS_JS_PACKAGES.keys() <= {name for name, _script in registered}
 
 
 @pytest.mark.parametrize("key", [row["key"] for row in list_known_presets()])
@@ -224,6 +224,22 @@ def test_create_app_widget_preset_ships_no_adapter_and_names_widgets_js(tmp_path
     readme = (root / "bridges" / "leaflet" / "README.md").read_text(encoding="utf-8")
     assert "adapters/widgets.js" in readme
     assert "ux-bridge-leaflet.js" not in readme
+
+
+@pytest.mark.parametrize("key", [row["key"] for row in list_known_presets() if row["npm"]])
+def test_peer_range_is_one_major_and_contains_the_cdn_version(tmp_path, key):
+    root = create_bridge_preset(tmp_path, key)
+    ((npm, peer),) = json.loads((root / "package.json").read_text())["peerDependencies"].items()
+    assert re.fullmatch(r"\^[1-9]\d*\.\d+\.\d+", peer)
+    lowest = [int(n) for n in peer[1:].split(".")]
+
+    widgets_js = (_STATIC / "adapters" / "widgets.js").read_text(encoding="utf-8")
+    urls = [u for u in re.findall(r'"(https://[^"]+)"', widgets_js) if f"/{npm}" in u]
+    assert bool(urls) == (npm in _WIDGETS_JS_PACKAGES)
+    for url in urls:
+        cdn = [int(n) for n in re.search(rf"/{npm}[@/](\d+(?:\.\d+)*)", url)[1].split(".")]
+        assert cdn[0] == lowest[0], url
+        assert len(cdn) == 1 or cdn >= lowest, url  # "@11" is the newest 11.x
 
 
 @pytest.mark.parametrize("name", ["3d-force-graph", "class", "nul"])

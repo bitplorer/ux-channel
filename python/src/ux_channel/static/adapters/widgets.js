@@ -190,9 +190,9 @@
   function loadFp() {
     if (global.flatpickr) return Promise.resolve(global.flatpickr);
     return once("flatpickr", function () {
-      loadCss("https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css", "ux-fp-css");
-      loadCss("https://cdn.jsdelivr.net/npm/flatpickr/dist/themes/dark.css", "ux-fp-dark");
-      return loadScript("https://cdn.jsdelivr.net/npm/flatpickr").then(function () { return global.flatpickr; });
+      loadCss("https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css", "ux-fp-css");
+      loadCss("https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/themes/dark.css", "ux-fp-dark");
+      return loadScript("https://cdn.jsdelivr.net/npm/flatpickr@4.6.13").then(function () { return global.flatpickr; });
     });
   }
   reg("flatpickr", {

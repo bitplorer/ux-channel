@@ -26,21 +26,21 @@ from typing import Any, Sequence
 CONTRACT_SCHEMA_VERSION = 1
 LIFECYCLE_OPS = ("mount", "update", "call", "destroy")
 
-# Keys widgets.js registers, which are also the npm names of the libraries it drives.
-# tests/bridges/test_generated_adapters.py compares them with what the script registers in node.
-_WIDGETS_JS_PACKAGES = frozenset(
-    {
-        "leaflet",
-        "codemirror",
-        "tom-select",
-        "flatpickr",
-        "sortablejs",
-        "swiper",
-        "mermaid",
-        "quill",
-        "lottie-web",
-    }
-)
+# Keys widgets.js registers, which are also the npm names of the libraries it drives, with the
+# versions it works with: from the one mounted in a real browser, up to the next major.
+# tests/bridges/test_generated_adapters.py compares both with widgets.js.
+_WIDGETS_JS_PACKAGES = {
+    "leaflet": "^1.9.4",
+    "codemirror": "^5.65.16",
+    "tom-select": "^2.3.1",
+    "flatpickr": "^4.6.13",
+    "sortablejs": "^1.15.2",
+    "swiper": "^11.2.10",
+    "mermaid": "^10.9.8",
+    "quill": "^2.0.2",
+    "lottie-web": "^5.12.2",
+}
+_CHART_JS = "^4.6.4"
 
 # npm names, paths and URLs: nothing that ends a JS or Python string or comment.
 _SAFE_NAME = re.compile(r"[\w@.~/:?&=%+,#-]+")
@@ -317,6 +317,13 @@ if (typeof globalThis !== "undefined" && globalThis.uxBridge) {{
 '''
 
 
+def _peer_range(package: str, npm: re.Match) -> str:
+    """The version asked for, else what the adapter works with, else any (your own adapter)."""
+    if npm["version"]:
+        return npm["version"]
+    return _CHART_JS if npm["name"] == "chart.js" else _WIDGETS_JS_PACKAGES.get(package, "*")
+
+
 def render_package_json(package: str, *, npm_dep: str = "") -> str:
     name = f"@ux-channel/adapter-{slugify(package)}"
     npm = _NPM_DEP.fullmatch(npm_dep)
@@ -330,7 +337,7 @@ def render_package_json(package: str, *, npm_dep: str = "") -> str:
         "description": f"uxchannel bridge adapter for {package}",
         "type": "module",
         **entry,
-        "peerDependencies": {npm["name"]: npm["version"] or "*"} if npm else {},
+        "peerDependencies": {npm["name"]: _peer_range(package, npm)} if npm else {},
         "keywords": ["ux-channel", "bridge", package],
         "license": "MIT",
     }
@@ -448,7 +455,8 @@ def render_readme(package: str, methods: Sequence[str], npm_dep: str = "") -> st
                 "\n\nThe adapter imports the library by its npm name, so load it through a bundler"
                 " (or an import map)."
             )
-            spec = npm["name"] + (f"@{npm['version']}" if npm["version"] else "")
+            version = _peer_range(package, npm)
+            spec = npm["name"] + ("" if version == "*" else f"@{version}")
             install = f"## Install npm dep\n\n```bash\nnpm i {shlex.quote(spec)}\n```\n\n"
     return f"""# Bridge preset: `{package}`
 
