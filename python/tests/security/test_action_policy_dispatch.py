@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import concurrent.futures
 import threading
 
 import pytest
@@ -375,13 +376,25 @@ def test_a_swapped_audit_log_gets_the_events(ch):
     assert Siem.got == ["add_line"]
 
 
-class DownSink:
+class Sink:
+    """An audit log that calls ``hook`` before it keeps the record."""
+
+    def __init__(self, hook=lambda: None):
+        self.hook, self.got = hook, []
+
     def emit(self, action, **detail):
-        raise ConnectionError("siem is down")
+        self.hook()
+        self.got.append(action)
 
 
-@pytest.mark.parametrize("dispatch, handler", [("sync", "sync"), ("async", "sync"), ("async", "async")])
-def test_a_failing_audit_sink_does_not_fail_an_action_that_ran(ch, caplog, dispatch, handler):
+PATHS = pytest.mark.parametrize(
+    "dispatch, handler", [("sync", "sync"), ("async", "sync"), ("async", "async")]
+)
+
+
+def _audited_pay(ch, handler):
+    """An audited Pay.go, and an Intent for it with the same key each time."""
+
     def pay():
         ch.ran.append("paid")
         return ch.notice("paid")
@@ -390,21 +403,120 @@ def test_a_failing_audit_sink_does_not_fail_an_action_that_ran(ch, caplog, dispa
         return pay()
 
     ch.on("Pay.go", once=True, audit=True)(pay_async if handler == "async" else pay)
-    ch.audit_log = DownSink()
+    return lambda: Intent(action="Pay.go", args={}, cap=ch.mint("Pay.go"), idempotency_key="k1")
+
+
+@PATHS
+def test_a_blocked_audit_sink_does_not_make_a_retry_run_the_action_again(ch, dispatch, handler):
+    intent = _audited_pay(ch, handler)
+    entered, release, seen = threading.Event(), threading.Event(), {}
+
+    def block():
+        seen["sink"] = threading.get_ident()
+        entered.set()
+        assert release.wait(30)
+
+    ch.audit_log = Sink(block)
+
+    def send(name):
+        seen[name + " caller"] = threading.get_ident()
+        if dispatch == "async":
+            seen[name] = asyncio.run(ch.registry.async_dispatch(intent(), principal=WRITER))
+        else:
+            seen[name] = ch.registry.dispatch(intent(), principal=WRITER)
+
+    first = threading.Thread(target=send, args=("first",))
+    first.start()
+    try:
+        assert entered.wait(30)
+        send("retry")
+    finally:
+        release.set()
+        first.join(30)
+    assert seen["retry"].ok and seen["first"].ok, seen
+    assert seen["retry"].ops == seen["first"].ops
+    assert ch.ran == ["paid"] and ch.audit_log.got == ["Pay.go"]
+    # Sync: not in the worker that action_timeout_s limits. Async: not on the event loop.
+    assert (seen["sink"] == seen["first caller"]) is (dispatch == "sync")
+
+
+def test_a_handler_that_finishes_after_its_timeout_is_recorded(ch, monkeypatch):
+    release = threading.Event()
+
+    def give_up(self, timeout=None):
+        release.set()
+        raise concurrent.futures.TimeoutError
+
+    def slow():
+        assert release.wait(30)
+
+    ch.on("Slow.go", audit=True)(slow)
+    ch.audit_log = Sink()
+    cap = ch.mint("Slow.go")
+    monkeypatch.setattr(concurrent.futures.Future, "result", give_up)
+    assert refused(run(ch, cap, WRITER, "Slow.go", {}), "timeout")
+    assert ch.audit_log.got == ["Slow.go"]
+
+
+@pytest.mark.parametrize("handler", ["sync", "async"])
+def test_a_cancelled_caller_does_not_wait_for_the_sink_or_lose_the_record(ch, handler):
+    intent = _audited_pay(ch, handler)
+    entered, release = threading.Event(), threading.Event()
+
+    def block():
+        entered.set()
+        assert release.wait(30)
+
+    ch.audit_log = Sink(block)
+
+    async def main():
+        call = asyncio.create_task(ch.registry.async_dispatch(intent(), principal=WRITER))
+        assert await asyncio.to_thread(entered.wait, 30)
+        call.cancel()
+        try:
+            with pytest.raises(asyncio.CancelledError):
+                await call
+            assert ch.audit_log.got == []
+            assert (await ch.registry.async_dispatch(intent(), principal=WRITER)).ok
+        finally:
+            release.set()
+
+    asyncio.run(main())
+    assert ch.ran == ["paid"] and ch.audit_log.got == ["Pay.go"]
+
+
+def test_an_async_emit_is_refused(ch):
+    class Siem:
+        async def emit(self, action, **detail):
+            pass
+
+    before = ch.audit_log
+    with pytest.raises(TypeError, match="emit"):
+        ch.audit_log = Siem()
+    assert ch.audit_log is before
+
+
+@pytest.mark.parametrize("error", [ConnectionError, asyncio.CancelledError])
+@PATHS
+def test_a_failing_audit_sink_does_not_fail_an_action_that_ran(ch, caplog, dispatch, handler, error):
+    def down():
+        raise error("siem is down")
+
+    intent = _audited_pay(ch, handler)
+    ch.audit_log = Sink(down)
     seen = len(ch.security_events(500, kind="audit_failed"))
 
     def send():
-        intent = Intent(action="Pay.go", args={}, cap=ch.mint("Pay.go"), idempotency_key="k1")
         if dispatch == "async":
-            return asyncio.run(ch.registry.async_dispatch(intent, principal=WRITER))
-        return ch.registry.dispatch(intent, principal=WRITER)
+            return asyncio.run(ch.registry.async_dispatch(intent(), principal=WRITER))
+        return ch.registry.dispatch(intent(), principal=WRITER)
 
     first, retry = send(), send()
     assert first.ok and first.ops[0]["message"] == "paid", first.error
     assert retry.ok and retry.ops == first.ops
     assert ch.ran == ["paid"]
     (event,) = ch.security_events(500, kind="audit_failed")[seen:]
-    assert (event["action"], event["principal"], event["reason"]) == ("Pay.go", "ann", "ConnectionError")
+    assert (event["action"], event["principal"], event["reason"]) == ("Pay.go", "ann", error.__name__)
     (record,) = [r for r in caplog.records if r.getMessage().startswith("audit_failed")]
     assert record.levelname == "ERROR" and record.exc_info
 
@@ -484,6 +596,18 @@ def test_an_action_replaced_during_a_before_hook_runs_under_its_new_policy(ch, s
     out = send(ch, ch.mint("add_line", ARGS))
     assert out["ok"] is False and out["error"]["code"] == "unauthorized", out
     assert ch.ran == []
+
+
+@pytest.mark.parametrize("send", [_sync, _async])
+@pytest.mark.parametrize("answer, code", [(None, "not_found"), ("rate_limited", "rate_limited")])
+def test_an_action_unregistered_during_a_before_hook_is_not_found(ch, send, answer, code):
+    def undeploy(intent, args):
+        ch.registry.unregister("add_line")
+        return answer and Result.failure(answer, "slow down")
+
+    ch.before(undeploy)
+    out = send(ch, ch.mint("add_line", ARGS))
+    assert out["ok"] is False and out["error"]["code"] == code, out
 
 
 def test_an_empty_policy_takes_off_the_one_that_was_set(ch):

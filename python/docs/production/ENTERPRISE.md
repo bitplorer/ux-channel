@@ -13,8 +13,9 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
     does not undo or fail the action: the caller gets its Result, and the lost record is logged as
     `audit_failed` (error, with traceback) and shown in `ch.security_events(kind="audit_failed")`. If the
     record must exist whenever the action happened, write it in the handler's own database transaction.
-  - `emit` runs before the caller gets its Result and, in sync dispatch, counts toward `action_timeout_s`.
-    Hand slow work to a queue.
+  - `emit` runs last: after the handler, and after its Result is stored for a retry. `action_timeout_s` does not
+    cover it, and the caller waits for it, so hand slow work to a queue. It must be a plain function; an
+    `async def emit` raises `TypeError` when you assign the log.
 - Permissions: `ch.policies.set("Order.refund", ActionPolicy(scopes=("orders:write",)))`, from
   `ux_channel.devtools.enterprise`. The registry checks the policy at dispatch, for every Cap and transport:
   - `scopes`: the authenticated `Principal` holds all of them (or `"*"`). They are not Cap `scopes`, which

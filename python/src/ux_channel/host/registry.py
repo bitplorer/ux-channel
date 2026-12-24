@@ -668,24 +668,7 @@ class ActionRegistry:
 
         handler = self._actions.get(intent.action)
         if handler is None:
-            tr.emit(
-                _trace_api().FrameKind.HANDLER_ERROR,
-                f"unknown action: {intent.action}",
-                request_id=intent.request_id,
-                action=intent.action,
-                ok=False,
-            )
-            return (
-                intent,
-                {},
-                Result.failure(
-                    "not_found",
-                    f"unknown action: {intent.action}",
-                    **{k: v for k, v in meta_base.items() if v is not None},
-                ),
-                None,
-                None,
-            )
+            return intent, {}, self._unknown_action(intent), None, None
 
         args = dict(intent.args)
         if intent.form:
@@ -850,6 +833,21 @@ class ActionRegistry:
 
         # before-hooks run in _dispatch_sync / _async_dispatch (sync vs await)
         return intent, args, None, principal, cap_data
+
+    def _unknown_action(self, intent: Intent) -> Result:
+        _trace_api().get_tracer().emit(
+            _trace_api().FrameKind.HANDLER_ERROR,
+            f"unknown action: {intent.action}",
+            request_id=intent.request_id,
+            action=intent.action,
+            ok=False,
+        )
+        return Result.failure(
+            "not_found",
+            f"unknown action: {intent.action}",
+            action=intent.action,
+            request_id=intent.request_id,
+        )
 
     def _finalize(
         self,
@@ -1253,27 +1251,41 @@ class ActionRegistry:
         return None
 
 
-    def _audit_ran(self, action: str) -> None:
-        """Record a call whose handler returned, when a policy of the action asks for it."""
-        if not any(p.audit for p in self.policies.get(action)):
-            return
+    @property
+    def audit_log(self) -> Any:
+        return self._audit_log
+
+    @audit_log.setter
+    def audit_log(self, log: Any) -> None:
+        if inspect.iscoroutinefunction(log.emit):
+            raise TypeError("the audit log needs a plain emit(): an async one is never awaited")
+        self._audit_log = log
+
+    def _audited(self, action: str) -> bool:
+        return any(p.audit for p in self.policies.get(action))
+
+    def _audit(self, action: str, principal: Optional[Principal]) -> None:
+        """Record a call whose handler returned.
+
+        Dispatch does this last, after the Result is stored and the slot is
+        released, so a slow sink cannot make a retry run the action again.
+        """
         from ux_channel.host.regions import _principal_scope
 
-        principal = _principal_override.get()
         actor = getattr(principal, "id", None)
         try:
             scope = _principal_scope(principal)
             self.audit_log.emit(
                 action, actor=actor, tenant_id=scope.get("tenant_id"), roles=scope.get("roles")
             )
-        except Exception as exc:  # noqa: BLE001
-            # The action ran, so its Result stands: a failure here would be
-            # retried and run the action again.
+        except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001
+            # The action ran, so its Result stands. A cancel of the caller is
+            # delivered at an await, never here, so this one is the sink's own.
             logger.exception("audit_failed action=%s actor=%s", action, actor)
             _sec("audit_failed", action=action, principal=actor, reason=type(exc).__name__)
 
     def _call_sync_handler(
-        self, handler: ActionHandler, bound: dict[str, Any], action: str
+        self, handler: ActionHandler, bound: dict[str, Any], ran: list[bool]
     ) -> Any:
         """Run sync handler; apply timeout; never drop awaitables silently."""
         timeout = self.action_timeout_s if self.action_timeout_s and self.action_timeout_s > 0 else None
@@ -1287,7 +1299,7 @@ class ActionRegistry:
             ctx = contextvars.copy_context()
 
             def _run() -> Any:
-                return ctx.run(self._run_sync_handler, handler, bound, action)
+                return ctx.run(self._run_sync_handler, handler, bound, ran)
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                 fut = pool.submit(_run)
@@ -1296,7 +1308,7 @@ class ActionRegistry:
                 except concurrent.futures.TimeoutError as exc:
                     raise TimeoutError("action timed out") from exc
         else:
-            value = self._run_sync_handler(handler, bound, action)
+            value = self._run_sync_handler(handler, bound, ran)
         if inspect.isawaitable(value):
             raise AsyncDispatchRequired(
                 "handler returned an awaitable; use await registry.async_dispatch(...) "
@@ -1500,7 +1512,7 @@ class ActionRegistry:
             return lock
 
     def _run_sync_handler(
-        self, handler: ActionHandler, bound: dict[str, Any], action: str
+        self, handler: ActionHandler, bound: dict[str, Any], ran: list[bool]
     ) -> Any:
         """Run one sync handler under its owner's lock.
 
@@ -1513,6 +1525,9 @@ class ActionRegistry:
         for that timeout. An owner that cannot be weakly referenced (a
         slotted instance with no ``__weakref__``) shares the lock of its
         type with every other such instance.
+
+        Appends to ``ran`` once the handler returned, also when dispatch has
+        given up on it: a call that ran late still gets its audit record.
         """
         lock = self._owner_lock(handler)
         timeout = float(self.sync_lock_timeout_s)
@@ -1523,7 +1538,7 @@ class ActionRegistry:
         finally:
             lock.release()
         if not inspect.isawaitable(value):
-            self._audit_ran(action)
+            ran.append(True)
         return value
 
     def _dispatch_sync(self, intent_in: Intent | Mapping[str, Any]) -> Result:
@@ -1538,12 +1553,15 @@ class ActionRegistry:
         verified_token = None
         client_token = None
         claim_token: Optional[str] = None
+        ran: list[bool] = []
         if principal is not None and _principal_override.get() is None:
             resolver_token = _principal_override.set(principal)
         try:
             early = self._run_before_hooks_sync(intent, args, principal, _cap)
             # Before its policy is checked: a new handler never runs on the old policy.
-            handler = self._actions[intent.action]
+            handler = self._actions.get(intent.action)
+            if handler is None and early is None:
+                return self._finalize(intent, self._unknown_action(intent), t0)
             stop, claim_token = self._admit_after_hooks(
                 intent, args, principal, _cap, early
             )
@@ -1562,7 +1580,7 @@ class ActionRegistry:
                         f"action {intent.action!r} is async; use await registry.async_dispatch(...) "
                         "(sync dispatch does not run an event loop)"
                     )
-                value = self._call_sync_handler(handler, bound, intent.action)
+                value = self._call_sync_handler(handler, bound, ran)
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
                 return self._finalize(intent, result, t0, claim_token=claim_token)
@@ -1643,6 +1661,8 @@ class ActionRegistry:
                 # A task the action spawned keeps this list; closed, it drops.
                 _client_ops.get().close()
                 _client_ops.reset(client_token)
+            if ran and self._audited(meta["action"]):
+                self._audit(meta["action"], principal)
 
     async def _join_through_cancel(self, work: "asyncio.Future[Any]") -> Any:
         """Wait until ``work`` finishes, after this task was cancelled.
@@ -1664,13 +1684,14 @@ class ActionRegistry:
         meta: dict[str, Any],
         t0: float,
         claim_token: Optional[str],
+        ran: list[bool],
     ) -> None:
         """Store the worker's result, or leave a failure for ``finally`` to release."""
         try:
             value = await self._join_through_cancel(work)
             if inspect.isawaitable(value):
                 value = await value
-                self._audit_ran(intent.action)
+                ran.append(True)
             result = self._encode(value, intent, meta)
             await self._finalize_committed(intent, result, t0, claim_token)
         except asyncio.CancelledError:
@@ -1721,12 +1742,15 @@ class ActionRegistry:
         verified_token = None
         client_token = None
         claim_token: Optional[str] = None
+        ran: list[bool] = []
         if principal is not None and _principal_override.get() is None:
             resolver_token = _principal_override.set(principal)
         try:
             early = await self._run_before_hooks_async(intent, args, principal, _cap)
             # Before its policy is checked: a new handler never runs on the old policy.
-            handler = self._actions[intent.action]
+            handler = self._actions.get(intent.action)
+            if handler is None and early is None:
+                return await self._finalize_async(intent, self._unknown_action(intent), t0)
             stop, claim_token = self._admit_after_hooks(
                 intent, args, principal, _cap, early
             )
@@ -1757,14 +1781,14 @@ class ActionRegistry:
                 t_handler = time.perf_counter()
                 if inspect.iscoroutinefunction(handler):
                     value = await self._run_with_timeout(handler, bound)
-                    self._audit_ran(intent.action)
+                    ran.append(True)
                 else:
                     # Preserve ContextVars (principal) across threads
                     # (asyncio.to_thread does not copy context on all Pythons).
                     ctx_run = contextvars.copy_context()
                     work = asyncio.create_task(
                         asyncio.to_thread(
-                            ctx_run.run, self._run_sync_handler, handler, bound, intent.action
+                            ctx_run.run, self._run_sync_handler, handler, bound, ran
                         )
                     )
                     try:
@@ -1775,12 +1799,12 @@ class ActionRegistry:
                         # store a success or leave the slot pending so finally
                         # can release it. The caller still sees CancelledError.
                         await self._finish_sync_worker_after_cancel(
-                            work, intent, meta, t0, claim_token
+                            work, intent, meta, t0, claim_token, ran
                         )
                         raise
                     if inspect.isawaitable(value):
                         value = await value  # type: ignore[misc]
-                        self._audit_ran(intent.action)
+                        ran.append(True)
                 tr.emit(
                     _trace_api().FrameKind.HANDLER_END,
                     f"handler done {intent.action}",
@@ -1866,6 +1890,12 @@ class ActionRegistry:
                 # A task the action spawned keeps this list; closed, it drops.
                 _client_ops.get().close()
                 _client_ops.reset(client_token)
+            if ran and self._audited(meta["action"]):
+                # In a thread: a slow sink does not hold the event loop. Shielded:
+                # a cancel of the caller does not drop the record.
+                await asyncio.shield(
+                    asyncio.create_task(asyncio.to_thread(self._audit, meta["action"], principal))
+                )
 
 
 __all__ = ["ActionRegistry", "Navigate", "ActionHandler"]
