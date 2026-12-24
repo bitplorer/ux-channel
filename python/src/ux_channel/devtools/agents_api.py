@@ -150,7 +150,7 @@ class Agents:
                 "parameters": params,
                 "idempotent": bool(meta.get("idempotent")),
             }
-            if include_caps and getattr(reg, "require_cap", False):
+            if include_caps and reg.needs_cap(name):
                 try:
                     sub = None
                     if principal is not None:

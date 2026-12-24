@@ -479,6 +479,10 @@ class ActionRegistry:
     def after(self, fn: AfterHook) -> AfterHook:
         return self.hooks.add_after(fn)
 
+    def needs_cap(self, action: str) -> bool:
+        """Whether dispatch refuses ``action`` without a Cap."""
+        return self.require_cap or any(p.once for p in self.policies.get(action))
+
     def mint(
         self,
         action: str,
@@ -830,9 +834,8 @@ class ActionRegistry:
                     None,
                 )
 
-        refusal = self.policies.refusal(intent.action, principal, cap_data)
+        refusal = self._policy_refusal(intent, principal, cap_data)
         if refusal is not None:
-            _sec("policy_deny", action=intent.action, reason=refusal.error.message)
             return intent, args, refusal, principal, None
 
         # before-hooks run in _dispatch_sync / _async_dispatch (sync vs await)
@@ -1236,16 +1239,23 @@ class ActionRegistry:
 
 
     def _audit_ran(self, action: str) -> None:
-        """Audit a handler that returned, if a policy asks. Runs in its context."""
-        if any(p.audit for p in self.policies.get(action)):
-            from ux_channel.host.regions import _principal_scope
+        """Record a call whose handler returned, when a policy of the action asks for it."""
+        if not any(p.audit for p in self.policies.get(action)):
+            return
+        from ux_channel.host.regions import _principal_scope
 
-            principal = _principal_override.get()
+        principal = _principal_override.get()
+        actor = getattr(principal, "id", None)
+        try:
+            scope = _principal_scope(principal)
             self.audit_log.emit(
-                action,
-                actor=getattr(principal, "id", None),
-                keys=_principal_scope(principal),
+                action, actor=actor, tenant_id=scope.get("tenant_id"), roles=scope.get("roles")
             )
+        except Exception as exc:  # noqa: BLE001
+            # The action ran, so its Result stands: a failure here would be
+            # retried and run the action again.
+            logger.exception("audit_failed action=%s actor=%s", action, actor)
+            _sec("audit_failed", action=action, principal=actor, reason=type(exc).__name__)
 
     def _call_sync_handler(
         self, handler: ActionHandler, bound: dict[str, Any], action: str
@@ -1283,6 +1293,14 @@ class ActionRegistry:
         if self.action_timeout_s and self.action_timeout_s > 0:
             return await asyncio.wait_for(value, timeout=self.action_timeout_s)
         return await value
+
+    def _policy_refusal(
+        self, intent: Intent, principal: Optional[Principal], cap_data: Optional[dict]
+    ) -> Optional[Result]:
+        refusal = self.policies.refusal(intent.action, principal, cap_data)
+        if refusal is not None:
+            _sec("policy_deny", action=intent.action, reason=refusal.error.message)
+        return refusal
 
     def _is_rate_limited(self, result: Result) -> bool:
         return bool(result.error and result.error.code == "rate_limited")
@@ -1442,7 +1460,7 @@ class ActionRegistry:
         cap_data: Optional[dict],
         early: Optional[Result],
     ) -> tuple[Optional[Result], Optional[_IdemSlot]]:
-        """Rate-limit, then idempotency reserve, then once-consume.
+        """Rate-limit, then policy, then idempotency reserve, then once-consume.
 
         A rate-limited request does not burn a once-cap. A full idempotency
         map refuses the call before the handler and before the nonce burn.
@@ -1453,6 +1471,10 @@ class ActionRegistry:
                 if burned is not None:
                     return burned, None
             return early, None
+        # Again: a before-hook may have waited while the action got a stricter policy.
+        refusal = self._policy_refusal(intent, principal, cap_data)
+        if refusal is not None:
+            return refusal, None
         stop, reserved = self._idem_begin(intent, principal, cap_data)
         if stop is not None:
             return stop, None
@@ -1512,11 +1534,11 @@ class ActionRegistry:
             raise SyncLockTimeout(timeout)
         try:
             value = handler(**bound)
-            if not inspect.isawaitable(value):
-                self._audit_ran(action)
-            return value
         finally:
             lock.release()
+        if not inspect.isawaitable(value):
+            self._audit_ran(action)
+        return value
 
     def _dispatch_sync(self, intent_in: Intent | Mapping[str, Any]) -> Result:
         t0 = time.perf_counter()
@@ -1534,13 +1556,14 @@ class ActionRegistry:
             resolver_token = _principal_override.set(principal)
         try:
             early = self._run_before_hooks_sync(intent, args, principal, _cap)
+            # Before its policy is checked: a new handler never runs on the old policy.
+            handler = self._actions[intent.action]
             stop, slot = self._admit_after_hooks(
                 intent, args, principal, _cap, early
             )
             if stop is not None:
                 return self._finalize(intent, stop, t0, slot=slot)
 
-            handler = self._actions[intent.action]
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set(ctx.verified)
@@ -1716,6 +1739,8 @@ class ActionRegistry:
             resolver_token = _principal_override.set(principal)
         try:
             early = await self._run_before_hooks_async(intent, args, principal, _cap)
+            # Before its policy is checked: a new handler never runs on the old policy.
+            handler = self._actions[intent.action]
             stop, slot = self._admit_after_hooks(
                 intent, args, principal, _cap, early
             )
@@ -1724,7 +1749,6 @@ class ActionRegistry:
                     intent, stop, t0, slot=slot
                 )
 
-            handler = self._actions[intent.action]
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set(ctx.verified)

@@ -303,7 +303,7 @@ class AgentRunner:
     def _to_intent(self, call: ToolCall, *, dry_run: bool) -> Intent:
         args = dict(call.arguments)
         cap = None
-        if self.mint_caps and self.registry.require_cap:
+        if self.mint_caps and self.registry.needs_cap(call.name):
             # agent path: sign with empty extra; principal passed to dispatch
             sub = self.session.principal.id if self.session.principal else None
             cap = self.registry.mint(call.name, args, sub=sub, once=False)

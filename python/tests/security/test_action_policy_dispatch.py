@@ -3,17 +3,19 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig, Intent, Principal, agents
-from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession
+from ux_channel import Channel, ChannelConfig, Intent, Principal, Result, agents
+from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, agent_tool
 from ux_channel.devtools.audit import attach_audit
 from ux_channel.devtools.enterprise import ActionPolicy, AuditLog, attach_enterprise
 from ux_channel.host.region_component import Region
 from ux_channel.host.ssr_state import ssr_state
+from ux_channel.host.testing import ChannelTest
 from ux_channel.security.attenuate import attenuate
 from ux_channel.transport.batch import dispatch_batch
 from ux_channel.workplace import workplace
@@ -280,6 +282,50 @@ def test_policy_once_needs_a_cap_on_an_open_registry(cek):
     assert refused(run(ch, None), "unauthorized") and ch.ran == ["X"]
 
 
+def _agent_tool(ch, sync):
+    call = {"name": "add_line", "arguments": ARGS}
+    runner = _runner(ch, WRITER)
+    return runner.call_tool(call) if sync else asyncio.run(runner.call_tool_async(call))
+
+
+def _listed_tool(ch):
+    (tool,) = agents(ch).tools_for(WRITER, include=["add_line"])
+    return run(ch, tool.get("cap"), WRITER, args={})
+
+
+def _mcp_tool(ch):
+    agent_tool("Add a line")(ch.registry.get("add_line"))
+    out = TestClient(ch.app).post(
+        "/ux-channel/mcp/tools/call",
+        headers={"authorization": "Bearer agent-token"},
+        json={"name": "add_line", "arguments": ARGS},
+    )
+    return Result.success() if out.status_code == 200 else Result.failure("x", out.text)
+
+
+CALLERS = {
+    "peer": lambda ch: agents(ch).dispatch("add_line", ARGS),
+    "peer for ann": lambda ch: agents(ch).dispatch("add_line", ARGS, principal=WRITER),
+    "peer async": lambda ch: asyncio.run(agents(ch).async_dispatch("add_line", ARGS)),
+    "runner": lambda ch: _agent_tool(ch, sync=True),
+    "runner async": lambda ch: _agent_tool(ch, sync=False),
+    "tools_for": _listed_tool,
+    "mcp": _mcp_tool,
+    "ChannelTest": lambda ch: ChannelTest(ch).call("add_line", ARGS).result,
+}
+
+
+@pytest.mark.parametrize("cek", ["require", "off"])
+@pytest.mark.parametrize("caller", CALLERS)
+def test_callers_that_mint_run_a_once_action_on_an_open_registry(cek, caller):
+    ch = make(cek, require_cap=False, mount_agent_mcp=True, agent_token="agent-token")
+    ch.policies.set("add_line", ActionPolicy(once=True))
+    for ran in (1, 2):
+        result = CALLERS[caller](ch)
+        assert result.ok, result.error
+        assert len(ch.ran) == ran
+
+
 # --- roles and audit
 
 
@@ -329,6 +375,70 @@ def test_a_swapped_audit_log_gets_the_events(ch):
     assert Siem.got == ["add_line"]
 
 
+class DownSink:
+    def emit(self, action, **detail):
+        raise ConnectionError("siem is down")
+
+
+@pytest.mark.parametrize("dispatch, handler", [("sync", "sync"), ("async", "sync"), ("async", "async")])
+def test_a_failing_audit_sink_does_not_fail_an_action_that_ran(ch, caplog, dispatch, handler):
+    def pay():
+        ch.ran.append("paid")
+        return ch.notice("paid")
+
+    async def pay_async():
+        return pay()
+
+    ch.on("Pay.go", once=True, audit=True)(pay_async if handler == "async" else pay)
+    ch.audit_log = DownSink()
+    seen = len(ch.security_events(500, kind="audit_failed"))
+
+    def send():
+        intent = Intent(action="Pay.go", args={}, cap=ch.mint("Pay.go"), idempotency_key="k1")
+        if dispatch == "async":
+            return asyncio.run(ch.registry.async_dispatch(intent, principal=WRITER))
+        return ch.registry.dispatch(intent, principal=WRITER)
+
+    first, retry = send(), send()
+    assert first.ok and first.ops[0]["message"] == "paid", first.error
+    assert retry.ok and retry.ops == first.ops
+    assert ch.ran == ["paid"]
+    (event,) = ch.security_events(500, kind="audit_failed")[seen:]
+    assert (event["action"], event["principal"], event["reason"]) == ("Pay.go", "ann", "ConnectionError")
+    (record,) = [r for r in caplog.records if r.getMessage().startswith("audit_failed")]
+    assert record.levelname == "ERROR" and record.exc_info
+
+
+def test_the_audit_sink_does_not_hold_the_action_lock(ch):
+    """A slow sink used to make every other call of the action wait for it."""
+    ch.registry.sync_lock_timeout_s = 0
+    other = []
+
+    class Sink:
+        def emit(self, action, **detail):
+            if not other:
+                other.append(None)
+                worker = threading.Thread(
+                    target=lambda: other.append(run(ch, ch.mint("add_line", ARGS), WRITER))
+                )
+                worker.start()
+                worker.join(30)
+
+    ch.audit_log = Sink()
+    ch.policies.set("add_line", ActionPolicy(audit=True))
+    assert run(ch, ch.mint("add_line", ARGS), WRITER).ok
+    assert other[1].ok, other[1].error
+
+
+def test_an_audit_record_names_its_fields(ch):
+    """Any claim ending in _id used to go into the log, a session id too."""
+    ch.policies.set("add_line", ActionPolicy(audit=True))
+    claims = {"tenant_id": "t1", "session_id": "secret", "roles": ["clerk"]}
+    assert run(ch, ch.mint("add_line", ARGS), Principal(id="ann", claims=claims)).ok
+    (event,) = ch.audit_log.list()
+    assert (event.actor, event.detail) == ("ann", {"tenant_id": "t1", "roles": ["clerk"]})
+
+
 @pytest.mark.parametrize("retain", [0, 2])
 def test_audit_log_keeps_at_most_retain_events(retain):
     log = AuditLog(retain=retain)
@@ -361,6 +471,28 @@ def test_policy_survives_remount_and_replace(ch):
     ch.registry.replace("orders.add", lambda sku: ch.ran.append(sku))
     cap = ch.mint("orders.add", ARGS)
     assert refused(run(ch, cap, READER, "orders.add"), "forbidden") and ch.ran == []
+
+
+@pytest.mark.parametrize("send", [_sync, _async])
+def test_an_action_replaced_during_a_before_hook_runs_under_its_new_policy(ch, send):
+    def redeploy(intent, args):
+        ch.registry.replace(
+            "add_line", lambda sku: ch.ran.append(sku), policy=ActionPolicy(roles=("admin",))
+        )
+
+    ch.before(redeploy)
+    out = send(ch, ch.mint("add_line", ARGS))
+    assert out["ok"] is False and out["error"]["code"] == "unauthorized", out
+    assert ch.ran == []
+
+
+def test_an_empty_policy_takes_off_the_one_that_was_set(ch):
+    ch.on("Pay.go", roles=["admin"])(lambda: ch.done())
+    for action in ("add_line", "Pay.go"):
+        ch.policies.set(action, WRITE)
+        ch.policies.set(action, ActionPolicy())
+    assert run(ch, ch.mint("add_line", ARGS)).ok
+    assert refused(run(ch, ch.mint("Pay.go"), WRITER, "Pay.go", {}), "forbidden")
 
 
 # --- a policy that cannot be checked is refused
