@@ -16,6 +16,7 @@ EffectGraph is L7 pre-project after Cap (see ``after_cek_cut2``).
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, Mapping, Optional, Sequence
 
@@ -43,6 +44,10 @@ log = logging.getLogger("ux_channel.cek.host_adapter")
 ORACLE_ARGS = {"sku": "abc-123", "qty": 2}
 ORACLE_HASH = "96e4f83e3793b646323a67f314b51044"
 MIN_CEK = (0, 2, 0)
+
+# cek-host signs a fixed set of claims, so mint(extra=) travels as one scope token.
+# No cek resource has the kind "extra": the token never allows anything by itself.
+_EXTRA_SCOPE = "extra:"
 
 
 def _cek_version_tuple() -> tuple[int, int, int]:
@@ -139,20 +144,26 @@ class CekHostCapService:
         scopes: Sequence[str] | None = None,
         jti: str | None = None,
         once: bool = False,
+        not_after: float | None = None,
         **_kw: Any,
     ) -> str:
-        sealed = dict(args or {})
-        if extra:
-            sealed.update(dict(extra))
+        cek_scopes = [str(s) for s in scopes or ()]
+        if any(s.startswith(_EXTRA_SCOPE) for s in cek_scopes):
+            raise CapError(f"scope prefix {_EXTRA_SCOPE!r} is reserved for extra=")
         try:
+            if extra:
+                # "*" keeps a Cap without scopes unrestricted next to the extra token.
+                cek_scopes = cek_scopes or ["*"]
+                cek_scopes.append(_EXTRA_SCOPE + json.dumps(dict(extra), sort_keys=True, default=str))
             return self._host.mint(
                 action,
                 once=bool(once),
-                args=sealed,
+                args=dict(args or {}),
                 seal_args=True,
-                scopes=list(scopes) if scopes else None,
+                scopes=cek_scopes or None,
                 subject=sub,
                 jti=jti,
+                not_after=not_after,
             )
         except Exception as exc:
             raise CapError(str(exc)) from exc
@@ -193,6 +204,12 @@ class CekHostCapService:
             raise CapError("once store down") from exc
         except Exception as exc:
             raise CapError(str(exc)) from exc
+        claims.setdefault("sub", claims.get("subject"))  # CapService's claim name
+        for scope in claims.get("scopes") or ():
+            if scope.startswith(_EXTRA_SCOPE):
+                claims["extra"] = json.loads(scope.removeprefix(_EXTRA_SCOPE))
+                claims["scopes"].remove(scope)
+                break
         if required_scopes:
             have = set(claims.get("scopes") or [])
             missing = [s for s in required_scopes if s not in have]

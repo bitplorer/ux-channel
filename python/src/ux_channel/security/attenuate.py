@@ -61,13 +61,17 @@ def attenuate(
 
     * Root (no parent): caveats become the scope set.
     * Child: caveats must be ⊆ parent scopes (or parent has ``*``).
+    * Child: same action and args as the parent, its subject, and at most its
+      expiry. A child of a once Cap shares the parent's ``jti``, so the parent
+      and all its children are one use.
     * ``parent_fp`` sealed into extra so verify can bind the chain.
     """
     cave = list(caveats or [])
     parent_fp = None
     parent_scopes: Optional[set[str]] = None
+    jti = not_after = None
 
-    if parent_token:
+    if parent_token is not None:
         parent = caps.verify(
             parent_token, action, args or {}, expected_sub=sub, consume_once=False
         )
@@ -86,6 +90,11 @@ def attenuate(
         parent_fp = fingerprint_token(parent_token)
         # also bind parent args: child args must match parent hash for sealed trust
         # (already enforced by verify with same args)
+        if sub is None:
+            sub = parent.get("sub")
+        not_after = parent["not_after"]
+        if parent.get("once"):
+            once, jti = True, parent["jti"]
 
     extra_out = dict(extra or {})
     if parent_fp:
@@ -100,6 +109,8 @@ def attenuate(
         sub=sub,
         scopes=cave or None,
         once=once,
+        jti=jti,
+        not_after=not_after,
     )
 
 

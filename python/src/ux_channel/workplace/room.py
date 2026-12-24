@@ -5,8 +5,10 @@ Public: ``from ux_channel.workplace import Workplace, workplace``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Optional, Sequence
+
+from cek_host.cap import resource_of
 
 from ux_channel.devtools.agents_api import Agents, agents as agents_facade
 from ux_channel.foundations.io_channel import (
@@ -302,7 +304,10 @@ class Workplace:
         Mint control attrs under this room claim.
 
         * ``enforce=True`` (default): refuse actions the claim cannot run.
-        * Cap ``scopes`` default to claim scopes (attenuated).
+        * Claim scopes (or the narrower ``scopes=``) are signed into the Cap as
+          ``claim:<scope>``, which cek never reads as a resource. The Cap also
+          gets the action's cek resource kind only when those scopes allow the
+          action; without it the Host refuses the Cap, even with ``enforce=False``.
         * ``sub`` defaults to ``claim.peer_id``.
         """
         action_name, _ = self.ch._resolve_action_target(action, target)
@@ -311,6 +316,12 @@ class Workplace:
         sc = list(scopes) if scopes is not None else list(sorted(self.claim.scopes))
         if self.claim.scopes and "*" not in self.claim.scopes:
             sc = [s for s in sc if self.claim.allows_scope(s) or s in self.claim.scopes]
+        if self.claim.scopes and not sc:
+            # A Cap without scopes is unrestricted.
+            raise WorkplaceError(f"no scope left for {action_name!r} under the room claim")
+        cap_scopes = [f"claim:{s}" for s in sc]
+        if sc and _action_allowed_by_claim(action_name, replace(self.claim, scopes=frozenset(sc))):
+            cap_scopes.append(resource_of(action_name, None)[0])
         return self.ch.control(
             action,
             trust=trust,
@@ -319,7 +330,7 @@ class Workplace:
             mint_cap=mint_cap,
             sub=sub if sub is not None else self.claim.peer_id,
             once=once,
-            scopes=sc or None,
+            scopes=cap_scopes or None,
             extra=extra,
             **trust_fields,
         )

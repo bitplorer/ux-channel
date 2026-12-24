@@ -102,7 +102,8 @@ wp = workplace(ch, ticket_token=tok)
 
 ```python
 button_attrs = wp.control(add_line, trust_sku="SKU-100").as_dict()
-# refuses actions outside claim; cap scopes ⊆ claim
+# refuses actions outside claim; the Cap signs the claim scopes as claim:<scope>
+# and verifies only when they allow the action
 ```
 
 Ops checklist: [WORKPLACE_OPS.md](WORKPLACE_OPS.md).  

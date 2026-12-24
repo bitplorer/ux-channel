@@ -79,7 +79,7 @@ def attenuate_control(
     Glue only — uses ``ux_channel.attenuate`` + ``ch.control``.
     """
     base = channel.control(action, **trust).as_ux_dom()
-    if not parent_cap and not caveats:
+    if parent_cap is None and not caveats:
         return base
 
     reg = channel.registry

@@ -103,6 +103,7 @@ class CapService:
         scopes: Optional[Sequence[str]] = None,
         jti: Optional[str] = None,
         once: bool = False,
+        not_after: Optional[float] = None,
     ) -> str:
         if once and not jti:
             jti = uuid.uuid4().hex
@@ -115,6 +116,7 @@ class CapService:
             "scopes": list(scopes) if scopes else None,
             "jti": jti,
             "once": bool(once) or None,
+            "not_after": not_after,
         }
         payload = {k: v for k, v in payload.items() if v is not None}
         return self._ser.dumps(payload)
@@ -156,6 +158,9 @@ class CapService:
         if data is None:
             raise CapError("invalid capability — use ch.control, do not hand-build caps") from last_exc
 
+        if "not_after" in data and time.time() >= data["not_after"]:
+            raise CapError("capability expired — re-render control via ch.control")
+        data.setdefault("not_after", data.get("iat", 0) + age)
         if data.get("action") != action:
             raise CapError("capability action mismatch")
         expected = self.hash_args(args or {})

@@ -48,7 +48,7 @@ Unknown fields in the payload are preserved by verifiers that understand the sam
 A peer must reject the Intent if any of the following fail:
 
 1. Signature invalid or unknown key (or previous-key window exhausted).
-2. Token expired (`iat + max_age`).
+2. Token expired (`iat + max_age`, or an earlier `not_after` claim, which attenuated Caps carry).
 3. `action` in token ≠ `action` in Intent.
 4. `args_hash` ≠ hash of the sealed args actually presented.
 5. The Cap carries a subject and it does not match the caller's authenticated principal. This holds for
