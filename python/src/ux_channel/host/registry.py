@@ -103,6 +103,7 @@ from ux_channel.protocol.types import Intent, Result
 if TYPE_CHECKING:
     from ux_channel.devtools.enterprise import ActionPolicy
     from ux_channel.host.config import ChannelConfig
+    from ux_channel.transport.ws_limits import WsRateLimiter
 
 ActionHandler = Callable[..., Any]
 _principal_override: contextvars.ContextVar = contextvars.ContextVar("uid_principal", default=None)
@@ -243,6 +244,8 @@ class ActionRegistry:
         self.idempotency_store = idempotency_store
         self.auth_resolver = auth_resolver
         self.require_principal = require_principal
+        # /ws connect and message limits; create_channel(config=...) sets it.
+        self.ws_limiter: Optional["WsRateLimiter"] = None
         configured_lock = (
             getattr(config, "sync_lock_timeout_s", None) if config is not None else None
         )
