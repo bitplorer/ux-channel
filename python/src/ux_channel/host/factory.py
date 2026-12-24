@@ -233,20 +233,12 @@ def create_channel(
         # A limiter that cannot be built fails boot; it never runs unlimited.
         reg.ws_limiter = ws_limiter_from_config(mount_config, redis_url=redis_url)
     if redis_url:
-        try:
-            from ux_channel.devtools.ticket_revoke import (
-                RedisRevocationStore,
-                TicketRevocationList,
-                set_revocation_list,
-            )
+        from ux_channel.devtools.ticket_revoke import revocations_from_config
 
-            set_revocation_list(TicketRevocationList(RedisRevocationStore(redis_url)))
-        except Exception:
-            import logging
-
-            logging.getLogger("ux_channel.host.factory").exception(
-                "ticket revocation list attach failed for redis_url (non-fatal)"
-            )
+        # Fails boot too: a per-process list would miss other workers' revokes.
+        reg.revocations = revocations_from_config(
+            mount_config, redis_url=redis_url, path=mount_path
+        )
 
     if app is not None and host:
         # Always pass config when available (FastAPI + Starlette parity)

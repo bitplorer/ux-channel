@@ -231,6 +231,10 @@ class ActionRegistry:
         self.require_principal = require_principal
         # /ws connect and message limits; create_channel(config=...) sets it.
         self.ws_limiter: Optional["WsRateLimiter"] = None
+        from ux_channel.devtools.ticket_revoke import revocations_from_config
+
+        # Revoked push / WS / RTC / workplace tickets; create_channel moves it to Redis.
+        self.revocations = revocations_from_config(config)
         configured_lock = (
             getattr(config, "sync_lock_timeout_s", None) if config is not None else None
         )

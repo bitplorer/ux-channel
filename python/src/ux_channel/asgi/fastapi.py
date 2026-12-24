@@ -20,11 +20,6 @@ import secrets
 from pathlib import Path
 from typing import Any, Optional, Union
 
-from ux_channel.devtools.ticket_revoke import (
-    bind_ticket_close,
-    cancel_ticket_close,
-    get_revocation_list,
-)
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     ensure_registry_push_bus,
@@ -491,6 +486,7 @@ def mount_channel(
             token=creds.get("token"),
             ticket=creds.get("ticket"),
             bearer=creds.get("bearer"),
+            revocations=registry.revocations,
         )
         if not ok:
             return JSONResponse(
@@ -502,30 +498,29 @@ def mount_channel(
         bus = registry_push_bus(registry)
         bus.subscribe(topic, q)
         ticket = str(creds.get("ticket") or "")
+        revocations = registry.revocations
         revoked = {"on": False}
-        close_cb = None
+        loop = asyncio.get_running_loop()
+
+        def _wake() -> None:
+            if not q.full():  # a full queue has the reader awake already
+                q.put_nowait({"__ticket_revoked__": True})
 
         def _stop_push() -> None:
             revoked["on"] = True
-            try:
-                bus.unsubscribe(topic, q)
-            except Exception:
-                pass
-            try:
-                q.put_nowait({"__ticket_revoked__": True})
-            except Exception:
-                pass
+            bus.unsubscribe(topic, q)
+            # The revoke may run on another thread (a sync action, an HTTP route).
+            loop.call_soon_threadsafe(_wake)
 
         # Immediate close is in-process only. Another worker's denylist write
         # is noticed on each wait timeout below.
-        if ticket:
-            close_cb = bind_ticket_close(ticket, _stop_push)
+        revocations.on_revoke(ticket, _stop_push)
 
         async def gen():
             try:
                 while True:
                     if revoked["on"] or (
-                        ticket and get_revocation_list().is_revoked(ticket)
+                        revocations.is_revoked(ticket)
                     ):
                         break
                     if await request.is_disconnected():
@@ -534,21 +529,20 @@ def mount_channel(
                         item = await asyncio.wait_for(q.get(), timeout=15.0)
                         if not isinstance(item, dict) or item.get("__ticket_revoked__"):
                             break
-                        if ticket and get_revocation_list().is_revoked(ticket):
+                        if revocations.is_revoked(ticket):
                             break
                         yield f"data: {_serde.dumps(item, default=str)}\n\n"
                     except asyncio.TimeoutError:
-                        # Immediate close via bind_ticket_close is in-process
+                        # Immediate close via on_revoke is in-process
                         # only. Check the denylist before another keepalive.
                         if revoked["on"] or (
-                            ticket and get_revocation_list().is_revoked(ticket)
+                            revocations.is_revoked(ticket)
                         ):
                             break
                         yield ": keepalive\n\n"
             finally:
                 bus.unsubscribe(topic, q)
-                if close_cb is not None and ticket:
-                    cancel_ticket_close(ticket, close_cb)
+                revocations.cancel_on_revoke(ticket, _stop_push)
 
         return StreamingResponse(gen(), media_type="text/event-stream")
 
@@ -628,6 +622,7 @@ def mount_channel(
             ticket=creds.get("ticket"),
             bearer=creds.get("bearer"),
             initial_topics=initial,
+            revocations=registry.revocations,
         )
         if not ok:
             try:
@@ -649,7 +644,7 @@ def mount_channel(
         loop = asyncio.get_running_loop()
         revoked_flag = {"on": False}
         ticket = str(creds.get("ticket") or "")
-        close_cb = None
+        revocations = registry.revocations
         out_holder: dict[str, asyncio.Task | None] = {"task": None}
 
         def _on_ticket_revoked() -> None:
@@ -684,8 +679,7 @@ def mount_channel(
 
         # Immediate close is in-process only. Another worker's denylist write
         # is noticed on the keepalive branch below.
-        if ticket:
-            close_cb = bind_ticket_close(ticket, _on_ticket_revoked)
+        revocations.on_revoke(ticket, _on_ticket_revoked)
         max_subs = int(getattr(live_config, "ws_max_subscriptions", 16) or 16) if live_config else 16
         max_msg = int(getattr(live_config, "ws_max_message_bytes", 256_000) or 256_000) if live_config else 256_000
         allow_actions = bool(getattr(live_config, "ws_allow_actions", True)) if live_config else True
@@ -699,9 +693,7 @@ def mount_channel(
                 return
 
         def _ticket_dead() -> bool:
-            return bool(revoked_flag["on"]) or bool(
-                ticket and get_revocation_list().is_revoked(ticket)
-            )
+            return revoked_flag["on"] or revocations.is_revoked(ticket)
 
         async def _subscribe(topic: str) -> None:
             if _ticket_dead():
@@ -715,6 +707,7 @@ def mount_channel(
                 token=creds.get("token"),
                 ticket=creds.get("ticket"),
                 bearer=creds.get("bearer"),
+                revocations=revocations,
             )
             if not ok_s:
                 try:
@@ -782,7 +775,7 @@ def mount_channel(
                             return
                         await websocket.send_json(result_message(item))
                     except asyncio.TimeoutError:
-                        # Immediate close via bind_ticket_close is in-process
+                        # Immediate close via on_revoke is in-process
                         # only. A cross-worker revoke is noticed on this ping.
                         if _ticket_dead():
                             await _close_revoked()
@@ -863,8 +856,7 @@ def mount_channel(
                         error_message("unknown_type", f"unknown type {mtype!r}")
                     )
         finally:
-            if close_cb is not None and ticket:
-                cancel_ticket_close(ticket, close_cb)
+            revocations.cancel_on_revoke(ticket, _on_ticket_revoked)
             out_task.cancel()
             for topic in list(topic_queues.keys()):
                 try:
@@ -1183,9 +1175,7 @@ def mount_channel(
             if not tid:
                 return JSONResponse({"error": "ticket required"}, status_code=400)
             gone = get_session_store().revoke(str(tid))
-            from ux_channel.workplace import revoke_workplace_ticket
-
-            revoke_workplace_ticket(str(tid))
+            registry.revocations.revoke(str(tid))
             return {"revoked": bool(gone), "ticket": tid}
 
 
@@ -1262,6 +1252,7 @@ def mount_channel(
                 or request.headers.get("x-channel-rtc-ticket"),
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
+                revocations=registry.revocations,
             )
 
         @router.get("/rtc/ice")
@@ -1288,6 +1279,7 @@ def mount_channel(
                 host=request.headers.get("host"),
                 sub=sub,
                 ttl_s=ttl_s,
+                revocations=registry.revocations,
             )
             return JSONResponse(
                 body,
@@ -1327,6 +1319,7 @@ def mount_channel(
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
                 client_key=_ck,
+                revocations=registry.revocations,
             )
             return JSONResponse(
                 body,
@@ -1365,6 +1358,7 @@ def mount_channel(
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
                 client_key=_ck,
+                revocations=registry.revocations,
             )
             return JSONResponse(
                 out,
@@ -1411,6 +1405,7 @@ def mount_channel(
                 ticket=ticket,
                 origin=origin,
                 host=host,
+                revocations=registry.revocations,
             )
             peer_s = _sanitize_id(peer)
             if ok and (not peer_s or not _peer_id_ok(peer_s, live_config)):
@@ -1473,11 +1468,17 @@ def mount_channel(
                 if isinstance(s, dict) and s.get("id"):
                     since = max(since, int(s["id"]))
 
+            revocations = registry.revocations
+            # Only a required ticket keeps this socket open, so only that one can end it.
+            door = ticket if getattr(live_config, "webrtc_require_ticket", False) else ""
+
             async def pump_in() -> None:
                 nonlocal since
                 try:
                     while True:
                         raw = await websocket.receive_text()
+                        if revocations.is_revoked(door):
+                            return
                         try:
                             body = _serde.loads(raw)
                         except Exception:
@@ -1557,6 +1558,8 @@ def mount_channel(
                 try:
                     while True:
                         msg = await await_rtc_inbox(inbox, idle_s=20.0)
+                        if revocations.is_revoked(door):
+                            return
                         if msg is None:
                             # keepalive — the wait did not occupy a thread
                             try:
@@ -1585,13 +1588,22 @@ def mount_channel(
 
             t_in = asyncio.create_task(pump_in())
             t_out = asyncio.create_task(pump_out())
+            loop = asyncio.get_running_loop()
+
+            def _on_rtc_revoked() -> None:
+                loop.call_soon_threadsafe(t_out.cancel)
+
+            revocations.on_revoke(door, _on_rtc_revoked)
             try:
                 done, pending = await asyncio.wait(
                     {t_in, t_out}, return_when=asyncio.FIRST_COMPLETED
                 )
                 for t in pending:
                     t.cancel()
+                if revocations.is_revoked(door):
+                    await websocket.close(code=1008, reason="ticket revoked")
             finally:
+                revocations.cancel_on_revoke(door, _on_rtc_revoked)
                 store.unsubscribe(room, peer, inbox)
                 try:
                     store.leave(room, peer, conn_id)
@@ -1725,6 +1737,7 @@ def mount_channel(
             origin=origin,
             host=host,
             client_key=client or "",
+            revocations=registry.revocations,
         )
         return JSONResponse(payload, status_code=status)
 

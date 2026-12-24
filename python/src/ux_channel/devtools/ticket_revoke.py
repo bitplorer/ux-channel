@@ -3,16 +3,17 @@ Ticket revocation — logout / ban kills live push tickets.
 
 WHY
 ---
-HMAC tickets cannot be "deleted" cryptographically. A process-local or Redis
-denylist (by jti / raw token hash) makes logout meaningful for SSE/WS.
+HMAC tickets cannot be "deleted" cryptographically. A denylist (by raw token
+hash) makes logout meaningful for push, WS, RTC and workplace tickets. Each
+Channel has its own, on ``ch.registry.revocations``: in its Redis when it has
+one (shared by the workers of that mount path), else in this process.
 
 USAGE
 -----
 ::
 
-    from ux_channel.devtools.ticket_revoke import get_revocation_list
-    get_revocation_list().revoke(ticket)
-    assert get_revocation_list().is_revoked(ticket)
+    ch.revoke_ticket(ticket)
+    assert ch.registry.revocations.is_revoked(ticket)
 """
 
 from __future__ import annotations
@@ -24,6 +25,8 @@ import time
 from typing import Any, Callable, Optional, Protocol
 
 logger = logging.getLogger("ux_channel.ticket_revoke")
+
+_DAY_S = 86400.0
 
 
 def _token_id(ticket: str) -> str:
@@ -41,8 +44,11 @@ class MemoryRevocationStore:
         self._until: dict[str, float] = {}
 
     def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
+        now = time.time()
         with self._lock:
-            self._until[token_id] = time.time() + max(1.0, float(ttl_s))
+            while self._until and next(iter(self._until.values())) < now:
+                del self._until[next(iter(self._until))]  # oldest first
+            self._until[token_id] = now + max(1.0, float(ttl_s))
 
     def is_revoked(self, token_id: str) -> bool:
         now = time.time()
@@ -71,8 +77,13 @@ class RedisRevocationStore:
 
 
 class TicketRevocationList:
-    def __init__(self, store: Optional[RevocationStore] = None) -> None:
+    """One Channel's revoked tickets; ``min_ttl_s`` must cover the life of any ticket."""
+
+    def __init__(
+        self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _DAY_S
+    ) -> None:
         self.store: RevocationStore = store or MemoryRevocationStore()
+        self.min_ttl_s = min_ttl_s
         self._hook_lock = threading.Lock()
         self._hooks: dict[str, list[Callable[[], None]]] = {}
 
@@ -100,18 +111,24 @@ class TicketRevocationList:
             if not self._hooks[tid]:
                 del self._hooks[tid]
 
-    def revoke(self, ticket: str, *, ttl_s: float = 3600) -> None:
+    def revoke(self, ticket: str, *, ttl_s: float = 0) -> None:
+        """Refuse ``ticket`` from now on. ``ttl_s`` can only lengthen how long.
+
+        A store error is raised after this process's sockets are closed.
+        """
         if not ticket:
             return
-        self.store.revoke(_token_id(ticket), ttl_s=ttl_s)
         tid = _token_id(ticket)
-        with self._hook_lock:
-            hooks = self._hooks.pop(tid, [])
-        for hook in hooks:
-            try:
-                hook()
-            except Exception:
-                logger.exception("ticket revoke hook failed")
+        try:
+            self.store.revoke(tid, ttl_s=max(self.min_ttl_s, ttl_s))
+        finally:
+            with self._hook_lock:
+                hooks = self._hooks.pop(tid, [])
+            for hook in hooks:
+                try:
+                    hook()
+                except Exception:
+                    logger.exception("ticket revoke hook failed")
 
     def is_revoked(self, ticket: str) -> bool:
         if not ticket:
@@ -119,39 +136,20 @@ class TicketRevocationList:
         return self.store.is_revoked(_token_id(ticket))
 
 
-def bind_ticket_close(ticket: str, close: Callable[[], None]) -> Callable[[], None]:
-    """Unsubscribe or close ``close`` when ``ticket`` is revoked.
-
-    Returns the registered callback so the caller can cancel it on
-    a normal disconnect.
-    """
-    if not ticket:
-        return close
-
-    def _cb() -> None:
-        close()
-
-    get_revocation_list().on_revoke(ticket, _cb)
-    return _cb
+def revocations_from_config(
+    config: Any, *, redis_url: Optional[str] = None, path: str = ""
+) -> TicketRevocationList:
+    # Channels may share a Redis: one list per mount path, across that path's workers.
+    store = RedisRevocationStore(redis_url, prefix=f"uidch:revoke:{path}:") if redis_url else None
+    ages = (
+        float(getattr(config, name, None) or 0)
+        for name in ("push_ticket_max_age", "webrtc_ticket_max_age", "workplace_ticket_max_age")
+    )
+    # A day is the longest a workplace ticket verifies unless its max_age says more.
+    return TicketRevocationList(store, min_ttl_s=max(_DAY_S, *ages))
 
 
-def cancel_ticket_close(ticket: str, callback: Callable[[], None]) -> None:
-    get_revocation_list().cancel_on_revoke(ticket, callback)
-
-
-_list: Optional[TicketRevocationList] = None
-_lock = threading.Lock()
-
-
-def get_revocation_list() -> TicketRevocationList:
-    global _list
-    with _lock:
-        if _list is None:
-            _list = TicketRevocationList()
-        return _list
-
-
-def set_revocation_list(lst: TicketRevocationList) -> None:
-    global _list
-    with _lock:
-        _list = lst
+def ticket_revoked(revocations: Optional[TicketRevocationList], ticket: str) -> bool:
+    if revocations is None:
+        raise TypeError("checking a ticket needs its Channel's list: revocations=ch.registry.revocations")
+    return revocations.is_revoked(ticket)

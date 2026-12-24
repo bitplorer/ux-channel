@@ -812,13 +812,12 @@ class Channel:
         return self.sign_push(topic, sub=sub, max_age=max_age, **kwargs)
 
     def revoke_ticket(self, ticket: str, *, ttl_s: float | None = None) -> None:
-        """Revoke a push/WS ticket (logout / ban)."""
-        from ux_channel.devtools.ticket_revoke import get_revocation_list
+        """Revoke a push, WS, RTC or workplace ticket of this Channel (logout / ban).
 
-        age = ttl_s
-        if age is None and self.config is not None:
-            age = float(getattr(self.config, "push_ticket_max_age", 300) or 300)
-        get_revocation_list().revoke(ticket, ttl_s=float(age or 300))
+        It stays revoked for at least a day and for any configured ticket age.
+        Pass ``ttl_s`` for a ticket minted with a longer ``max_age``.
+        """
+        self.registry.revocations.revoke(ticket, ttl_s=ttl_s or 0)
 
     def security_events(self, n: int = 50, *, kind: str | None = None) -> list:
         """Recent security events (cap fail, origin, rate, ticket…)."""

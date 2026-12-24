@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from ux_channel.devtools.ticket_revoke import TicketRevocationList
 from ux_channel.host.config import ChannelConfig
 from ux_channel.realtime.webrtc import (
     WebRTCPlane,
@@ -87,7 +88,7 @@ def test_ticket_allows_when_required():
     # production may warn on memory stores
     ticket = sign_rtc_ticket(cfg, "lobby", sub="u1")
     status, body = handle_rtc_poll(
-        cfg, room="lobby", peer="peer_ok_1", ticket=ticket
+        cfg, room="lobby", peer="peer_ok_1", ticket=ticket, revocations=TicketRevocationList()
     )
     assert status == 200
 

@@ -10,10 +10,7 @@ from fastapi.testclient import TestClient
 
 from ux_channel import ActionRegistry
 from ux_channel.asgi.fastapi import mount_channel
-from ux_channel.devtools.ticket_revoke import (
-    TicketRevocationList,
-    set_revocation_list,
-)
+from ux_channel.devtools.ticket_revoke import TicketRevocationList
 from ux_channel.enhance.attach import EnhanceFacade
 from ux_channel.host.config import ChannelConfig
 from ux_channel.mcp.confirm import mint_confirm_token, verify_confirm_token
@@ -42,8 +39,7 @@ class _DownRevocationStore:
 
 @pytest.fixture
 def revocation_down():
-    # conftest resets the process list after each test
-    set_revocation_list(TicketRevocationList(store=_DownRevocationStore()))
+    return TicketRevocationList(store=_DownRevocationStore())
 
 
 def _cfg(**kw):
@@ -82,21 +78,21 @@ def test_push_subscribe_fails_closed_when_revocation_store_down(revocation_down)
     cfg = _cfg(push_require_auth=True)
     ticket = sign_push_ticket(cfg, "orders")
     with pytest.raises(_StoreDown):
-        authorize_push_subscribe(cfg, "orders", ticket=ticket)
+        authorize_push_subscribe(cfg, "orders", ticket=ticket, revocations=revocation_down)
 
 
 def test_rtc_ticket_fails_closed_when_revocation_store_down(revocation_down):
     cfg = _cfg()
     ticket = sign_rtc_ticket(cfg, "room1")
     with pytest.raises(_StoreDown):
-        verify_rtc_ticket(cfg, ticket, "room1")
+        verify_rtc_ticket(cfg, ticket, "room1", revocations=revocation_down)
 
 
 def test_workplace_ticket_fails_closed_when_revocation_store_down(revocation_down):
     cfg = _cfg()
     ticket = sign_workplace_ticket(cfg, room="r1", sub="p1")
     with pytest.raises(_StoreDown):
-        verify_workplace_ticket_payload(cfg, ticket, room="r1")
+        verify_workplace_ticket_payload(cfg, ticket, revocations=revocation_down, room="r1")
 
 
 def test_mcp_session_revoke_reports_failure_when_revocation_store_down(revocation_down):
@@ -110,6 +106,7 @@ def test_mcp_session_revoke_reports_failure_when_revocation_store_down(revocatio
     )
     reg = ActionRegistry(secret=SECRET, require_cap=True)
     reg.config = cfg  # type: ignore[attr-defined]
+    reg.revocations = revocation_down
     mount_channel(app, reg, config=cfg)
     c = TestClient(app, raise_server_exceptions=False)
     r = c.post(
@@ -135,7 +132,9 @@ def test_push_subscribe_fails_closed_when_topic_policy_raises():
         cfg = _cfg(push_require_auth=True)
         ticket = sign_push_ticket(cfg, "orders")
         with pytest.raises(RuntimeError, match="policy backend down"):
-            authorize_push_subscribe(cfg, "orders", ticket=ticket)
+            authorize_push_subscribe(
+                cfg, "orders", ticket=ticket, revocations=TicketRevocationList()
+            )
     finally:
         set_policy(prev)
 
