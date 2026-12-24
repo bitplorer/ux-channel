@@ -89,25 +89,11 @@ class WsRateLimiter:
         return True, "ok"
 
 
-_limiter: Optional[WsRateLimiter] = None
-_lock = threading.Lock()
-
-
-def get_ws_limiter() -> Optional[WsRateLimiter]:
-    return _limiter
-
-
-def set_ws_limiter(limiter: Optional[WsRateLimiter]) -> None:
-    global _limiter
-    with _lock:
-        _limiter = limiter
-
-
-def configure_ws_limiter_from_config(config: Any, *, redis_url: Optional[str] = None) -> WsRateLimiter:
-    lim = WsRateLimiter(
+def ws_limiter_from_config(config: Any, *, redis_url: Optional[str] = None) -> WsRateLimiter:
+    return WsRateLimiter(
         max_connect_per_minute=int(getattr(config, "ws_connect_per_minute", 60) or 60),
         max_messages_per_minute=int(getattr(config, "ws_messages_per_minute", 600) or 600),
         redis_url=redis_url,
+        # Channels may share a Redis: count per mount path, across that path's workers.
+        prefix=f"uidch:wsrl:{getattr(config, 'path', '')}:",
     )
-    set_ws_limiter(lim)
-    return lim

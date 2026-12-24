@@ -596,10 +596,8 @@ def mount_channel(
 
         # Wave 1: connect rate limit (client host / IP key). A limiter that
         # raises (Redis down) refuses the socket, like the HTTP limiters.
-        from ux_channel.transport.ws_limits import get_ws_limiter
-
         client_key = (websocket.client.host if websocket.client else None) or "unknown"
-        lim = get_ws_limiter()
+        lim = registry.ws_limiter
         if lim is not None:
             try:
                 ok_c, why_c = lim.allow_connect(client_key)
@@ -809,7 +807,6 @@ def mount_channel(
                 except Exception:
                     break
                 # A limiter that raises ends the socket (fail closed).
-                lim = get_ws_limiter()
                 if lim is not None:
                     try:
                         ok_m, why_m = lim.allow_message(client_key)
