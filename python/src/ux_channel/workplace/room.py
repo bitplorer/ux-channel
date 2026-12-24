@@ -5,7 +5,7 @@ Public: ``from ux_channel.workplace import Workplace, workplace``.
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.devtools.agents_api import Agents, agents as agents_facade
@@ -301,8 +301,11 @@ class Workplace:
         """
         Mint control attrs under this room claim.
 
-        * ``enforce=True`` (default): refuse actions the claim cannot run.
-        * Cap ``scopes`` default to claim scopes (attenuated).
+        * Raises ``WorkplaceError`` instead of minting a Cap when the claim is
+          expired, or its scopes (or the narrower ``scopes=``) do not allow the action.
+        * ``enforce=False`` skips only the ``allow_actions`` lists.
+        * Those scopes are signed into the Cap as ``extra["claim_scopes"]``. They are
+          room permissions, not cek resource scopes.
         * ``sub`` defaults to ``claim.peer_id``.
         """
         action_name, _ = self.ch._resolve_action_target(action, target)
@@ -311,6 +314,14 @@ class Workplace:
         sc = list(scopes) if scopes is not None else list(sorted(self.claim.scopes))
         if self.claim.scopes and "*" not in self.claim.scopes:
             sc = [s for s in sc if self.claim.allows_scope(s) or s in self.claim.scopes]
+        if cap is None and mint_cap:
+            emptied = not sc and (scopes is not None or self.claim.scopes)
+            narrowed = replace(self.claim, scopes=frozenset(sc))
+            if emptied or not _action_allowed_by_claim(action_name, narrowed):
+                raise WorkplaceError(
+                    f"no Cap for {action_name!r}: scopes {sorted(sc)} do not allow it, "
+                    f"or the claim on room {self.claim.room!r} expired"
+                )
         return self.ch.control(
             action,
             trust=trust,
@@ -319,8 +330,8 @@ class Workplace:
             mint_cap=mint_cap,
             sub=sub if sub is not None else self.claim.peer_id,
             once=once,
-            scopes=sc or None,
             extra=extra,
+            cap_extra={"claim_scopes": sorted(sc)} if sc else None,
             **trust_fields,
         )
 

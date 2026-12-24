@@ -26,8 +26,9 @@ The client sends the token back on the Intent. The receiving peer verifies it *b
 {
   "action": "Cart.add",
   "args_hash": "<sha256-hex-32 of canonical sealed args>",
-  "extra": { ... },          // optional opaque claims
+  "extra": { ... },          // optional opaque claims, at most 4096 bytes of JSON
   "iat": 1710000000,         // unix seconds
+  "not_after": 1710000600,   // optional, unix seconds; ends the Cap before iat + max_age
   "sub": "user:42",          // optional principal
   "scopes": ["cart:write"],  // optional
   "jti": "<uuid>",           // required when once=true
@@ -48,7 +49,8 @@ Unknown fields in the payload are preserved by verifiers that understand the sam
 A peer must reject the Intent if any of the following fail:
 
 1. Signature invalid or unknown key (or previous-key window exhausted).
-2. Token expired (`iat + max_age`).
+2. Token expired (`iat + max_age`, or an earlier `not_after` claim, which attenuated Caps carry; a later one
+   changes nothing, and one that is not a finite number refuses the Cap).
 3. `action` in token ≠ `action` in Intent.
 4. `args_hash` ≠ hash of the sealed args actually presented.
 5. The Cap carries a subject and it does not match the caller's authenticated principal. This holds for
@@ -96,6 +98,10 @@ Caps may be attenuated (narrowed) by a peer before forwarding:
 - Shorten remaining lifetime
 - Add hop limits (`max_hops`) for the causal spine
 - Require trace
+
+A child inherits every claim of its parent that is not narrowed: args hash, subject, expiry, scopes and
+`extra`. A child of a Cap with no scopes gets none, and a child's `extra` adds only `parent_fp`: `extra` is
+opaque, so a new key could grant as well as restrict. A child of a `once` Cap shares its `jti`.
 
 An attenuated cap must still verify under the same root keys (or a designated attenuation key hierarchy). The exact attenuation encoding is an extension point; the core requirement is that the final verifier can still check action + args_hash + expiry + principal.
 
