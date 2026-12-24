@@ -41,7 +41,7 @@ _LEAFLET = """<script type="importmap">
 window.L = {
   map(el) {
     el.textContent = "shipped";
-    return { setView() { return this; }, invalidateSize() {} };
+    return { setView() { return this; }, invalidateSize() {}, remove() {} };
   },
   tileLayer() { return { addTo() {} }; }
 };
