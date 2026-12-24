@@ -11,10 +11,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
-from ux_channel import ChannelConfig
+from ux_channel import Channel, ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.registry import ActionRegistry
-from ux_channel.transport.ws_limits import WsRateLimiter, get_ws_limiter, set_ws_limiter
+from ux_channel.transport.ws_limits import WsRateLimiter
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
 LEAK = "redis://:hunter2@cache:6379/0"
@@ -41,23 +41,21 @@ class _BrokenLimiter:
 
 @pytest.fixture
 def make_client():
-    prev = get_ws_limiter()
-
-    def make(registry=None):
+    def make(registry=None, limiter=None):
         cfg = ChannelConfig.development(
             secret=SECRET, enforce_same_origin=False, rate_limit_per_minute=0
         )
         app = FastAPI()
-        mount_channel(app, registry or ActionRegistry.from_config(cfg), config=cfg)
+        registry = registry or ActionRegistry.from_config(cfg)
+        registry.ws_limiter = limiter
+        mount_channel(app, registry, config=cfg)
         return TestClient(app)
 
-    yield make
-    set_ws_limiter(prev)
+    return make
 
 
 def test_connect_limiter_error_closes_1013_without_detail(make_client):
-    client = make_client()
-    set_ws_limiter(_BrokenLimiter(connect=True, message=False))
+    client = make_client(limiter=_BrokenLimiter(connect=True, message=False))
     with pytest.raises(WebSocketDisconnect) as info:
         with client.websocket_connect("/ux-channel/ws") as ws:
             ws.receive_json()
@@ -66,8 +64,7 @@ def test_connect_limiter_error_closes_1013_without_detail(make_client):
 
 
 def test_message_limiter_error_closes_1013_without_detail(make_client):
-    client = make_client()
-    set_ws_limiter(_BrokenLimiter(connect=False, message=True))
+    client = make_client(limiter=_BrokenLimiter(connect=False, message=True))
     with client.websocket_connect("/ux-channel/ws") as ws:
         assert ws.receive_json()["type"] == "hello"
         ws.send_json({"type": "ping"})
@@ -86,7 +83,6 @@ def test_dispatch_error_text_never_reaches_the_client(make_client):
     cfg = ChannelConfig.development(
         secret=SECRET, enforce_same_origin=False, rate_limit_per_minute=0
     )
-    set_ws_limiter(None)
     client = make_client(_Raising.from_config(cfg))
     with client.websocket_connect("/ux-channel/ws") as ws:
         assert ws.receive_json()["type"] == "hello"
@@ -152,6 +148,33 @@ def test_rtc_room_full_still_tells_the_peer():
         reset_rtc_store()
     assert msg == {"type": "error", "error": "room full (max 1 peers)"}
     assert info.value.code == 1000
+
+
+def _boot(**limits):
+    app = FastAPI()
+    cfg = ChannelConfig.development(secret=SECRET, enforce_same_origin=False, **limits)
+    Channel.boot(app, config=cfg)
+    return TestClient(app)
+
+
+def test_a_later_boot_keeps_this_channels_connect_limit():
+    strict = _boot(ws_connect_per_minute=1)
+    _boot()
+    with strict.websocket_connect("/ux-channel/ws") as ws:
+        assert ws.receive_json()["type"] == "hello"
+    with pytest.raises(WebSocketDisconnect) as info:
+        with strict.websocket_connect("/ux-channel/ws") as ws:
+            ws.receive_json()
+    assert info.value.reason == "ws connect rate limit"
+
+
+def test_another_channels_dead_redis_limiter_does_not_refuse_this_socket(make_client, monkeypatch):
+    """#67: a boot against an unreachable Redis broke every later /ws in the process."""
+    client = make_client()
+    monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
+    _boot()
+    with client.websocket_connect("/ux-channel/ws") as ws:
+        assert ws.receive_json()["type"] == "hello"
 
 
 def test_redis_limiter_that_cannot_be_built_raises(monkeypatch):
