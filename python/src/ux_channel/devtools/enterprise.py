@@ -105,11 +105,9 @@ def paginate(
     }
 
 
-def roles_of(principal: Any, ctx: Any = None) -> set[str]:
+def roles_of(principal: Any) -> set[str]:
     """Roles from principal claims/scopes only (never ctx.scope)."""
     found: set[str] = set()
-    if principal is None and ctx is not None:
-        principal = getattr(ctx, "principal", None)
     if principal is None:
         return found
     if isinstance(principal, Mapping):
