@@ -59,8 +59,8 @@ def _ws(ch, app, query):
         return False
 
 
-async def _push(app, url, ticket, *, on_start=lambda: None):
-    """GET the SSE stream; the client leaves as soon as ``on_start`` returns True."""
+async def _push(app, url, ticket, *, leave_at_start):
+    """GET the SSE stream; ends when the server ends it, or at its start if asked."""
     status = []
     left = asyncio.Event()
 
@@ -71,7 +71,7 @@ async def _push(app, url, ticket, *, on_start=lambda: None):
     async def send(message):
         if message["type"] == "http.response.start":
             status.append(message["status"])
-            if on_start():
+            if leave_at_start:
                 left.set()
 
     scope = {
@@ -104,7 +104,7 @@ DOORS = {
     "push": (
         lambda ch: ch.sign_push("orders"),
         lambda ch, app, t: asyncio.run(
-            _push(app, f"{ch.config.path}/push/orders", t, on_start=lambda: True)
+            _push(app, f"{ch.config.path}/push/orders", t, leave_at_start=True)
         ) == 200,
     ),
     "rtc-http": (
@@ -195,7 +195,7 @@ def test_revoke_closes_the_open_socket(server, name):
     assert info.value.code == 1008
 
 
-def test_revoke_from_another_thread_ends_the_open_push_stream(server):
+def test_revoke_from_another_thread_ends_an_idle_push_stream(server, monkeypatch):
     ch, app = _boot()
     ticket = ch.sign_push("orders")
 
@@ -204,12 +204,21 @@ def test_revoke_from_another_thread_ends_the_open_push_stream(server):
         worker.start()
         worker.join()
 
-    async def run():
-        loop = asyncio.get_running_loop()
-        # Debug mode refuses loop calls from the wrong thread instead of losing the wake-up.
-        return await _push(
-            app, "/ux-channel/push/orders", ticket,
-            on_start=lambda: loop.call_later(0, revoke) and False,
-        )
+    real = asyncio.wait_for
 
-    assert asyncio.run(run(), debug=True) == 200
+    def wait_for(aw, timeout):
+        if timeout == 15.0:  # the stream goes idle: revoke once it is parked
+            asyncio.get_running_loop().call_soon(revoke)
+        return real(aw, timeout)
+
+    monkeypatch.setattr(asyncio, "wait_for", wait_for)
+    stream = _push(app, "/ux-channel/push/orders", ticket, leave_at_start=False)
+    # Debug mode refuses loop calls from the wrong thread, so an unsafe wake-up is always
+    # lost. That wedges the loop for good, hence the thread.
+    ended = []
+    host = threading.Thread(
+        target=lambda: ended.append(asyncio.run(stream, debug=True)), daemon=True
+    )
+    host.start()
+    host.join(10)
+    assert ended == [200]
