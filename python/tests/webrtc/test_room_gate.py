@@ -113,6 +113,16 @@ def test_every_room_route_is_rate_limited(route):
     assert 429 in [route(client, "lobby", ticket, OWN) for _ in range(4)]
 
 
+def test_the_ice_limit_counts_the_ticket_not_the_name_asked_for():
+    ch, client = _boot(webrtc_rate_per_minute=1, webrtc_rate_burst=3)
+    params = {"room": "lobby", "ticket": ch.webrtc.sign_ticket("lobby", sub="ann")}
+    seen = [
+        client.get(f"{BASE}/rtc/ice", params={**params, "sub": f"name{i}"}).status_code
+        for i in range(4)
+    ]
+    assert seen == [200, 200, 200, 429]
+
+
 def _post(client, path, ticket, content=""):
     """As a WHIP client outside a browser: bearer ticket, no Origin."""
     return client.post(

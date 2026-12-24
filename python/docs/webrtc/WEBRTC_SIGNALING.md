@@ -45,7 +45,7 @@ WS   /ux-channel/rtc/ws?room&peer&name[&ticket]      → push signals + roster
 ```python
 cfg = ChannelConfig.production(secret, webrtc_require_ticket=True, webrtc_require_origin=True)
 ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
-# pass ?ticket= or X-Channel-Rtc-Ticket / data-channel-webrtc-ticket
+# pass ?ticket=, X-Channel-Rtc-Ticket or Authorization: Bearer / data-channel-webrtc-ticket
 ```
 
 **TURN / ICE:**

@@ -12,7 +12,7 @@ Practical checklist + answers to **DTLS certificate pinning**, **simulcast**, an
 |----------|-------------|
 | Authenticate room join | `webrtc_require_ticket` + `ch.webrtc.sign_ticket(room, sub=…)` |
 | CSRF / cross-site | `webrtc_require_origin=True` (`production()` default) |
-| Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429 |
+| Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429. `/rtc` counts per room and peer id, and the client picks the peer id, so also limit by IP at your proxy |
 | Cap room size / payload | `webrtc_max_peers`, 32 KiB signal cap |
 | Sanitize ids | room/peer `[A-Za-z0-9._-]{1,64}` |
 | No secrets in HTML | `ice.html()` only in data-*; TURN only via `ice.live` / `ice.url` |
@@ -29,6 +29,36 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 ```
 
 `ch.webrtc.diagnose()` returns a **security posture** summary (no secrets).
+
+### What each route checks
+
+| Route | Origin | Ticket for the room, not revoked | Rate limit |
+|-------|--------|----------------------------------|------------|
+| `GET` / `POST /rtc`, `WS /rtc/ws` | yes | yes | per room + peer id |
+| `GET /rtc/ice` | yes | yes | per ticket |
+| `POST /whip/{room}`, `POST /whep/{room}` (`whip_enabled`) | yes | yes | per ticket subject |
+| `POST /sfu/token` | yes | yes | per identity |
+| `GET /rtc/metrics` | no | no: public, totals only, never a room name | no |
+
+The origin and ticket checks run only with `webrtc_require_origin` and
+`webrtc_require_ticket`, which `production()` turns on. A request without an `Origin`
+header (a client outside a browser) passes the origin check and still needs its
+ticket: `?ticket=`, `X-Channel-Rtc-Ticket`, or `Authorization: Bearer <ticket>`, which
+is what WHIP clients such as OBS send.
+
+### What a room ticket does not do
+
+A ticket admits its holder to the **room**. It does not tie them to one peer id on
+`/rtc`: a member may poll or signal under another member's id. Give tickets only to
+people who may see everything signalled in that room, and check who you are talking to
+inside your app.
+
+WHIP publishers are the exception. A room has one publisher at a time, and its peer id
+follows the ticket's `sub` (the ticket itself when it has no `sub`), so sign publisher
+tickets with a `sub` that is unique per person. Another ticket gets 409 on `/whip` until
+the publisher has been silent for the peer TTL, and `/rtc` refuses peer ids that start
+with `whip-`. Any member with a ticket may publish or play; there is no publish-only or
+play-only ticket.
 
 ---
 
@@ -48,7 +78,7 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 |------|----------|
 | Trust the **site** | HTTPS + HSTS; pin **signaling** TLS at the network edge if required (not WebRTC DTLS) |
 | Trust the **room** | HMAC tickets (`sign_ticket`), origin checks, rate limits |
-| Trust **media server** | SFU over HTTPS/WSS; server TLS certs managed ops-side; WHIP/WHEP auth |
+| Trust **media server** | SFU over HTTPS/WSS; server TLS certs managed ops-side; the SFU's own WHIP/WHEP auth |
 | Hide IPs | `iceTransportPolicy: "relay"` + short-lived TURN credentials |
 | Enterprise lock-down | MDM / browser policy — outside web app code |
 
@@ -147,7 +177,7 @@ export UX_CHANNEL_TURN_TTL=300
 ```
 
 * HTML / `public_ice_servers` / `data-channel-webrtc-ice` → **STUN only**
-* `GET /ux-channel/rtc/ice?room=&ticket=` → STUN + time-bound TURN (same auth as poll)
+* `GET /ux-channel/rtc/ice?room=&ticket=` → STUN + time-bound TURN (same origin and ticket checks as poll)
 * Client `UxWebRTC.join({ iceUrl, ticket })` refreshes ICE before connect
 
 ## ICE rule (DX)

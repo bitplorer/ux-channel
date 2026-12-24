@@ -221,7 +221,7 @@ def handle_rtc_ice(
     """
     Authenticated ICE list (STUN + short-lived TURN).
 
-    Same gate as poll (origin + ticket). Never for anonymous HTML embeds.
+    Same checks as poll (origin, ticket, rate). Never for anonymous HTML embeds.
     """
     ok, reason = authorize_rtc(
         config, room, ticket=ticket, origin=origin, host=host, revocations=revocations
@@ -229,7 +229,10 @@ def handle_rtc_ice(
     if not ok:
         note_auth_fail()
         return 403, {"ok": False, "error": reason or "unauthorized"}
-    allowed, why = allow_rtc_traffic(config, peer=f"ice-{sub}", room=room, client_key=client_key)
+    # Per ticket: the caller picks ``sub``, so counting by it would be no limit.
+    allowed, why = allow_rtc_traffic(
+        config, peer=f"ice-{_token_id(ticket or '')}", room=room, client_key=client_key
+    )
     if not allowed:
         return 429, {"ok": False, "error": why or "rate limited"}
     # Build via a lightweight plane-less helper
