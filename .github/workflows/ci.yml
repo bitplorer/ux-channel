@@ -33,13 +33,10 @@ jobs:
       - name: Repo health (links, stale paths, required files)
         run: python3 scripts/repo_health.py
 
-      - name: Full verify
+      # --http runs every ./verify.sh check first, then the live peer. Call it once.
+      - name: Full verify + live HTTP smoke
         env:
           PYTHONPATH: ${{ github.workspace }}/python/src
-        run: ./verify.sh
-
-      # Live HTTP is flaky in some runners if port binds fail; still run when possible
-      - name: Live HTTP smoke
         run: ./verify.sh --http
 
   verify-sec:
