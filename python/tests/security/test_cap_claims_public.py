@@ -15,8 +15,11 @@ from ux_channel import Channel, ChannelConfig, Intent, Principal
 from ux_channel.cek.host_adapter import CekHostCapService
 from ux_channel.components.primitive import RegistryHost
 from ux_channel.devtools.enterprise import ActionPolicy, attach_enterprise
+from ux_channel.host.ssr_state import ssr_state
 from ux_channel.protocol.capability import CapError, CapService
 from ux_channel.security.attenuate import AttenuationError, attenuate, verify_attenuated
+from ux_channel.workplace import workplace
+from ux_channel_ux_dom import control_ux_dom
 from ux_channel_ux_dom.tree import attenuate_control
 
 SECRET = "cap-claims-public-secret-key-32bytes!!"
@@ -217,6 +220,9 @@ def _forge_scope_doors(ch, scopes):
         "ch.mint without extra": lambda: ch.mint("add_line", ARGS, scopes=scopes),
         "registry.mint": lambda: ch.registry.mint("add_line", ARGS, scopes=scopes),
         "ch.control": lambda: ch.control("add_line", trust=ARGS, scopes=scopes),
+        "state.control": lambda: ssr_state(ch).control("add_line", trust=ARGS, scopes=scopes),
+        "state.bind": lambda: ssr_state(ch).bind("add_line", trust=ARGS, scopes=scopes),
+        "control_ux_dom": lambda: control_ux_dom(ch, "add_line", trust=ARGS, scopes=scopes),
         "RegistryHost.mint": lambda: host.mint("add_line", ARGS, scopes=scopes),
         "RegistryHost.attrs": lambda: host.attrs("add_line", args=ARGS, scopes=scopes),
         "mint_continuation": lambda: ch.enhance.mint_continuation(
@@ -254,6 +260,16 @@ def test_forged_scope_is_plain_text_on_classic():
     assert desk.run(cap).ok
     assert desk.ran[0]["extra"] == {"tenant": "t1"}
     assert desk.ran[0]["scopes"] == ("a", _forged())
+
+
+def test_workplace_scope_stays_a_room_claim(cek_desk):
+    """Workplace.control(scopes=) never reaches the Cap's scopes, only extra["claim_scopes"]."""
+    wp = workplace(cek_desk.ch, ticket={"room": "pos", "peer_id": "clerk", "scopes": []})
+    attrs = wp.control("add_line", trust=ARGS, scopes=["add_line", _forged()]).as_dict()
+    assert cek_desk.run(attrs["data-channel-cap"], principal=Principal.of("clerk")).ok
+    (claims,) = cek_desk.ran
+    assert claims["scopes"] is None
+    assert claims["extra"] == {"claim_scopes": tuple(sorted(["add_line", _forged()]))}
 
 
 def test_two_signed_extras_are_refused(cek_desk):
