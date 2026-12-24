@@ -14,14 +14,18 @@ Security chain (every poll/post)::
 
 from __future__ import annotations
 
+import hashlib
+import hmac
 from typing import Any, Mapping
 
+from ux_channel.devtools.ticket_revoke import _token_id
 from ux_channel.realtime.webrtc import (
     _peer_id_ok,
     _sanitize_id,
     allow_rtc_traffic,
     authorize_rtc,
     get_rtc_store,
+    verify_rtc_ticket,
 )
 from ux_channel.realtime.webrtc_metrics import note_auth_fail
 
@@ -39,15 +43,18 @@ def extract_rtc_ticket(
     headers: Mapping[str, str] | None = None,
     body: Mapping[str, Any] | None = None,
 ) -> str | None:
-    """Ticket from query, header ``X-Channel-Rtc-Ticket``, or JSON body."""
+    """Ticket from JSON body, query, ``X-Channel-Rtc-Ticket`` or ``Authorization: Bearer``."""
     if body and body.get("ticket"):
         return str(body["ticket"])
     if query and query.get("ticket"):
         return str(query["ticket"])
     if headers:
-        for k, v in headers.items():
-            if k.lower() == "x-channel-rtc-ticket" and v:
-                return str(v)
+        low = {k.lower(): str(v) for k, v in headers.items()}
+        if low.get("x-channel-rtc-ticket"):
+            return low["x-channel-rtc-ticket"]
+        scheme, _, bearer = low.get("authorization", "").partition(" ")
+        if scheme.lower() == "bearer":  # how WHIP clients send it
+            return bearer.strip() or None
     return None
 
 
@@ -62,6 +69,7 @@ def _gate(
     client_key: str = "",
     cost: float = 1.0,
     revocations: Any = None,
+    whip: bool = False,
 ) -> tuple[int, dict[str, Any]] | None:
     """Shared auth + peer + rate gate. Returns error response or None if OK."""
     ok, reason = authorize_rtc(
@@ -73,6 +81,8 @@ def _gate(
     peer_s = _sanitize_id(peer)
     if not peer_s or not _peer_id_ok(peer_s, config):
         return 400, {"ok": False, "error": "invalid peer id"}
+    if peer_s.startswith("whip-") and not whip:
+        return 403, {"ok": False, "error": "peer id reserved for WHIP/WHEP"}
     allowed, why = allow_rtc_traffic(
         config,
         peer=peer_s,
@@ -83,6 +93,24 @@ def _gate(
     if not allowed:
         return 429, {"ok": False, "error": why or "rate limited"}
     return None
+
+
+def gate_whip(
+    config: Any, *, room: str, slot: str, ticket: str | None, revocations: Any, **gate: Any
+) -> tuple[tuple[int, dict[str, Any]] | None, str]:
+    """``_gate`` for a WHIP/WHEP request, and the peer id its ticket owns.
+
+    The id follows the ticket's ``sub`` (the ticket itself without one), so a
+    renewed ticket keeps the session and another member cannot take it.
+    """
+    ok, sub = verify_rtc_ticket(config, ticket, room, revocations=revocations) if ticket else (False, "")
+    owner = "" if not ok else f"sub:{sub}" if sub else f"ticket:{_token_id(ticket)}"
+    secret = str(getattr(config, "secret", None) or "")
+    peer = f"whip-{slot}-" + hmac.new(secret.encode(), owner.encode(), hashlib.sha256).hexdigest()[:16]
+    err = _gate(
+        config, room=room, peer=peer, ticket=ticket, revocations=revocations, whip=True, **gate
+    )
+    return err, peer
 
 
 def handle_rtc_poll(
@@ -138,7 +166,9 @@ def handle_rtc_post(
     room = str(body.get("room") or "default")
     tok = ticket or (str(body.get("ticket")) if body.get("ticket") else None)
     op = str(body.get("op") or "").lower()
-    peer = str(body.get("from") or body.get("peer") or "")
+    # Gate the id the store will act on: leave takes "peer" first, signal "from".
+    ids = ("peer", "from") if op == "leave" else ("from", "peer")
+    peer = str(body.get(ids[0]) or body.get(ids[1]) or "")
     # signal floods cost more than leave
     cost = 2.0 if op == "signal" else 1.0
     err = _gate(
@@ -158,7 +188,7 @@ def handle_rtc_post(
     store = get_rtc_store(config)
     try:
         if op == "leave":
-            return 200, store.leave(room, str(body.get("peer") or peer or ""))
+            return 200, store.leave(room, peer)
         if op == "signal":
             kind = str(body.get("kind") or "")
             out = store.signal(
@@ -185,6 +215,7 @@ def handle_rtc_ice(
     host: str | None = None,
     sub: str = "uid",
     ttl_s: int | None = None,
+    client_key: str = "",
     revocations: Any = None,
 ) -> tuple[int, dict[str, Any]]:
     """
@@ -198,6 +229,9 @@ def handle_rtc_ice(
     if not ok:
         note_auth_fail()
         return 403, {"ok": False, "error": reason or "unauthorized"}
+    allowed, why = allow_rtc_traffic(config, peer=f"ice-{sub}", room=room, client_key=client_key)
+    if not allowed:
+        return 429, {"ok": False, "error": why or "rate limited"}
     # Build via a lightweight plane-less helper
     from ux_channel.realtime.webrtc_turn import ice_servers_with_turn
 

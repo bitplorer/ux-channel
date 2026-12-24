@@ -1260,21 +1260,6 @@ def mount_channel(
 # WebRTC signaling (HTTP poll + WebSocket trickle)
     if config is None or getattr(config, "webrtc_enabled", True):
 
-        def _rtc_auth(request: Request, room: str, ticket: str | None = None):
-            from ux_channel.realtime.webrtc import authorize_rtc
-
-            live_config = getattr(registry, "config", None) or config
-            return authorize_rtc(
-                live_config,
-                room,
-                ticket=ticket
-                or request.query_params.get("ticket")
-                or request.headers.get("x-channel-rtc-ticket"),
-                origin=request.headers.get("origin"),
-                host=request.headers.get("host"),
-                revocations=registry.revocations,
-            )
-
         @router.get("/rtc/ice")
         async def uid_rtc_ice(request: Request):
             """Authenticated ICE (STUN + short-lived TURN). Query: room, ticket, sub."""
@@ -1288,6 +1273,11 @@ def mount_channel(
                 ttl_s = int(ttl) if ttl else None
             except ValueError:
                 ttl_s = None
+            try:
+                from ux_channel.security.ratelimit import client_ip_from_scope
+                _ck = client_ip_from_scope(request.scope) or ""
+            except Exception:
+                _ck = ""
             status, body = handle_rtc_ice(
                 live_config,
                 room=room,
@@ -1299,6 +1289,7 @@ def mount_channel(
                 host=request.headers.get("host"),
                 sub=sub,
                 ttl_s=ttl_s,
+                client_key=_ck,
                 revocations=registry.revocations,
             )
             return JSONResponse(
@@ -1401,55 +1392,37 @@ def mount_channel(
             import asyncio
             import queue as queue_mod
 
-            from ux_channel.realtime.webrtc import (
-                _peer_id_ok,
-                _sanitize_id,
-                allow_rtc_traffic,
-                authorize_rtc,
-                await_rtc_inbox,
-                get_rtc_store,
-            )
+            from ux_channel.realtime.webrtc import await_rtc_inbox, get_rtc_store
+            from ux_channel.realtime.webrtc_http import _gate, extract_rtc_ticket
 
             live_config = getattr(registry, "config", None) or config
             q = {str(k): str(v) for k, v in websocket.query_params.items()}
             room = q.get("room") or "default"
             peer = q.get("peer") or ""
             name = q.get("name") or ""
-            ticket = q.get("ticket") or websocket.headers.get("x-channel-rtc-ticket")
-
-            origin = websocket.headers.get("origin")
-            host = websocket.headers.get("host")
-            ok, reason = authorize_rtc(
+            ticket = extract_rtc_ticket(query=q, headers=dict(websocket.headers))
+            try:
+                from ux_channel.security.ratelimit import client_ip_from_scope
+                _ck = client_ip_from_scope(websocket.scope) or ""
+            except Exception:
+                _ck = ""
+            err = _gate(
                 live_config,
-                room,
+                room=room,
+                peer=peer,
                 ticket=ticket,
-                origin=origin,
-                host=host,
+                origin=websocket.headers.get("origin"),
+                host=websocket.headers.get("host"),
+                client_key=_ck,
                 revocations=registry.revocations,
             )
-            peer_s = _sanitize_id(peer)
-            if ok and (not peer_s or not _peer_id_ok(peer_s, live_config)):
-                ok, reason = False, "invalid peer id"
-            if ok:
+            if err is not None:
                 try:
-                    from ux_channel.security.ratelimit import client_ip_from_scope
-                    _ck = client_ip_from_scope(websocket.scope) or ""
-                except Exception:
-                    _ck = ""
-                ok, reason = allow_rtc_traffic(
-                    live_config, peer=peer_s or "x", room=room, client_key=_ck, cost=1.0
-                )
-            if not ok:
-                try:
-                    from ux_channel.realtime.webrtc_metrics import note_auth_fail, note_ws
-                    note_auth_fail()
+                    from ux_channel.realtime.webrtc_metrics import note_ws
                     note_ws("deny")
                 except Exception:
                     pass
-                await websocket.close(code=1008, reason=(reason or "unauthorized")[:120])
-                return
-            if not peer:
-                await websocket.close(code=1008, reason="peer required")
+                await websocket.close(code=1008, reason=err[1]["error"][:120])
                 return
 
             await websocket.accept()
@@ -1550,9 +1523,10 @@ def mount_channel(
                             return
                         if op == "signal":
                             try:
+                                # The room and peer this socket was let in as, not the body's.
                                 out = store.signal(
-                                    body.get("room") or room,
-                                    from_peer=body.get("from") or peer,
+                                    room,
+                                    from_peer=peer,
                                     to_peer=body.get("to") or "",
                                     kind=body.get("kind") or "",
                                     payload=body.get("payload"),
@@ -1641,17 +1615,36 @@ def mount_channel(
 
     if config is not None and getattr(config, "whip_enabled", False):
 
+        def _whip_gate(request: Request, room: str, slot: str):
+            from ux_channel.realtime.webrtc_http import extract_rtc_ticket, gate_whip
+
+            return gate_whip(
+                getattr(registry, "config", None) or config,
+                room=room,
+                slot=slot,
+                ticket=extract_rtc_ticket(
+                    query=dict(request.query_params), headers=dict(request.headers)
+                ),
+                origin=request.headers.get("origin"),
+                host=request.headers.get("host"),
+                revocations=registry.revocations,
+            )
+
         @router.post("/whip/{room}")
         async def uid_whip_publish(room: str, request: Request):
             """
-            WHIP-like publish: store SDP offer for room publisher slot.
+            WHIP-like publish: store SDP offer for the room's one publisher slot.
 
-            Body: raw SDP or JSON {sdp, type}. Returns 201 with answer placeholder
-            when a subscriber has posted via /whep; otherwise 202 + Location.
+            Same gate as /rtc. Body: raw SDP or JSON {sdp, type}. Returns 201 with
+            the answer a member has signalled to this publisher, otherwise
+            202 + Location.
             """
             from ux_channel.realtime.webrtc import get_rtc_store
             from ux_channel.realtime.whip import is_sdp_offer, parse_sdp_body
 
+            err, pub = _whip_gate(request, room, "pub")
+            if err is not None:
+                return JSONResponse(err[1], status_code=err[0])
             live_config = getattr(registry, "config", None) or config
             raw = await request.body()
             ctype = (request.headers.get("content-type") or "").lower()
@@ -1666,22 +1659,23 @@ def mount_channel(
             if not is_sdp_offer(sdp):
                 return JSONResponse({"error": "SDP offer required"}, status_code=400)
             store = get_rtc_store(live_config)
-            # publisher peer id fixed slot
-            pub = "whip-pub"
-            sub = "whip-sub"
             try:
-                store.poll(room, pub, name="whip-publisher", since=0)
+                inbox = store.poll(room, pub, name="whip-publisher", since=0)
+                if any(
+                    p["id"].startswith("whip-pub-") and p["id"] != pub for p in inbox["peers"]
+                ):
+                    store.leave(room, pub)
+                    return JSONResponse({"error": "room already has a publisher"}, status_code=409)
                 store.signal(
                     room,
                     from_peer=pub,
-                    to_peer=sub,
+                    to_peer="whip-sub",
                     kind="offer",
                     payload={"type": "offer", "sdp": sdp},
                 )
             except Exception as exc:
                 return JSONResponse({"error": _rtc_store_error(exc)}, status_code=409)
             # look for answer in publisher inbox
-            inbox = store.poll(room, pub, since=0)
             for s in inbox.get("signals") or []:
                 if s.get("kind") == "answer":
                     ans = s.get("payload") or {}
@@ -1700,36 +1694,41 @@ def mount_channel(
 
         @router.post("/whep/{room}")
         async def uid_whep_play(room: str, request: Request):
-            """WHEP-like play: consumer posts offer; receives publisher offer as answer path."""
+            """WHEP-like play: same gate as /rtc; returns the publisher's latest offer.
+
+            Viewers share the peer ``whip-sub``: its inbox holds only what the
+            publisher tells every viewer.
+            """
             from ux_channel.realtime.webrtc import get_rtc_store
             from ux_channel.realtime.whip import is_sdp_offer, parse_sdp_body
 
-            live_config = getattr(registry, "config", None) or config
-            raw = await request.body()
-            sdp = parse_sdp_body(raw)
-            store = get_rtc_store(live_config)
-            pub, sub = "whip-pub", "whip-sub"
-            store.poll(room, sub, name="whip-subscriber", since=0)
-            # if publisher offer exists, return it as SDP body (viewer applies as remote)
-            inbox = store.poll(room, sub, since=0)
-            for s in inbox.get("signals") or []:
-                if s.get("kind") == "offer":
-                    off = s.get("payload") or {}
-                    body = off.get("sdp") if isinstance(off, dict) else str(off)
+            err, _viewer = _whip_gate(request, room, "sub")
+            if err is not None:
+                return JSONResponse(err[1], status_code=err[0])
+            sdp = parse_sdp_body(await request.body())
+            store = get_rtc_store(getattr(registry, "config", None) or config)
+            try:
+                inbox = store.poll(room, "whip-sub", name="whip-subscriber", since=0)
+                for s in reversed(inbox.get("signals") or []):
+                    # Any member can signal to whip-sub; only /whip can send from whip-pub-*.
+                    if s.get("kind") != "offer" or not str(s.get("from")).startswith("whip-pub-"):
+                        continue
                     # also store viewer offer for publisher
                     if is_sdp_offer(sdp):
                         store.signal(
                             room,
-                            from_peer=sub,
-                            to_peer=pub,
+                            from_peer="whip-sub",
+                            to_peer=s["from"],
                             kind="offer",
                             payload={"type": "offer", "sdp": sdp},
                         )
                     return Response(
-                        content=body or "",
+                        content=s["payload"]["sdp"],
                         status_code=201,
                         media_type="application/sdp",
                     )
+            except Exception as exc:
+                return JSONResponse({"error": _rtc_store_error(exc)}, status_code=409)
             return JSONResponse(
                 {"error": "no publisher offer yet"},
                 status_code=404,

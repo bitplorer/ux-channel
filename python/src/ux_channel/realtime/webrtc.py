@@ -289,7 +289,7 @@ class MemoryRtcStore:
                 from ux_channel.realtime.webrtc_metrics import note_poll, note_room_size
 
                 note_poll()
-                note_room_size(room, len(roster))
+                note_room_size(len(roster))
             except Exception:
                 pass
             return {
@@ -347,7 +347,7 @@ class MemoryRtcStore:
                 from ux_channel.realtime.webrtc_metrics import note_signal, note_room_size
 
                 note_signal(kind)
-                note_room_size(room, len(self._peers.get(room) or {}))
+                note_room_size(len(self._peers.get(room) or {}))
             except Exception:
                 pass
             return {"ok": True, "id": rec.id}
