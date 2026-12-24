@@ -1575,3 +1575,63 @@ def test_before_hook_success_is_not_stored_under_the_key() -> None:
     assert reg.dispatch(_intent("Pay.go", idempotency_key="k")).ok
     assert calls["n"] == 0
     assert store.get("k") is None
+
+def _refuse_and_decorate(_intent: object, result: Result) -> Result:
+    """After-hook that refuses a success, the way after_cek_cut2 does."""
+    refused = Result.failure("forbidden", "no", toast("audited"))
+    refused.meta["audited"] = True
+    return refused
+
+
+def _chain_registry(*hooks) -> tuple[ActionRegistry, MemoryIdempotencyStore, dict]:
+    store = MemoryIdempotencyStore(max_keys=10)
+    reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
+    calls = {"n": 0}
+
+    def pay() -> Result:
+        calls["n"] += 1
+        return Result.success()
+
+    reg.register("Pay.go", pay)
+    for hook in hooks:
+        reg.after(hook)
+    return reg, store, calls
+
+
+def _assert_refusal_kept(r: Result, store: MemoryIdempotencyStore, calls: dict) -> None:
+    assert r.ok is False
+    assert r.error is not None and r.error.code == "forbidden"
+    assert r.meta["audited"] is True
+    assert r.ops and r.ops[0]["op"] == "toast"
+    assert calls["n"] == 1
+    assert store.get("k") is None
+
+
+def test_sync_refusal_by_an_after_hook_cannot_be_flipped_by_the_next() -> None:
+    reg, store, calls = _chain_registry(_refuse_and_decorate, _flip_to_ok)
+    _assert_refusal_kept(reg.dispatch(_intent("Pay.go", idempotency_key="k")), store, calls)
+
+
+def test_async_refusal_by_an_after_hook_cannot_be_flipped_by_the_next() -> None:
+    reg, store, calls = _chain_registry(_refuse_and_decorate, _flip_to_ok_async)
+    r = asyncio.run(reg.async_dispatch(_intent("Pay.go", idempotency_key="k")))
+    _assert_refusal_kept(r, store, calls)
+
+
+def test_failure_meta_deepcopy_rejects_still_runs_every_after_hook() -> None:
+    from ux_channel.security.bulkhead import install_bulkhead
+
+    class UpstreamError(Exception):
+        def __init__(self, code: str, detail: str) -> None:
+            super().__init__(f"{code}: {detail}")
+
+    reg = ActionRegistry(_SECRET, require_cap=False)
+    lim = install_bulkhead(reg, max_in_flight=1)
+    seen: list[str] = []
+    reg.after(lambda intent, result: seen.append(intent.action) or result)
+    reg.register("Pay.go", lambda: Result.failure("conflict", "x", cause=UpstreamError("a", "b")))
+    for _ in range(2):
+        r = reg.dispatch(_intent("Pay.go"))
+        assert r.error is not None and r.error.code == "conflict"
+    assert seen == ["Pay.go", "Pay.go"]
+    assert lim.stats()["in_flight"] == 0

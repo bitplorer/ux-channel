@@ -81,6 +81,22 @@ def _sec(kind: str, **kw) -> None:
     except Exception:
         logger.debug("security_events emit failed kind=%s", kind, exc_info=True)
 
+
+def _refusal_snapshot(result: Result) -> Optional[Result]:
+    """Shallow copy of a failed Result that an after-hook cannot reach.
+
+    Shallow, not deep: a failure may carry values deepcopy rejects (an
+    exception, a lock), and a crash here would skip the hooks that free slots.
+    """
+    if result.ok:
+        return None
+    return copy.replace(
+        result,
+        ops=list(result.ops),
+        meta=dict(result.meta),
+        error=copy.copy(result.error),
+    )
+
 from ux_channel.protocol.json_codec import JsonLimitError, check_json_limits
 from ux_channel.protocol.types import Intent, Result
 
@@ -817,9 +833,8 @@ class ActionRegistry:
         handler_ran: bool = False,
     ) -> Result:
         tid = self._stamp_meta(intent, result, t0)
-        # A hook may mutate the Result in place, so keep a copy to restore.
-        refusal = None if result.ok else copy.deepcopy(result)
         for hook in self.hooks.after:
+            refusal = _refusal_snapshot(result)
             out = hook(intent, result)
             if inspect.isawaitable(out):
                 close = getattr(out, "close", None)
@@ -842,8 +857,8 @@ class ActionRegistry:
     ) -> Result:
         """``_finalize`` for ``async_dispatch``: awaits async after-hooks."""
         tid = self._stamp_meta(intent, result, t0)
-        refusal = None if result.ok else copy.deepcopy(result)
         for hook in self.hooks.after:
+            refusal = _refusal_snapshot(result)
             out = hook(intent, result)
             if inspect.isawaitable(out):
                 out = await out
@@ -869,8 +884,9 @@ class ActionRegistry:
     ) -> Result:
         """The hook's Result, unless it is not a Result or it flips a failure to ok.
 
-        ``refusal`` is the failure the hooks started from. A hook may decorate
-        it but cannot turn it into ok=True: a refused request stays refused.
+        ``refusal`` is the failure as it was before this hook. A hook may
+        decorate it but cannot turn it into ok=True: once refused, a request
+        stays refused through the rest of the chain.
         """
         # After-hooks must return a Result. None / wrong type used to
         # replace the real Result and crash in enforce_result_limits
@@ -898,7 +914,7 @@ class ActionRegistry:
                 action=intent.action,
                 reason=f"after-hook {hook_name} cannot turn a failed Result into ok",
             )
-            return copy.deepcopy(refusal)
+            return refusal
         return out
 
     def _seal(
