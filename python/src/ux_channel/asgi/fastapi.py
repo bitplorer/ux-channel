@@ -519,9 +519,7 @@ def mount_channel(
         async def gen():
             try:
                 while True:
-                    if revoked["on"] or (
-                        revocations.is_revoked(ticket)
-                    ):
+                    if revoked["on"] or revocations.is_revoked(ticket):
                         break
                     if await request.is_disconnected():
                         break
@@ -535,9 +533,7 @@ def mount_channel(
                     except asyncio.TimeoutError:
                         # Immediate close via on_revoke is in-process
                         # only. Check the denylist before another keepalive.
-                        if revoked["on"] or (
-                            revocations.is_revoked(ticket)
-                        ):
+                        if revoked["on"] or revocations.is_revoked(ticket):
                             break
                         yield ": keepalive\n\n"
             finally:

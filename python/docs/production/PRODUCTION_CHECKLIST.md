@@ -30,7 +30,7 @@ Use with a real workplace app ([workplace_pos](../../examples/workplace_pos/), [
 
 - [ ] Mint with `issue_mesh_membership` / `ch.webrtc.issue_membership` (server scopes)
 - [ ] Never accept scopes from the browser
-- [ ] Logout calls `revoke_mesh_membership(mem)`
+- [ ] Logout calls `revoke_mesh_membership(mem, channel=ch)`
 - [ ] Short `max_age` / ticket TTL
 
 ## Quantity

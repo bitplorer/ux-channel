@@ -27,7 +27,6 @@ from ux_channel.foundations.quantity import Quantity
 from ux_channel.protocol.types import Result
 from ux_channel.workplace.ticket import (
     claim_from_workplace_ticket,
-    revoke_workplace_ticket,
     sign_workplace_ticket,
 )
 
@@ -97,7 +96,10 @@ class Workplace:
         """Replace membership claim (ticket refresh / room hop)."""
         if ticket_token is not None:
             claim = claim_from_workplace_ticket(
-                self.ch.config, ticket_token, room=room
+                self.ch.config,
+                ticket_token,
+                revocations=self.ch.registry.revocations,
+                room=room,
             )
             self.membership_ticket = ticket_token
         if ticket is not None and claim is None:
@@ -362,7 +364,7 @@ class Workplace:
         """Revoke ``membership_ticket`` if known (logout this room)."""
         if not self.membership_ticket:
             raise WorkplaceError(
-                "no membership_ticket on workplace — use revoke_mesh_membership(mem) "
+                "no membership_ticket on workplace — use revoke_mesh_membership(mem, channel=ch) "
                 "or workplace(..., ticket_token=...)"
             )
         age = ttl_s
@@ -370,7 +372,7 @@ class Workplace:
             import time
 
             age = max(60.0, float(self.claim.expires_at) - time.time())
-        revoke_workplace_ticket(self.membership_ticket, ttl_s=age)
+        self.ch.revoke_ticket(self.membership_ticket, ttl_s=age)
 
     def snapshot(self) -> dict[str, Any]:
         return {
@@ -417,7 +419,10 @@ def workplace(
     saved_token = ticket_token
     if claim is None and ticket_token is not None:
         claim = claim_from_workplace_ticket(
-            channel.config, ticket_token, room=room
+            channel.config,
+            ticket_token,
+            revocations=channel.registry.revocations,
+            room=room,
         )
     if claim is None and ticket is not None:
         claim = claim_from_mapping(ticket)

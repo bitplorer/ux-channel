@@ -112,7 +112,7 @@ class TicketRevocationList:
                 del self._hooks[tid]
 
     def revoke(self, ticket: str, *, ttl_s: float = 0) -> None:
-        """Refuse ``ticket`` from now on. ``ttl_s`` can only lengthen how long.
+        """Refuse ``ticket`` from now on, for ``min_ttl_s`` or a longer ``ttl_s``.
 
         A store error is raised after this process's sockets are closed.
         """

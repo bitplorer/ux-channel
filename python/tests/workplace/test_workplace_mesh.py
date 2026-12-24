@@ -44,7 +44,9 @@ def test_issue_mesh_membership_both_tickets():
     assert mem.sub == "user-1"
     assert "pos" in mem.scopes
     assert mem.rtc_ticket and mem.workplace_ticket
-    ok, detail = verify_rtc_ticket(ch.config, mem.rtc_ticket, "room-a")
+    ok, detail = verify_rtc_ticket(
+        ch.config, mem.rtc_ticket, "room-a", revocations=ch.registry.revocations
+    )
     assert ok
     assert detail == "user-1" or "user-1" in str(detail)
 

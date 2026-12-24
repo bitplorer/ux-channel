@@ -72,3 +72,15 @@ revoke_mesh_membership(mem, channel=ch)
 ```
 
 Revoked tickets fail verify (workplace + RTC).
+
+Each Channel has its own list. `ch.revoke_ticket(ticket)` takes any push, WS, RTC
+or workplace ticket, and the ticket stays refused for at least a day and for any
+configured ticket age.
+
+- With a Redis URL, the workers that serve the same mount path share the list.
+  Channels on other paths do not see it, even with the same secret: revoke on each.
+- If Redis is down, checking a ticket raises, so nobody gets in, and
+  `revoke_ticket` raises, so retry it.
+- Sockets open in the worker that revokes close at once. In another worker, a
+  socket closes before its next message, or on its next idle check: within 20 s for
+  `/ws` and `/rtc/ws`, 15 s for `/push`.

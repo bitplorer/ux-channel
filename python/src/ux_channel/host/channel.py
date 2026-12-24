@@ -815,7 +815,7 @@ class Channel:
         """Revoke a push, WS, RTC or workplace ticket of this Channel (logout / ban).
 
         It stays revoked for at least a day and for any configured ticket age.
-        Pass ``ttl_s`` for a ticket minted with a longer ``max_age``.
+        Pass ``ttl_s`` if you verify tickets with a longer ``max_age`` than those.
         """
         self.registry.revocations.revoke(ticket, ttl_s=ttl_s or 0)
 

@@ -46,7 +46,9 @@ def test_sign_and_claim_workplace_ticket():
         trust={"station": "A1"},
         max_age=120,
     )
-    claim = claim_from_workplace_ticket(ch.config, tok, room="pos-desk")
+    claim = claim_from_workplace_ticket(
+        ch.config, tok, revocations=ch.registry.revocations, room="pos-desk"
+    )
     assert claim.room == "pos-desk"
     assert claim.peer_id == "clerk-1"
     assert "pos" in claim.scopes
@@ -54,7 +56,9 @@ def test_sign_and_claim_workplace_ticket():
     assert claim.alive()
 
     with pytest.raises(WorkplaceTicketError):
-        claim_from_workplace_ticket(ch.config, tok, room="other-room")
+        claim_from_workplace_ticket(
+            ch.config, tok, revocations=ch.registry.revocations, room="other-room"
+        )
 
 
 def test_workplace_from_ticket_token_dispatch_and_control():
@@ -99,14 +103,15 @@ def test_claim_from_rtc_ticket_scopes_from_policy():
     ch = _boot()
     rtc = sign_rtc_ticket(ch.config, "media-room", sub="viewer-9")
     claim = claim_from_rtc_ticket(
-        ch.config, rtc, "media-room", scopes=["view", "lights"]
+        ch.config, rtc, "media-room", revocations=ch.registry.revocations,
+        scopes=["view", "lights"],
     )
     assert claim.room == "media-room"
     assert claim.peer_id == "viewer-9"
     assert "lights" in claim.scopes
     with pytest.raises(WorkplaceTicketError):
         claim_from_rtc_ticket(
-            ch.config, rtc, "wrong-room", scopes=["view"]
+            ch.config, rtc, "wrong-room", revocations=ch.registry.revocations, scopes=["view"]
         )
 
 
@@ -117,4 +122,6 @@ def test_expired_ticket_fails():
     )
     time.sleep(2)
     with pytest.raises(WorkplaceTicketError):
-        claim_from_workplace_ticket(ch.config, tok, max_age=1)
+        claim_from_workplace_ticket(
+            ch.config, tok, revocations=ch.registry.revocations, max_age=1
+        )
