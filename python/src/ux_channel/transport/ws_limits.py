@@ -94,4 +94,6 @@ def ws_limiter_from_config(config: Any, *, redis_url: Optional[str] = None) -> W
         max_connect_per_minute=int(getattr(config, "ws_connect_per_minute", 60) or 60),
         max_messages_per_minute=int(getattr(config, "ws_messages_per_minute", 600) or 600),
         redis_url=redis_url,
+        # Channels may share a Redis: count per mount path, across that path's workers.
+        prefix=f"uidch:wsrl:{getattr(config, 'path', '')}:",
     )

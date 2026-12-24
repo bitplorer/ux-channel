@@ -6,6 +6,9 @@ own error text (which can hold a Redis URL with its password).
 
 from __future__ import annotations
 
+import time
+
+import fakeredis
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -14,7 +17,7 @@ from starlette.websockets import WebSocketDisconnect
 from ux_channel import Channel, ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.registry import ActionRegistry
-from ux_channel.transport.ws_limits import WsRateLimiter
+from ux_channel.transport.ws_limits import WsRateLimiter, ws_limiter_from_config
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
 LEAK = "redis://:hunter2@cache:6379/0"
@@ -184,3 +187,19 @@ def test_redis_limiter_that_cannot_be_built_raises(monkeypatch):
     monkeypatch.setattr("ux_channel.redis_extra._client", broken_client)
     with pytest.raises(ImportError):
         WsRateLimiter(redis_url="redis://cache:6379/0")
+
+
+def test_channels_sharing_a_redis_count_apart_and_workers_count_together(monkeypatch):
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr("ux_channel.redis_extra._client", lambda url: redis)
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)  # stay inside one window
+
+    def limiter(path):
+        cfg = ChannelConfig.development(secret=SECRET, path=path, ws_connect_per_minute=1)
+        return ws_limiter_from_config(cfg, redis_url="redis://cache:6379/0")
+
+    busy, worker_1, worker_2 = limiter("/b"), limiter("/a"), limiter("/a")
+    assert busy.allow_connect("ip")[0]
+    assert worker_1.allow_connect("ip")[0]
+    assert not worker_2.allow_connect("ip")[0]

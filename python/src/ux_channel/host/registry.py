@@ -229,7 +229,7 @@ class ActionRegistry:
         self.idempotency_store = idempotency_store
         self.auth_resolver = auth_resolver
         self.require_principal = require_principal
-        # /ws connect and message limits; create_channel sets it.
+        # /ws connect and message limits; create_channel(config=...) sets it.
         self.ws_limiter: Optional["WsRateLimiter"] = None
         configured_lock = (
             getattr(config, "sync_lock_timeout_s", None) if config is not None else None
