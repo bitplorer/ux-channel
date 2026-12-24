@@ -251,18 +251,25 @@ def _run_one(data: bytes, fmt: str, stats: FuzzStats) -> None:
 
 
 def fuzz_for(
-    seconds: float = 5.0,
+    seconds: float | None = 5.0,
     *,
     seed: int = 0,
     max_iters: int | None = None,
 ) -> FuzzStats:
+    """Fuzz until ``seconds`` pass or ``max_iters`` inputs ran.
+
+    ``seconds=None`` has no deadline: a fixed seed and ``max_iters`` then
+    run the same inputs on any machine, at any load.
+    """
+    if seconds is None and max_iters is None:
+        raise ValueError("fuzz_for needs seconds or max_iters")
     rng = random.Random(seed)
     corpus = build_seed_corpus()
     stats = FuzzStats()
     fmts = available_formats()
-    t_end = time.monotonic() + seconds
+    t_end = None if seconds is None else time.monotonic() + seconds
     i = 0
-    while time.monotonic() < t_end:
+    while t_end is None or time.monotonic() < t_end:
         if max_iters is not None and i >= max_iters:
             break
         i += 1
@@ -287,12 +294,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--pytest-budget",
         action="store_true",
-        help="Short deterministic run for CI (~2s / 3000 iters)",
+        help="The CI run: seed 42, exactly 4000 inputs, no time limit",
     )
     args = ap.parse_args(argv)
     if args.pytest_budget:
-        args.seconds = 2.0
-        args.max_iters = 3000
+        args.seconds = None
+        args.max_iters = 4000
         args.seed = 42
     stats = fuzz_for(args.seconds, seed=args.seed, max_iters=args.max_iters)
     print("FUZZ_RESULT", stats.as_dict())

@@ -12,11 +12,14 @@ Production contract
 
 from __future__ import annotations
 
+import functools
+import importlib
 import json as _stdlib_json
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from dataclasses import dataclass
+from types import ModuleType
 from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
 __all__ = [
@@ -159,6 +162,19 @@ class WirePolicy:
 # JSON engines
 
 
+@functools.cache
+def _optional_module(name: str) -> Optional[ModuleType]:
+    """Import an optional codec module once per process.
+
+    Python does not cache a failed import, and every encode/decode asks which
+    engines exist: retrying a missing one scanned sys.path on each call.
+    """
+    try:
+        return importlib.import_module(name)
+    except ImportError:
+        return None
+
+
 def _make_stdlib_json() -> Codec:
     def _dumps(obj: Any, *, pretty: bool, default: Any) -> str:
         if pretty:
@@ -183,9 +199,8 @@ def _make_stdlib_json() -> Codec:
 
 
 def _make_orjson() -> Optional[Codec]:
-    try:
-        import orjson  # type: ignore
-    except ImportError:
+    orjson = _optional_module("orjson")
+    if orjson is None:
         return None
 
     def _dumps(obj: Any, *, pretty: bool, default: Any) -> bytes:
@@ -214,9 +229,8 @@ def _make_orjson() -> Optional[Codec]:
 
 
 def _make_ujson() -> Optional[Codec]:
-    try:
-        import ujson  # type: ignore
-    except ImportError:
+    ujson = _optional_module("ujson")
+    if ujson is None:
         return None
 
     def _dumps(obj: Any, *, pretty: bool, default: Any) -> str:
@@ -262,9 +276,8 @@ def _make_ujson() -> Optional[Codec]:
 
 
 def _make_msgpack() -> Optional[Codec]:
-    try:
-        import msgpack  # type: ignore
-    except ImportError:
+    msgpack = _optional_module("msgpack")
+    if msgpack is None:
         return None
 
     def _dumps(obj: Any, *, pretty: bool, default: Any) -> bytes:
@@ -292,9 +305,8 @@ def _make_msgpack() -> Optional[Codec]:
 
 
 def _make_cbor() -> Optional[Codec]:
-    try:
-        import cbor2  # type: ignore
-    except ImportError:
+    cbor2 = _optional_module("cbor2")
+    if cbor2 is None:
         return None
 
     def _dumps(obj: Any, *, pretty: bool, default: Any) -> bytes:
