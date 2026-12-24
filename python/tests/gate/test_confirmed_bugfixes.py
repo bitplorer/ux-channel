@@ -1504,3 +1504,74 @@ def test_idempotency_get_error_skips_the_handler() -> None:
     assert failed.error is not None
     assert failed.error.code == "unavailable"
     assert failed.error.retryable is True
+
+
+def _flip_to_ok(_intent: object, result: Result) -> Result:
+    """Host after-hook that "normalizes" every Result to ok (issue #96)."""
+    result.ok, result.error = True, None
+    return result
+
+
+async def _flip_to_ok_async(_intent: object, _result: Result) -> Result:
+    return Result.success()
+
+
+def _paid_registry(hook) -> tuple[ActionRegistry, MemoryIdempotencyStore, dict]:
+    store = MemoryIdempotencyStore(max_keys=10)
+    reg = ActionRegistry(_SECRET, require_cap=True, idempotency_store=store)
+    calls = {"n": 0}
+
+    def pay() -> Result:
+        calls["n"] += 1
+        return Result.success()
+
+    reg.register("Pay.go", pay)
+    reg.after(hook)
+    return reg, store, calls
+
+
+def test_hook_flipped_refusal_does_not_poison_the_idempotency_key() -> None:
+    reg, store, calls = _paid_registry(lambda intent, result: Result.success())
+    refused = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
+    assert refused.ok is False
+    assert store.get("k") is None
+    cap = reg.mint("Pay.go", {})
+    paid = reg.dispatch(_intent("Pay.go", cap=cap, idempotency_key="k"))
+    assert paid.ok, paid.error
+    assert calls["n"] == 1
+
+
+def test_sync_after_hook_cannot_turn_unauthorized_into_ok(caplog) -> None:
+    reg, store, calls = _paid_registry(_flip_to_ok)
+    with caplog.at_level("WARNING", logger="ux_channel.host.registry"):
+        r = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
+    assert r.ok is False
+    assert r.error is not None and r.error.code == "unauthorized"
+    assert calls["n"] == 0
+    assert store.get("k") is None
+    assert any("after_hook_refusal_kept" in rec.message for rec in caplog.records)
+
+
+def test_async_after_hook_cannot_turn_unauthorized_into_ok() -> None:
+    reg, store, calls = _paid_registry(_flip_to_ok_async)
+    r = asyncio.run(reg.async_dispatch(_intent("Pay.go", idempotency_key="k")))
+    assert r.ok is False
+    assert r.error is not None and r.error.code == "unauthorized"
+    assert calls["n"] == 0
+    assert store.get("k") is None
+
+
+def test_before_hook_success_is_not_stored_under_the_key() -> None:
+    store = MemoryIdempotencyStore(max_keys=10)
+    reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
+    calls = {"n": 0}
+
+    def pay() -> Result:
+        calls["n"] += 1
+        return Result.success()
+
+    reg.register("Pay.go", pay)
+    reg.before(lambda intent, args: Result.success())
+    assert reg.dispatch(_intent("Pay.go", idempotency_key="k")).ok
+    assert calls["n"] == 0
+    assert store.get("k") is None
