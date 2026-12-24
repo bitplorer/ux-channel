@@ -874,6 +874,232 @@ def test_cancel_during_sync_thread_runs_the_handler_once() -> None:
     asyncio.run(_run())
 
 
+def _blocking_pay(calls: dict, release: threading.Event):
+    """Sync handler that reports its start to ``started`` and waits for ``release``."""
+    loop = asyncio.get_running_loop()
+    started = loop.create_future()
+
+    def pay() -> Result:
+        calls["n"] += 1
+        loop.call_soon_threadsafe(started.set_result, None)
+        assert release.wait(5)
+        return Result.success()
+
+    return pay, started
+
+
+def _gated_after_hook():
+    """Async after-hook that blocks (first call only) until ``gate`` is set."""
+    in_hook = asyncio.Event()
+    gate = asyncio.Event()
+
+    async def audit(intent, result):
+        if not gate.is_set():
+            in_hook.set()
+            await gate.wait()
+        return result
+
+    return audit, in_hook, gate
+
+
+def test_second_cancel_during_sync_worker_runs_the_handler_once() -> None:
+    store = MemoryIdempotencyStore(max_keys=10)
+    reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
+    calls = {"n": 0}
+    release = threading.Event()
+
+    async def _run() -> None:
+        pay, started = _blocking_pay(calls, release)
+        reg.register("Pay.go", pay)
+        task = asyncio.create_task(
+            reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+        )
+        await started
+        task.cancel()
+        # One loop turn: the task takes the cancel and starts joining the worker.
+        await asyncio.sleep(0)
+        task.cancel()  # e.g. server shutdown
+        release.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        second = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+        assert calls["n"] == 1
+        assert second.ok, second.error
+
+    asyncio.run(_run())
+
+
+def test_second_cancel_in_async_after_hook_runs_sync_handler_once() -> None:
+    store = MemoryIdempotencyStore(max_keys=10)
+    reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
+    calls = {"n": 0}
+    release = threading.Event()
+
+    async def _run() -> None:
+        pay, started = _blocking_pay(calls, release)
+        reg.register("Pay.go", pay)
+        audit, in_hook, gate = _gated_after_hook()
+        reg.after(audit)
+        task = asyncio.create_task(
+            reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+        )
+        await started
+        task.cancel()
+        release.set()
+        await in_hook.wait()
+        task.cancel()  # lands while the after-hook awaits
+        gate.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        second = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+        assert calls["n"] == 1
+        assert second.ok, second.error
+
+    asyncio.run(_run())
+
+
+def test_cancel_in_async_after_hook_keeps_async_handler_result() -> None:
+    store = MemoryIdempotencyStore(max_keys=10)
+    reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
+    calls = {"n": 0}
+
+    async def pay() -> Result:
+        calls["n"] += 1
+        return Result.success()
+
+    reg.register("Pay.go", pay)
+
+    async def _run() -> None:
+        audit, in_hook, gate = _gated_after_hook()
+        reg.after(audit)
+        task = asyncio.create_task(
+            reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+        )
+        await in_hook.wait()
+        task.cancel()
+        gate.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        second = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+        assert calls["n"] == 1
+        assert second.ok, second.error
+
+    asyncio.run(_run())
+
+
+def _async_pay_registry():
+    store = MemoryIdempotencyStore(max_keys=10)
+    reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
+    calls = {"n": 0}
+
+    async def pay() -> Result:
+        calls["n"] += 1
+        return Result.success()
+
+    reg.register("Pay.go", pay)
+    return reg, calls
+
+
+async def _until_cancel_taken(task: asyncio.Task) -> None:
+    """Loop turns (no clock) until ``task`` is cancelled, then one turn to take it."""
+    for _ in range(100):
+        if task.cancelling():
+            await asyncio.sleep(0)
+            return
+        await asyncio.sleep(0)
+    raise AssertionError("task was never cancelled")
+
+
+def test_timeout_in_async_after_hook_keeps_the_success() -> None:
+    reg, calls = _async_pay_registry()
+
+    async def _run() -> None:
+        audit, in_hook, gate = _gated_after_hook()
+        reg.after(audit)
+
+        async def body() -> Result:
+            async with asyncio.timeout(None) as scope:
+                scopes.append(scope)
+                return await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+
+        scopes: list = []
+        task = asyncio.create_task(body())
+        await in_hook.wait()
+        scopes[0].reschedule(asyncio.get_running_loop().time())
+        await _until_cancel_taken(task)
+        gate.set()
+        with pytest.raises(TimeoutError):
+            await task
+        second = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+        assert calls["n"] == 1
+        assert second.ok, second.error
+
+    asyncio.run(_run())
+
+
+def test_outside_cancel_inside_timeout_stays_a_cancel() -> None:
+    """Timeout fires in the after-hook, then shutdown cancels: not a TimeoutError."""
+    reg, calls = _async_pay_registry()
+
+    async def _run() -> None:
+        audit, in_hook, gate = _gated_after_hook()
+        reg.after(audit)
+
+        async def body() -> Result:
+            async with asyncio.timeout(None) as scope:
+                scopes.append(scope)
+                return await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+
+        scopes: list = []
+        task = asyncio.create_task(body())
+        await in_hook.wait()
+        scopes[0].reschedule(asyncio.get_running_loop().time())
+        await _until_cancel_taken(task)
+        task.cancel()  # shutdown, while the hook still awaits
+        gate.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert task.cancelled()
+        assert calls["n"] == 1
+
+    asyncio.run(_run())
+
+
+def test_taskgroup_sibling_error_keeps_the_success() -> None:
+    reg, calls = _async_pay_registry()
+
+    async def _run() -> None:
+        audit, in_hook, gate = _gated_after_hook()
+        reg.after(audit)
+
+        async def boom() -> None:
+            await in_hook.wait()
+            raise ValueError("sibling")
+
+        async def open_gate() -> None:
+            await in_hook.wait()
+            await _until_cancel_taken(dispatch[0])
+            gate.set()
+
+        dispatch: list = []
+        opener = asyncio.create_task(open_gate())
+        with pytest.raises(ExceptionGroup) as group:
+            async with asyncio.TaskGroup() as tg:
+                dispatch.append(
+                    tg.create_task(
+                        reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+                    )
+                )
+                tg.create_task(boom())
+        await opener
+        assert [type(e) for e in group.value.exceptions] == [ValueError]
+        second = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+        assert calls["n"] == 1
+        assert second.ok, second.error
+
+    asyncio.run(_run())
+
+
 def test_slotted_owner_lock_is_not_bad_request() -> None:
     reg = ActionRegistry(_SECRET, require_cap=False)
     reg.sync_lock_timeout_s = 0.2

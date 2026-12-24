@@ -827,14 +827,7 @@ class ActionRegistry:
         claim_token: Optional[str] = None,
         idempotency_hit: bool = False,
     ) -> Result:
-        result.meta.setdefault("action", intent.action)
-        if intent.request_id:
-            result.meta.setdefault("request_id", intent.request_id)
-        result.meta["duration_ms"] = round((time.perf_counter() - t0) * 1000, 3)
-        from ux_channel._version import __version__ as _ver
-        result.meta.setdefault("runtime", _ver)
-        tid = result.meta.get("trace_id")
-
+        tid = self._stamp_meta(intent, result, t0)
         for hook in self.hooks.after:
             out = hook(intent, result)
             if inspect.isawaitable(out):
@@ -845,21 +838,62 @@ class ActionRegistry:
                     "async after-hook requires await registry.async_dispatch "
                     f"({getattr(hook, '__name__', type(hook).__name__)})"
                 )
-            # After-hooks must return a Result. None / wrong type used to
-            # replace the real Result and crash in enforce_result_limits
-            # ("NoneType has no attribute ops"). Keep prior Result instead.
-            if out is None:
-                continue
-            if not isinstance(out, Result):
-                logger.warning(
-                    "after_hook_ignored action=%s hook=%s returned %s (expected Result)",
-                    intent.action,
-                    getattr(hook, "__name__", repr(hook)),
-                    type(out).__name__,
-                )
-                continue
-            result = out
+            result = self._after_hook_result(intent, hook, result, out)
+        return self._seal(intent, result, tid, claim_token, idempotency_hit)
 
+    async def _finalize_async(
+        self,
+        intent: Intent,
+        result: Result,
+        t0: float,
+        claim_token: Optional[str] = None,
+        idempotency_hit: bool = False,
+    ) -> Result:
+        """``_finalize`` for ``async_dispatch``: awaits async after-hooks."""
+        tid = self._stamp_meta(intent, result, t0)
+        for hook in self.hooks.after:
+            out = hook(intent, result)
+            if inspect.isawaitable(out):
+                out = await out
+            result = self._after_hook_result(intent, hook, result, out)
+        return self._seal(intent, result, tid, claim_token, idempotency_hit)
+
+    def _stamp_meta(self, intent: Intent, result: Result, t0: float) -> Any:
+        result.meta.setdefault("action", intent.action)
+        if intent.request_id:
+            result.meta.setdefault("request_id", intent.request_id)
+        result.meta["duration_ms"] = round((time.perf_counter() - t0) * 1000, 3)
+        from ux_channel._version import __version__ as _ver
+        result.meta.setdefault("runtime", _ver)
+        return result.meta.get("trace_id")
+
+    def _after_hook_result(
+        self, intent: Intent, hook: AfterHook, result: Result, out: Any
+    ) -> Result:
+        # After-hooks must return a Result. None / wrong type used to
+        # replace the real Result and crash in enforce_result_limits
+        # ("NoneType has no attribute ops"). Keep prior Result instead.
+        if out is None:
+            return result
+        if not isinstance(out, Result):
+            logger.warning(
+                "after_hook_ignored action=%s hook=%s returned %s (expected Result)",
+                intent.action,
+                getattr(hook, "__name__", repr(hook)),
+                type(out).__name__,
+            )
+            return result
+        return out
+
+    def _seal(
+        self,
+        intent: Intent,
+        result: Result,
+        tid: Any,
+        claim_token: Optional[str],
+        idempotency_hit: bool,
+    ) -> Result:
+        """Limits, idempotency store, outbound op filter and trace, after the hooks."""
         try:
             enforce_result_limits(
                 result,
@@ -1521,21 +1555,17 @@ class ActionRegistry:
                 _client_ops.get().close()
                 _client_ops.reset(client_token)
 
-    async def _join_cancelled_thread(self, work: "asyncio.Future[Any]") -> Any:
-        """Wait until a shielded sync worker finishes.
+    async def _join_through_cancel(self, work: "asyncio.Future[Any]") -> Any:
+        """Wait until ``work`` finishes, after this task was cancelled.
 
-        Another cancellation is cleared so this wait can run to completion.
-        The caller re-raises ``CancelledError`` afterwards.
+        A further cancel is not passed on to ``work``, so it runs to
+        completion. The caller re-raises ``CancelledError``.
         """
         while not work.done():
             try:
-                return await work
+                await asyncio.wait({work})
             except asyncio.CancelledError:
-                current = asyncio.current_task()
-                if current is None:
-                    raise
-                while current.cancelling():
-                    current.uncancel()
+                pass  # keep the cancel count for timeout()/TaskGroup; caller re-raises
         return work.result()
 
     async def _finish_sync_worker_after_cancel(
@@ -1548,15 +1578,41 @@ class ActionRegistry:
     ) -> None:
         """Store the worker's result, or leave a failure for ``finally`` to release."""
         try:
-            value = await self._join_cancelled_thread(work)
+            value = await self._join_through_cancel(work)
             if inspect.isawaitable(value):
                 value = await value
             result = self._encode(value, intent, meta)
-            self._finalize(intent, result, t0, claim_token=claim_token)
+            await self._finalize_committed(intent, result, t0, claim_token)
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("sync handler cancelled action=%s", intent.action)
+
+    async def _finalize_committed(
+        self,
+        intent: Intent,
+        result: Result,
+        t0: float,
+        claim_token: Optional[str],
+    ) -> Result:
+        """Finalize a handler's Result even if this task is cancelled meanwhile.
+
+        An async after-hook awaits between the handler and the idempotency
+        store. A cancel there would free the slot, and a retry would run the
+        handler again. The caller still gets ``CancelledError``.
+        """
+        fin = asyncio.create_task(
+            self._finalize_async(intent, result, t0, claim_token=claim_token)
+        )
+        try:
+            await asyncio.wait({fin})
+        except asyncio.CancelledError:
+            try:
+                await self._join_through_cancel(fin)
+            except Exception:
+                logger.exception("finalize after cancel action=%s", intent.action)
+            raise
+        return fin.result()
 
     async def _run_with_timeout(self, handler: ActionHandler, bound: dict[str, Any]) -> Any:
         if self.action_timeout_s and self.action_timeout_s > 0:
@@ -1569,7 +1625,7 @@ class ActionRegistry:
             intent_in
         )
         if early is not None:
-            return self._finalize(
+            return await self._finalize_async(
                 intent, early, t0, idempotency_hit=idempotency_hit
             )
 
@@ -1585,7 +1641,7 @@ class ActionRegistry:
                 intent, args, principal, _cap, early
             )
             if stop is not None:
-                return self._finalize(
+                return await self._finalize_async(
                     intent,
                     stop,
                     t0,
@@ -1649,9 +1705,11 @@ class ActionRegistry:
                 )
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
-                return self._finalize(intent, result, t0, claim_token=claim_token)
+                return await self._finalize_async(
+                    intent, result, t0, claim_token=claim_token
+                )
             except SyncLockTimeout as exc:
-                return self._finalize(
+                return await self._finalize_async(
                     intent,
                     Result.failure(
                         "timeout",
@@ -1662,7 +1720,7 @@ class ActionRegistry:
                     t0,
                 )
             except TypeError as exc:
-                return self._finalize(
+                return await self._finalize_async(
                     intent,
                     Result.failure(
                         "bad_request",
@@ -1673,7 +1731,7 @@ class ActionRegistry:
                 )
             except (asyncio.TimeoutError, TimeoutError):
                 logger.error("action_timeout action=%s", intent.action)
-                return self._finalize(
+                return await self._finalize_async(
                     intent,
                     Result.failure(
                         "timeout",
@@ -1685,7 +1743,7 @@ class ActionRegistry:
                 )
             except Exception as exc:  # noqa: BLE001
                 logger.exception("action_internal action=%s", intent.action)
-                return self._finalize(
+                return await self._finalize_async(
                     intent,
                     Result.failure(
                         "internal",
@@ -1699,7 +1757,7 @@ class ActionRegistry:
                 result = self._encode(value, intent, meta)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("encode_error action=%s", intent.action)
-                return self._finalize(
+                return await self._finalize_async(
                     intent,
                     Result.failure(
                         "encode_error",
@@ -1708,8 +1766,8 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            return self._finalize(
-                intent, _with_client_ops(result), t0, claim_token=claim_token
+            return await self._finalize_committed(
+                intent, _with_client_ops(result), t0, claim_token
             )
         finally:
             self._idem_release(intent.idempotency_key, claim_token)
