@@ -65,7 +65,7 @@
             attribution: props.attribution || "&copy; OpenStreetMap",
           }).addTo(map);
           handle._applyMarkers(props.markers || [], props.fitMarkers);
-          setTimeout(function () { map.invalidateSize(); }, 50);
+          setTimeout(handle.invalidateSize, 50);
           return map;
         }),
         _applyMarkers: function (list, fit) {

@@ -471,6 +471,7 @@ def render_preset_py(spec: dict[str, Any]) -> str:
     """Codegen: factory façade + props **from contract mount_props only**."""
     pkg = spec["package"]
     methods = list(spec["methods"])
+    check_adapter_names(pkg, methods=methods)
     cls = class_name_for(pkg)
     methods_t = ", ".join(f'"{m}"' for m in methods)
     builtin = spec.get("use_builtin") or ""

@@ -449,8 +449,8 @@ def cmd_bridge(args: argparse.Namespace) -> int:
                 "bridge add-method requires <package> <method>",
                 code="bridge.usage_add_method",
                 hint=(
-                    "uxchannel bridge add-method chartjs setData "
-                    "--arg data:object:required --kwargs --out bridges"
+                    "uxchannel bridge add-method leaflet setView "
+                    "--arg center:array:required --arg zoom:number --out bridges"
                 ),
             )
         log.section("bridge add-method")

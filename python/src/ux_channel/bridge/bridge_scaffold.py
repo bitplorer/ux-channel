@@ -341,6 +341,7 @@ def render_python_snippet(package: str, methods: Sequence[str]) -> str:
     """register.py — factory façade + local METHODS (synced by add/remove-method)."""
     from ux_channel.bridge.bridge_preset_gen import class_name_for
 
+    check_adapter_names(package, methods=methods)
     cls = class_name_for(package)
     methods_t = ", ".join(f'"{m}"' for m in sorted(methods))
     methods_tuple = f"({methods_t},)" if methods_t else "()"
@@ -1013,6 +1014,7 @@ def sync_register_py_methods(adapter_dir: Path | str, methods: Sequence[str]) ->
     import re as _re
 
     root = Path(adapter_dir)
+    check_adapter_names("", methods=[str(m) for m in methods if m])
     methods_sorted = tuple(sorted(str(m) for m in methods if m))
     methods_t = ", ".join(f'"{m}"' for m in methods_sorted)
     methods_tuple_src = f"({methods_t},)" if methods_t else "()"

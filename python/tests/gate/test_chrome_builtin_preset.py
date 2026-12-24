@@ -1,5 +1,7 @@
 """Chrome: a generated preset must not replace a shipped builtins.js / widgets.js adapter.
 
+Destroying the widget must also leave its host empty, with no timer that still touches it.
+
 The page loads the app's channel scripts (ux-bridge.js, builtins.js, widgets.js), then what
 the preset README says to load, then every generated ``ux-bridge-*.js`` (what
 ``create-app`` copies to ``app/static/bridges/``).
@@ -41,7 +43,7 @@ _LEAFLET = """<script type="importmap">
 window.L = {
   map(el) {
     el.textContent = "shipped";
-    return { setView() { return this; }, invalidateSize() {}, remove() {} };
+    return { setView() { return this; }, invalidateSize() {}, remove() { el.textContent = ""; } };
   },
   tileLayer() { return { addTo() {} }; }
 };
@@ -51,8 +53,12 @@ window.L = {
 @pytest.mark.parametrize(
     ("key", "head", "expected"),
     [
-        ("confetti", "", {"canvas": 1, "text": ""}),
-        ("leaflet", _LEAFLET, {"canvas": 0, "text": "shipped"}),
+        ("confetti", "", {"canvas": 1, "text": "", "left": ""}),
+        ("particles", "", {"canvas": 1, "text": "", "left": ""}),
+        ("aurora", "", {"canvas": 1, "text": "", "left": ""}),
+        ("countup", "", {"canvas": 0, "text": "0", "left": ""}),
+        ("spotlight", "", {"canvas": 0, "text": "", "left": ""}),
+        ("leaflet", _LEAFLET, {"canvas": 0, "text": "shipped", "left": ""}),
     ],
 )
 def test_preset_loaded_per_readme_mounts_the_shipped_adapter(key, head, expected):
@@ -82,14 +88,17 @@ def test_preset_loaded_per_readme_mounts_the_shipped_adapter(key, head, expected
 {scripts}
 {generated}
 <script type="module">
+const timers = [];
+window.setTimeout = (fn) => timers.push(fn);
 // The bridge.mount op the host sends once the page is up.
 await window.uxBridge.apply({{ op: "bridge.mount", id: "c1", package: "{package}", props: {{}} }});
 await window.uxBridge.instances.c1.handle.ready;
 const host = document.getElementById("host");
-document.getElementById("score").textContent = JSON.stringify({{
-  canvas: host.querySelectorAll("canvas").length,
-  text: host.textContent.trim()
-}});
+const score = {{ canvas: host.querySelectorAll("canvas").length, text: host.textContent.trim() }};
+await window.uxBridge.apply({{ op: "bridge.destroy", id: "c1" }});
+timers.forEach((fn) => fn());
+score.left = host.innerHTML;
+document.getElementById("score").textContent = JSON.stringify(score);
 </script>
 </body></html>"""
     dom = _dump_dom(page)
