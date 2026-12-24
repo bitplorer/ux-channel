@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Sequence
 
@@ -55,16 +56,13 @@ class AuditLog:
     """In-process audit ring (swap for SIEM in production)."""
 
     def __init__(self, *, retain: int = 5000):
-        self.retain = retain
-        self._events: list[AuditEvent] = []
+        self._events: deque[AuditEvent] = deque(maxlen=retain)
         self._lock = threading.Lock()
 
     def emit(self, action: str, *, actor: Any = None, **detail: Any) -> AuditEvent:
         ev = AuditEvent(ts=time.time(), action=action, actor=actor, detail=dict(detail))
         with self._lock:
             self._events.append(ev)
-            if len(self._events) > self.retain:
-                self._events = self._events[-self.retain :]
         return ev
 
     def list(self, *, limit: int = 100, action: str | None = None) -> list[AuditEvent]:

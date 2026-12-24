@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 from ux_channel import Channel, ChannelConfig, Intent, Principal, agents
 from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession
 from ux_channel.devtools.audit import attach_audit
-from ux_channel.devtools.enterprise import ActionPolicy, attach_enterprise
+from ux_channel.devtools.enterprise import ActionPolicy, AuditLog, attach_enterprise
 from ux_channel.host.region_component import Region
 from ux_channel.host.ssr_state import ssr_state
 from ux_channel.security.attenuate import attenuate
@@ -327,6 +327,14 @@ def test_a_swapped_audit_log_gets_the_events(ch):
     ch.policies.set("add_line", ActionPolicy(audit=True))
     assert run(ch, ch.mint("add_line", ARGS)).ok
     assert Siem.got == ["add_line"]
+
+
+@pytest.mark.parametrize("retain", [0, 2])
+def test_audit_log_keeps_at_most_retain_events(retain):
+    log = AuditLog(retain=retain)
+    for n in range(5):
+        log.emit(f"a{n}")
+    assert [e.action for e in log.list()] == ["a0", "a1", "a2", "a3", "a4"][5 - retain :]
 
 
 # --- @ch.on and policies.set add up, and nothing drops them
