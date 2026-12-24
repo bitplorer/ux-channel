@@ -35,6 +35,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import time
 import uuid
 from typing import Any, Mapping, Optional, Sequence
@@ -46,6 +47,37 @@ from ux_channel.protocol.errors import ChannelError
 
 class CapError(ChannelError):
     """Invalid, expired, or mismatched capability."""
+
+
+MAX_EXTRA_BYTES = 4096
+
+
+def checked_extra(extra: Optional[Mapping[str, Any]]) -> dict[str, Any]:
+    """``extra`` as plain JSON, the way a verifier reads it back.
+
+    At most ``MAX_EXTRA_BYTES``, since a Cap travels in HTML. A child Cap needs about
+    40 of them for ``parent_fp``.
+    """
+    try:
+        raw = json.dumps(dict(extra or {}), default=str)
+    except (TypeError, ValueError) as exc:
+        raise CapError(f"capability extra is not JSON: {exc}") from exc
+    if len(raw) > MAX_EXTRA_BYTES:
+        raise CapError(f"capability extra is over {MAX_EXTRA_BYTES} bytes")
+    return json.loads(raw)
+
+
+def cap_end(not_after: Any, latest: float) -> float:
+    """When a Cap ends: ``latest``, or an earlier ``not_after``. Never later."""
+    if not_after is None:
+        return latest
+    if (
+        isinstance(not_after, bool)
+        or not isinstance(not_after, (int, float))
+        or not -math.inf < not_after < math.inf
+    ):
+        raise CapError("capability not_after is not a finite number")
+    return min(not_after, latest)
 
 
 class CapService:
@@ -103,18 +135,21 @@ class CapService:
         scopes: Optional[Sequence[str]] = None,
         jti: Optional[str] = None,
         once: bool = False,
+        not_after: Optional[float] = None,
     ) -> str:
         if once and not jti:
             jti = uuid.uuid4().hex
+        iat = int(time.time())
         payload = {
             "action": action,
             "args_hash": self.hash_args(args or {}),
-            "extra": dict(extra or {}),
-            "iat": int(time.time()),
+            "extra": checked_extra(extra),
+            "iat": iat,
             "sub": sub,
             "scopes": list(scopes) if scopes else None,
             "jti": jti,
             "once": bool(once) or None,
+            "not_after": None if not_after is None else cap_end(not_after, iat + self._max_age),
         }
         payload = {k: v for k, v in payload.items() if v is not None}
         return self._ser.dumps(payload)
@@ -156,6 +191,9 @@ class CapService:
         if data is None:
             raise CapError("invalid capability — use ch.control, do not hand-build caps") from last_exc
 
+        data["not_after"] = cap_end(data.get("not_after"), data.get("iat", 0) + age)
+        if time.time() >= data["not_after"]:
+            raise CapError("capability expired — re-render control via ch.control")
         if data.get("action") != action:
             raise CapError("capability action mismatch")
         expected = self.hash_args(args or {})

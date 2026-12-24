@@ -129,10 +129,8 @@ def _mutations(claims) -> list:
 def test_nested_claims_cannot_be_mutated(cek):
     ch, seen = _channel(cek)
     args = {"doc": "d1"}
-    mint_kw: dict = {"sub": "alice", "scopes": ["Doc.edit"]}
-    if cek == "off":  # classic keeps extra kwargs as a claim; cek seals them into args
-        mint_kw.update(tier={"levels": [1, 2]}, tags=["a"])
-    cap = ch.mint("Doc.edit", args, **mint_kw)
+    extra = {"tier": {"levels": [1, 2]}, "tags": ["a"]}
+    cap = ch.mint("Doc.edit", args, sub="alice", scopes=["Doc.edit"], extra=extra)
     assert ch.registry.dispatch(
         Intent(action="Doc.edit", args=args, cap=cap), principal=Principal.of("alice")
     ).ok

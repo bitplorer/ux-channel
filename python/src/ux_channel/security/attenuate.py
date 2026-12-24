@@ -41,8 +41,10 @@ def fingerprint_token(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()[:24]
 
 
-def _caveat_set(scopes: Optional[Sequence[str]]) -> set[str]:
-    return {str(s) for s in (scopes or ()) if s}
+# Every claim a child inherits or narrows; "law_generation" is the cek Host's own stamp.
+_KNOWN_CLAIMS = frozenset(
+    "action args_hash iat sub subject scopes once jti not_after extra law_generation".split()
+)
 
 
 def attenuate(
@@ -60,47 +62,42 @@ def attenuate(
     Mint a cap that is **at most as powerful** as ``parent_token``.
 
     * Root (no parent): caveats become the scope set.
-    * Child: caveats must be ⊆ parent scopes (or parent has ``*``).
+    * Child: the parent's verified claims, narrowed. Same action and args, its
+      subject, its expiry and its ``extra``. Caveats must be scopes the parent
+      holds (any, if it holds ``*``); omitted, they are inherited.
+    * A child of a once Cap shares its ``jti``: parent and children are one use.
+    * ``extra=`` is for roots only. It is opaque, so a new key could grant as well
+      as restrict, and nothing here can tell which.
     * ``parent_fp`` sealed into extra so verify can bind the chain.
     """
-    cave = list(caveats or [])
-    parent_fp = None
-    parent_scopes: Optional[set[str]] = None
-
-    if parent_token:
+    cave = [str(s) for s in caveats or () if s]
+    claims: dict[str, Any] = {"sub": sub, "scopes": cave, "once": once, "extra": extra}
+    if parent_token is not None:
+        if extra:
+            raise AttenuationError("extra cannot be set on a child capability")
         parent = caps.verify(
             parent_token, action, args or {}, expected_sub=sub, consume_once=False
         )
-        # Parent may be for a broader action only if action matches —
-        # attenuation is same-action by default (safe). Cross-action needs explicit allow.
-        parent_scopes = _caveat_set(parent.get("scopes"))
-        if parent_scopes and "*" not in parent_scopes:
-            child = _caveat_set(cave)
-            if not child:
-                # inherit parent scopes when child omits
-                cave = sorted(parent_scopes)
-            elif not child.issubset(parent_scopes):
-                raise AttenuationError(
-                    f"caveats {sorted(child - parent_scopes)} not allowed by parent"
-                )
-        parent_fp = fingerprint_token(parent_token)
-        # also bind parent args: child args must match parent hash for sealed trust
-        # (already enforced by verify with same args)
-
-    extra_out = dict(extra or {})
-    if parent_fp:
-        extra_out["parent_fp"] = parent_fp
-    if cave:
-        extra_out["caveats"] = list(cave)
-
-    return caps.mint(
-        action,
-        args,
-        extra=extra_out or None,
-        sub=sub,
-        scopes=cave or None,
-        once=once,
-    )
+        if unknown := parent.keys() - _KNOWN_CLAIMS:
+            raise AttenuationError(f"cannot carry parent claims {sorted(unknown)}")
+        held = set(parent.get("scopes") or ())
+        if "*" not in held and not held.issuperset(cave):
+            raise AttenuationError(
+                f"caveats {sorted(set(cave) - held)} not allowed by parent"
+            )
+        claims = {
+            "sub": parent.get("sub") if sub is None else sub,
+            "scopes": cave or parent.get("scopes"),
+            "once": once or parent.get("once"),
+            "not_after": parent["not_after"],
+            "extra": {
+                **(parent.get("extra") or {}),
+                "parent_fp": fingerprint_token(parent_token),
+            },
+        }
+        if parent.get("once"):
+            claims["jti"] = parent["jti"]
+    return caps.mint(action, args, **claims)
 
 
 def verify_attenuated(
@@ -132,7 +129,7 @@ def verify_attenuated(
             parent_token, action, args, expected_sub=expected_sub, consume_once=False
         )
 
-    caveats = tuple(data.get("scopes") or (data.get("extra") or {}).get("caveats") or ())
+    caveats = tuple(data.get("scopes") or ())
     return CapEnvelope(
         token=token,
         action=str(data.get("action")),

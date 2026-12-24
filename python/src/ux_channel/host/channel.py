@@ -887,6 +887,7 @@ class Channel:
         once: bool = False,
         scopes: Optional[Sequence[str]] = None,
         extra: Optional[Mapping[str, str]] = None,
+        cap_extra: Optional[Mapping[str, Any]] = None,
         **trust_fields: Any,
     ) -> Any:
         """Low-level protocol attrs. Prefer :meth:`control`."""
@@ -897,7 +898,12 @@ class Channel:
         tgt = sel(target) if target and not str(target).startswith(("[", "#", ".")) else target
         if cap is None and mint_cap:
             cap = self.registry.mint(
-                action_name, sealed, sub=sub, once=once, scopes=list(scopes) if scopes else None
+                action_name,
+                sealed,
+                sub=sub,
+                once=once,
+                scopes=list(scopes) if scopes else None,
+                extra=cap_extra,
             )
         return ControlAttrs(action=action_name, trust=sealed, cap=cap, target=tgt, extra=extra)
 
@@ -913,6 +919,7 @@ class Channel:
         once: bool = False,
         scopes: Optional[Sequence[str]] = None,
         extra: Optional[Mapping[str, str]] = None,
+        cap_extra: Optional[Mapping[str, Any]] = None,
         **trust_fields: Any,
     ) -> Any:
         """
@@ -922,6 +929,8 @@ class Channel:
 
             button("Add", **ch.control(add_item, trust_sku=sku).as_ux_dom())
             button("Save", **ch.control(save).as_dict())
+
+        ``extra`` adds HTML attributes; ``cap_extra`` is signed into the Cap.
         """
         return self._protocol_attrs(
             action,
@@ -933,6 +942,7 @@ class Channel:
             once=once,
             scopes=scopes,
             extra=extra,
+            cap_extra=cap_extra,
             **trust_fields,
         )
 
