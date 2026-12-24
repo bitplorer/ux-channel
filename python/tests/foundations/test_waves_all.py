@@ -20,7 +20,7 @@ from ux_channel.devtools.ticket_revoke import (
     get_revocation_list,
     set_revocation_list,
 )
-from ux_channel.transport.ws_limits import WsRateLimiter, set_ws_limiter
+from ux_channel.transport.ws_limits import WsRateLimiter
 
 
 def _ch(**kw):
@@ -94,7 +94,6 @@ def test_security_events_bus():
 
 def test_ws_rate_limiter():
     lim = WsRateLimiter(max_connect_per_minute=2, max_messages_per_minute=100)
-    set_ws_limiter(lim)
     ok1, _ = lim.allow_connect("ip1")
     ok2, _ = lim.allow_connect("ip1")
     ok3, _ = lim.allow_connect("ip1")
