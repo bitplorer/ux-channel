@@ -216,6 +216,15 @@ An after-hook may decorate a failed Result but cannot turn it into `ok=True`:
 the registry keeps the failure and logs `after_hook_refusal_kept`. Only a
 Result the handler produced is stored under an `idempotency_key`.
 
+A retry with the same key gets the stored Result after it passes every check again (Cap, principal, policy,
+before-hooks), also when its once-Cap is spent. The key counts per caller and action:
+
+- The caller is the principal: its id and its `*_id` claims, such as `tenant_id`. Leave out a `*_id` claim that
+  changes between requests, such as a token id, or a retry looks like a new caller and runs again.
+- Without a principal the caller is whoever holds the same Cap. With `require_cap=False` and no principal
+  nothing tells callers apart, and one page cached for many visitors gives them one Cap. Use a random key there.
+- The same key with other args, form, target, roles, scopes or signed Cap `extra` is refused with `conflict`.
+
 Async hooks work on sync dispatch when no event loop is running.
 
 ## 11. Testing
