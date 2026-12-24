@@ -3,10 +3,12 @@ Ticket revocation — logout / ban kills live push tickets.
 
 WHY
 ---
-HMAC tickets cannot be "deleted" cryptographically. A denylist (by raw token
-hash) makes logout meaningful for push, WS, RTC and workplace tickets. Each
-Channel has its own, on ``ch.registry.revocations``: in its Redis when it has
-one (shared by the workers of that mount path), else in this process.
+HMAC tickets cannot be "deleted" cryptographically. A denylist makes logout
+meaningful for push, WS, RTC, workplace and MCP session tickets. Each Channel
+has its own list object, ``ch.registry.revocations``. It is kept in Redis when
+the Channel has one, else in a shared state store (``FileStateStore``), and both
+are shared by every Channel on them. Without either it lives in this process:
+lost on restart, unknown to other workers.
 
 USAGE
 -----
@@ -24,17 +26,36 @@ import threading
 import time
 from typing import Any, Callable, Optional, Protocol
 
+from itsdangerous.encoding import base64_decode
+from itsdangerous.exc import BadData
+
 logger = logging.getLogger("ux_channel.ticket_revoke")
 
-_DAY_S = 86400.0
+# How long a revoked ticket is remembered: raising a ticket age to 30 days later
+# does not bring one back.
+_KEEP_S = 30 * 86400.0
+# Workers' clocks and the store's clock (Redis TTL) may disagree.
+_SKEW_S = 300.0
 
 
 def _token_id(ticket: str) -> str:
-    return hashlib.sha256(ticket.encode("utf-8")).hexdigest()[:32]
+    """Identity of a ticket: the bytes its signature covers, plus the decoded signature.
+
+    Never the raw string: several base64 spellings decode to the same signature,
+    and itsdangerous accepts them all.
+    """
+    signed, _, sig = ticket.encode("utf-8").rpartition(b".")
+    try:
+        sig = base64_decode(sig)
+    except BadData:
+        pass  # verifies nowhere
+    return hashlib.sha256(signed + b"." + sig).hexdigest()[:32]
 
 
 class RevocationStore(Protocol):
-    def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None: ...
+    def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
+        """Remember for ``ttl_s``; never shortens an earlier, longer revoke."""
+
     def is_revoked(self, token_id: str) -> bool: ...
 
 
@@ -48,7 +69,8 @@ class MemoryRevocationStore:
         with self._lock:
             while self._until and next(iter(self._until.values())) < now:
                 del self._until[next(iter(self._until))]  # oldest first
-            self._until[token_id] = now + max(1.0, float(ttl_s))
+            until = max(now + max(1.0, float(ttl_s)), self._until.pop(token_id, 0.0))
+            self._until[token_id] = until
 
     def is_revoked(self, token_id: str) -> bool:
         now = time.time()
@@ -70,17 +92,40 @@ class RedisRevocationStore:
         self.prefix = prefix
 
     def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
-        self.r.set(f"{self.prefix}{token_id}", "1", ex=int(max(1, ttl_s)))
+        key, ttl = f"{self.prefix}{token_id}", int(max(1, ttl_s))
+        if not self.r.set(key, "1", ex=ttl, nx=True) and self.r.ttl(key) < ttl:
+            self.r.set(key, "1", ex=ttl)
 
     def is_revoked(self, token_id: str) -> bool:
         return bool(self.r.get(f"{self.prefix}{token_id}"))
+
+
+class StateRevocationStore:
+    """Over a shared StateStore, so its other processes and a restart see a revoke."""
+
+    # "/" never appears in a state key, so no st.shared / st.session key can touch it.
+    PREFIX = "ticket/revoked/"
+
+    def __init__(self, state: Any) -> None:
+        self.state = state
+
+    def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
+        key, until = self.PREFIX + token_id, time.time() + ttl_s
+        if self.state.set_if_absent(key, until, ttl_s=ttl_s):
+            return
+        if self.state.get(key, 0) < until:
+            self.state.set(key, until)
+            self.state.expire(key, ttl_s)
+
+    def is_revoked(self, token_id: str) -> bool:
+        return self.state.get(self.PREFIX + token_id) is not None
 
 
 class TicketRevocationList:
     """One Channel's revoked tickets; ``min_ttl_s`` must cover the life of any ticket."""
 
     def __init__(
-        self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _DAY_S
+        self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _KEEP_S
     ) -> None:
         self.store: RevocationStore = store or MemoryRevocationStore()
         self.min_ttl_s = min_ttl_s
@@ -137,16 +182,21 @@ class TicketRevocationList:
 
 
 def revocations_from_config(
-    config: Any, *, redis_url: Optional[str] = None, path: str = ""
+    config: Any, *, redis_url: Optional[str] = None
 ) -> TicketRevocationList:
-    # Channels may share a Redis: one list per mount path, across that path's workers.
-    store = RedisRevocationStore(redis_url, prefix=f"uidch:revoke:{path}:") if redis_url else None
     ages = (
         float(getattr(config, name, None) or 0)
-        for name in ("push_ticket_max_age", "webrtc_ticket_max_age", "workplace_ticket_max_age")
+        for name in (
+            "push_ticket_max_age",
+            "webrtc_ticket_max_age",
+            "workplace_ticket_max_age",
+            "mcp_session_ttl_s",
+        )
     )
-    # A day is the longest a workplace ticket verifies unless its max_age says more.
-    return TicketRevocationList(store, min_ttl_s=max(_DAY_S, *ages))
+    return TicketRevocationList(
+        RedisRevocationStore(redis_url) if redis_url else None,
+        min_ttl_s=max(_KEEP_S, *ages) + _SKEW_S,
+    )
 
 
 def ticket_revoked(revocations: Optional[TicketRevocationList], ticket: str) -> bool:

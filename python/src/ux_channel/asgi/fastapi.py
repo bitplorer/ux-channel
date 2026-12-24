@@ -789,11 +789,12 @@ def mount_channel(
         out_holder["task"] = out_task
         try:
             while True:
-                if _ticket_dead():
-                    break
                 try:
                     raw = await websocket.receive_text()
                 except Exception:
+                    break
+                if _ticket_dead():
+                    await _close_revoked()
                     break
                 # A limiter that raises ends the socket (fail closed).
                 if lim is not None:
@@ -1045,14 +1046,18 @@ def mount_channel(
 
         @router.get("/mcp/tools")
         async def mcp_tools_list(request: Request):
-            ok, sess, _mode = resolve_mcp_auth(request, agent_token=agent_token)
+            ok, sess, _mode = resolve_mcp_auth(
+                request, agent_token=agent_token, revocations=registry.revocations
+            )
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             return _adapter_for(request, sess).list_tools()
 
         @router.post("/mcp/tools/call")
         async def mcp_tools_call(request: Request):
-            ok, sess, _mode = resolve_mcp_auth(request, agent_token=agent_token)
+            ok, sess, _mode = resolve_mcp_auth(
+                request, agent_token=agent_token, revocations=registry.revocations
+            )
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             try:
@@ -1077,7 +1082,9 @@ def mount_channel(
 
         @router.post("/mcp/rpc")
         async def mcp_jsonrpc(request: Request):
-            ok, sess, _mode = resolve_mcp_auth(request, agent_token=agent_token)
+            ok, sess, _mode = resolve_mcp_auth(
+                request, agent_token=agent_token, revocations=registry.revocations
+            )
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             body = await request.json()
@@ -1085,14 +1092,18 @@ def mount_channel(
 
         @router.get("/mcp/resources")
         async def mcp_resources_list(request: Request):
-            ok, sess, _mode = resolve_mcp_auth(request, agent_token=agent_token)
+            ok, sess, _mode = resolve_mcp_auth(
+                request, agent_token=agent_token, revocations=registry.revocations
+            )
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             return _adapter_for(request, sess).list_resources()
 
         @router.get("/mcp/resources/read")
         async def mcp_resources_read(request: Request):
-            ok, sess, _mode = resolve_mcp_auth(request, agent_token=agent_token)
+            ok, sess, _mode = resolve_mcp_auth(
+                request, agent_token=agent_token, revocations=registry.revocations
+            )
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             uri = request.query_params.get("uri") or ""
@@ -1108,7 +1119,9 @@ def mount_channel(
         @router.post("/mcp/session")
         async def mcp_session_create(request: Request):
             """Bootstrap agent_token → claim-bound session ticket."""
-            ok, sess, mode = resolve_mcp_auth(request, agent_token=agent_token)
+            ok, sess, mode = resolve_mcp_auth(
+                request, agent_token=agent_token, revocations=registry.revocations
+            )
             if not ok or mode != "token":
                 return JSONResponse(
                     {"error": "unauthorized", "detail": "agent_token required to mint session"},
@@ -1126,7 +1139,8 @@ def mount_channel(
             verts = body.get("verticals") or list(mcp_verticals)
             if isinstance(verts, str):
                 verts = [s.strip() for s in verts.split(",") if s.strip()]
-            ttl = float(body.get("ttl_s") or mcp_ttl)
+            # A session must not outlive the revoke of its ticket.
+            ttl = min(float(body.get("ttl_s") or mcp_ttl), registry.revocations.min_ttl_s)
             # optional workplace ticket co-issue
             wp_ticket = None
             ch = _channel()
@@ -1158,7 +1172,9 @@ def mount_channel(
 
         @router.post("/mcp/session/revoke")
         async def mcp_session_revoke(request: Request):
-            ok, sess, mode = resolve_mcp_auth(request, agent_token=agent_token)
+            ok, sess, mode = resolve_mcp_auth(
+                request, agent_token=agent_token, revocations=registry.revocations
+            )
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             try:
@@ -1170,8 +1186,11 @@ def mount_channel(
                 tid = sess.ticket
             if not tid:
                 return JSONResponse({"error": "ticket required"}, status_code=400)
-            gone = get_session_store().revoke(str(tid))
-            registry.revocations.revoke(str(tid))
+            store = get_session_store()
+            target = store.get_by_ticket(str(tid)) or store.get(str(tid))
+            # Ticket first: if this raises, the session is still there for a retry.
+            registry.revocations.revoke(target.ticket if target else str(tid))
+            gone = store.revoke(str(tid))
             return {"revoked": bool(gone), "ticket": tid}
 
 
@@ -1190,7 +1209,9 @@ def mount_channel(
                 resource_topic_for_session,
             )
 
-            ok, sess, _mode = resolve_mcp_auth(request, agent_token=agent_token)
+            ok, sess, _mode = resolve_mcp_auth(
+                request, agent_token=agent_token, revocations=registry.revocations
+            )
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             topic = (request.query_params.get("topic") or "").strip()
@@ -1224,9 +1245,12 @@ def mount_channel(
                             break
                         try:
                             item = await asyncio.wait_for(q.get(), timeout=15.0)
-                            yield f"data: {_serde.dumps(item, default=str)}\n\n"
+                            frame = f"data: {_serde.dumps(item, default=str)}\n\n"
                         except asyncio.TimeoutError:
-                            yield ": keepalive\n\n"
+                            frame = ": keepalive\n\n"
+                        if sess is not None and registry.revocations.is_revoked(sess.ticket):
+                            break
+                        yield frame
                 finally:
                     bus.unsubscribe(topic, q)
 

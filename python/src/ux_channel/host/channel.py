@@ -466,6 +466,17 @@ class Channel:
                     "so each worker accepts a once-Cap again (ADR 0006)",
                     type(ch.state).__name__,
                 )
+        # The same store keeps ticket revokes when no Redis does.
+        from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, StateRevocationStore
+
+        if isinstance(reg.revocations.store, MemoryRevocationStore):
+            if hasattr(ch.state, "set_if_absent") and hasattr(ch.state, "expire"):
+                reg.revocations.store = StateRevocationStore(ch.state)
+            elif (getattr(config, "environment", environment) if config else environment) == "production":
+                logging.getLogger("ux_channel.boot").warning(
+                    "ticket revokes are kept in this process only: a restart forgets them "
+                    "and other workers do not see them. Set REDIS_URL or a shared state store"
+                )
         # agents façade always available
         import logging as _logging
         _blog = _logging.getLogger("ux_channel.boot")
@@ -814,7 +825,8 @@ class Channel:
     def revoke_ticket(self, ticket: str, *, ttl_s: float | None = None) -> None:
         """Revoke a push, WS, RTC or workplace ticket of this Channel (logout / ban).
 
-        It stays revoked for at least a day and for any configured ticket age.
+        It stays revoked for at least 30 days and for any configured ticket age.
+        Without Redis or a shared state store, only in this process and until it restarts.
         Pass ``ttl_s`` if you verify tickets with a longer ``max_age`` than those.
         """
         self.registry.revocations.revoke(ticket, ttl_s=ttl_s or 0)

@@ -73,14 +73,23 @@ revoke_mesh_membership(mem, channel=ch)
 
 Revoked tickets fail verify (workplace + RTC).
 
-Each Channel has its own list. `ch.revoke_ticket(ticket)` takes any push, WS, RTC
-or workplace ticket, and the ticket stays refused for at least a day and for any
-configured ticket age.
+`ch.revoke_ticket(ticket)` takes any push, WS, RTC or workplace ticket. The ticket
+stays refused for at least 30 days and for any configured ticket age. An MCP session
+ends with its workplace ticket, and `POST /mcp/session/revoke` revokes that ticket.
 
-- With a Redis URL, the workers that serve the same mount path share the list.
-  Channels on other paths do not see it, even with the same secret: revoke on each.
-- If Redis is down, checking a ticket raises, so nobody gets in, and
-  `revoke_ticket` raises, so retry it.
-- Sockets open in the worker that revokes close at once. In another worker, a
-  socket closes before its next message, or on its next idle check: within 20 s for
-  `/ws` and `/rtc/ws`, 15 s for `/push`.
+Where the list is kept decides who sees a revoke:
+
+- **Redis URL**: every worker and every Channel on that Redis.
+- **No Redis, but a shared state store** (`FileStateStore`, as under `serve dev`):
+  every process on that store, also after a restart.
+- **Neither**: only this Channel in this process. **A restart forgets every revoke,
+  so a banned user's ticket works again until it expires, and other workers never
+  see it.** A production boot logs a warning.
+
+If the shared store is down, checking a ticket raises, so nobody gets in with one,
+and `revoke_ticket` raises, so retry it.
+
+Sockets open in the worker that revokes close at once. In another worker, the
+next message in either direction is refused and the socket closes; an idle one
+closes within 20 s (`/ws`, `/rtc/ws`) or 15 s (`/push`). An open
+`/mcp/resources/subscribe` closes at its next event or within 15 s in any worker.

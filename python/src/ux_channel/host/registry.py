@@ -233,7 +233,8 @@ class ActionRegistry:
         self.ws_limiter: Optional["WsRateLimiter"] = None
         from ux_channel.devtools.ticket_revoke import revocations_from_config
 
-        # Revoked push / WS / RTC / workplace tickets; create_channel moves it to Redis.
+        # Revoked tickets, in this process until create_channel (Redis) or
+        # Channel.boot (shared state store) gives the list a shared store.
         self.revocations = revocations_from_config(config)
         configured_lock = (
             getattr(config, "sync_lock_timeout_s", None) if config is not None else None

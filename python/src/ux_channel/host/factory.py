@@ -236,9 +236,7 @@ def create_channel(
         from ux_channel.devtools.ticket_revoke import revocations_from_config
 
         try:
-            reg.revocations = revocations_from_config(
-                mount_config, redis_url=redis_url, path=mount_path
-            )
+            reg.revocations = revocations_from_config(mount_config, redis_url=redis_url)
         except ImportError:
             # A per-process list misses other workers' revokes: development only.
             if env == "production":

@@ -23,7 +23,7 @@ Use with a real workplace app ([workplace_pos](../../examples/workplace_pos/), [
 
 ## Durable stores
 
-- [ ] `REDIS_URL` for multi-worker nonce / idempotency / rate / revoke
+- [ ] `REDIS_URL` for multi-worker nonce / idempotency / rate / revoke (without it or a shared state store, a restart forgets ticket revokes)
 - [ ] Do **not** leave `allow_memory_stores=True` across multiple workers
 
 ## Membership
