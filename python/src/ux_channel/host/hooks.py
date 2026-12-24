@@ -15,6 +15,7 @@ class BeforeHook(Protocol):
 
 class AfterHook(Protocol):
     def __call__(self, intent: Intent, result: Result) -> Result:
+        """Return the Result to send. A failed Result cannot be made ok."""
         ...
 
 

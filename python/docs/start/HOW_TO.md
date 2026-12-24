@@ -212,6 +212,10 @@ def audit(intent, result):
     return result  # must return Result (None is ignored)
 ```
 
+An after-hook may decorate a failed Result but cannot turn it into `ok=True`:
+the registry keeps the failure and logs `after_hook_refusal_kept`. Only a
+Result the handler produced is stored under an `idempotency_key`.
+
 Async hooks work on sync dispatch when no event loop is running.
 
 ## 11. Testing
