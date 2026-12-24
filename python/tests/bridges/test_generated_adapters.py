@@ -85,6 +85,7 @@ _CHART = """class Lib {
     this.data = config.data;
     this.options = config.options;
     this.draw("new");
+    calls.push(["box", item.parent.style.cssText]); // the real one sizes itself to this box
   }
   draw(op) { if (this.canvas) calls.push([op, this.config.type, this.data, this.options]); }
   update() { this.draw("update"); }
@@ -171,6 +172,7 @@ def test_chartjs_preset_draws_updates_and_cleans_up(tmp_path):
 
     assert out["calls"] == [
         ["new", "bar", data, title],
+        ["box", "position:relative;height:100%"],
         ["update", "line", {"labels": ["a"], "datasets": more}, title],
         ["update", "bar", data, {}],
         ["reset", "bar", data, {}],
@@ -290,6 +292,8 @@ def test_the_whole_npm_value_is_checked_before_any_file(tmp_path, evil):
 
 
 def test_global_name_must_be_an_identifier(tmp_path):
+    for name in ("$", "My.Lib.$X"):
+        assert f"globalThis.{name})" in render_adapter_js("my-lib", methods=(), global_name=name)
     with pytest.raises(DxValidationError):
         create_bridge_package(tmp_path / "out", "my-lib", global_name="3x")
 

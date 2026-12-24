@@ -44,7 +44,7 @@ _WIDGETS_JS_PACKAGES = frozenset(
 
 # npm names, paths and URLs: nothing that ends a JS or Python string or comment.
 _SAFE_NAME = re.compile(r"[\w@.~/:?&=%+,#-]+")
-_GLOBAL_NAME = re.compile(r"[^\W\d][\w$]*(?:\.[^\W\d][\w$]*)*")
+_GLOBAL_NAME = re.compile(r"(?!\d)[\w$]+(?:\.(?!\d)[\w$]+)*")
 # name, then an optional subpath, then an optional version or range: @scope/pkg/sub@^1.2.0
 _NPM_DEP = re.compile(
     r"(?P<name>(?:@[a-z0-9~][\w.~-]*/)?[a-z0-9~][\w.~-]*)"
@@ -70,7 +70,7 @@ function chartConfig(props) {
 }
 """
 _CHART_CONSTRUCT_JS = """\
-      root.style.position = "relative"; // Chart.js sizes the canvas to this box
+      root.style.cssText = "position:relative;height:100%"; // Chart.js sizes the canvas to this box
       const canvas = document.createElement("canvas");
       root.appendChild(canvas);
       const handle = new Lib(canvas, chartConfig(props || {}));
