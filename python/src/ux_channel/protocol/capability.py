@@ -137,8 +137,6 @@ class CapService:
         once: bool = False,
         not_after: Optional[float] = None,
     ) -> str:
-        if once and not jti:
-            jti = uuid.uuid4().hex
         iat = int(time.time())
         payload = {
             "action": action,
@@ -147,7 +145,7 @@ class CapService:
             "iat": iat,
             "sub": sub,
             "scopes": list(scopes) if scopes else None,
-            "jti": jti,
+            "jti": jti or uuid.uuid4().hex,  # tells apart Caps minted in one second
             "once": bool(once) or None,
             "not_after": None if not_after is None else cap_end(not_after, iat + self._max_age),
         }

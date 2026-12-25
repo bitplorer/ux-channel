@@ -27,7 +27,8 @@ An Intent is a request to perform a named action under a capability.
 **Rules**
 - Unknown top-level fields are ignored by receivers (forward-compatible).
 - `action` is the primary routing key.
-- Caps are verified *before* the action handler runs.
+- Caps are verified *before* the action handler runs, and before a Result stored under `idempotency_key` is
+  returned. See `SPEC/architecture/concurrency.md`.
 
 ---
 
