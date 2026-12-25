@@ -601,9 +601,9 @@ def mount_channel(
             await websocket.close(code=1008, reason=(why_o or "origin")[:120])
             return
 
-        # Wave 1: connect rate limit (client host / IP key). A limiter that
+        # Wave 1: connect rate limit per client address. A limiter that
         # raises (Redis down) refuses the socket, like the HTTP limiters.
-        client_key = (websocket.client.host if websocket.client else None) or "unknown"
+        client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
         lim = registry.ws_limiter
         if lim is not None:
             try:

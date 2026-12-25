@@ -224,6 +224,33 @@ def test_every_way_to_mount_uses_the_limits_of_the_config(start):
     assert _refused_connect(client) == 1
 
 
+@pytest.mark.parametrize("trusted_proxy, let_in", [(True, True), (False, False)])
+def test_visitors_behind_a_proxy_count_apart_only_when_it_is_trusted(trusted_proxy, let_in):
+    app = FastAPI()
+    cfg = ChannelConfig.development(
+        secret=SECRET, enforce_same_origin=False, ws_connect_per_minute=1, ws_messages_per_minute=1
+    )
+    ch = Channel.boot(app, config=cfg, trusted_proxy=trusted_proxy)
+    client = TestClient(app)
+
+    def visit(address):
+        try:
+            with client.websocket_connect("/ux-channel/ws", headers={"x-forwarded-for": address}) as ws:
+                ws.receive_json()
+                ws.send_json({"type": "ping"})
+                return ws.receive_json()["type"]
+        except WebSocketDisconnect as exc:
+            return exc.reason
+
+    refused = "ws connect rate limit"
+    assert visit("192.0.2.1") == "pong"
+    assert visit("192.0.2.1") == refused
+    assert visit("192.0.2.2") == ("pong" if let_in else refused)  # the header may be forged
+    ch.registry.ws_limiter.max_connect = 9
+    assert visit("192.0.2.1") == "error"  # its one message is used up
+    assert visit("192.0.2.3") == ("pong" if let_in else "error")
+
+
 def test_without_a_config_the_default_limits_hold():
     bare = ActionRegistry(SECRET)
     mount_channel(FastAPI(), bare)
