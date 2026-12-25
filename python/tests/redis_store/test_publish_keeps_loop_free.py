@@ -122,6 +122,25 @@ def test_off_the_loop_a_push_ends_while_redis_hangs(silent, caplog) -> None:
     assert backend.publish("t", {"n": 1}) == 0
     assert not silent.answers.is_set()
     assert "push publish failed topic=t:" in caplog.text
+    # On a busy machine the thread may not have taken the first one in time.
+    assert any("may still arrive" in caplog.text or backend.publish("t", {"n": 1}) for _ in range(100))
+
+
+def test_a_sending_thread_that_could_not_start_is_started_by_the_next_push(server, monkeypatch) -> None:
+    inbox = _reader_on_another_worker(server, "t")
+    backend = RedisPushBackend(fakeredis.FakeRedis(server=server, decode_responses=True))
+
+    def no_thread(self) -> None:
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", no_thread)
+        with pytest.raises(RuntimeError):
+            backend.publish("t", {"n": 1})
+    backend._wait_s = HANG
+    assert backend.publish("t", {"n": 2}) == 1
+    assert inbox.get(timeout=HANG) == {"n": 2}
+
 
 def test_a_push_that_a_stalled_redis_runs_late_does_not_replace_a_newer_one(server) -> None:
     late = []
@@ -144,7 +163,7 @@ def test_a_push_that_a_stalled_redis_runs_late_does_not_replace_a_newer_one(serv
     assert [there.get(timeout=HANG)["n"] for _ in range(3)] == [2, 3, 4]
 
 
-def test_a_push_reported_as_failed_while_it_waits_is_not_sent(server, silent) -> None:
+def test_a_push_reported_as_failed_while_it_waits_is_not_sent(server, silent, caplog) -> None:
     inbox = _reader_on_another_worker(server, "t")
     backend = RedisPushBackend(silent, soft_fail=False)
 
@@ -156,6 +175,7 @@ def test_a_push_reported_as_failed_while_it_waits_is_not_sent(server, silent) ->
     backend._wait_s = 0.1
     with pytest.raises(TimeoutError):
         backend.publish("t", {"n": 2})
+    assert "may still arrive" not in caplog.text
     silent.answers.set()
     backend._wait_s = HANG
     backend.publish("t", {"n": 2})

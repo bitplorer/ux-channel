@@ -450,8 +450,9 @@ class RedisPushBackend:
             if self._publisher is None:
                 # Daemon, so a Redis that hangs does not keep the process; at exit
                 # the last pushes get 2 s.
-                self._publisher = threading.Thread(target=self._send, name="ux-redis-publish", daemon=True)
-                self._publisher.start()
+                thread = threading.Thread(target=self._send, name="ux-redis-publish", daemon=True)
+                thread.start()
+                self._publisher = thread  # only once it runs: after an error the next push tries again
                 atexit.register(self._flush, 2.0)
         sent: Future = Future()
         on_loop = subscriber_loop() is not None
@@ -461,8 +462,9 @@ class RedisPushBackend:
                 # Ends also for a client of the app that has no time limit.
                 return sent.result(self._wait_s)
         except (queues.Full, TimeoutError):
-            sent.cancel()  # still waiting: a caller that tries again must not send it twice
-            logger.warning("push publish failed topic=%s: Redis is too slow", topic)
+            # Taken back if it still waits: a caller that tries again must not send it twice.
+            late = "" if sent.cancel() else ", and it may still arrive"
+            logger.warning("push publish failed topic=%s: Redis is too slow%s", topic, late)
             if on_loop or self._soft_fail:
                 return 0
             raise

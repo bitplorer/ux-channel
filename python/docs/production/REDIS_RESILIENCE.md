@@ -69,7 +69,8 @@ A push carries a state, not an event: the newest one counts.
   disconnected, or when it comes late. Keep an event that must not be lost, such as an order, in your
   own store, and push the state that contains it.
 - `publish` off the loop reports a push that is still waiting after 10 seconds as failed, and does not
-  send it. One that was already on its way to Redis may still arrive, so trying again can bring it twice.
+  send it. One that was already on its way to Redis may still arrive, so trying again can bring it twice;
+  the log line then says `it may still arrive`.
 
 ## Health
 
