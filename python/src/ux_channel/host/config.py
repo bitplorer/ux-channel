@@ -163,7 +163,7 @@ class ChannelConfig:
     # Idle life of a per-visitor session value (seconds; each write restarts
     # it). Bounds the store against visitors who never return. 0 = forever.
     session_ttl_s: int = 7 * 24 * 3600
-    # Region uids exposeable as MCP resources
+    # Region uids an agent may read as MCP resources, painted for itself (empty = none)
     mcp_resource_regions: tuple[str, ...] = ()
     # CSRF: require X-Channel on JSON POSTs (production default True)
     require_channel_header: bool = True

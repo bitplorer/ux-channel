@@ -18,7 +18,17 @@ from ux_channel.agent_runtime.runner import AgentRunner, ToolCall
 from ux_channel.mcp.effects import effects_from_result
 from ux_channel.mcp.annotations import enrich_tools
 from ux_channel.mcp.subscribe import publish_effects_invalidation, subscribe_info
+from ux_channel.protocol.errors import ActionError
 from ux_channel.protocol.types import Result
+
+
+class _NotInScope(KeyError):
+    """A region asked ``ctx.scope[...]`` for a key the agent does not have."""
+
+
+class _AgentScope(dict):
+    def __missing__(self, key: str) -> Any:
+        raise _NotInScope(key)
 
 
 class McpToolAdapter:
@@ -123,7 +133,6 @@ class McpToolAdapter:
 
         return read_resource(
             uri,
-            channel=ch,
             rooms=self.rooms,
             room=self.room,
             scopes=self.scopes,
@@ -131,7 +140,32 @@ class McpToolAdapter:
             verticals=self.verticals,
             region_uids=self.resource_regions,
             situation_fn=situation_fn,
+            region_html_fn=self._region_html,
         )
+
+    def _region_html(self, uid: str) -> str:
+        """Paint ``uid`` for the agent, with the scope a tool call of it has."""
+        from ux_channel.host.regions import _principal_scope
+        from ux_channel.host.ssr_state import reading_as
+
+        principal = self.runner.session.principal
+        if self.channel is None or principal is None:
+            raise PermissionError(f"region {uid} needs a channel and an agent principal")
+        book = self.channel.regions
+        if uid not in book:
+            raise ValueError(f"unknown region: {uid}")
+        ctx = book.context(principal=principal)
+        ctx.scope = _AgentScope(_principal_scope(principal))
+        try:
+            with reading_as(principal.id):
+                return book.get(uid).html(ctx)
+        except _NotInScope as exc:
+            raise PermissionError(
+                f"region {uid} needs {exc.args[0]!r}, which this agent does not have"
+            ) from exc
+        except ActionError as exc:
+            refused = exc.code in ("unauthorized", "forbidden")
+            raise (PermissionError if refused else ValueError)(exc.message) from exc
 
     def _format_result(self, result: Result) -> dict[str, Any]:
         summary = "ok" if result.ok else f"error: {result.error.code if result.error else 'unknown'}"
