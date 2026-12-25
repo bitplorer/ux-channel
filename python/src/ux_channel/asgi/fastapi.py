@@ -157,7 +157,6 @@ def mount_channel(
             config=live_config,
             ip_limiter=ip_limiter,
             client_ip=ip,
-            trusted_proxy=trusted_proxy,
         )
         if fail is not None:
             result, status, extra = fail
