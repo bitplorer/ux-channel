@@ -72,15 +72,10 @@ def test_mcp_session_store_uses_the_same_env_url(monkeypatch):
 
     monkeypatch.setenv("REDIS_URL", URL)
     monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
-    sessions.set_session_store(None)
-    try:
-        cfg = ChannelConfig.development(secret=SECRET, mount_agent_mcp=True)
-        ch = Channel.boot(FastAPI(), config=cfg)
-        store = sessions.get_session_store()
-        assert isinstance(store, sessions.RedisMcpSessionStore)
-        assert isinstance(ch.state, RedisStateStore)
-    finally:
-        sessions.set_session_store(None)
+    cfg = ChannelConfig.development(secret=SECRET, mount_agent_mcp=True)
+    ch = Channel.boot(FastAPI(), config=cfg)
+    assert isinstance(ch.registry.mcp_sessions, sessions.RedisMcpSessionStore)
+    assert isinstance(ch.state, RedisStateStore)
 
 
 def test_production_unreachable_redis_refuses_boot_without_password(monkeypatch):
@@ -139,11 +134,7 @@ def test_auto_redis_false_keeps_mcp_sessions_off_redis(monkeypatch):
 
     monkeypatch.setenv("REDIS_URL", URL)
     monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
-    sessions.set_session_store(None)
-    try:
-        cfg = ChannelConfig.development(secret=SECRET, mount_agent_mcp=True)
-        ch = Channel.boot(FastAPI(), config=cfg, auto_redis=False)
-        assert not isinstance(sessions.get_session_store(), sessions.RedisMcpSessionStore)
-        assert isinstance(ch.state, MemoryStateStore)
-    finally:
-        sessions.set_session_store(None)
+    cfg = ChannelConfig.development(secret=SECRET, mount_agent_mcp=True)
+    ch = Channel.boot(FastAPI(), config=cfg, auto_redis=False)
+    assert isinstance(ch.registry.mcp_sessions, sessions.MemoryMcpSessionStore)
+    assert isinstance(ch.state, MemoryStateStore)

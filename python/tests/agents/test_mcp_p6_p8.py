@@ -26,7 +26,6 @@ from ux_channel.mcp import (
 from ux_channel.mcp.sessions import (
     MemoryMcpSessionStore,
     RedisMcpSessionStore,
-    set_session_store,
     build_session_store,
 )
 from ux_channel.mcp.verticals import clear_verticals
@@ -108,7 +107,6 @@ def test_p6_adapter_list_includes_ux_channel_block():
 
 def test_p7_memory_session_chaos_concurrent():
     store = MemoryMcpSessionStore()
-    set_session_store(store)
     errors = []
     tickets = []
 
@@ -184,7 +182,6 @@ def test_p8_subscribe_info_and_publish():
 def test_p8_http_subscribe_and_tool_invalidation():
     clear_verticals()
     register_builtin_verticals(replace=True)
-    set_session_store(MemoryMcpSessionStore())
     set_push_bus(PushBus(MemoryPushBackend()))
 
     app = FastAPI()
