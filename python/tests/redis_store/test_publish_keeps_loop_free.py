@@ -11,6 +11,7 @@ import threading
 
 import fakeredis
 import pytest
+import redis
 
 from ux_channel.redis_extra import RedisPushBackend
 from ux_channel.redis_extra.resilience import RedisUnavailable
@@ -121,6 +122,57 @@ def test_off_the_loop_a_push_ends_while_redis_hangs(silent, caplog) -> None:
     assert backend.publish("t", {"n": 1}) == 0
     assert not silent.answers.is_set()
     assert "push publish failed topic=t:" in caplog.text
+
+def test_a_push_that_a_stalled_redis_runs_late_does_not_replace_a_newer_one(server) -> None:
+    late = []
+
+    class Stalls(fakeredis.FakeRedis):
+        def publish(self, channel, message):
+            if '"n":1}' in message:
+                late.append((channel, message))
+                raise redis.TimeoutError("Timeout reading from socket")
+            return super().publish(channel, message)
+
+    here, there = queue.Queue(), _reader_on_another_worker(server, "t")
+    backend = RedisPushBackend(Stalls(server=server, decode_responses=True))
+    backend.subscribe_local("t", here)
+    for n in (1, 2, 3):
+        backend.publish("t", {"n": n})
+    fakeredis.FakeRedis(server=server).publish(*late[0])
+    backend.publish("t", {"n": 4})
+    assert [here.get(timeout=HANG)["n"] for _ in range(4)] == [1, 2, 3, 4]
+    assert [there.get(timeout=HANG)["n"] for _ in range(3)] == [2, 3, 4]
+
+
+def test_a_push_reported_as_failed_while_it_waits_is_not_sent(server, silent) -> None:
+    inbox = _reader_on_another_worker(server, "t")
+    backend = RedisPushBackend(silent, soft_fail=False)
+
+    async def first() -> None:
+        backend.publish("t", {"n": 1})  # Redis hangs on this one
+
+    asyncio.run(first())
+    assert silent.asked.wait(HANG)
+    backend._wait_s = 0.1
+    with pytest.raises(TimeoutError):
+        backend.publish("t", {"n": 2})
+    silent.answers.set()
+    backend._wait_s = HANG
+    backend.publish("t", {"n": 2})
+    backend.publish("t", {"n": 3})
+    assert [inbox.get(timeout=HANG)["n"] for _ in range(3)] == [1, 2, 3]
+
+
+def test_what_is_kept_per_sender_is_bounded(server) -> None:
+    backend = RedisPushBackend(fakeredis.FakeRedis(server=server, decode_responses=True))
+    inbox: queue.Queue = queue.Queue()
+    backend.subscribe_local("t", inbox)
+    assert all(backend._is_newer("t", f"worker {n}", 1) for n in range(100))
+    assert len(backend._newest["t"]) == 64
+    assert not backend._is_newer("t", "worker 99", 1)
+    backend.unsubscribe_local("t", inbox)
+    assert backend._newest == {}
+
 
 def test_the_last_push_before_exit_is_sent() -> None:
     script = """

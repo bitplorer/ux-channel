@@ -421,7 +421,10 @@ class RedisPushBackend:
         self._soft_fail = soft_fail
         self._redis_topics: set[str] = set()
         self._unjoined: set[str] = set()  # wanted here, not subscribed on Redis yet
-        self._wake_ch = self._ch(f"wake:{uuid.uuid4().hex}")
+        self._id = uuid.uuid4().hex
+        self._count = 0  # pushes sent, only the publisher thread counts
+        self._newest: dict[str, dict[str, int]] = {}  # topic with readers -> {sender: count}
+        self._wake_ch = self._ch(f"wake:{self._id}")
         # One wake-up at a time: while Redis hangs, each would hang on a connection of its own.
         self._waking = threading.Lock()
         self._outgoing: queues.Queue = queues.Queue(maxsize=10_000)  # more waits only while Redis hangs
@@ -458,6 +461,7 @@ class RedisPushBackend:
                 # Ends also for a client of the app that has no time limit.
                 return sent.result(self._wait_s)
         except (queues.Full, TimeoutError):
+            sent.cancel()  # still waiting: a caller that tries again must not send it twice
             logger.warning("push publish failed topic=%s: Redis is too slow", topic)
             if on_loop or self._soft_fail:
                 return 0
@@ -468,6 +472,8 @@ class RedisPushBackend:
     def _send(self) -> None:
         while True:
             topic, data, sent = self._outgoing.get()
+            if not sent.set_running_or_notify_cancel():
+                continue
             try:
                 sent.set_result(0 if topic is None else self._publish(topic, data))
             except Exception as exc:
@@ -482,8 +488,22 @@ class RedisPushBackend:
         except (queues.Full, TimeoutError):
             logger.warning("push: Redis did not take the last pushes before exit")
 
+    def _is_newer(self, topic: str, sender: str, count: int) -> bool:
+        """False for a push that a stalled Redis ran late, or that readers here already got.
+
+        Call with the lock held, for a topic with readers.
+        """
+        newest = self._newest.setdefault(topic, {})
+        last = newest.pop(sender, 0)
+        newest[sender] = max(last, count)
+        if len(newest) > 64:  # each restart is a new sender; forget the quietest
+            del newest[next(iter(newest))]
+        return count > last
+
     def _publish(self, topic: str, data: Any) -> int:
-        n = self._rr.execute(lambda r: int(r.publish(self._ch(topic), data) or 0), default=None)
+        self._count += 1
+        message = f'["{self._id}",{self._count},{data}]'
+        n = self._rr.execute(lambda r: int(r.publish(self._ch(topic), message) or 0), default=None)
         if n is None:
             logger.warning("push publish failed topic=%s: Redis is down, other workers miss it", topic)
         with self._lock:
@@ -496,9 +516,10 @@ class RedisPushBackend:
                 and listener_alive
                 and int(n or 0) > 0
             )
+            newer = not echo and bool(subs) and self._is_newer(topic, self._id, self._count)
         if echo:
             return int(n)
-        if subs:
+        if newer:
             payload = _serde.loads(data)  # as it was when publish was called
             for q, loop in subs:
                 deliver(loop, q, payload)
@@ -575,6 +596,7 @@ class RedisPushBackend:
                 self._local[topic].pop(queue, None)
                 if not self._local[topic]:
                     del self._local[topic]
+                    self._newest.pop(topic, None)
 
     def _listen(self) -> None:
         # Only this thread touches the PubSub. redis-py reconnects inside a call,
@@ -616,11 +638,15 @@ class RedisPushBackend:
                             self._joined.notify_all()
                     continue
                 data = _serde.loads(msg["data"])
+                with self._lock:
+                    subs = list(self._local.get(topic, {}).items())
+                    if isinstance(data, list):  # a bare dict has no sender, it always counts
+                        sender, count, data = data
+                        if subs and not self._is_newer(topic, sender, count):
+                            continue
                 filt = self._outbound_filter
                 if callable(filt):
                     data = filt(data)
-                with self._lock:
-                    subs = list(self._local.get(topic, {}).items())
                 for q, loop in subs:
                     deliver(loop, q, data)
             except Exception:
