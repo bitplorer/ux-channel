@@ -978,8 +978,10 @@ def mount_channel(
         confirm_secret = getattr(config, "agent_confirmation_secret", None) if config else None
         mcp_verticals = tuple(getattr(config, "mcp_verticals", ()) or ()) if config else ()
         mcp_regions = tuple(getattr(config, "mcp_resource_regions", ()) or ()) if config else ()
+        import copy
+        import json
+
         from ux_channel.agent_runtime.policy import AgentPolicy
-        from ux_channel.host.context import Principal
         from ux_channel.mcp.asgi_routes import create_mcp_adapter, open_session, resolve_mcp_auth
         from ux_channel.mcp.sessions import build_session_store
         from ux_channel.mcp.verticals import register_builtin_verticals
@@ -1025,11 +1027,11 @@ def mount_channel(
 
         def _adapter_for(sess=None):
             # Who the agent is comes from the config; a session only narrows it.
-            me = config.agent_principal
+            # A copy: what a handler or hook writes to it must not reach the next call.
+            me = copy.deepcopy(config.agent_principal)
             verts, rooms, room, sid = mcp_verticals, config.agent_rooms, "", None
             if sess is not None:
-                scopes = tuple(s for s in me.scopes if s in sess.scopes)
-                me = Principal(id=me.id, scopes=scopes, claims=me.claims)
+                me.scopes = tuple(s for s in me.scopes if s in sess.scopes)
                 verts, room, sid = sess.verticals, sess.room, sess.session_id
                 rooms = (room,) if room else ()
             return create_mcp_adapter(
@@ -1119,7 +1121,8 @@ def mount_channel(
                 )
             try:
                 # An unreadable body is refused: its sender may have asked for less.
-                body = _serde.loads(await request.body() or b"{}")
+                # json, not _serde: which numbers are readable must not depend on orjson.
+                body = json.loads(await request.body() or b"{}")
                 return open_session(
                     body,
                     config=config,
@@ -1128,7 +1131,7 @@ def mount_channel(
                 ).to_public()
             except PermissionError as exc:
                 return JSONResponse({"error": "forbidden", "detail": str(exc)}, status_code=403)
-            except ValueError as exc:
+            except (ValueError, RecursionError) as exc:
                 return JSONResponse({"error": "bad_request", "detail": str(exc)}, status_code=400)
 
         @router.post("/mcp/session/revoke")

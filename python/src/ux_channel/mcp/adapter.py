@@ -41,6 +41,7 @@ class McpToolAdapter:
         scopes: Sequence[str] = (),
         sub: str = "",
         channel: Any = None,
+        session_id: str = "",
     ):
         self.runner = runner
         self.only_marked = only_marked
@@ -51,6 +52,7 @@ class McpToolAdapter:
         self.scopes = tuple(scopes or ())
         self.sub = sub or ""
         self.channel = channel
+        self.session_id = session_id  # empty: the caller has no session to watch
 
     def list_tools(self) -> dict[str, Any]:
         tools = self.runner.list_tools(only_marked=self.only_marked)
@@ -219,8 +221,8 @@ class McpToolAdapter:
                 uris = [uris]
             return ok(
                 subscribe_info(
-                    room=self.room,
-                    session_id=self.runner.session.session_id,
+                    rooms=self.rooms,
+                    session_id=self.session_id,
                     uris=list(uris),
                 )
             )

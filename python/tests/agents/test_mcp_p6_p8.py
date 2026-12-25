@@ -160,7 +160,7 @@ def test_p7_redis_session_store_if_available():
 
 def test_p8_subscribe_info_and_publish():
     set_push_bus(PushBus(MemoryPushBackend()))
-    info = subscribe_info(room="pos", session_id="sess1", uris=["uid://region/cart"])
+    info = subscribe_info(rooms=("pos",), session_id="sess1", uris=["uid://region/cart"])
     assert any("mcp.resource.pos" in t for t in info["topics"])
     assert info["sse"]
 

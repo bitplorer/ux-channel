@@ -102,7 +102,7 @@ curl -s -H "Authorization: Bearer $TICKET" http://127.0.0.1:8080/ux-channel/mcp/
 ```
 
 A session has the identity of the token and may ask for less. Asking for more is `403`; a value that cannot be
-read is `400`.
+read, or a field that is not in this table, is `400`.
 
 | Field | Left out | Allowed |
 |-------|----------|---------|
@@ -114,7 +114,8 @@ read is `400`.
 
 * `"*"` does not cover other names here, because a scope also counts as a role: a principal with `("*",)` could
   otherwise ask for `admin`. List the names you want sessions to ask for.
-* Roles in `claims` stay with every session; only scopes can be left out.
+* Roles and other `claims` always follow the current config: a role you add reaches every open session at once, also
+  one opened with `scopes: []`. A scope, room or vertical you add does not.
 * Every call checks the session against the current config, so a scope, room or vertical taken out of the config is
   gone from open sessions too. A session of another `agent_principal.id` is refused.
 * The answer has no workplace ticket. Sign one on the server with `sign_workplace_ticket` where a peer needs it.
