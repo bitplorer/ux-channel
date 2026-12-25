@@ -17,10 +17,10 @@ rr.execute(lambda r: r.ping(), default=False)
 | Connection error | count failure, clear client |
 | ≥ max_failures | circuit open for `cooldown_s` |
 | soft_fail | return `default` instead of raise |
+| WebRTC signals of other workers | the listener subscribes again, with a warning in the log |
 | Intent log | falls back to process-local buffer |
 | Intent sync publish | returns 0, local handlers still fire |
 | Push publish | local queues still receive |
-| WebRTC signals of other workers | the listener subscribes again, with a warning in the log |
 
 ## Health
 
