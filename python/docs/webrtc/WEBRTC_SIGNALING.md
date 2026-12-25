@@ -75,8 +75,8 @@ See also [NEXT_STEPS.md](../production/NEXT_STEPS.md).
 |---------|-------------------|
 | Ticket | `webrtc_require_ticket` (on in `production()`) |
 | Origin | `webrtc_require_origin` (on in `production()`) |
-| Rate | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP **429** |
-| Room, peer id | 1 to 64 letters, digits, `.` `_` `-`, others are refused; optional `webrtc_min_peer_len` |
+| Rate | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP **429**; messages on `/rtc/ws`: `ws_messages_per_minute` |
+| Room, peer id | 1 to 64 letters, digits, `.` `_` `-`, others are refused. With required tickets the server adds the owner's part to the peer id ([security](WEBRTC_SECURITY.md#who-a-ticket-speaks-for)); optional `webrtc_min_peer_len` |
 | Payload | max 32 KiB per signal |
 | Room size | `webrtc_max_peers` |
 | ICE in HTML | **STUN only** via `public_ice_servers()` — never embed TURN passwords |
