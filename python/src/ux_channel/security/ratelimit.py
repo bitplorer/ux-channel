@@ -9,12 +9,15 @@ limits, a single client or bot can exhaust workers. This module provides:
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Protocol
 
 from ux_channel.protocol.types import Intent, Result
+
+logger = logging.getLogger("ux_channel.security.ratelimit")
 
 
 class RateLimiter(Protocol):
@@ -109,7 +112,14 @@ def rate_limit_hook(
         return 5.0
 
     def hook_fixed(intent: Intent, args: dict[str, Any]) -> Optional[Result]:
-        if limiter.allow(_key(intent, args)):
+        key = _key(intent, args)
+        try:
+            allowed = limiter.allow(key)
+        except Exception:
+            # Not let through: without the shared count nothing limits the caller.
+            logger.exception("rate limiter failed; refusing action=%s", intent.action)
+            return Result.failure("unavailable", "rate limiter unavailable", retryable=True)
+        if allowed:
             return None
         try:
             from ux_channel.security.security_events import emit_security

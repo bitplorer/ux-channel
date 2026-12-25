@@ -12,7 +12,7 @@ from __future__ import annotations
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
-from ux_channel import ActionRegistry, Result, toast
+from ux_channel import ActionRegistry, Principal, Result, toast
 from ux_channel.agent_runtime import AgentPolicy, agent_tool
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.config import ChannelConfig
@@ -22,6 +22,7 @@ cfg = ChannelConfig.development(
     secret="demo-secret-key-32chars-minimum!!",
     mount_agent_mcp=True,
     agent_token="dev-token",
+    agent_principal=Principal(id="demo-agent"),
     rate_limit_per_minute=0,
     enforce_same_origin=False,
 )

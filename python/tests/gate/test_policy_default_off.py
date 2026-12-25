@@ -14,6 +14,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
 from ux_channel import Channel, ChannelConfig, Result, create_channel, swap
 from ux_channel.transport.push import PushBus
 from ux_channel.transport.stream import resolve_stream_policy
@@ -66,6 +67,8 @@ def _off_channel() -> tuple[FastAPI, Channel]:
         push_require_auth=False,
         mount_agent_mcp=True,
         agent_token="agent-tok",
+        agent_principal=Principal(id="agent", scopes=()),
+        agent_rooms=("board",),
     )
     return app, Channel.boot(app, config=cfg)
 
