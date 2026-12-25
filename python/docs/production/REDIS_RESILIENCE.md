@@ -57,14 +57,18 @@ pushes in order, so `publish` returns the number of readers in this process ther
 off the loop the number that Redis reports. While Redis hangs, up to 10,000 pushes
 wait; more are dropped and logged. Off the loop a push waits at most 10 seconds. At exit the
 waiting ones get 2 seconds, but not when a signal ends the process, as uvicorn does after
-SIGTERM. Push only after a server forked its workers: the thread does not exist in the child.
+SIGTERM. A forked worker (`gunicorn --preload`) starts its own thread, and the parent sends what was
+waiting there.
 
 ## What a push promises
 
 A push carries a state, not an event: the newest one counts.
 
 - On one topic, a reader never gets a push of a worker after a newer push of that same worker. One
-  that a stalled Redis runs late is dropped. Pushes of different workers have no fixed order.
+  that a stalled Redis runs late is dropped, and logged at debug level as `push dropped topic=...`.
+  Pushes of different workers have no fixed order.
+- If pushes on one topic refresh different regions, a dropped one leaves its region old until that
+  region's next push. Refresh such regions together, or give each its own topic.
 - A push arrives at most once, and it can be lost: while Redis is down, while the reader is
   disconnected, or when it comes late. Keep an event that must not be lost, such as an order, in your
   own store, and push the state that contains it.

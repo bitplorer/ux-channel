@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import queue
 import subprocess
 import sys
@@ -142,7 +144,8 @@ def test_a_sending_thread_that_could_not_start_is_started_by_the_next_push(serve
     assert inbox.get(timeout=HANG) == {"n": 2}
 
 
-def test_a_push_that_a_stalled_redis_runs_late_does_not_replace_a_newer_one(server) -> None:
+def test_a_push_that_a_stalled_redis_runs_late_does_not_replace_a_newer_one(server, caplog) -> None:
+    caplog.set_level(logging.DEBUG, "ux_channel.redis")
     late = []
 
     class Stalls(fakeredis.FakeRedis):
@@ -157,9 +160,13 @@ def test_a_push_that_a_stalled_redis_runs_late_does_not_replace_a_newer_one(serv
     backend.subscribe_local("t", here)
     for n in (1, 2, 3):
         backend.publish("t", {"n": n})
+    assert [here.get(timeout=HANG)["n"] for _ in range(3)] == [1, 2, 3]
+    backend.unsubscribe_local("t", here)  # the page is reloaded
+    backend.subscribe_local("t", here)
     fakeredis.FakeRedis(server=server).publish(*late[0])
     backend.publish("t", {"n": 4})
-    assert [here.get(timeout=HANG)["n"] for _ in range(4)] == [1, 2, 3, 4]
+    assert here.get(timeout=HANG)["n"] == 4
+    assert f"push dropped topic=t sender={backend._id}" in caplog.text
     assert [there.get(timeout=HANG)["n"] for _ in range(3)] == [2, 3, 4]
 
 
@@ -190,8 +197,55 @@ def test_what_is_kept_per_sender_is_bounded(server) -> None:
     assert all(backend._is_newer("t", f"worker {n}", 1) for n in range(100))
     assert len(backend._newest["t"]) == 64
     assert not backend._is_newer("t", "worker 99", 1)
-    backend.unsubscribe_local("t", inbox)
-    assert backend._newest == {}
+    assert all(backend._is_newer(f"topic {n}", "worker", 1) for n in range(5000))
+    assert len(backend._newest) == 4096
+
+
+def test_a_forked_worker_sends_under_its_own_id(server) -> None:
+    inbox = _reader_on_another_worker(server, "t")
+    backend = RedisPushBackend(fakeredis.FakeRedis(server=server, decode_responses=True))
+    for n in (1, 2, 3):
+        backend.publish("t", {"n": n})
+    backend._start_fresh()  # what a fork runs in the child
+    backend.publish("t", {"n": 4})
+    assert [inbox.get(timeout=HANG)["n"] for _ in range(4)] == [1, 2, 3, 4]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_a_real_fork_leaves_the_waiting_pushes_to_the_parent() -> None:
+    script = """
+import asyncio, os, threading
+from ux_channel.redis_extra import RedisPushBackend
+
+class Redis:
+    def publish(self, channel, message):
+        asked.set()
+        answers.wait(30)
+        os.write(1, (message + "\\n").encode())
+        return 1
+
+asked, answers = threading.Event(), threading.Event()
+backend = RedisPushBackend(Redis())
+
+async def main():
+    backend.publish("t", "on its way")
+    backend.publish("t", "waits")
+
+asyncio.run(main())
+asked.wait(30)
+child = os.fork()
+if child == 0:
+    answers = threading.Event()  # the parent's thread may have held its lock
+answers.set()
+backend.publish("t", "parent" if child else "child")
+if child:
+    os.waitpid(child, 0)
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120)
+    sent: dict = {}
+    for sender, count, payload in map(json.loads, done.stdout.splitlines()):
+        sent.setdefault(sender, []).append((count, payload))
+    assert sorted(sent.values()) == [[(1, "child")], [(1, "on its way"), (2, "waits"), (3, "parent")]], done.stderr
 
 
 def test_the_last_push_before_exit_is_sent() -> None:
