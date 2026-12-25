@@ -552,7 +552,7 @@ def counter(ctx):
 @ch.on(refresh=[counter], idempotent=False)
 def inc():
     """Increment. Non-idempotent so clients do not auto-retry blindly."""
-    ch.draft.set("n", int(ch.draft.get("n", 0) or 0) + 1)
+    ch.draft.incr("n")
 
 
 @ch.on(refresh=[counter], idempotent=False)
@@ -631,11 +631,8 @@ def feed(ctx):
 
 @ch.on(refresh=[stats, feed], idempotent=False)
 def ping(msg: str = "ping"):
-    clicks = int(ch.draft.get("clicks", 0) or 0) + 1
-    ch.draft.set("clicks", clicks)
-    feed_items = list(ch.draft.get("feed") or [])
-    feed_items.insert(0, f"{{clicks}}: {{msg}}")
-    ch.draft.set("feed", feed_items[:20])
+    clicks = ch.draft.incr("clicks")
+    ch.draft.change("feed", lambda items: [f"{{clicks}}: {{msg}}", *items][:20], default=[])
 
 
 @app.get("/health")
