@@ -25,7 +25,10 @@ def _client(url: str | Any):
         raise ImportError(
             "redis package required: pip install 'ux-channel[redis]'"
         ) from exc
-    return redis.Redis.from_url(url, decode_responses=True)
+    # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
+    return redis.Redis.from_url(
+        url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+    )
 
 
 class RedisRateLimiter:
@@ -232,7 +235,8 @@ class RedisIdempotencyStore:
     has whole-second granularity. A ZSET member whose key was removed
     outside ``release`` stays until its score passes, so the map fails
     closed. ``KEEPTTL`` needs Redis 6 or newer. A failed ``release`` leaves
-    the slot pending until its TTL.
+    the slot pending until its TTL. So does a ``claim`` whose answer is lost
+    when this process ends before Redis answers again.
     """
 
     def __init__(
@@ -245,6 +249,9 @@ class RedisIdempotencyStore:
         self.r = _client(redis_url)
         self.prefix = prefix
         self.max_keys = max_keys
+        self._lost: dict[str, str] = {}  # token -> key
+        self._lost_lock = threading.Lock()
+        self._releaser: threading.Thread | None = None
 
     def _redis_key(self, key: str) -> str:
         # Hash tag matches ``_idem_index`` so the script stays in one slot.
@@ -269,16 +276,20 @@ class RedisIdempotencyStore:
         finish the slot.
         """
         token = uuid.uuid4().hex
-        reply = self.r.eval(
-            _IDEM_CLAIM_LUA,
-            2,
-            self._redis_key(key),
-            _idem_index(self.prefix),
-            f"{_PENDING_PREFIX}{token}",
-            str(_idem_seconds(ttl_s)),
-            str(int(self.max_keys)),
-            _PENDING_PREFIX,
-        )
+        try:
+            reply = self.r.eval(
+                _IDEM_CLAIM_LUA,
+                2,
+                self._redis_key(key),
+                _idem_index(self.prefix),
+                f"{_PENDING_PREFIX}{token}",
+                str(_idem_seconds(ttl_s)),
+                str(int(self.max_keys)),
+                _PENDING_PREFIX,
+            )
+        except Exception:
+            self._release_later(key, token)
+            raise
         status, raw = _idem_pair(reply)
         if status == "reserved":
             return "reserved", None, token
@@ -292,6 +303,33 @@ class RedisIdempotencyStore:
                 raise RuntimeError("idempotency hit was not an object")
             return "hit", body, None
         raise RuntimeError("idempotency claim returned an unexpected reply")
+
+    def _release_later(self, key: str, token: str) -> None:
+        """Redis may have made a claim whose answer was lost; nobody else knows its token."""
+        with self._lost_lock:
+            if len(self._lost) < 10_000:  # past that the TTL frees the slot
+                self._lost[token] = key
+            if self._releaser is None:
+                self._releaser = threading.Thread(
+                    target=self._release_lost, name="ux-redis-idem-release", daemon=True
+                )
+                self._releaser.start()
+
+    def _release_lost(self) -> None:
+        while True:
+            time.sleep(1.0)
+            with self._lost_lock:
+                lost = list(self._lost.items())
+                if not lost:
+                    self._releaser = None
+                    return
+            for token, key in lost:
+                try:
+                    self.release(key, token)
+                except Exception:
+                    break  # still down
+                with self._lost_lock:
+                    del self._lost[token]
 
     def release(self, key: str, token: str | None = None) -> None:
         """Drop this call's in-flight reservation.
@@ -856,11 +894,21 @@ class RedisRtcStore:
     def _start_pubsub(self) -> None:
         import json
         
+        def messages() -> Any:
+            while True:
+                try:
+                    pub = self.r.pubsub(ignore_subscribe_messages=True)
+                    # pattern subscribe all fan channels
+                    pub.psubscribe(f"{self.prefix}fan:*")
+                    while True:
+                        # Not listen(): it ends with an error after a quiet socket_timeout.
+                        yield pub.get_message(timeout=1.0)
+                except Exception as exc:
+                    logger.warning("rtc listener reconnect: %s", exc)
+                    time.sleep(1.0)
+
         def loop() -> None:
-            pub = self.r.pubsub(ignore_subscribe_messages=True)
-            # pattern subscribe all fan channels
-            pub.psubscribe(f"{self.prefix}fan:*")
-            for msg in pub.listen():
+            for msg in messages():
                 if msg is None or msg.get("type") not in ("pmessage", "message"):
                     continue
                 try:
