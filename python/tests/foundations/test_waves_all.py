@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 
+import pytest
 from fastapi import FastAPI
 
 from ux_channel import Channel, ChannelConfig, Region
@@ -14,11 +15,6 @@ from ux_channel.security.security_events import (
     SecurityEventBus,
     get_security_bus,
     set_security_bus,
-)
-from ux_channel.devtools.ticket_revoke import (
-    TicketRevocationList,
-    get_revocation_list,
-    set_revocation_list,
 )
 from ux_channel.transport.ws_limits import WsRateLimiter
 
@@ -62,20 +58,15 @@ def test_navigate_allowlist_in_dispatch():
 
 def test_ticket_revoke():
     ch, _ = _ch()
-    prev = get_revocation_list()
-    try:
-        rl = TicketRevocationList()
-        set_revocation_list(rl)
-        ticket = sign_push_ticket(ch.config, topic="shop.private", sub="u1")
-        ok1 = authorize_push_subscribe(ch.config, topic="shop.private", ticket=ticket)
-        assert ok1 is True or (isinstance(ok1, tuple) and ok1[0] is True)
-        rl.revoke(ticket, ttl_s=3600)
-        assert rl.is_revoked(ticket)
-        ok2 = authorize_push_subscribe(ch.config, topic="shop.private", ticket=ticket)
-        denied = ok2 is False or (isinstance(ok2, tuple) and ok2[0] is False)
-        assert denied
-    finally:
-        set_revocation_list(prev)
+    rl = ch.registry.revocations
+    ticket = sign_push_ticket(ch.config, topic="shop.private", sub="u1")
+    assert authorize_push_subscribe(ch.config, "shop.private", ticket=ticket, revocations=rl)[0]
+    ch.revoke_ticket(ticket)
+    assert authorize_push_subscribe(
+        ch.config, "shop.private", ticket=ticket, revocations=rl
+    ) == (False, "push ticket revoked")
+    with pytest.raises(TypeError, match="revocations="):  # never skips the check silently
+        authorize_push_subscribe(ch.config, "shop.private", ticket=ticket)
 
 
 def test_security_events_bus():
