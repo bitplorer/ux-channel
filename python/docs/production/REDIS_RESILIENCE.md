@@ -20,10 +20,10 @@ With retries, a command whose answer was lost runs twice.
 
 A command that ran out of time may still have run. A call then goes like this:
 
-| Check | What the caller gets | If the command did run |
+| Step | What the caller gets | If the command did run |
 |-------|----------------------|------------------------|
 | Rate limit | 503 `unavailable`, the handler does not run | the call is counted, and counted again when it is repeated |
-| `idempotency_key` | 503 `unavailable`, the handler does not run | the worker releases the key as soon as Redis answers again; until then a repeat is told that the call is in progress |
+| Claiming an `idempotency_key` | 503 `unavailable`, the handler does not run | the worker releases the key as soon as Redis answers again; until then a repeat is told that the call is in progress |
 | Storing the Result of a keyed action | its Result, because the action ran | nothing changes. If it did not run, a repeat within the hour is refused with "in progress", and gets the Result once Redis answers this worker again |
 | once-Cap | refused | the Cap is used up; mint a new one |
 

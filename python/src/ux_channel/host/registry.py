@@ -1009,9 +1009,6 @@ class ActionRegistry:
         # stored; a refusal or before-hook short-circuit never ran it. The flag
         # is a dispatch local, so an after-hook cannot change it.
         if slot and result.ok and handler_ran:
-            # The work is done, so the claim stays, also when the store fails: a
-            # repeat is then refused instead of running the work again.
-            slot.done = True
             for _ in range(2):  # once more, for a connection that broke meanwhile
                 try:
                     self.idempotency_store.set(
@@ -1071,13 +1068,24 @@ class ActionRegistry:
 
         return ensure_error_meta(result)
 
-    def _encode(self, value: Any, intent: Intent, meta: dict[str, Any]) -> Result:
-        return _call_encode_result(
+    def _encode(
+        self, value: Any, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot]
+    ) -> Result:
+        """Encode what the handler returned, and keep the claim unless it says that it failed.
+
+        Whatever goes wrong from here on, a repeat must not run the work again.
+        """
+        if slot:
+            slot.done = True
+        result = _call_encode_result(
             value,
             renderer=self._renderer,
             default_target=intent.target,
             meta={k: v for k, v in meta.items() if v is not None},
         )
+        if slot:
+            slot.done = result.ok
+        return result
 
     def _internal_message(self, exc: BaseException) -> str:
         if self.expose_internal_errors:
@@ -1654,7 +1662,7 @@ class ActionRegistry:
                 )
 
             try:
-                result = self._encode(value, intent, meta)
+                result = self._encode(value, intent, meta, slot)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("encode_error action=%s", intent.action)
                 return self._finalize(
@@ -1710,7 +1718,7 @@ class ActionRegistry:
             if inspect.isawaitable(value):
                 value = await value
                 ran.append(True)
-            result = self._encode(value, intent, meta)
+            result = self._encode(value, intent, meta, slot)
             await self._finalize_committed(intent, result, t0, slot)
         except asyncio.CancelledError:
             raise
@@ -1881,7 +1889,7 @@ class ActionRegistry:
                 )
 
             try:
-                result = self._encode(value, intent, meta)
+                result = self._encode(value, intent, meta, slot)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("encode_error action=%s", intent.action)
                 return await self._finalize_async(

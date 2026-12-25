@@ -18,6 +18,8 @@ from ux_channel.redis_extra import (
     RedisNonceStore,
     RedisRateLimiter,
     RedisRtcStore,
+    _IDEM_CLAIM_LUA,
+    _IDEM_RELEASE_LUA,
     _IDEM_SET_LUA,
     _client,
 )
@@ -127,8 +129,9 @@ def test_a_lost_answer_before_the_handler_can_be_repeated(r, monkeypatch, lost) 
     release = reg.idempotency_store.release
 
     def release_and_tell(key, token=None):
-        release(key, token)
+        found = release(key, token)
         released.set()
+        return found
 
     monkeypatch.setattr(reg.idempotency_store, "release", release_and_tell)
     call = {"action": "pay", "args": {}, "idempotency_key": "k", "cap": reg.mint("pay", {}, once=True)}
@@ -142,6 +145,30 @@ def test_a_lost_answer_before_the_handler_can_be_repeated(r, monkeypatch, lost) 
         assert released.wait(HANG)
     result = asyncio.run(reg.async_dispatch(call))
     assert (result.ok, ran) == (True, [1]), result.error
+
+
+def test_a_claim_that_arrives_after_its_release_is_released_too(r, monkeypatch) -> None:
+    reg, ran = _registry(r)
+    script, late, released = r.eval, [], threading.Event()
+
+    def network(lua, *args):
+        if lua == _IDEM_CLAIM_LUA and not late:
+            late.append(args)
+            raise redis.TimeoutError("Timeout reading from socket")
+        answer = script(lua, *args)
+        if lua == _IDEM_RELEASE_LUA:
+            if answer:
+                released.set()
+            elif len(late) == 1:
+                late.append(script(_IDEM_CLAIM_LUA, *late[0]))
+        return answer
+
+    monkeypatch.setattr(r, "eval", network)
+    call = {"action": "pay", "args": {}, "idempotency_key": "k", "cap": reg.mint("pay", {})}
+    assert asyncio.run(reg.async_dispatch(call)).error.code == "unavailable"
+    assert released.wait(HANG)
+    assert asyncio.run(reg.async_dispatch(call)).ok
+    assert ran == [1]
 
 
 @pytest.mark.parametrize("failures", [1, 2])

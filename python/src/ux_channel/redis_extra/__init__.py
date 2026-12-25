@@ -247,7 +247,7 @@ class RedisIdempotencyStore:
         self.r = _client(redis_url)
         self.prefix = prefix
         self.max_keys = max_keys
-        self._lost: dict[str, Callable[[], None]] = {}  # token -> what to do once Redis answers
+        self._lost: dict[str, Callable[[], Any]] = {}  # token -> what to do once Redis answers
         self._lost_lock = threading.Lock()
         self._repairer: threading.Thread | None = None
 
@@ -286,8 +286,13 @@ class RedisIdempotencyStore:
                 _PENDING_PREFIX,
             )
         except Exception:
-            # Redis may have made the claim, and nobody else knows its token.
-            self._later(token, lambda: self.release(key, token))
+            # Redis may have made the claim, and nobody else knows its token. A broken
+            # connection can also deliver it late, so look again for a minute.
+            looks = iter(range(60))
+            self._later(
+                token,
+                lambda: not self.release(key, token) and next(looks, None) is not None,
+            )
             raise
         status, raw = _idem_pair(reply)
         if status == "reserved":
@@ -303,7 +308,8 @@ class RedisIdempotencyStore:
             return "hit", body, None
         raise RuntimeError("idempotency claim returned an unexpected reply")
 
-    def _later(self, token: str, repair: Callable[[], None]) -> None:
+    def _later(self, token: str, repair: Callable[[], Any]) -> None:
+        """Call ``repair`` every second until Redis answers and it returns nothing or False."""
         with self._lost_lock:
             if len(self._lost) < 1000:  # past that the slot stays pending until its TTL
                 self._lost[token] = repair
@@ -323,7 +329,8 @@ class RedisIdempotencyStore:
                     return
             for token, repair in lost:
                 try:
-                    repair()
+                    if repair():
+                        continue
                 except RuntimeError as exc:  # Redis answered: the claim is gone
                     logger.warning("idempotency result not stored: %s", exc)
                 except Exception:
@@ -331,15 +338,15 @@ class RedisIdempotencyStore:
                 with self._lost_lock:
                     del self._lost[token]
 
-    def release(self, key: str, token: str | None = None) -> None:
-        """Drop this call's in-flight reservation.
+    def release(self, key: str, token: str | None = None) -> bool:
+        """Drop this call's in-flight reservation; True if there was one.
 
         A missing or different token does not touch the slot, so a nested
         dispatch cannot release the reservation its parent still owns.
         """
         if not token:
-            return
-        self.r.eval(
+            return False
+        reply = self.r.eval(
             _IDEM_RELEASE_LUA,
             2,
             self._redis_key(key),
@@ -347,6 +354,7 @@ class RedisIdempotencyStore:
             token,
             _PENDING_PREFIX,
         )
+        return bool(_idem_code(reply))
 
     def set(
         self,
