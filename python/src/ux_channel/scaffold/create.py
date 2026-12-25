@@ -608,6 +608,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel
+from ux_channel.render import esc
 from ux_channel.render.kit import demo_button, demo_page
 
 from app.config import get_channel_config
@@ -625,7 +626,8 @@ def stats(ctx):
 @ch.region
 def feed(ctx):
     items = ch.draft.get("feed") or []
-    lis = "".join(f"<li>{{x}}</li>" for x in items[:8])
+    # A region returns raw HTML: escape every value that a client can choose.
+    lis = "".join(f"<li>{{esc(x)}}</li>" for x in items[:8])
     return f'<ul>{{lis or "<li>empty</li>"}}</ul>'
 
 

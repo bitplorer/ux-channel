@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel
+from ux_channel.render import esc
 from ux_channel.render.kit import (
     demo_button,
     demo_page,
@@ -92,7 +93,7 @@ cart = CartPanel(
     uid="Cart:panel",
     on_checkout=on_checkout,
     line_renderer=lambda line: DomNode(
-        f"<li style='padding:.35rem 0'>{line.get('title')} × {line.get('qty', 1)}</li>"
+        f"<li style='padding:.35rem 0'>{esc(line.get('title'))} × {line.get('qty', 1)}</li>"
     ),
     slots={"header": DomNode("<strong>Your cart</strong>")},
 ).install()

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib
+import inspect
 import sys
 
 import pytest
@@ -11,7 +12,10 @@ from fastapi.testclient import TestClient
 from ux_channel import Channel, ChannelConfig
 from ux_channel.devtools.cli import main as cli
 from ux_channel.host.region_component import Region
+from ux_channel.render import esc
 from ux_channel.scaffold import available_templates
+
+_TAG = "<u title='x'>x</u>"
 
 
 @pytest.fixture
@@ -21,6 +25,14 @@ def generated(tmp_path, monkeypatch):
     yield importlib.import_module
     for name in [name for name in sys.modules if name.partition(".")[0] == "app"]:
         del sys.modules[name]
+
+
+def _post_a_tag_into_every_text_argument(ch, client):
+    for action, fn in ch.registry._actions.items():
+        texts = [p.name for p in inspect.signature(fn).parameters.values() if p.annotation in (str, "str")]
+        intent = {"v": "1", "action": action, "args": {}, "cap": ch.registry.mint(action, {})}
+        intent["form"] = dict.fromkeys(texts, _TAG)  # a form field fills an argument the Cap leaves out
+        assert client.post("/ux-channel/action", json=intent).json()["ok"]
 
 
 def _open_every_page(main):
@@ -35,6 +47,11 @@ def _open_every_page(main):
     html = client.get("/").text
     for uid in main.ch.regions._regions:
         assert html.count(f'data-channel-id="{uid}"') == 1
+    _post_a_tag_into_every_text_argument(main.ch, client)
+    visitor = TestClient(main.app)
+    shown = "".join(visitor.get(path).text for path in pages)
+    assert _TAG not in shown
+    return shown
 
 
 def test_the_single_file_app_opens(generated, tmp_path):
@@ -45,7 +62,8 @@ def test_the_single_file_app_opens(generated, tmp_path):
 @pytest.mark.parametrize("template", available_templates())
 def test_every_page_of_a_template_opens(template, generated, tmp_path):
     assert cli(["create-app", "demo", "--dir", str(tmp_path), "-t", template, "--force"]) == 0
-    _open_every_page(generated("app.main"))
+    shown = _open_every_page(generated("app.main"))
+    assert (esc(_TAG) in shown) == (template == "live")  # the one template that shows a client's text
 
 
 def test_the_call_page_logs_with_an_escaped_line_break(generated, tmp_path):
@@ -63,4 +81,8 @@ def test_a_region_of_every_recipe_renders(recipe, generated, tmp_path):
     ch = Channel.boot(
         config=ChannelConfig.development(secret="s" * 32, allow_memory_stores=True)
     )
-    assert 'data-channel-id="demo.box"' in str(ch.use(module.Box).html())
+    box = ch.use(module.Box)
+    assert 'data-channel-id="demo.box"' in str(box.html())
+    if recipe == "payment":
+        box.select_order(order_id=_TAG)
+        assert f"selected={esc(_TAG)}<" in str(box.html())

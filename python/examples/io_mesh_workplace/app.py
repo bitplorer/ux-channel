@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from ux_channel import Channel, ChannelConfig, attach_audit, state
+from ux_channel.render import esc
 from ux_channel.render.kit import demo_button, script_tags
 from ux_channel.io_adapters import LabDutAdapter, LightsAdapter, ScannerAdapter
 from ux_channel.foundations.quantity import Quantity
@@ -156,7 +157,7 @@ def status_region(ctx: Any) -> str:
         f"<h2>Workplace · I/O mesh</h2>"
         f"<p class='muted'>room=<code>{snap['room']}</code> peer=<code>{snap['peer_id']}</code> "
         f"scopes={snap['scopes']}</p>"
-        f"<p><b>last:</b> {last}</p></div>"
+        f"<p><b>last:</b> {esc(last)}</p></div>"
     )
 
 
@@ -165,7 +166,7 @@ def cart_region(ctx: Any) -> str:
     if not CART:
         body = "<p class='muted'>cart empty — scan or add</p>"
     else:
-        rows = "".join(f"<li><code>{k}</code> × {v}</li>" for k, v in CART.items())
+        rows = "".join(f"<li><code>{esc(k)}</code> × {v}</li>" for k, v in CART.items())
         body = f"<ul>{rows}</ul>"
     return f'<div class="card" data-channel-id="cart"><h3>Cart</h3>{body}</div>'
 
