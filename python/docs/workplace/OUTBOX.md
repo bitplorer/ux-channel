@@ -43,8 +43,30 @@ again. With other `args` it raises `OutboxError`; `1` and `1.0` are different. P
 key the client made for the request, and pass `peer_id`: calls without one share
 their keys.
 
+A `done` or `dead` item is kept for `keep_s` (7 days by default, on both stores) and is
+then deleted; `box.get(item.id)` returns `None` from then on. Its key is remembered for
+four times as long (28 days). A client that was away and repeats its request in that time
+gets `OutboxExpired`, a kind of `OutboxError`: the work finished, but the result is no
+longer known. Tell the user that, and don't queue it again under a new key by yourself:
+
+```python
+from ux_channel.transport.outbox import OutboxExpired
+
+try:
+    item = box.enqueue("add_line", args, peer_id=peer_id, idempotency_key=key)
+except OutboxExpired:
+    return ch.done(notice="This request was already handled some time ago.")
+```
+
+After that time nothing is left, and the same key queues the work again. Set `keep_s` so
+that a client never repeats a request that is older than four times `keep_s`, and give
+every worker the same value. It must be above 0 and at most 100 years; both stores
+refuse anything else.
+
 ### Limits
 
+- Items that are not finished never expire, however long nothing drains them. Limit how
+  much a peer may enqueue in the action that calls `enqueue`.
 - With a key, the memory store refuses args that the JSON engine can't store, such as
   integers above 64 bits. The Redis store always did, with or without a key.
 
@@ -58,7 +80,9 @@ One worker holds an item at a time, but an item can **run more than once**. A
 claim is a lease (`lease_s`, 300 seconds by default). When a worker dies, or
 takes longer than the lease, the item goes to another worker, and nobody can know
 how much of the first run already happened. A claim that runs out on the last
-attempt leaves the item `dead`; it may have run.
+attempt leaves the item `dead`; it may have run. The same holds when Redis drops out
+between the end of a run and `mark_done`: `drain_outbox` raises that error, and the item
+runs again after its lease.
 
 What the app must do:
 
