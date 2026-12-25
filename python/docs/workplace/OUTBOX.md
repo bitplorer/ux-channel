@@ -65,12 +65,17 @@ What the app must do:
 - Make the action safe to repeat. `item.id` is the same on every run, so use it as
   the key of the payment, the row or the message. `idempotency_key` on `enqueue`
   only stops the item from being queued twice.
-- Set `lease_s` longer than a whole `batch` takes: all items of a batch are
-  claimed at its start. Give every worker the same value, and keep their clocks in
-  step to well within it.
+- Set `lease_s` longer than one item takes. Each item is claimed right before it
+  runs, so the size of a `batch` does not matter.
+- Give every worker the same `lease_s`, and keep their clocks in step to well within
+  it: a clock that runs ahead takes over items that are still running, or delays the
+  recovery of its own.
+- Watch for dead items. Each one is logged as a warning, and
+  `box.list(status=OutboxStatus.DEAD)` returns them.
 
-`mark_done(item)` and `mark_failed(item, error)` take the item that `claim_batch`
-returned. They return `False` and change nothing once another worker has claimed it.
+Without `drain_outbox`, loop over `box.claim(n)`: it claims an item each time the
+loop asks for the next one. `mark_done(item)` and `mark_failed(item, error)` take
+that item. They return `False` and change nothing once another worker has claimed it.
 
 ## Kit demo
 

@@ -80,7 +80,7 @@ def test_idempotency_key_replays_the_same_args(box):
     first = box.enqueue(args={"sku": "A", "tags": ("x", "y")}, **CALL)
     again = box.enqueue(args={"tags": ["x", "y"], "sku": "A"}, **CALL)
     assert again.id == first.id
-    box.mark_done(*box.claim_batch())
+    box.mark_done(*list(box.claim()))
     done = box.enqueue(args={"sku": "A", "tags": ["x", "y"]}, **CALL)
     assert (done.id, done.status) == (first.id, OutboxStatus.DONE)
 
@@ -140,7 +140,7 @@ def test_redis_worker_dying_mid_enqueue_leaves_nothing_behind(monkeypatch, dies_
             box.enqueue(args={"sku": "A"}, **CALL)
     assert box.r.keys("*") == []
     retry = box.enqueue(args={"sku": "A"}, **CALL)
-    assert [i.id for i in box.claim_batch()] == [retry.id]
+    assert [i.id for i in list(box.claim())] == [retry.id]
 
 
 def _lose_next_exec_reply(monkeypatch, meanwhile=lambda: None):
@@ -164,7 +164,7 @@ def test_redis_enqueue_whose_reply_is_lost_queues_once(monkeypatch, key, claimed
     rival = RedisIntentOutbox(box.r)
 
     def rival_claims():
-        assert len(rival.claim_batch()) == 1
+        assert len(list(rival.claim())) == 1
 
     _lose_next_exec_reply(monkeypatch, rival_claims if claimed else lambda: None)
     item = box.enqueue("x", idempotency_key=key)
@@ -191,7 +191,7 @@ def test_redis_slot_without_its_item_does_not_swallow_the_request():
     lost = box.enqueue(args={"sku": "A"}, **CALL)
     box.r.delete(box._item_key(lost.id))
     again = box.enqueue(args={"sku": "A"}, **CALL)
-    assert [i.id for i in box.claim_batch()] == [again.id]
+    assert [i.id for i in list(box.claim())] == [again.id]
 
 
 LEASE = 300  # the default lease_s
@@ -233,26 +233,26 @@ def test_redis_two_workers_draining_at_once_run_an_item_once(monkeypatch):
 
 def test_live_claims_do_not_hide_the_rest_of_the_queue(box):
     ids = [box.enqueue("x", {"n": n}).id for n in range(5)]
-    seen = [i.id for _ in range(6) for i in box.claim_batch(1)]
+    seen = [i.id for _ in range(6) for i in list(box.claim(1))]
     assert sorted(seen) == sorted(ids)
 
 
 def test_a_dead_workers_item_is_claimed_again_after_the_lease(box, clock):
     item = box.enqueue("x")
-    assert [i.id for i in box.claim_batch()] == [item.id]
+    assert [i.id for i in list(box.claim())] == [item.id]
     clock[0] += LEASE - 1
-    assert box.claim_batch() == []
+    assert list(box.claim()) == []
     clock[0] += 1
-    again = box.claim_batch()
+    again = list(box.claim())
     assert [(i.id, i.attempts) for i in again] == [(item.id, 2)]
-    assert box.claim_batch() == []
+    assert list(box.claim()) == []
 
 
 def test_a_worker_dying_on_the_last_attempt_leaves_a_dead_item(box, clock):
     item = box.enqueue("x", max_attempts=1)
-    box.claim_batch()
+    list(box.claim())
     clock[0] += LEASE
-    assert box.claim_batch() == []
+    assert list(box.claim()) == []
     dead = box.get(item.id)
     assert dead.status is OutboxStatus.DEAD
     assert "claim expired" in dead.last_error
@@ -263,9 +263,9 @@ def test_a_worker_dying_on_the_last_attempt_leaves_a_dead_item(box, clock):
 @pytest.mark.parametrize("owner", ["running", "done", "failed"])
 def test_a_late_worker_cannot_finish_the_new_owners_item(box, clock, mark, owner):
     item = box.enqueue("x")
-    (late,) = box.claim_batch()
+    (late,) = list(box.claim())
     clock[0] += LEASE
-    (current,) = box.claim_batch()
+    (current,) = list(box.claim())
     if owner == "done":
         assert box.mark_done(current)
     elif owner == "failed":
@@ -281,10 +281,10 @@ def test_redis_claim_taken_during_a_late_mark_wins(monkeypatch):
     box = RedisIntentOutbox(fakeredis.FakeRedis(), lease_s=0)  # expired at once
     rival = RedisIntentOutbox(box.r, lease_s=0)
     item = box.enqueue("x")
-    (late,) = box.claim_batch()
+    (late,) = list(box.claim())
     current = []
     _once_between_read_and_write(
-        monkeypatch, lambda: current.extend(rival.claim_batch())
+        monkeypatch, lambda: current.extend(list(rival.claim()))
     )
     assert not box.mark_done(late)
     assert box.get(item.id).status is OutboxStatus.DRAINING
@@ -295,9 +295,9 @@ def test_redis_claim_whose_reply_is_lost_is_still_this_workers(monkeypatch):
     box = RedisIntentOutbox(fakeredis.FakeRedis())
     ids = [box.enqueue("x", {"n": n}).id for n in range(2)]
     _lose_next_exec_reply(monkeypatch)
-    (mine,) = box.claim_batch(1)
+    (mine,) = list(box.claim(1))
     assert (mine.id, mine.attempts) == (ids[0], 1)
-    assert [i.id for i in box.claim_batch()] == [ids[1]]
+    assert [i.id for i in list(box.claim())] == [ids[1]]
     assert box.mark_done(mine)
 
 
@@ -305,10 +305,81 @@ def test_redis_claim_whose_reply_is_lost_is_still_this_workers(monkeypatch):
 def test_redis_mark_whose_reply_is_lost_still_holds(monkeypatch, mark):
     box = RedisIntentOutbox(fakeredis.FakeRedis())
     item = box.enqueue("x")
-    (mine,) = box.claim_batch()
+    (mine,) = list(box.claim())
     _lose_next_exec_reply(monkeypatch)
     assert box.mark_done(mine) if mark == "done" else box.mark_failed(mine, "boom")
     assert box.get(item.id).status.value == mark
+
+
+def test_redis_gives_up_when_no_exec_reply_arrives(monkeypatch):
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    item = box.enqueue("x")
+    real, lost_replies = redis.client.Pipeline.parse_response, []
+
+    def lost(self, connection, name, **options):
+        if name != "_":
+            return real(self, connection, name, **options)
+        lost_replies.append(name)
+        assert len(lost_replies) < 100, "still looping"
+        raise redis.ConnectionError("reply lost")
+
+    with monkeypatch.context() as m:
+        m.setattr(redis.client.Pipeline, "parse_response", lost)
+        with pytest.raises(redis.ConnectionError):
+            drain_outbox(box, lambda *_: None)
+        with pytest.raises(redis.ConnectionError):
+            box.enqueue("y")
+    assert box.get(item.id).attempts == 1  # the lease brings it back
+
+
+def test_a_worker_dying_in_one_item_leaves_the_others_untouched(box, clock):
+    items = [box.enqueue("x", {"n": n}, max_attempts=1) for n in range(3)]
+
+    def killed(action, args, item):
+        raise KeyboardInterrupt
+
+    with pytest.raises(KeyboardInterrupt):
+        drain_outbox(box, killed)
+    clock[0] += LEASE
+    ran = []
+    drain_outbox(box, lambda action, args, item: ran.append(item.id))
+    states = [box.get(i.id).status for i in items]
+    assert len(ran) == 2
+    assert sorted(s.value for s in states) == ["dead", "done", "done"]
+
+
+def test_items_waiting_in_a_drain_do_not_use_up_their_lease(box, clock):
+    items = [box.enqueue("x", {"n": n}) for n in range(3)]
+    ran = []
+
+    def slow(action, args, item):
+        ran.append(item.id)
+        clock[0] += LEASE * 2 / 3
+        if len(ran) == 2:
+            drain_outbox(box, lambda action, args, item: ran.append(item.id))
+
+    drain_outbox(box, slow)
+    assert sorted(ran) == sorted(i.id for i in items)
+
+
+def test_redis_one_drain_reaches_the_whole_batch():
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    for n in range(150):
+        box.enqueue("x", {"n": n})
+    assert drain_outbox(box, lambda *_: None, batch=150)["done"] == 150
+
+
+@pytest.mark.parametrize("how", ["expired", "failed"])
+def test_a_dead_item_is_listed_and_logged(box, clock, caplog, how):
+    item = box.enqueue("x", max_attempts=1)
+    (mine,) = list(box.claim())
+    if how == "expired":
+        clock[0] += LEASE
+        list(box.claim())
+    else:
+        box.mark_failed(mine, "boom")
+    assert [i.id for i in box.list(status=OutboxStatus.DEAD)] == [item.id]
+    assert [r.levelname for r in caplog.records if item.id in r.getMessage()] == ["WARNING"]
 
 
 def test_drain_does_not_count_a_claim_it_lost(box, clock):
@@ -316,7 +387,7 @@ def test_drain_does_not_count_a_claim_it_lost(box, clock):
 
     def slow(action, args, claimed):
         clock[0] += LEASE
-        box.claim_batch()
+        list(box.claim())
 
     assert drain_outbox(box, slow) == {"claimed": 1, "done": 0, "failed": 0}
     assert box.get(item.id).status is OutboxStatus.DRAINING

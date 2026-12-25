@@ -14,12 +14,13 @@ from ux_channel.protocol import serde as _serde
 
 import hashlib
 import json
+import logging
 import threading
 import time
 import uuid
 from dataclasses import asdict, dataclass, field, replace
 from enum import Enum
-from typing import Any, Callable, Iterable, Mapping, Optional, Protocol, Sequence
+from typing import Any, Callable, Iterable, Iterator, Mapping, Optional, Protocol, Sequence
 
 __all__ = [
     "OutboxStatus",
@@ -145,7 +146,7 @@ class IntentOutbox(Protocol):
         limit: int = 100,
     ) -> list[OutboxItem]: ...
 
-    def claim_batch(self, n: int = 10) -> list[OutboxItem]: ...
+    def claim(self, n: int = 10) -> Iterator[OutboxItem]: ...
 
     def mark_done(self, claimed: OutboxItem, *, ok: bool = True) -> bool: ...
 
@@ -155,6 +156,18 @@ class IntentOutbox(Protocol):
 
 
 _FINISHED = (OutboxStatus.DONE, OutboxStatus.DEAD)
+
+logger = logging.getLogger("ux_channel.transport.outbox")
+
+
+def _warn_if_dead(item: Optional[OutboxItem]) -> None:
+    if item is not None and item.status is OutboxStatus.DEAD:
+        logger.warning(
+            "outbox item %s (%r) is dead after %d attempts, see its last_error",
+            item.id,
+            item.action,
+            item.attempts,
+        )
 
 
 class _Claims:
@@ -180,7 +193,9 @@ class _Claims:
         """Read the item and store it if ``change`` returns True, atomically."""
         raise NotImplementedError
 
-    def claim_batch(self, n: int = 10) -> list[OutboxItem]:
+    def claim(self, n: int = 10) -> Iterator[OutboxItem]:
+        """Up to ``n`` items, oldest first, each claimed only when the caller asks for it."""
+
         def take(item: OutboxItem, claim: str) -> bool:
             if item.claim == claim:
                 return True
@@ -201,15 +216,16 @@ class _Claims:
                 item.claim = claim
             return True
 
-        out: list[OutboxItem] = []
+        claimed = 0
         for item_id in self._unfinished_ids():
-            if len(out) >= int(n):
-                break
+            if claimed >= int(n):
+                return
             claim = uuid.uuid4().hex
             item = self._update(item_id, lambda item: take(item, claim))
+            _warn_if_dead(item)
             if item is not None and item.status is OutboxStatus.DRAINING:
-                out.append(item)
-        return out
+                claimed += 1
+                yield item
 
     def _finish(self, claimed: OutboxItem, status: OutboxStatus, **result: Any) -> bool:
         def finish(item: OutboxItem) -> bool:
@@ -223,7 +239,9 @@ class _Claims:
                 setattr(item, name, value)
             return True
 
-        return self._update(claimed.id, finish) is not None
+        item = self._update(claimed.id, finish)
+        _warn_if_dead(item)
+        return item is not None
 
     def mark_done(self, claimed: OutboxItem, *, ok: bool = True) -> bool:
         """False when ``claimed`` is no longer the current claim; nothing changes."""
@@ -398,8 +416,22 @@ class RedisIntentOutbox(_Claims):
 
         # WATCH + MULTI: a worker that loses the slot runs write again and finds the
         # winner's item; one that dies leaves neither a slot nor an item.
-        watched = slot if idempotency_key else item_key
-        return self.r.transaction(write, watched, value_from_callable=True)
+        return self._transaction(write, slot if idempotency_key else item_key)
+
+    def _transaction(self, write: Callable[[Any], Any], watched: str) -> Any:
+        """``Redis.transaction`` with an end: that one repeats a lost reply forever."""
+        from redis.exceptions import ConnectionError as RedisConnectionError
+
+        runs = 0
+
+        def bounded(pipe: Any) -> Any:
+            nonlocal runs
+            runs += 1
+            if runs > 16:  # a lost race ends after a run or two
+                raise RedisConnectionError("Redis keeps breaking off at EXEC")
+            return write(pipe)
+
+        return self.r.transaction(bounded, watched, value_from_callable=True)
 
     def get(self, item_id: str) -> Optional[OutboxItem]:
         raw = self.r.get(self._item_key(item_id))
@@ -413,7 +445,9 @@ class RedisIntentOutbox(_Claims):
         status: Optional[OutboxStatus] = None,
         limit: int = 100,
     ) -> list[OutboxItem]:
-        ids = self.r.zrange(f"{self.prefix}pending", 0, max(0, int(limit) * 3 - 1))
+        """``DEAD`` items, or the waiting and running ones. Done items are not listed."""
+        queue = "dead" if status is OutboxStatus.DEAD else "pending"
+        ids = self.r.zrange(f"{self.prefix}{queue}", 0, max(0, int(limit) * 3 - 1))
         rows: list[OutboxItem] = []
         for i in ids:
             iid = i.decode() if isinstance(i, bytes) else str(i)
@@ -428,10 +462,9 @@ class RedisIntentOutbox(_Claims):
         return rows
 
     def _unfinished_ids(self) -> Iterable[str]:
-        start = 0
-        while ids := self.r.zrange(f"{self.prefix}pending", start, start + 99):
-            yield from (i.decode() if isinstance(i, bytes) else i for i in ids)
-            start += len(ids)
+        # shortcut: reads every waiting id, page it when queues reach ~100k items
+        ids = self.r.zrange(f"{self.prefix}pending", 0, -1)
+        return [i.decode() if isinstance(i, bytes) else i for i in ids]
 
     def _update(
         self, item_id: str, change: Callable[[OutboxItem], bool]
@@ -447,9 +480,11 @@ class RedisIntentOutbox(_Claims):
             pipe.set(key, _serde.dumps(item.to_dict()))
             if item.status in _FINISHED:
                 pipe.zrem(f"{self.prefix}pending", item_id)
+            if item.status is OutboxStatus.DEAD:
+                pipe.zadd(f"{self.prefix}dead", {item_id: item.created_at})
             return item
 
-        return self.r.transaction(write, key, value_from_callable=True)
+        return self._transaction(write, key)
 
     def pending_count(self) -> int:
         return int(self.r.zcard(f"{self.prefix}pending") or 0)
@@ -462,7 +497,9 @@ def drain_outbox(
     batch: int = 20,
 ) -> dict[str, int]:
     """
-    Claim a batch and call ``dispatch(action, args, item)``.
+    Call ``dispatch(action, args, item)`` for up to ``batch`` items.
+
+    Each item is claimed right before it runs, so its lease covers one run.
 
     ``dispatch`` should raise on failure; return value may be a Result
     (``.ok`` checked when present).
@@ -472,9 +509,8 @@ def drain_outbox(
     done nor failed.
     """
     stats = {"claimed": 0, "done": 0, "failed": 0}
-    items = outbox.claim_batch(batch)
-    stats["claimed"] = len(items)
-    for item in items:
+    for item in outbox.claim(batch):
+        stats["claimed"] += 1
         try:
             result = dispatch(item.action, item.args, item)
             ok = True
