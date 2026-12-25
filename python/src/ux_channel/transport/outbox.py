@@ -138,6 +138,13 @@ KEEP_S = 7 * 86400  # how long a done or dead item is kept
 _KEY_KEEPS = 4
 
 
+def _checked_keep_s(keep_s: float) -> float:
+    # Redis takes neither inf nor 0 as an expiry, and would only say so once the work ran.
+    if not 0 < keep_s <= 100 * 365 * 86400:
+        raise ValueError(f"keep_s must be above 0 and at most 100 years in seconds, got {keep_s!r}")
+    return keep_s
+
+
 class IntentOutbox(Protocol):
     """Storage protocol for Intent-shaped offline jobs."""
 
@@ -275,7 +282,7 @@ class MemoryIntentOutbox(_Claims):
 
     def __init__(self, *, lease_s: float = 300, keep_s: float = KEEP_S) -> None:
         self.lease_s = lease_s
-        self.keep_s = keep_s
+        self.keep_s = _checked_keep_s(keep_s)
         self._lock = threading.Lock()
         self._items: dict[str, OutboxItem] = {}
         self._idem: dict[str, tuple[str, str]] = {}  # slot -> (item id, args digest)
@@ -403,7 +410,7 @@ class RedisIntentOutbox(_Claims):
         self.r = _client(redis_url)
         self.prefix = prefix
         self.lease_s = lease_s
-        self.keep_s = keep_s
+        self.keep_s = _checked_keep_s(keep_s)
 
     def _item_key(self, item_id: str) -> str:
         return f"{self.prefix}item:{item_id}"
@@ -569,6 +576,9 @@ def drain_outbox(
     Delivery is at least once: ``dispatch`` may run again for the same
     ``item.id``. An item whose claim was lost meanwhile counts as neither
     done nor failed.
+
+    An error of the outbox itself is raised. When it comes after ``dispatch``
+    ran, the item stays claimed and runs again only after its lease.
     """
     stats = {"claimed": 0, "done": 0, "failed": 0}
     for item in outbox.claim(batch):
@@ -578,14 +588,14 @@ def drain_outbox(
             ok = True
             if result is not None and hasattr(result, "ok"):
                 ok = bool(getattr(result, "ok"))
-            if ok:
-                stats["done"] += outbox.mark_done(item, ok=True)
-            else:
-                err = getattr(result, "error", None)
-                msg = str(err) if err else "result not ok"
-                stats["failed"] += outbox.mark_failed(item, msg)
+            msg = str(getattr(result, "error", None) or "result not ok")
         except Exception as exc:
-            stats["failed"] += outbox.mark_failed(item, f"{type(exc).__name__}: {exc}")
+            ok, msg = False, f"{type(exc).__name__}: {exc}"
+        # Outside the try: a mark_done that fails must not queue finished work again.
+        if ok:
+            stats["done"] += outbox.mark_done(item, ok=True)
+        else:
+            stats["failed"] += outbox.mark_failed(item, msg)
     return stats
 
 

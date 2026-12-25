@@ -489,6 +489,29 @@ def test_expired_dead_items_do_not_hide_new_ones(box, later):
         assert box.r.zcard(f"{box.prefix}dead") == 1
 
 
+@pytest.mark.parametrize("keep_s", [float("inf"), float("nan"), 0, -1, 1e300])
+def test_both_stores_refuse_a_keep_s_that_redis_cannot_use(keep_s):
+    for make in (MemoryIntentOutbox, lambda **kw: RedisIntentOutbox(object(), **kw)):
+        with pytest.raises(ValueError, match="keep_s must be above 0"):
+            make(keep_s=keep_s)
+
+
+def test_work_that_ran_is_not_queued_again_when_it_cannot_be_marked(box, clock, monkeypatch):
+    item = box.enqueue("x")
+    ran = []
+
+    def down(*args, **kwargs):
+        raise ConnectionError("Redis is gone")
+
+    with monkeypatch.context() as m:
+        m.setattr(box, "mark_done", down)
+        with pytest.raises(ConnectionError):
+            drain_outbox(box, lambda *call: ran.append(1))
+    drain_outbox(box, lambda *call: ran.append(1))
+    assert ran == [1]
+    assert box.get(item.id).status is OutboxStatus.DRAINING  # until its lease ends
+
+
 def test_outbox_retry_then_dead():
     box = MemoryIntentOutbox()
     item = box.enqueue("x", {}, max_attempts=2)
