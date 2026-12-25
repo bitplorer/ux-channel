@@ -170,11 +170,11 @@ class {class_name}(Region):
 
     @Region.action(summary="Increment")
     def inc(self):
-        self.state_set("n", int(self.state_get("n", 0) or 0) + 1)
+        self.state_change("n", lambda n: int(n or 0) + 1)
 
     @Region.action(ax=False, summary="Human-only")
     def toggle_help(self):
-        self.state_set("help", not bool(self.state_get("help", False)))
+        self.state_change("help", lambda on: not on)
 '''
     return f'''"""Region workplace."""
 from __future__ import annotations

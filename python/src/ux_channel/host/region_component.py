@@ -250,21 +250,18 @@ class Region:
         return blob.get(key, default)
 
     def state_set(self, key: str, value: Any) -> None:
-        if self.ch is None:
-            raise RuntimeError("Region not bound to a Channel")
-        blob = self.ch.draft.get(self.state_key)
-        if not isinstance(blob, dict):
-            blob = {}
-        else:
-            blob = dict(blob)
-        blob[key] = value
-        self.ch.draft.set(self.state_key, blob)
+        self.state_change(key, lambda _old: value)
 
     def state_change(self, key: str, mutator: Any, *, default: Any = None) -> Any:
-        cur = self.state_get(key, default)
-        nxt = mutator(cur)
-        self.state_set(key, nxt)
-        return nxt
+        """Atomic. Redis runs ``mutator`` again when another worker wrote first."""
+        if self.ch is None:
+            raise RuntimeError("Region not bound to a Channel")
+
+        def write(blob: Any) -> dict:
+            blob = blob if isinstance(blob, dict) else {}
+            return {**blob, key: mutator(blob.get(key, default))}
+
+        return self.ch.draft.change(self.state_key, write)[key]
 
     def broadcast_on(self, *topics: str) -> "Region":
         """After actions, publish these live topics (multi-tab fan-out)."""
