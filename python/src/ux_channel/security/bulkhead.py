@@ -43,6 +43,8 @@ class ConcurrencyLimiter:
         self.rejected = 0
         self.completed = 0
         self.total_wait_ms = 0.0
+        # id -> the Intent that holds a slot. Never on the Intent: a client writes its meta.
+        self._holders: dict[int, Intent] = {}
 
     def try_acquire(self, *, timeout_s: float = 0.0) -> bool:
         ok = self._sem.acquire(blocking=timeout_s > 0, timeout=timeout_s if timeout_s > 0 else None)
@@ -85,7 +87,6 @@ def bulkhead_hook(
 
     Release is attached via after-hook — install both with ``install_bulkhead``.
     """
-    # Store tokens on intent.meta so after-hook can release even if handler fails
     def before(intent: Intent, args: dict[str, Any]) -> Optional[Result]:
         t0 = time.perf_counter()
         if not limiter.try_acquire(timeout_s=timeout_s):
@@ -98,9 +99,7 @@ def bulkhead_hook(
             )
         wait_ms = (time.perf_counter() - t0) * 1000
         limiter.total_wait_ms += wait_ms
-        meta = dict(intent.meta or {})
-        meta["_bulkhead"] = True
-        intent.meta = meta
+        limiter._holders[id(intent)] = intent
         return None
 
     return before
@@ -110,7 +109,7 @@ def bulkhead_after_hook(
     limiter: ConcurrencyLimiter,
 ) -> Callable[[Intent, Result], Result]:
     def after(intent: Intent, result: Result) -> Result:
-        if intent.meta and intent.meta.get("_bulkhead"):
+        if limiter._holders.pop(id(intent), None) is not None:
             try:
                 limiter.release()
             except Exception:
@@ -119,7 +118,6 @@ def bulkhead_after_hook(
                 logging.getLogger("ux_channel.security.bulkhead").exception(
                     "bulkhead release failed — concurrency slot may leak"
                 )
-            # scrub internal flag from outward meta if present on result
         return result
 
     return after
