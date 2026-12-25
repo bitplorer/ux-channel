@@ -67,7 +67,7 @@ def _press_every_control(app):
         for ctrl in page.controls:
             action = ctrl["data-channel-action"]
             res = client.post(
-                page.body["data-channel-endpoint"],
+                page.body.get("data-channel-endpoint", "/ux-channel/action"),  # the client's default
                 json={
                     "action": action,
                     "args": json.loads(ctrl.get("data-channel-args") or "{}"),
