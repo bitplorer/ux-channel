@@ -11,7 +11,6 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ux_channel.host.config import mount_path
-from ux_channel.host.nonce import require_shared_stores
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.security.security import warn_trusted_proxy
 from ux_channel.transport.push import stream_filter_args
@@ -62,8 +61,7 @@ def channel_routes(
     trusted_proxy: bool = False,
 ) -> list[Any]:
     path = mount_path(path, config)
-    if config is not registry.config:  # else the registry has checked it
-        require_shared_stores(config, registry.nonce_store, registry.idempotency_store)
+    registry.check_stores(config)
     if getattr(config, "mount_agent_mcp", False):
         raise TypeError("mount_agent_mcp: only the FastAPI host has the agent MCP routes")
     if trusted_proxy:

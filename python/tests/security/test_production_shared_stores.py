@@ -16,7 +16,7 @@ from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.factory import create_channel
 from ux_channel.host.idempotency import MemoryIdempotencyStore
-from ux_channel.host.nonce import MemoryNonceStore
+from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.host.stores import FileStateStore, MemoryStateStore
 from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
@@ -141,12 +141,34 @@ def test_mounting_a_registry_without_a_config_is_checked_too(cfg, mount, app):
     mount(app(), ActionRegistry(SECRET, **_nonce(), **_idem()), config=cfg)
 
 
+@pytest.mark.parametrize("built_with", [None, ChannelConfig.development(SECRET)])
+def test_a_channel_checks_a_registry_built_for_something_else(cfg, built_with):
+    """``Channel`` gives a registry without stores memory ones, so it has to ask first."""
+    with pytest.raises(ValueError, match=f"missing: {both}"):
+        Channel(ActionRegistry(SECRET, config=built_with), config=cfg)
+    Channel(ActionRegistry(SECRET, config=built_with, **_nonce(), **_idem()), config=cfg)
+
+
+def test_the_message_names_the_store_that_a_shared_state_can_give(tmp_path):
+    cfg = ChannelConfig.production(SECRET)
+    state = FileStateStore(tmp_path / "s.sqlite")
+    try:
+        with pytest.raises(ValueError, match=r"nonce_store=StateNonceStore\(state\)"):
+            _boot(cfg, state=state, **_idem())
+        _boot(cfg, state=state, nonce_store=StateNonceStore(state), **_idem())
+    finally:
+        state.close()
+
+
 @pytest.mark.parametrize("setup", [
     lambda cfg: _boot(cfg, app=FastAPI()),
     lambda cfg: _create(cfg, app=FastAPI()),
     _from_config,
     lambda cfg: mount_channel(FastAPI(), ActionRegistry(SECRET), config=cfg),
-], ids=["boot", "create_channel", "from_config", "mount only"])
+    lambda cfg: mount_channel(
+        FastAPI(), Channel(ActionRegistry(SECRET), config=cfg).registry, config=cfg
+    ),
+], ids=["boot", "create_channel", "from_config", "mount only", "Channel"])
 def test_one_worker_may_opt_in_to_memory_and_the_log_says_so_once(cfg, setup, caplog):
     setup(ChannelConfig.production(SECRET, cek=cfg.cek, allow_memory_stores=True))
     (record,) = [r for r in caplog.records if "allow_memory_stores" in r.getMessage()]

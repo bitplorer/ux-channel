@@ -242,7 +242,10 @@ class ActionRegistry:
     ):
         from ux_channel.devtools.enterprise import AuditLog, PolicyRegistry
 
-        require_shared_stores(config, nonce_store, idempotency_store)
+        self._nonce_store = nonce_store
+        self.idempotency_store = idempotency_store
+        self._stores_checked_for: Any = None
+        self.check_stores(config)
         self._actions: dict[str, ActionHandler] = {}
         self._action_meta: dict[str, dict[str, Any]] = {}
         self.policies = PolicyRegistry(self)
@@ -267,8 +270,6 @@ class ActionRegistry:
         self.action_timeout_s = float(action_timeout_s or 0.0)
         self.config = config
         self.hooks = HookList()
-        self._nonce_store = nonce_store
-        self.idempotency_store = idempotency_store
         self.auth_resolver = auth_resolver
         self.require_principal = require_principal
         # /ws connect and message limits; create_channel(config=...) sets it.
@@ -290,6 +291,15 @@ class ActionRegistry:
         self._owner_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._owner_locks_guard = threading.Lock()
         # optional request stashed by host for auth_resolver
+
+    def check_stores(self, config: Any) -> None:
+        """``ValueError`` if ``config`` is production and workers would not share the stores.
+
+        ``Channel`` and the mounts ask again, as they can bring another config.
+        """
+        if config is not self._stores_checked_for:
+            require_shared_stores(config, self.nonce_store, self.idempotency_store)
+            self._stores_checked_for = config
 
     def _cek_require_owns_once(self) -> bool:
         """True when registry._caps is the cek-runtime Host façade (cut #5A)."""

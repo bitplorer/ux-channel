@@ -116,6 +116,7 @@ def require_shared_stores(config: Any, nonce_store: Any, idempotency_store: Any)
             f"missing: {', '.join(missing)}. Set REDIS_URL and start with Channel.boot or "
             "create_channel (without auto_redis=False), or pass "
             + ", ".join(f"{name}={redis[name]}(url)" for name in missing)
-            + " from ux_channel.redis_extra. For a single worker only: "
-            "ChannelConfig(..., allow_memory_stores=True)"
+            + " from ux_channel.redis_extra. A state store that workers share can replace "
+            "RedisNonceStore: nonce_store=StateNonceStore(state) from ux_channel.host.nonce. "
+            "For a single worker only: ChannelConfig(..., allow_memory_stores=True)"
         )

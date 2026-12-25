@@ -322,6 +322,7 @@ class Channel:
         path: str = "/ux-channel",
         state: Any = None,
     ):
+        registry.check_stores(config)  # before attach_enterprise fills in memory stores
         self.registry = registry
         self.config = config
         self.hub = hub
