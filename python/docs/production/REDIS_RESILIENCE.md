@@ -3,6 +3,29 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 # Redis connection failure handling
 
+## Time limit
+
+A client that ux-channel makes from a URL waits at most 2 seconds to connect and 2 seconds
+for an answer, and does not repeat the command. Set other values in the URL:
+`redis://host:6379/0?socket_timeout=10` (also `socket_connect_timeout`).
+
+A client that you pass in stays as you made it. Give it both limits, and no retry:
+
+```python
+redis.Redis(host="...", socket_connect_timeout=2, socket_timeout=2, retry=Retry(NoBackoff(), 0))
+```
+
+Without a limit, a Redis that takes the connection but does not answer stops the worker.
+With retries, a command whose answer was lost runs twice.
+
+A command that ran out of time may still have run. A call then goes like this:
+
+| Check | What the caller gets | If the command did run |
+|-------|----------------------|------------------------|
+| Rate limit | 503 `unavailable`, the handler does not run | the call is counted, and counted again when it is repeated |
+| `idempotency_key` | 503 `unavailable`, the handler does not run | the worker releases the key as soon as Redis answers again; until then a repeat is told that the call is in progress |
+| once-Cap | refused | the Cap is used up; mint a new one |
+
 ## ResilientRedis
 
 ```python
@@ -19,7 +42,7 @@ rr.execute(lambda r: r.ping(), default=False)
 | soft_fail | return `default` instead of raise |
 | Intent log | falls back to process-local buffer |
 | Intent sync publish | returns 0, local handlers still fire |
-| Push publish | local queues still receive; a push that fails is logged |
+| Push publish | local queues still receive; other workers miss it, logged as `push publish failed topic=...` |
 | Push subscribe | joins other workers' pushes when Redis is back |
 
 Redis pub/sub keeps nothing: pushes of other workers during the outage are lost, and
@@ -28,7 +51,9 @@ no reader is told. Load the page's state again if it must be exact.
 On an event loop a push does not wait for Redis. One thread per process sends the
 pushes in order, so `publish` returns the number of readers in this process there, and
 off the loop the number that Redis reports. While Redis hangs, up to 10,000 pushes
-wait; more are dropped and logged. At exit the waiting ones get 2 seconds.
+wait; more are dropped and logged. Off the loop a push waits at most 10 seconds. At exit the
+waiting ones get 2 seconds, but not when a signal ends the process, as uvicorn does after
+SIGTERM. Push only after a server forked its workers: the thread does not exist in the child.
 
 ## Health
 

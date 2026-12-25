@@ -20,6 +20,7 @@ import secrets
 from pathlib import Path
 from typing import Any, Optional, Union
 
+from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     ensure_registry_push_bus,
@@ -88,7 +89,7 @@ class FastAPIHostAdapter:
         app: Any,
         registry: ActionRegistry,
         *,
-        path: str = "/ux-channel",
+        path: Optional[str] = None,
         **kwargs: Any,
     ) -> Any:
         return mount_channel(app, registry, path=path, **kwargs)
@@ -98,28 +99,30 @@ def mount_channel(
     app: Union[FastAPI, Any],
     registry: ActionRegistry,
     *,
-    path: str = "/ux-channel",
+    path: Optional[str] = None,
     static_path: Optional[str] = None,
     config: Any = None,
     trusted_proxy: bool = False,
-    mount_agent_mcp: bool = False,
+    mount_agent_mcp: Optional[bool] = None,
 ) -> APIRouter:
     """
     Mount Channel routes + static assets.
 
     Parameters
     ----------
+    path:
+        Default ``config.path``. One that differs from it raises ``ValueError``.
     config:
         Optional ChannelConfig — enables body limits, origin checks, IP limits.
     trusted_proxy:
         Honor X-Forwarded-For only when behind a known reverse proxy.
     mount_agent_mcp:
-        Mount the agent MCP routes under ``{path}/mcp``. ``config.mount_agent_mcp``
-        also mounts them.
+        Mount the agent MCP routes under ``{path}/mcp``. Default
+        ``config.mount_agent_mcp``; True or False here wins over it.
     """
-    path = path.rstrip("/") or "/ux-channel"
-    if config is not None and getattr(config, "path", None):
-        path = str(config.path).rstrip("/") or path
+    path = mount_path(path, config)
+    if mount_agent_mcp is None:
+        mount_agent_mcp = bool(getattr(config, "mount_agent_mcp", False))
     static_path = static_path or f"{path}/static"
 
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
@@ -975,7 +978,7 @@ def mount_channel(
 
 
     # --- Agent / MCP modular surface (opt-in) ---
-    if mount_agent_mcp or getattr(config, "mount_agent_mcp", False):
+    if mount_agent_mcp:
         agent_token = getattr(config, "agent_token", None) if config else None
         confirm_secret = getattr(config, "agent_confirmation_secret", None) if config else None
         mcp_verticals = tuple(getattr(config, "mcp_verticals", ()) or ()) if config else ()
@@ -983,7 +986,7 @@ def mount_channel(
         mcp_ttl = int(getattr(config, "mcp_session_ttl_s", 900) or 900) if config else 900
         from ux_channel.agent_runtime.policy import AgentPolicy
         from ux_channel.mcp.asgi_routes import create_mcp_adapter, resolve_mcp_auth
-        from ux_channel.mcp.sessions import get_session_store
+        from ux_channel.mcp.sessions import build_session_store
         from ux_channel.mcp.verticals import register_builtin_verticals
 
         try:
@@ -992,7 +995,6 @@ def mount_channel(
             pass
 
         # P7: prefer Redis session store when redis_url set
-        from ux_channel.mcp.sessions import get_session_store, set_session_store, build_session_store
         # Same URL as state / nonce: create_channel records it on the registry;
         # a bare mount_channel resolves it the same way.
         if hasattr(registry, "redis_url"):
@@ -1001,11 +1003,18 @@ def mount_channel(
             from ux_channel.host.factory import resolve_redis_url
 
             _ru = resolve_redis_url(None, config)
-        if _ru:
-            try:
-                set_session_store(build_session_store(_ru))
-            except Exception:
-                pass
+        if registry.mcp_sessions is None:
+            registry.mcp_sessions = build_session_store(
+                _ru, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
+            )
+
+        def _auth(request: Request):
+            return resolve_mcp_auth(
+                request,
+                agent_token=agent_token,
+                sessions=registry.mcp_sessions,
+                revocations=registry.revocations,
+            )
 
         def _agent_policy() -> AgentPolicy:
             p = getattr(app.state, "uid_agent_policy", None)
@@ -1048,18 +1057,14 @@ def mount_channel(
 
         @router.get("/mcp/tools")
         async def mcp_tools_list(request: Request):
-            ok, sess, _mode = resolve_mcp_auth(
-                request, agent_token=agent_token, revocations=registry.revocations
-            )
+            ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             return _adapter_for(request, sess).list_tools()
 
         @router.post("/mcp/tools/call")
         async def mcp_tools_call(request: Request):
-            ok, sess, _mode = resolve_mcp_auth(
-                request, agent_token=agent_token, revocations=registry.revocations
-            )
+            ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             try:
@@ -1084,9 +1089,7 @@ def mount_channel(
 
         @router.post("/mcp/rpc")
         async def mcp_jsonrpc(request: Request):
-            ok, sess, _mode = resolve_mcp_auth(
-                request, agent_token=agent_token, revocations=registry.revocations
-            )
+            ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             body = await request.json()
@@ -1094,18 +1097,14 @@ def mount_channel(
 
         @router.get("/mcp/resources")
         async def mcp_resources_list(request: Request):
-            ok, sess, _mode = resolve_mcp_auth(
-                request, agent_token=agent_token, revocations=registry.revocations
-            )
+            ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             return _adapter_for(request, sess).list_resources()
 
         @router.get("/mcp/resources/read")
         async def mcp_resources_read(request: Request):
-            ok, sess, _mode = resolve_mcp_auth(
-                request, agent_token=agent_token, revocations=registry.revocations
-            )
+            ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             uri = request.query_params.get("uri") or ""
@@ -1121,9 +1120,7 @@ def mount_channel(
         @router.post("/mcp/session")
         async def mcp_session_create(request: Request):
             """Bootstrap agent_token → claim-bound session ticket."""
-            ok, sess, mode = resolve_mcp_auth(
-                request, agent_token=agent_token, revocations=registry.revocations
-            )
+            ok, sess, mode = _auth(request)
             if not ok or mode != "token":
                 return JSONResponse(
                     {"error": "unauthorized", "detail": "agent_token required to mint session"},
@@ -1158,7 +1155,7 @@ def mount_channel(
                     )
                 except Exception:
                     wp_ticket = None
-            session = get_session_store().create(
+            session = registry.mcp_sessions.create(
                 agent_id=sub,
                 room=room,
                 sub=sub,
@@ -1174,9 +1171,7 @@ def mount_channel(
 
         @router.post("/mcp/session/revoke")
         async def mcp_session_revoke(request: Request):
-            ok, sess, mode = resolve_mcp_auth(
-                request, agent_token=agent_token, revocations=registry.revocations
-            )
+            ok, sess, mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             try:
@@ -1188,7 +1183,7 @@ def mount_channel(
                 tid = sess.ticket
             if not tid:
                 return JSONResponse({"error": "ticket required"}, status_code=400)
-            store = get_session_store()
+            store = registry.mcp_sessions
             target = store.get_by_ticket(str(tid)) or store.get(str(tid))
             if target is None:
                 from ux_channel.devtools.ticket_revoke import signed_ticket
@@ -1219,9 +1214,7 @@ def mount_channel(
                 resource_topic_for_session,
             )
 
-            ok, sess, _mode = resolve_mcp_auth(
-                request, agent_token=agent_token, revocations=registry.revocations
-            )
+            ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             topic = (request.query_params.get("topic") or "").strip()
@@ -1259,7 +1252,9 @@ def mount_channel(
                             frame = f"data: {_serde.dumps(item, default=str)}\n\n"
                         except asyncio.TimeoutError:
                             frame = ": keepalive\n\n"
-                        if sess is not None and registry.revocations.is_revoked(sess.ticket):
+                        if sess is not None and (
+                            not sess.alive() or registry.revocations.is_revoked(sess.ticket)
+                        ):
                             break
                         yield frame
                 finally:

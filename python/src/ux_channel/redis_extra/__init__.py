@@ -27,7 +27,10 @@ def _client(url: str | Any):
         raise ImportError(
             "redis package required: pip install 'ux-channel[redis]'"
         ) from exc
-    return redis.Redis.from_url(url, decode_responses=True)
+    # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
+    return redis.Redis.from_url(
+        url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+    )
 
 
 class RedisRateLimiter:
@@ -234,7 +237,8 @@ class RedisIdempotencyStore:
     has whole-second granularity. A ZSET member whose key was removed
     outside ``release`` stays until its score passes, so the map fails
     closed. ``KEEPTTL`` needs Redis 6 or newer. A failed ``release`` leaves
-    the slot pending until its TTL.
+    the slot pending until its TTL. So does a ``claim`` whose answer is lost
+    when this process ends before Redis answers again.
     """
 
     def __init__(
@@ -247,6 +251,9 @@ class RedisIdempotencyStore:
         self.r = _client(redis_url)
         self.prefix = prefix
         self.max_keys = max_keys
+        self._lost: dict[str, str] = {}  # token -> key
+        self._lost_lock = threading.Lock()
+        self._releaser: threading.Thread | None = None
 
     def _redis_key(self, key: str) -> str:
         # Hash tag matches ``_idem_index`` so the script stays in one slot.
@@ -271,16 +278,20 @@ class RedisIdempotencyStore:
         finish the slot.
         """
         token = uuid.uuid4().hex
-        reply = self.r.eval(
-            _IDEM_CLAIM_LUA,
-            2,
-            self._redis_key(key),
-            _idem_index(self.prefix),
-            f"{_PENDING_PREFIX}{token}",
-            str(_idem_seconds(ttl_s)),
-            str(int(self.max_keys)),
-            _PENDING_PREFIX,
-        )
+        try:
+            reply = self.r.eval(
+                _IDEM_CLAIM_LUA,
+                2,
+                self._redis_key(key),
+                _idem_index(self.prefix),
+                f"{_PENDING_PREFIX}{token}",
+                str(_idem_seconds(ttl_s)),
+                str(int(self.max_keys)),
+                _PENDING_PREFIX,
+            )
+        except Exception:
+            self._release_later(key, token)
+            raise
         status, raw = _idem_pair(reply)
         if status == "reserved":
             return "reserved", None, token
@@ -294,6 +305,33 @@ class RedisIdempotencyStore:
                 raise RuntimeError("idempotency hit was not an object")
             return "hit", body, None
         raise RuntimeError("idempotency claim returned an unexpected reply")
+
+    def _release_later(self, key: str, token: str) -> None:
+        """Redis may have made a claim whose answer was lost; nobody else knows its token."""
+        with self._lost_lock:
+            if len(self._lost) < 10_000:  # past that the TTL frees the slot
+                self._lost[token] = key
+            if self._releaser is None:
+                self._releaser = threading.Thread(
+                    target=self._release_lost, name="ux-redis-idem-release", daemon=True
+                )
+                self._releaser.start()
+
+    def _release_lost(self) -> None:
+        while True:
+            time.sleep(1.0)
+            with self._lost_lock:
+                lost = list(self._lost.items())
+                if not lost:
+                    self._releaser = None
+                    return
+            for token, key in lost:
+                try:
+                    self.release(key, token)
+                except Exception:
+                    break  # still down
+                with self._lost_lock:
+                    del self._lost[token]
 
     def release(self, key: str, token: str | None = None) -> None:
         """Drop this call's in-flight reservation.
@@ -388,6 +426,7 @@ class RedisPushBackend:
         self._waking = threading.Lock()
         self._outgoing: queues.Queue = queues.Queue(maxsize=10_000)  # more waits only while Redis hangs
         self._publisher: threading.Thread | None = None
+        self._wait_s = 10.0  # a push off the loop waits at most this long
         self._outbound_filter = None
 
     def bind_outbound_filter(self, fn) -> None:
@@ -401,7 +440,7 @@ class RedisPushBackend:
         """Send to every worker; the pushes of this process keep their order.
 
         On an event loop this does not wait for Redis: it returns the number of
-        readers in this process, and a push that fails is logged.
+        readers in this process. A push that fails is logged.
         """
         data = _serde.dumps(payload, default=str)
         with self._lock:
@@ -412,41 +451,41 @@ class RedisPushBackend:
                 self._publisher.start()
                 atexit.register(self._flush, 2.0)
         sent: Future = Future()
-        if subscriber_loop() is None:
-            self._outgoing.put((topic, payload, data, sent))
-            return sent.result()
-
-        def log_failure(sent: Future) -> None:
-            if exc := sent.exception():
-                logger.warning("push publish failed topic=%s: %s", topic, exc)
-
-        sent.add_done_callback(log_failure)
+        on_loop = subscriber_loop() is not None
         try:
-            self._outgoing.put_nowait((topic, payload, data, sent))
-        except queues.Full:
-            sent.set_exception(RuntimeError("too many pushes wait for Redis"))
-            return 0
+            self._outgoing.put_nowait((topic, data, sent))
+            if not on_loop:
+                # Ends also for a client of the app that has no time limit.
+                return sent.result(self._wait_s)
+        except (queues.Full, TimeoutError):
+            logger.warning("push publish failed topic=%s: Redis is too slow", topic)
+            if on_loop or self._soft_fail:
+                return 0
+            raise
         with self._lock:
             return len(self._local.get(topic, {}))
 
     def _send(self) -> None:
         while True:
-            topic, payload, data, sent = self._outgoing.get()
+            topic, data, sent = self._outgoing.get()
             try:
-                sent.set_result(0 if topic is None else self._publish(topic, payload, data))
+                sent.set_result(0 if topic is None else self._publish(topic, data))
             except Exception as exc:
+                logger.warning("push publish failed topic=%s: %s", topic, exc)
                 sent.set_exception(exc)
 
     def _flush(self, timeout: float) -> None:
         sent: Future = Future()
         try:
-            self._outgoing.put_nowait((None, None, None, sent))
+            self._outgoing.put_nowait((None, None, sent))
             sent.result(timeout)
         except (queues.Full, TimeoutError):
             logger.warning("push: Redis did not take the last pushes before exit")
 
-    def _publish(self, topic: str, payload: dict, data: Any) -> int:
-        n = self._rr.execute(lambda r: int(r.publish(self._ch(topic), data) or 0), default=0)
+    def _publish(self, topic: str, data: Any) -> int:
+        n = self._rr.execute(lambda r: int(r.publish(self._ch(topic), data) or 0), default=None)
+        if n is None:
+            logger.warning("push publish failed topic=%s: Redis is down, other workers miss it", topic)
         with self._lock:
             subs = list(self._local.get(topic, {}).items())
             listener_alive = self._thread is not None and self._thread.is_alive()
@@ -459,8 +498,10 @@ class RedisPushBackend:
             )
         if echo:
             return int(n)
-        for q, loop in subs:
-            deliver(loop, q, payload)
+        if subs:
+            payload = _serde.loads(data)  # as it was when publish was called
+            for q, loop in subs:
+                deliver(loop, q, payload)
         return int(n) if n else len(subs)
 
     def subscribe_local(self, topic: str, queue):
@@ -600,6 +641,9 @@ __all__ = [
     "RedisIntentLog"]
 
 
+_WRITE_TRIES = 16
+
+
 class RedisStateStore:
     """
     Multi-worker region state (JSON values).
@@ -672,74 +716,25 @@ class RedisStateStore:
         Redis client); await only yields the event loop between enter/exit.
         """
         import copy
-        import json
 
         from ux_channel.host.stores import EditSlot, StateConflict
 
         k = self._k(key)
-        raw = self.r.get(k)
-        if raw is None:
-            value = copy.deepcopy(default)
-            expected: Any = None
-        else:
-            if isinstance(raw, bytes):
-                raw_s = raw.decode("utf-8")
-            else:
-                raw_s = str(raw)
-            value = _serde.loads(raw_s)
-            expected = raw_s
+        expected = self.r.get(k)
+        value = copy.deepcopy(default) if expected is None else _serde.loads(expected)
 
         store = self
 
         class _Backend:
             def _cas_set(self, _key: str, _ver: int, new_value: Any) -> None:
-                import time
+                def step(raw: Any) -> Any:
+                    if raw != expected:
+                        raise StateConflict(
+                            f"redis state key {key!r} changed during edit; retry"
+                        )
+                    return new_value
 
-                payload = _serde.dumps(new_value, default=str)
-                for attempt in range(16):
-                    try:
-                        store.r.watch(k)
-                        cur = store.r.get(k)
-                        if cur is None:
-                            cur_s = None
-                        elif isinstance(cur, bytes):
-                            cur_s = cur.decode("utf-8")
-                        else:
-                            cur_s = str(cur)
-                        if cur_s != expected:
-                            raise StateConflict(
-                                f"redis state key {key!r} changed during edit; retry"
-                            )
-                        pipe = store.r.pipeline(True)
-                        pipe.multi()
-                        if store.default_ttl_s > 0:
-                            pipe.set(k, payload, ex=store.default_ttl_s)
-                        else:
-                            pipe.set(k, payload)
-                        pipe.execute()
-                        return
-                    except StateConflict:
-                        try:
-                            store.r.unwatch()
-                        except Exception:
-                            pass
-                        raise
-                    except Exception as exc:
-                        name = type(exc).__name__
-                        if "WatchError" in name:
-                            time.sleep(0.001 * (attempt + 1))
-                            continue
-                        try:
-                            store.r.unwatch()
-                        except Exception:
-                            pass
-                        raise
-                    finally:
-                        try:
-                            store.r.unwatch()
-                        except Exception:
-                            pass
-                raise StateConflict(f"redis state key {key!r} CAS retries exhausted")
+                store._write_from(key, step)
 
             async def _acas_set(self, _key: str, _ver: int, new_value: Any) -> None:
                 # Redis client is sync; run CAS off the event loop if possible.
@@ -753,54 +748,59 @@ class RedisStateStore:
 
     def update(self, key: str, mutator: Any, *, default: Any = None) -> Any:
         """
-        Optimistic lock RMW via Redis WATCH/MULTI (up to 16 retries).
+        Optimistic lock RMW via Redis WATCH/MULTI.
+
+        ``mutator`` runs again when another writer got in first. After
+        ``_WRITE_TRIES`` lost races it raises ``StateConflict`` and writes nothing.
 
         For very hot keys prefer a Lua script in the app; this covers common drafts.
         """
         import copy
-        import json
+
+        def step(raw: Any) -> Any:
+            return mutator(copy.deepcopy(default) if raw is None else _serde.loads(raw))
+
+        return copy.deepcopy(self._write_from(key, step))
+
+    def _write_from(self, key: str, step: Any) -> Any:
+        """Write ``step(raw value)`` only if *key* did not change since the read.
+
+        A connection that breaks raises redis's own error and is never retried:
+        the write may already be done.
+        """
+        import random
+        import sys
         import time
 
+        from redis.exceptions import WatchError
+
+        from ux_channel.host.stores import StateConflict
+
         k = self._k(key)
-        for attempt in range(16):
-            try:
-                self.r.watch(k)
-                raw = self.r.get(k)
-                if raw is None:
-                    current = copy.deepcopy(default)
-                else:
-                    current = _serde.loads(raw)
-                new = mutator(current)
-                payload = _serde.dumps(new, default=str)
-                pipe = self.r.pipeline(True)
-                pipe.multi()
-                if self.default_ttl_s > 0:
-                    pipe.set(k, payload, ex=self.default_ttl_s)
-                else:
-                    pipe.set(k, payload)
-                pipe.execute()
-                return copy.deepcopy(new)
-            except Exception as exc:
-                # WatchError name varies with client
-                name = type(exc).__name__
-                if name in ("WatchError", "WatchErrorError") or "WatchError" in name:
-                    time.sleep(0.001 * (attempt + 1))
-                    continue
+        handling = sys.exception()  # an error the caller is handling, usually None
+        # WATCH holds for one connection, so the read and the write share the
+        # pipeline's. ``Redis.watch()`` on the client watches nothing.
+        with self.r.pipeline(True) as pipe:
+            for attempt in range(_WRITE_TRIES):
                 try:
-                    self.r.unwatch()
-                except Exception:
-                    pass
-                raise
-            finally:
-                try:
-                    self.r.unwatch()
-                except Exception:
-                    pass
-        # last resort non-atomic
-        current = self.get(key, default=default)
-        new = mutator(current)
-        self.set(key, new)
-        return copy.deepcopy(new)
+                    pipe.watch(k)
+                    new = step(pipe.get(k))
+                    pipe.multi()
+                    pipe.set(
+                        k,
+                        _serde.dumps(new, default=str),
+                        ex=self.default_ttl_s if self.default_ttl_s > 0 else None,
+                    )
+                    pipe.execute()
+                    return new
+                except WatchError as exc:
+                    # redis-py also raises WatchError while handling a broken connection.
+                    if exc.__context__ is not handling:
+                        raise exc.__context__
+                    time.sleep(random.uniform(0, 0.001 * (attempt + 1)))
+        raise StateConflict(
+            f"redis state key {key!r} kept changing: {_WRITE_TRIES} tries, nothing written"
+        )
 
     def incr(self, key: str, delta: float = 1, *, default: float = 0) -> float:
         def _mut(cur: Any) -> Any:
@@ -911,11 +911,21 @@ class RedisRtcStore:
     def _start_pubsub(self) -> None:
         import json
         
+        def messages() -> Any:
+            while True:
+                try:
+                    pub = self.r.pubsub(ignore_subscribe_messages=True)
+                    # pattern subscribe all fan channels
+                    pub.psubscribe(f"{self.prefix}fan:*")
+                    while True:
+                        # Not listen(): it ends with an error after a quiet socket_timeout.
+                        yield pub.get_message(timeout=1.0)
+                except Exception as exc:
+                    logger.warning("rtc listener reconnect: %s", exc)
+                    time.sleep(1.0)
+
         def loop() -> None:
-            pub = self.r.pubsub(ignore_subscribe_messages=True)
-            # pattern subscribe all fan channels
-            pub.psubscribe(f"{self.prefix}fan:*")
-            for msg in pub.listen():
+            for msg in messages():
                 if msg is None or msg.get("type") not in ("pmessage", "message"):
                     continue
                 try:

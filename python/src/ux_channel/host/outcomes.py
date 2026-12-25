@@ -27,8 +27,13 @@ See: docs/HOW_TO.md, docs/ERRORS.md.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Mapping, Optional, Sequence
+import asyncio
+import threading
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
+from ux_channel.host.context import _client_ops
 from ux_channel.protocol.types import Result
 
 Handler = Callable[..., Any]
@@ -203,30 +208,35 @@ class DraftBag:
         """Counter sugar → ``change(key, lambda n: n + delta)``."""
         return self._ch.state.incr(key, delta, default=default)
 
+def _runner() -> Any:
+    """The asyncio task running now, else the thread."""
+    try:
+        return asyncio.current_task() or threading.current_thread()
+    except RuntimeError:  # no event loop in this thread
+        return threading.current_thread()
+
+
 class Outcomes:
     def __init__(self, channel: Any):
         self.ch = channel
         self.fail = Fail(channel)
         self.draft = DraftBag(channel)
-        self._refresh_uids: list[str] = []
-        self._refresh_principal: Any = None
-        self._refresh_scope: dict[str, Any] = {}
+        self._auto: ContextVar[Any] = ContextVar("ux_channel_refresh", default=None)
 
-    def push_refresh(
-        self,
-        uids: Sequence[str],
-        *,
-        principal: Any = None,
-        scope: Optional[Mapping[str, Any]] = None,
-    ) -> None:
-        self._refresh_uids = resolve_uids(uids)
-        self._refresh_principal = principal
-        self._refresh_scope = dict(scope or {})
-
-    def clear_refresh(self) -> None:
-        self._refresh_uids = []
-        self._refresh_scope = {}
-        self._refresh_principal = None
+    @contextmanager
+    def auto_refresh(
+        self, uids: Sequence[str], principal: Any, scope: Mapping[str, Any]
+    ) -> Iterator[None]:
+        """What ``done()`` refreshes, and for whom, while one ``@ch.on`` handler runs."""
+        # Every task and action started in here copies the context. done() paints for
+        # this caller only in this dispatch and in the task or thread of the handler.
+        held = {"now": (_client_ops.get(), _runner(), uids, principal, scope)}
+        token = self._auto.set(held)
+        try:
+            yield
+        finally:
+            held.clear()  # a job left behind may run later on this same thread
+            self._auto.reset(token)
 
     def done(
         self,
@@ -243,16 +253,20 @@ class Outcomes:
         """
         Success Result: optional region reload, notice (→ toast op), go (→ navigate).
 
-        * ``refresh=None`` — use ``@ch.on(refresh=[...])`` stack when present
+        * ``refresh=None`` — the ``@ch.on(refresh=[...])`` list, in the handler itself. In
+          any other task or thread nothing: pass ``refresh=``, ``principal=``, ``scope=``
         * ``refresh=[]`` — force no reload
         * ``refresh=[uids…]`` — reload exactly these regions
         * ``meta`` — Result.meta (diagnostics only; never secrets)
 
         Product kwargs only: notice / notice_level / refresh / scope / principal / go / etags / meta.
         """
-        uids = resolve_uids(refresh) if refresh is not None else list(self._refresh_uids)
-        princ = principal if principal is not None else self._refresh_principal
-        sc = dict(self._refresh_scope)
+        auto = (self._auto.get() or {}).get("now")
+        if auto is None or auto[0] is not _client_ops.get() or auto[1] is not _runner():
+            auto = (None, None, (), None, {})
+        uids = resolve_uids(refresh) if refresh is not None else auto[2]
+        princ = principal if principal is not None else auto[3]
+        sc = dict(auto[4])
         if scope:
             sc.update(scope)
 
@@ -376,8 +390,8 @@ def _principal_from_call(*args: Any, **kwargs: Any) -> Any:
         principal = getattr(ctx, "principal", None)
     if principal is None:
         try:
-            from ux_channel.host.registry import _principal_override
-            principal = _principal_override.get()
+            from ux_channel.host.context import _identity, _principal_override
+            principal = _identity(_principal_override)
         except Exception:
             principal = None
     return principal
@@ -522,23 +536,17 @@ def attach_outcomes(channel: Any) -> Outcomes:
                     ctx = kwargs.get("ctx")
                     scope = dict(getattr(ctx, "scope", None) or {})
                     principal = _principal_from_call(*args, **kwargs)
-                    outcomes.push_refresh(rev, principal=principal, scope=scope)
-                    try:
+                    with outcomes.auto_refresh(rev, principal, scope):
                         out = await fn(*args, **kwargs)
                         return _finish(out)
-                    finally:
-                        outcomes.clear_refresh()
             else:
                 def user_fn(*args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]
                     ctx = kwargs.get("ctx")
                     scope = dict(getattr(ctx, "scope", None) or {})
                     principal = _principal_from_call(*args, **kwargs)
-                    outcomes.push_refresh(rev, principal=principal, scope=scope)
-                    try:
+                    with outcomes.auto_refresh(rev, principal, scope):
                         out = fn(*args, **kwargs)
                         return _finish(out)
-                    finally:
-                        outcomes.clear_refresh()
 
             try:
                 user_fn.__signature__ = inspect.signature(fn)  # type: ignore[attr-defined]

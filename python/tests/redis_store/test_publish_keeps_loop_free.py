@@ -13,6 +13,7 @@ import fakeredis
 import pytest
 
 from ux_channel.redis_extra import RedisPushBackend
+from ux_channel.redis_extra.resilience import RedisUnavailable
 
 HANG = 30  # only decides when a hang fails
 
@@ -60,8 +61,9 @@ def test_pushes_of_a_loop_and_of_a_thread_arrive_in_order(server, silent) -> Non
         backend.publish("t", {"n": 1})
         assert await asyncio.to_thread(silent.asked.wait, HANG)
         in_thread = asyncio.create_task(asyncio.to_thread(backend.publish, "t", {"n": 2}))
-        while backend._outgoing.qsize() < 2:
-            await asyncio.sleep(0.01)
+        async with asyncio.timeout(HANG):
+            while backend._outgoing.qsize() < 2:
+                await asyncio.sleep(0.01)
         silent.answers.set()
         assert await in_thread == 1  # off the loop: how many workers got it
 
@@ -77,16 +79,18 @@ def test_a_reader_here_gets_the_push_while_redis_is_down(server) -> None:
     async def run() -> None:
         inbox: asyncio.Queue = asyncio.Queue()
         await backend.subscribe_local("t", inbox)
-        assert backend.publish("t", {"n": 1}) == 1
-        assert await asyncio.wait_for(inbox.get(), HANG) == {"n": 1}
+        payload = {"meta": {"n": 1}}
+        assert backend.publish("t", payload) == 1
+        payload["meta"]["n"] = "changed later"
+        assert await asyncio.wait_for(inbox.get(), HANG) == {"meta": {"n": 1}}
 
     asyncio.run(run())
 
 
 @pytest.mark.parametrize("why", ["down", "full"])
-def test_a_push_that_fails_is_logged(server, silent, caplog, why) -> None:
+def test_a_push_that_fails_is_logged_with_its_topic(server, silent, caplog, why) -> None:
     caplog.set_level(logging.WARNING, "ux_channel.redis")
-    backend = RedisPushBackend(silent, soft_fail=False)
+    backend = RedisPushBackend(silent)
     silent.answers.set()
     if why == "down":
         server.connected = False
@@ -99,11 +103,24 @@ def test_a_push_that_fails_is_logged(server, silent, caplog, why) -> None:
         backend.publish("t", {"n": 1})
 
     asyncio.run(run())
-    if why == "down":
-        with pytest.raises(Exception, match="(?i)connect"):  # off the loop it raises, after the first
-            backend.publish("t", {"n": 2})
-    assert "push publish failed topic=t" in caplog.text
+    assert backend.publish("other", {"n": 2}) == 0  # off the loop, after the first one
+    assert "push publish failed topic=t:" in caplog.text
+    assert "push publish failed topic=other:" in caplog.text
 
+
+def test_off_the_loop_a_failure_is_raised_without_soft_fail(server) -> None:
+    backend = RedisPushBackend(fakeredis.FakeRedis(server=server), soft_fail=False)
+    server.connected = False
+    with pytest.raises(RedisUnavailable):
+        backend.publish("t", {"n": 1})
+
+
+def test_off_the_loop_a_push_ends_while_redis_hangs(silent, caplog) -> None:
+    backend = RedisPushBackend(silent)
+    backend._wait_s = 0.1
+    assert backend.publish("t", {"n": 1}) == 0
+    assert not silent.answers.is_set()
+    assert "push publish failed topic=t:" in caplog.text
 
 def test_the_last_push_before_exit_is_sent() -> None:
     script = """
