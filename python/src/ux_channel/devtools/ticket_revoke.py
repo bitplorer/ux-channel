@@ -26,6 +26,7 @@ import threading
 import time
 from typing import Any, Callable, Optional, Protocol
 
+from itsdangerous import URLSafeTimedSerializer
 from itsdangerous.encoding import base64_decode
 from itsdangerous.exc import BadData
 
@@ -93,8 +94,14 @@ class RedisRevocationStore:
 
     def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
         key, ttl = f"{self.prefix}{token_id}", int(max(1, ttl_s))
-        if not self.r.set(key, "1", ex=ttl, nx=True) and self.r.ttl(key) < ttl:
-            self.r.set(key, "1", ex=ttl)
+
+        def extend(pipe: Any) -> None:
+            longer = pipe.ttl(key) >= ttl
+            pipe.multi()
+            if not longer:
+                pipe.set(key, "1", ex=ttl)
+
+        self.r.transaction(extend, key)  # runs again if another worker wrote the key
 
     def is_revoked(self, token_id: str) -> bool:
         return bool(self.r.get(f"{self.prefix}{token_id}"))
@@ -110,15 +117,33 @@ class StateRevocationStore:
         self.state = state
 
     def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
-        key, until = self.PREFIX + token_id, time.time() + ttl_s
-        if self.state.set_if_absent(key, until, ttl_s=ttl_s):
+        key, now = self.PREFIX + token_id, time.time()
+        if self.state.set_if_absent(key, now + ttl_s, ttl_s=ttl_s):
             return
-        if self.state.get(key, 0) < until:
-            self.state.set(key, until)
-            self.state.expire(key, ttl_s)
+        until = self.state.change(key, lambda old: max(old or 0, now + ttl_s))
+        self.state.expire(key, until - now)
+        # Our expire may have cut a longer revoke that landed after our change.
+        while (longer := self.state.get(key, 0)) > until:
+            until = longer
+            self.state.expire(key, until - now)
 
     def is_revoked(self, token_id: str) -> bool:
         return self.state.get(self.PREFIX + token_id) is not None
+
+
+def signed_ticket(config: Any, ticket: str) -> bool:
+    """True for a push, RTC or workplace ticket signed by ``config``, also an expired one."""
+    from ux_channel.realtime.webrtc import RTC_TICKET_SALT
+    from ux_channel.security.push_security import _PUSH_SALT
+    from ux_channel.workplace.ticket import WORKPLACE_TICKET_SALT
+
+    secrets = [getattr(config, "secret", None), *(getattr(config, "previous_secrets", ()) or ())]
+    return any(
+        URLSafeTimedSerializer(str(secret), salt=salt).loads_unsafe(ticket)[0]
+        for secret in secrets
+        if secret
+        for salt in (_PUSH_SALT, RTC_TICKET_SALT, WORKPLACE_TICKET_SALT)
+    )
 
 
 class TicketRevocationList:

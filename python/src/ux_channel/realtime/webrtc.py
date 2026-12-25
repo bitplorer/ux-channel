@@ -429,6 +429,8 @@ async def await_rtc_inbox(
 
 # Tickets (HMAC) — optional door for /rtc
 
+RTC_TICKET_SALT = "ux-channel-rtc-v1"
+
 
 def sign_rtc_ticket(
     config: Any,
@@ -446,7 +448,7 @@ def sign_rtc_ticket(
     age = max_age
     if age is None:
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
-    ser = URLSafeTimedSerializer(str(secret), salt="ux-channel-rtc-v1")
+    ser = URLSafeTimedSerializer(str(secret), salt=RTC_TICKET_SALT)
     room_s = _sanitize_id(room) or DEFAULT_ROOM
     sub_s = str(sub or "")[:128]
     return ser.dumps({"room": room_s, "sub": sub_s, "v": 1})
@@ -469,7 +471,7 @@ def verify_rtc_ticket(
     age = max_age
     if age is None:
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
-    ser = URLSafeTimedSerializer(str(secret), salt="ux-channel-rtc-v1")
+    ser = URLSafeTimedSerializer(str(secret), salt=RTC_TICKET_SALT)
     from ux_channel.devtools.ticket_revoke import ticket_revoked
 
     if ticket_revoked(revocations, ticket):

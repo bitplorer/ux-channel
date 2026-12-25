@@ -1188,10 +1188,18 @@ def mount_channel(
                 return JSONResponse({"error": "ticket required"}, status_code=400)
             store = get_session_store()
             target = store.get_by_ticket(str(tid)) or store.get(str(tid))
+            if target is None:
+                from ux_channel.devtools.ticket_revoke import signed_ticket
+
+                # Any other string is not kept: a caller could fill the store.
+                known = signed_ticket(getattr(registry, "config", None) or config, str(tid))
+                if known:
+                    registry.revocations.revoke(str(tid))
+                return {"revoked": known, "ticket": tid}
             # Ticket first: if this raises, the session is still there for a retry.
-            registry.revocations.revoke(target.ticket if target else str(tid))
-            gone = store.revoke(str(tid))
-            return {"revoked": bool(gone), "ticket": tid}
+            registry.revocations.revoke(target.ticket)
+            store.revoke(str(tid))
+            return {"revoked": True, "ticket": tid}
 
 
         @router.get("/mcp/resources/subscribe")

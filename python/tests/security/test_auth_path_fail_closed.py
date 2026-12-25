@@ -112,7 +112,7 @@ def test_mcp_session_revoke_reports_failure_when_revocation_store_down(revocatio
     r = c.post(
         "/ux-channel/mcp/session/revoke",
         headers={"Authorization": "Bearer dev-token"},
-        json={"ticket": "t-1"},
+        json={"ticket": sign_push_ticket(cfg, "orders")},
     )
     assert r.status_code == 500
 
