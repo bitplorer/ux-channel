@@ -40,7 +40,8 @@ def boot(sessions=None, **changes):
     ch = Channel.boot(app, config=config)
     if sessions is not None:
         ch.registry.mcp_sessions = sessions  # the shared store of a restarted app
-    ch.client, ch.ran = TestClient(app, raise_server_exceptions=False), []
+    ch.app, ch.ran = app, []
+    ch.client = TestClient(app, raise_server_exceptions=False)
 
     for name, vertical in (("who", "pos"), ("refund", "pos"), ("flash", "lab")):
 
@@ -142,11 +143,30 @@ def test_a_wildcard_scope_does_not_cover_a_role_name():
     assert not acts_as(ch, session(ch)).has_role("admin")
 
 
-def test_roles_in_the_request_are_not_read():
+@pytest.mark.parametrize("field", ["scope", "roles", "claims", "agent_id"])
+def test_a_field_it_does_not_know_is_named_and_refused(field):
+    """``scope`` for ``scopes`` would have asked for less and got everything."""
+    r = mint(boot(), {"scopes": ["pos"], field: "pos"})
+    assert r.status_code == 400 and field in r.json()["detail"]
+
+
+@pytest.mark.parametrize("bare", [True, False], ids=["bare token", "session"])
+def test_what_a_handler_writes_to_its_principal_ends_with_the_call(bare):
     ch = boot()
-    head = session(ch, roles=["admin"], claims={"roles": ["admin"]}, principal={"id": "ann"})
+
+    @agent_tool("spoil", tags=("vertical:pos",))
+    def spoil(ctx):
+        ctx.principal.claims["roles"].append("admin")
+        ctx.principal.scopes += ("orders:write",)
+        ctx.principal.id = "ann"
+
+    ch.registry.register("spoil", spoil)
+    ch.app.state.uid_agent_policy = AgentPolicy.production(allow=["who", "refund", "spoil"])
+    head = TOKEN if bare else session(ch)
+    assert call(ch, head, "spoil")["ok"]
+    assert call(ch, head, "refund")["error"]["code"] == "forbidden"
     who = acts_as(ch, head)
-    assert who.id == BOT.id and not who.has_role("admin")
+    assert (who.id, set(who.scopes), who.claims["roles"]) == (BOT.id, set(BOT.scopes), ["cashier"])
 
 
 # --- less is allowed
@@ -172,7 +192,7 @@ def test_a_session_can_have_fewer_verticals():
 # --- how long
 
 
-@pytest.mark.parametrize("asked, lives", [({}, 900), ({"ttl_s": 10**400}, 900), ({"ttl_s": 1e9}, 900), ({"ttl_s": 5}, 5)])
+@pytest.mark.parametrize("asked, lives", [({}, 900), ({"ttl_s": 1e9}, 900), ({"ttl_s": 10**400}, 900), ({"ttl_s": 5}, 5)])
 def test_a_session_lives_at_most_as_long_as_configured(monkeypatch, asked, lives):
     now = time.time()
     monkeypatch.setattr("ux_channel.mcp.sessions.time.time", lambda: now)
@@ -187,12 +207,16 @@ def test_a_session_does_not_outlive_the_revoke_of_its_ticket(monkeypatch):
     assert mint(ch).json()["expires_at"] == now + 60
 
 
-@pytest.mark.parametrize("ttl", ["NaN", "Infinity", "-Infinity", "0", "-1", '"60"', "true", "null", "[60]"])
+@pytest.mark.parametrize("ttl", ["NaN", "Infinity", "-Infinity", "0", "-1", '"60"', "true", "null", "[60]", "1" + "0" * 5000])
 def test_a_ttl_that_is_not_a_positive_number_is_refused(ttl):
     assert mint(boot(), content=f'{{"ttl_s": {ttl}}}').status_code == 400
 
 
-@pytest.mark.parametrize("body", ["{", "[]", '"pos"', "null", '{"scopes": 5}', '{"scopes": [1]}', b"\xff"])
+@pytest.mark.parametrize(
+    "body",
+    ["{", "[]", '"pos"', "null", '{"scopes": 5}', '{"scopes": [1]}', b"\xff", "[" * 100_000],
+    ids=lambda body: repr(body[:15]),
+)
 def test_a_body_that_cannot_be_read_is_refused(body):
     """It may have asked for less, so it does not get everything."""
     assert mint(boot(), content=body).status_code == 400
@@ -234,6 +258,21 @@ def test_without_configured_rooms_there_are_none():
     assert _subscribe(ch, TOKEN, "mcp.resource.desk") == 403
     assert mint(ch, {"room": "desk"}).status_code == 403
     assert mint(ch, {"room": "default"}).status_code == 403
+
+
+def _offered(ch, head):
+    body = {"jsonrpc": "2.0", "id": 1, "method": "resources/subscribe", "params": {}}
+    r = ch.client.post("/ux-channel/mcp/rpc", headers=head, json=body)
+    return r.json()["result"]["topics"]
+
+
+def test_json_rpc_offers_only_topics_that_can_be_opened():
+    ch = boot()
+    assert _offered(ch, TOKEN) == ["mcp.resource.desk", "mcp.resource.till"]
+    assert _offered(boot(agent_rooms=()), TOKEN) == []
+    sid = mint(ch, {"room": "desk"}).json()
+    head = {"authorization": "Bearer " + sid["ticket"]}
+    assert _offered(ch, head) == ["mcp.resource.desk", f"mcp.resource.session.{sid['session_id']}"]
 
 
 # --- a session opened before the config changed

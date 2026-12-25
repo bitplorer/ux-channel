@@ -216,7 +216,7 @@ def test_session_store_and_subscribe_info():
         agent_id="a", room="r", sub="u", scopes=["x"], verticals=["pos"], ttl_s=60
     )
     assert store.get_by_ticket(s.ticket).room == "r"
-    info = subscribe_info(room="r", session_id=s.session_id)
+    info = subscribe_info(rooms=("r",), session_id=s.session_id)
     assert any("mcp.resource.r" in t for t in info["topics"])
     assert info["sse"]
     n = publish_effects_invalidation(room="r", effects={"regions": ["cart"], "ok": True})

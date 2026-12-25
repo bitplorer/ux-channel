@@ -22,11 +22,12 @@ def redis_server(monkeypatch):
     monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
 
 
-def boot(secret, token, redis_url=None):
+def boot(secret, token, redis_url=None, path="/ux-channel"):
     app = FastAPI()
     config = ChannelConfig.development(
         secret=secret * 40,
         redis_url=redis_url,
+        path=path,
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token=token,
@@ -35,12 +36,12 @@ def boot(secret, token, redis_url=None):
         rate_limit_per_minute=0,
     )
     Channel.boot(app, config=config)
-    return TestClient(app)
+    return TestClient(app, base_url=f"http://testserver{path}")
 
 
 def mint(client, token):
     r = client.post(
-        "/ux-channel/mcp/session",
+        "/mcp/session",
         headers={"authorization": f"Bearer {token}"},
         json={"room": "desk", "sub": "bot", "scopes": ["pos"]},
     )
@@ -50,18 +51,22 @@ def mint(client, token):
 
 def status(client, ticket):
     head = {"authorization": f"Bearer {ticket}"}
-    return client.get("/ux-channel/mcp/resources", headers=head).status_code
+    return client.get("/mcp/resources", headers=head).status_code
 
 
 @pytest.mark.parametrize("url", [None, "redis://cache:6379/0"], ids=["memory", "redis"])
-@pytest.mark.parametrize("other", [("b", "token-b"), ("b", "token-a"), ("a", "token-b")])
+@pytest.mark.parametrize(
+    "other",
+    [("b", "token-b"), ("b", "token-a"), ("a", "token-b"), ("a", "token-a", "/other")],
+    ids=["secret and token", "secret", "token", "path"],
+)
 def test_another_channel_refuses_the_session(url, other):
-    a, b = boot("a", "token-a", url), boot(*other, url)
+    a, b = boot("a", "token-a", url), boot(*other[:2], url, *other[2:])
     session = mint(a, "token-a")
     assert (status(a, session["ticket"]), status(b, session["ticket"])) == (200, 401)
     # Nor can the other Channel end it by its id.
     b.post(
-        "/ux-channel/mcp/session/revoke",
+        "/mcp/session/revoke",
         headers={"authorization": f"Bearer {other[1]}"},
         json={"session_id": session["session_id"]},
     )
@@ -73,7 +78,7 @@ def test_workers_of_one_channel_share_sessions_over_redis():
     ticket = mint(one, "token-a")["ticket"]
     assert status(two, ticket) == 200
     head = {"authorization": f"Bearer {ticket}"}
-    assert two.post("/ux-channel/mcp/session/revoke", headers=head, json={}).json()["revoked"]
+    assert two.post("/mcp/session/revoke", headers=head, json={}).json()["revoked"]
     assert status(one, ticket) == 401
 
 

@@ -89,6 +89,7 @@ def create_mcp_adapter(
         scopes=principal.scopes,
         sub=principal.id,
         channel=channel,
+        session_id=session_id or "",
     )
 
 
@@ -113,6 +114,9 @@ def open_session(body: Any, *, config: Any, sessions: Any, revocations: Any) -> 
     """
     if not isinstance(body, dict):
         raise ValueError("body must be a JSON object")
+    unknown = set(body) - {"sub", "scopes", "room", "verticals", "ttl_s"}
+    if unknown:  # a misspelled "scopes" would get every scope
+        raise ValueError(f"unknown field: {', '.join(sorted(unknown))}")
     me = config.agent_principal
     if body.get("sub") not in (None, me.id):
         raise PermissionError("sub is not the identity of this token")
