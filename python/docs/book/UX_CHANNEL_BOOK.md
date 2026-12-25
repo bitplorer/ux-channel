@@ -59,6 +59,8 @@ Use `ch.draft.edit` / `change` / `merge`. Do not compose bare `get`+`set` under 
 
 `async def` actions and hooks are supported. Prefer `async with ch.draft.edit(...)` inside async actions.
 
+Another call can run while an action waits, also one of the same visitor. So a value read before an `await` may be old after it: in a `Region`, count with `state_change` after the `await`, not with `state_get` before it and `state_set` after.
+
 ## 7. Multi-instance regions
 
 Class `Region` action wire names are `{uid}.{method}` so many instances can coexist.

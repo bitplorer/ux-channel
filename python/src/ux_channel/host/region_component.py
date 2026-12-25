@@ -350,7 +350,7 @@ class Region:
         # Bind method to instance
         bound = unbound.__get__(owner, type(owner))
 
-        def handler(*args: Any, **kwargs: Any) -> Any:
+        def call(*args: Any, **kwargs: Any) -> Any:
             # drop ctx injection if method doesn't accept it
             try:
                 sig = inspect.signature(bound)
@@ -361,7 +361,9 @@ class Region:
             except (TypeError, ValueError):
                 kwargs.pop("ctx", None)
                 kwargs.pop("principal", None)
-            out = bound(*args, **kwargs)
+            return bound(*args, **kwargs)
+
+        def fan_out() -> None:
             # Wave 2/3: live fan-out for multi-tab
             bcast = meta.get("broadcast")
             topics: list[str] = []
@@ -386,7 +388,20 @@ class Region:
                             action_name,
                             exc_info=True,
                         )
-            return out
+
+        # ``ch.on`` chooses the async path by the kind of function it gets.
+        if inspect.iscoroutinefunction(bound):
+
+            async def handler(*args: Any, **kwargs: Any) -> Any:
+                out = await call(*args, **kwargs)
+                fan_out()
+                return out
+        else:
+
+            def handler(*args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]
+                out = call(*args, **kwargs)
+                fan_out()
+                return out
 
         # Register via product @ch.on — replace if remounting same wire name
         reg = ch.registry
