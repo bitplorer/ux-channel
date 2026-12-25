@@ -72,8 +72,11 @@ What the app must do:
   recovery of its own.
 - Watch for dead items. Each one is logged as a warning, and
   `box.list(status=OutboxStatus.DEAD)` returns the oldest 100 (raise `limit` for more).
-- Put `?socket_timeout=10` in the Redis URL. Without it, a Redis that goes silent but
-  keeps the connection open blocks the worker.
+- Give the outbox its own URL with a time limit:
+  `attach_outbox(ch, RedisIntentOutbox(url + "?socket_timeout=10"))` (`"&socket_timeout=10"`
+  when the URL already has a `?`). Without one, a Redis that goes silent but keeps the
+  connection open blocks the worker. Don't put it in `config.redis_url`: other parts
+  use that URL to wait for messages, and a quiet period would end them.
 
 Without `drain_outbox`, loop over `box.claim(n)`: it claims an item each time the
 loop asks for the next one. `mark_done(item)` and `mark_failed(item, error)` take
