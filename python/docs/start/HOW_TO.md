@@ -232,6 +232,9 @@ before-hooks), also when its once-Cap is spent. The key counts per caller and ac
   random for each visitor, not one rendered into the page.
 - A visitor without a principal who gets a new Cap, for example by reloading the page, is a new caller: the same key
   runs the action again. A payment by such a visitor needs its own duplicate check.
+- One caller may hold a tenth of the store: 5,000 keys within an hour by default. More keyed calls get
+  `unavailable` and do not run. All callers without a principal share half of the store. For a caller that needs more,
+  such as a batch service, give the store `max_keys=` or `max_per_caller=`.
 - The same key with other args, form, target, roles, scopes, Cap scopes or signed Cap `extra` is refused with
   `conflict`.
 
