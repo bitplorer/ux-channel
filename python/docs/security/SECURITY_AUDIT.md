@@ -120,9 +120,28 @@ Client apply ops ── morph / toast / navigate (dangerous schemes already stri
 
 ## Production deploy checklist
 
-- [ ] `ChannelConfig.production(secret=…)` with **≥ 32-byte** random secret (`UX_CHANNEL_SECRET`)
-- [ ] `require_cap=True` (default) — never disable in public prod
-- [ ] `require_channel_header=True` (default)
+### The doctor checks
+
+`ch.doctor()` on your production Channel has one entry in `checks` for each row. A no-go sets `ok` to false; a hint does not.
+
+| Row | Result |
+|-----|--------|
+| `secret_length` | No-go: the secret is shorter than 32 |
+| `require_cap` | No-go: `require_cap=False` |
+| `require_channel_header` | No-go: `require_channel_header=False` |
+| `memory_stores` | No-go: `allow_memory_stores=True` without `redis_url`, also with one worker |
+| `redis_or_opt_in` | No-go: neither `redis_url` nor `allow_memory_stores=True` in the config. The variable `REDIS_URL` counts only through `ChannelConfig.from_env()` or `with_redis()` |
+| `morph_html_policy` | Hint: the policy is `off`, which is not a sanitizer |
+| `agent_token` | No-go: `mount_agent_mcp=True` without `agent_token` |
+| `push_open` | No-go: `push_open=True` |
+| `trace_payloads` | Hint: `trace_enabled=True` while `trace_capture_payloads` is on (its default) |
+| `cek_extra` | No-go: `cek` is `adapt` or `require` and cek-host or cek-surface is missing |
+
+The command `uxchannel doctor` does not see your app: it checks a Channel it builds itself, a development one unless you pass `--env production`.
+
+### Check these yourself
+
+- [ ] The secret is random and comes from `UX_CHANNEL_SECRET`
 - [ ] Set `allowed_origins` to real site origins (or rely on same-origin + correct Host)
 - [ ] HTTPS only in front of the app
 - [ ] Escape **all** user-controlled strings in region HTML / notices
@@ -130,8 +149,8 @@ Client apply ops ── morph / toast / navigate (dangerous schemes already stri
 - [ ] Multi-worker: Redis (or shared) for nonce, idempotency, rate limit, state
 - [ ] `once=True` + shared nonce for payments / irreversible actions
 - [ ] Prefer `bind_cap_to_principal=True` for logged-in mutations
-- [ ] Agent/MCP: token + confirm secret + explicit allowlist
-- [ ] Trace / inspector off or token-gated; no payload capture in prod
+- [ ] Agent/MCP: confirm secret + explicit allowlist
+- [ ] Trace / inspector off or token-gated
 - [ ] Never `trusted_proxy=True` without edge XFF rewrite
 - [ ] Run `pytest` security suites in CI (`test_security_pentest`, enterprise pentest, chaos)
 
