@@ -64,7 +64,8 @@ reg, hub = create_channel(config=cfg, app=app, host="fastapi")
 Every POST route takes a JSON object, with a JSON `Content-Type` (`application/json`,
 `application/ux-channel+json`, `application/uid+json`, `text/json`, `text/plain`). `/action`
 also takes forms (`application/x-www-form-urlencoded`, `multipart/form-data`); `/whip` and
-`/whep` take SDP. A missing or other type is a 400. CXB is a library codec, not an HTTP format,
+`/whep` take SDP. A missing or other type is a 400; the MCP routes also
+take a POST without a body. CXB is a library codec, not an HTTP format,
 whatever the type says.
 
 A body that cannot be read is a 400 too, and nothing runs: JSON that is cut off, not UTF-8, not

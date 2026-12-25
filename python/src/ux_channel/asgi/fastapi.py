@@ -1205,13 +1205,13 @@ def mount_channel(
 
     async def _json_body(request: Request) -> tuple[dict[str, Any], Optional[Response]]:
         """The JSON object of a request, for a route whose token, ticket or Origin check comes first."""
+        raw, refused = await _limited_body(request)
+        if refused is not None or not raw:  # no body: it needs no type, and asks for the defaults
+            return {}, refused
         error = content_type_error(
             request.headers.get("content-type"), request.url.path.removeprefix(path)
         )
         if not error:
-            raw, refused = await _limited_body(request)
-            if refused is not None:
-                return {}, refused
             try:
                 return json_object(raw), None
             except ValueError as exc:
