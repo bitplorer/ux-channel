@@ -135,13 +135,13 @@ Because mapping is **string ops**, any npm UI package can be bridged:
 
 ```bash
 uxchannel bridge explain
-uxchannel bridge new chartjs --npm chart.js --methods update,resetZoom
+uxchannel bridge new chartjs --npm chart.js --methods update,resize
 uxchannel bridge recipe
 ```
 
 Writes:
 
-* `ux-bridge-<pkg>.js` — adapter (`mount/update/call/destroy`)
+* `ux-bridge-<pkg>.js` — adapter (`mount/update/call/destroy`); not written for packages `builtins.js` / `widgets.js` / `sparkline.js` already register
 * `register.py` — `ch.bridge.register(...)` snippet
 * `package.json` — peerDep on the real library
 

@@ -148,7 +148,8 @@ def create_app(opts: ScaffoldOptions) -> Path:
                     "```",
                     "",
                     "JS: ux-bridge.js (the minimal, live and full templates pass",
-                    "``bridge=True`` to ``demo_page``), then app/static/bridges/.",
+                    "``bridge=True`` to ``demo_page``), then what each preset's README",
+                    "names: builtins.js, widgets.js or a file in app/static/bridges/.",
                     "",
                 ]
             ),

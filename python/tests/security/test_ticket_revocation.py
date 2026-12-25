@@ -9,13 +9,16 @@ import time
 
 import fakeredis
 import pytest
+import redis
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisDown
 from starlette.websockets import WebSocketDisconnect
 
 from ux_channel import Channel, ChannelConfig
-from ux_channel.mcp.sessions import set_session_store
+from ux_channel.devtools.ticket_revoke import StateRevocationStore
+from ux_channel.host.stores import FileStateStore
+from ux_channel.mcp.sessions import get_session_store, set_session_store
 from ux_channel.realtime.webrtc import reset_rtc_store
 from ux_channel.workplace import (
     WorkplaceTicketError,
@@ -223,6 +226,46 @@ def test_a_second_revoke_never_shortens_the_first(server, monkeypatch, tmp_path,
     assert ch.registry.revocations.is_revoked("d.e.f")
 
 
+@pytest.mark.parametrize("step", ["set_if_absent", "get", "change", "set", "expire"])
+def test_a_shorter_revoke_at_the_same_moment_never_wins_in_a_file(tmp_path, step):
+    """Another process revokes for longer right after ``step`` of our revoke."""
+    path, day = str(tmp_path / "state.sqlite"), 86400
+    ours, theirs = FileStateStore(path), FileStateStore(path)
+    StateRevocationStore(ours).revoke("t", ttl_s=30 * day)
+    real = getattr(ours, step)
+
+    def then_theirs(*args, **kw):
+        setattr(ours, step, real)
+        out = real(*args, **kw)
+        StateRevocationStore(theirs).revoke("t", ttl_s=90 * day)
+        return out
+
+    setattr(ours, step, then_theirs)
+    StateRevocationStore(ours).revoke("t", ttl_s=60 * day)
+    ((exp,),) = theirs._conn.execute("SELECT exp FROM kv").fetchall()
+    if getattr(ours, step) == real:  # else our revoke does not use that step
+        assert exp - time.time() > 89 * day
+
+
+def test_a_shorter_revoke_at_the_same_moment_never_wins_in_redis(server, monkeypatch):
+    day = 86400
+    ours, theirs = _boot(REDIS)[0], _boot(REDIS)[0]
+    ours.revoke_ticket("a.b.c")
+    real = redis.Redis.ttl
+
+    def then_theirs(client, key):
+        monkeypatch.setattr(redis.Redis, "ttl", real)
+        out = real(client, key)
+        theirs.revoke_ticket("a.b.c", ttl_s=90 * day)
+        return out
+
+    monkeypatch.setattr(redis.Redis, "ttl", then_theirs)
+    ours.revoke_ticket("a.b.c", ttl_s=60 * day)
+    client = fakeredis.FakeRedis(server=server, decode_responses=True)
+    (key,) = client.keys("uidch:revoke:*")
+    assert client.ttl(key) > 89 * day
+
+
 @pytest.mark.parametrize("redis_url", [None, REDIS])
 def test_stays_revoked_for_the_whole_life_of_the_ticket(server, monkeypatch, redis_url):
     """The list used to forget after push_ticket_max_age (300 s) whatever the ticket was."""
@@ -265,6 +308,28 @@ def test_revoke_closes_the_open_socket(server, name):
         with pytest.raises(WebSocketDisconnect) as info:
             ws.receive_json()
     assert info.value.code == 1008
+
+
+def test_idle_rtc_socket_closes_after_a_revoke_in_another_worker(server, monkeypatch, tmp_path):
+    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
+    ch, app = _boot()
+    other_worker, _ = _boot()
+    ticket = ch.webrtc.sign_ticket("lobby", sub="u")
+    waits = []
+
+    async def idle(inbox, *, idle_s):
+        waits.append(idle_s)
+        assert len(waits) == 1, "still open after the revoke"
+        other_worker.revoke_ticket(ticket)
+
+    monkeypatch.setattr("ux_channel.realtime.webrtc.await_rtc_inbox", idle)
+    query = f"/rtc/ws?room=lobby&peer=peer_one&ticket={ticket}"
+    with TestClient(app).websocket_connect(f"/ux-channel{query}") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        with pytest.raises(WebSocketDisconnect) as info:
+            ws.receive_json()
+    assert info.value.code == 1008
+    assert waits == [20.0]  # WORKPLACE_OPS.md promises "within 20 s"
 
 
 def test_revoke_from_another_thread_ends_an_idle_push_stream(server, monkeypatch):
@@ -355,6 +420,37 @@ def test_mcp_session_revoke_revokes_its_workplace_ticket(mcp, by):
         json={by: session[by]},
     ).raise_for_status()
     assert not _workplace(ch, session["workplace_ticket"])
+
+
+def test_mcp_session_revoke_stores_only_tickets_this_channel_signed(mcp, monkeypatch):
+    ch, _, client, session = mcp
+    stored, real = [], ch.registry.revocations.store.revoke
+
+    def revoke(token_id, **kw):
+        stored.append(token_id)
+        real(token_id, **kw)
+
+    monkeypatch.setattr(ch.registry.revocations.store, "revoke", revoke)
+
+    def post(ticket):
+        return client.post(
+            "/ux-channel/mcp/session/revoke",
+            headers={"Authorization": f"Bearer {session['ticket']}"},
+            json={"ticket": ticket},
+        ).json()["revoked"]
+
+    stranger = ChannelConfig.development(secret="another-secret-key-32chars-minimum!")
+    for junk in ("x", "a.b.c", "é", sign_workplace_ticket(stranger, "desk")):
+        assert post(junk) is False
+    assert stored == [] and not get_session_store()._revoked
+    for ticket in (
+        ch.sign_push("orders"),
+        ch.webrtc.sign_ticket("lobby"),
+        sign_workplace_ticket(ch.config, "desk", sub="u"),
+    ):
+        assert post(ticket) is True
+        assert ch.registry.revocations.is_revoked(ticket)
+    assert len(stored) == 3
 
 
 def test_open_mcp_subscribe_stream_ends_after_a_revoke(mcp, monkeypatch):
