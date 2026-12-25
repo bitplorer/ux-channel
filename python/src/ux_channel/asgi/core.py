@@ -106,7 +106,7 @@ async def handle_action_asgi(
     ctype = headers.get("content-type", "")
     try:
         raw = await read_body(receive, max_request)
-        body = decode_http_body(raw or b"{}", content_type=ctype)
+        body = decode_http_body(raw or b"{}", content_type=ctype, max_bytes=max_request)
         intent = Intent.from_dict(body)
     except ValueError as exc:
         if str(exc) == "payload_too_large":

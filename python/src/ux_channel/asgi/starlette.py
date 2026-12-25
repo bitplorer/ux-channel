@@ -97,7 +97,9 @@ def channel_routes(
                     Result.failure("payload_too_large", "request too large").to_dict(),
                     status_code=413,
                 )
-            body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
+            body = decode_http_body(
+                raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
+            )
             intent = Intent.from_dict(body)
         except Exception as exc:
             return JSONResponse(
