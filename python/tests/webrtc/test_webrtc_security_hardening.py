@@ -13,6 +13,7 @@ from ux_channel.realtime.webrtc import (
     allow_rtc_traffic,
     get_rtc_store,
     reset_rtc_store,
+    rtc_limiter_from_config,
     sign_rtc_ticket,
 )
 from ux_channel.realtime.webrtc_http import handle_rtc_poll, handle_rtc_post
