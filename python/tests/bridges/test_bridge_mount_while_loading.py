@@ -146,6 +146,63 @@ def test_a_host_replaced_after_the_load_is_mounted():
     )
     assert _run(scenario, "slow") == [["mount a", "destroy a", "mount b"], ["b"]]
 
+
+_CHANNEL = """
+const text = {};
+document.readyState = "complete";
+document.body = { getAttribute: () => null, hasAttribute: () => false };
+document.addEventListener = document.dispatchEvent = () => {};
+document.querySelector = (sel) => sel.startsWith("#")
+  ? { set textContent(v) { text[sel] = v; } } : host(sel, pkg);
+globalThis.CustomEvent = class {};
+hosts = [];
+load(process.argv[2] + "/ux-channel.js");
+const results = {};
+globalThis.fetch = async (url, { body }) => ({
+  status: 200, headers: { get: (h) => (h === "content-type" ? "application/json" : null) },
+  json: async () => ({ v: "1", ok: true, ops: results[JSON.parse(body).action] }),
+});
+const set = (id) => ({ op: "set_text", target: "#" + id, text: "done" });
+"""
+
+
+@pytest.mark.parametrize("package", ["slow", "ready"])
+def test_libraries_that_never_load_do_not_stop_the_page(package):
+    """The client runs three actions at once; five of them mount a dead library."""
+    scenario = _CHANNEL + (
+        "for (let i = 0; i < 5; i++) {"
+        "  results['m' + i] = [{ op: 'bridge.mount', id: 'w' + i, package: pkg }, set('m' + i)];"
+        "  uxChannel.runAction('m' + i, {});"
+        "}"
+        "results.other = [set('other')]; uxChannel.runAction('other', {});"
+        "for (let i = 0; i < 20; i++) await settle();"
+        "log.length = 0; log.push(loads.length, Object.keys(text).sort().join());"
+    )
+    assert _run(scenario, package) == [[5, "#m0,#m1,#m2,#m3,#m4,#other"], []]
+
+
+def test_a_mount_that_fails_after_its_result_is_reported():
+    scenario = _CHANNEL + (
+        "results.m = [{ op: 'bridge.mount', id: 'w', package: pkg }];"
+        "uxChannel.runAction('m', {}); for (let i = 0; i < 9; i++) await settle();"
+        "loads[0].fail('offline'); await settle(); log.length = 0;"
+        "log.push(...uxChannel.lastErrors().map((e) => e.message));"
+    )
+    assert _run(scenario, "slow") == [["Op failed: bridge.mount \u2014 offline"], []]
+
+
+def test_an_update_that_remounts_does_not_make_its_caller_wait():
+    scenario = (
+        "bridge.register('bare', { mount() { return pending().then(() => null); } });"
+        "bridge.apply({ op: 'bridge.mount', id: 'w', package: 'bare' }); await settle();"
+        "loads[0].ok(); await settle();"
+        "let went = false;"
+        "bridge.apply({ op: 'bridge.update', id: 'w', props: 1 }).then(() => { went = true; });"
+        "await settle(); log.push(loads.length, went);"
+    )
+    assert _run(scenario, "bare") == [[2, True], []]
+
+
 def test_a_shipped_widget_requests_its_library_again_after_a_failure():
     scenario = (
         "load(process.argv[2] + '/adapters/widgets.js'); await settle();"

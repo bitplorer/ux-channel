@@ -8,7 +8,8 @@
  * Scan passes the host element as op._el so mount does not re-query.
  *
  * Mount: one at a time per id. It ends when adapter.mount and, if the handle has
- * one, handle.ready resolve; until then scan skips the id and other ops wait.
+ * one, handle.ready resolve; until then scan skips the id and its other ops wait.
+ * Nothing else on the page waits: ux-channel.js goes on after a mount op.
  * Update: adapter.update(handle, props) → handle.update(props) → remount.
  * Call:   adapter.call(handle, method, args) → handle[method](...args).
  * Adapters put methods on the handle; they should not re-wrap these verbs.
@@ -126,13 +127,14 @@
       if (handle && typeof handle.update === "function") {
         return Promise.resolve(handle.update(op.props, op.replace));
       }
-      return apply({
+      apply({
         op: "bridge.mount",
         id: id,
         package: inst.package,
         props: op.props,
         target: op.target,
       });
+      return Promise.resolve(); // as above: the caller does not wait for a library
     }
     if (op.op === "bridge.call") {
       var inst2 = instances[id];
