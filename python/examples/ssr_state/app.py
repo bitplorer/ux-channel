@@ -32,7 +32,7 @@ VISITOR = "demo-visitor"
 ch.registry.auth_resolver = lambda request: Principal(id=VISITOR)
 
 count = st.session("count", 0)
-cart = st.session("cart", {"qty": 0})
+cart = st.session("cart", [])  # skus; a session refuses stored quantities
 
 
 @st.region("badge")
@@ -42,10 +42,9 @@ def badge(ctx):
 
 @st.region("cart")
 def cart_view(ctx):
-    c = cart()
     return (
         f'<div class="card" data-channel-id="cart">'
-        f"<h2>Cart</h2><p class='val'>{c.get('qty', 0)} in cart</p>"
+        f"<h2>Cart</h2><p class='val'>{len(cart())} in cart</p>"
         f"<p class='muted'>count = {count()}</p></div>"
     )
 
@@ -53,13 +52,13 @@ def cart_view(ctx):
 @st.action
 def add():
     count.add(1)
-    cart.set(lambda c: {**(c or {}), "qty": int((c or {}).get("qty", 0)) + 1})
+    cart.set(lambda skus: [*skus, "sku-1"])
 
 
 @st.action
 def reset():
     count.set(0)
-    cart.set({"qty": 0})
+    cart.set([])
 
 
 @app.get("/", response_class=HTMLResponse)

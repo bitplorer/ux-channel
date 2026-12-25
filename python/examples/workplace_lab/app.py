@@ -1,6 +1,9 @@
 """
 Lab cell workplace vertical — budgeted DUT flash + mesh membership.
 
+A demo without a login: whoever opens the page is the technician, and logout only
+revokes the tickets. In your app, `auth_resolver` returns the person who is logged in.
+
   PYTHONPATH=src uvicorn examples.workplace_lab.app:app --host 0.0.0.0 --port 8080
 """
 
@@ -12,7 +15,7 @@ from typing import Any, Optional
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from ux_channel import Channel, ChannelConfig, attach_audit
+from ux_channel import Channel, ChannelConfig, Principal, attach_audit
 from ux_channel.render.kit import attr_string, demo_scripts
 from ux_channel.io_adapters import LabDutAdapter
 from ux_channel.foundations.quantity import Quantity
@@ -54,6 +57,10 @@ def _join(sub: str) -> None:
 
 
 _join(os.environ.get("UID_LAB_TECH", "tech-1"))
+
+
+# wp.control signs each Cap for the member, so the caller must be that member.
+ch.registry.auth_resolver = lambda _request: Principal.of(RUNTIME["membership"].sub)
 
 
 def wp():

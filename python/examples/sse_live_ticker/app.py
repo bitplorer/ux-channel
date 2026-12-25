@@ -353,8 +353,7 @@ document.addEventListener('DOMContentLoaded', function () {
 
 
 def _btn(label: str, action, *, primary: bool = False) -> str:
-    d = ch.control(action).as_dict()
-    attrs = " ".join(f'{k}="{v}"' for k, v in d.items())
+    attrs = ch.control(action)
     cls = "primary" if primary else ""
     return f'<button type="button" class="{cls}" {attrs}>{label}</button>'
 

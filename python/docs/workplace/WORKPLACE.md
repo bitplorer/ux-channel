@@ -114,6 +114,10 @@ button_attrs = wp.control(add_line, trust_sku="SKU-100").as_dict()
 # the Cap signs the claim scopes as extra["claim_scopes"]
 ```
 
+The Cap also names `claim.peer_id`: only that person may use it. Set
+`ch.registry.auth_resolver` so that it returns `Principal.of(<that id>)` for the
+person who is logged in. Without it every button answers 401.
+
 Ops checklist: [WORKPLACE_OPS.md](WORKPLACE_OPS.md).  
 Hardened demo: `examples/workplace_pos/`.
 

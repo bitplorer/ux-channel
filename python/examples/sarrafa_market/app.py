@@ -239,8 +239,7 @@ class CityBar(Region):
         for key, info in CITIES.items():
             active = "active" if m["city"] == key else ""
             # each city button is a control
-            d = ch.control(set_city, trust_city=key).as_dict()
-            attrs = " ".join(f'{k}="{v}"' for k, v in d.items())
+            attrs = ch.control(set_city, trust_city=key)
             btns.append(
                 f'<button type="button" class="city-btn {active}" {attrs}>{info["name"]}</button>'
             )
@@ -566,8 +565,7 @@ CALC_JS = """
 
 
 def _btn(label: str, action, *, primary: bool = False) -> str:
-    d = ch.control(action).as_dict()
-    attrs = " ".join(f'{k}="{v}"' for k, v in d.items())
+    attrs = ch.control(action)
     cls = "primary" if primary else ""
     return f'<button type="button" class="{cls}" {attrs}>{label}</button>'
 

@@ -317,8 +317,7 @@ def _host() -> str:
 
 
 def _btn_html(label: str, action, *, primary: bool = False) -> str:
-    d = ch.control(action).as_dict()
-    attrs = " ".join(f'{k}="{v}"' for k, v in d.items())
+    attrs = ch.control(action)
     cls = "action primary" if primary else "action"
     return f'<button type="button" class="{cls}" {attrs}>{label}</button>'
 

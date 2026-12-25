@@ -64,6 +64,7 @@ Learn: boot, region, on, control, done/fail, morph/toast. Do not import ActionRe
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from ux_channel import Channel, ChannelConfig, morph, toast
+from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI()
 ch = Channel.boot(
@@ -87,13 +88,11 @@ def ping():
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    attrs = ch.control(add, trust_product_id="sku").as_dict()
-    attr_s = " ".join(f'{k}="{v}"' for k, v in attrs.items())
     return (
         "<!doctype html>"
-        + "<html><head></head><body>"
+        + f"<html><head>{demo_scripts(ch)}</head><body {attr_string(ch.body_attrs())}>"
         + ch.html(badge)
-        + f'<button type="button" {attr_s}>Add</button>'
+        + f'<button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>'
         + "</body></html>"
     )
 ```
