@@ -1,0 +1,168 @@
+"""A Redis that hangs ends a call after a time limit, also when it did run the command."""
+
+from __future__ import annotations
+
+import asyncio
+import queue
+import socketserver
+import threading
+from concurrent.futures import Future
+
+import fakeredis
+import pytest
+import redis
+
+from ux_channel import ActionRegistry
+from ux_channel.redis_extra import (
+    RedisIdempotencyStore,
+    RedisNonceStore,
+    RedisRateLimiter,
+    RedisRtcStore,
+    _client,
+)
+from ux_channel.security.ratelimit import rate_limit_hook
+
+HANG = 30  # only decides when a hang fails
+
+
+class LosesAnswers(fakeredis.FakeRedis):
+    """Runs every command, but the answer to one in ``lost`` never arrives."""
+
+    lost: tuple[str, ...] = ()
+
+    def execute_command(self, *args, **kwargs):
+        answer = super().execute_command(*args, **kwargs)
+        if args[0] in self.lost:
+            raise redis.TimeoutError("Timeout reading from socket")
+        return answer
+
+
+@pytest.fixture
+def r():
+    return LosesAnswers(server=fakeredis.FakeServer(), decode_responses=True)
+
+
+@pytest.fixture
+def silent_server():
+    """Takes connections and says OK to the greeting, then never answers."""
+    asked: queue.Queue = queue.Queue()
+
+    class Silent(socketserver.StreamRequestHandler):
+        def handle(self) -> None:
+            while head := self.rfile.readline():
+                words = []
+                for _ in range(int(head[1:])):
+                    size = int(self.rfile.readline()[1:])
+                    words.append(self.rfile.read(size + 2)[:-2].decode())
+                if words[0] == "CLIENT":
+                    self.wfile.write(b"+OK\r\n")
+                else:
+                    asked.put(words[0])
+
+    class Server(socketserver.ThreadingTCPServer):
+        daemon_threads = True
+
+    with Server(("127.0.0.1", 0), Silent) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        yield f"redis://127.0.0.1:{server.server_address[1]}/0", asked
+        server.shutdown()
+
+
+def test_a_call_ends_and_is_sent_once(silent_server) -> None:
+    url, asked = silent_server
+    ended: Future = Future()
+
+    def call() -> None:
+        try:
+            ended.set_result(RedisRateLimiter(url).allow("k"))
+        except Exception as exc:
+            ended.set_exception(exc)
+
+    threading.Thread(target=call, daemon=True).start()
+    with pytest.raises(redis.TimeoutError):
+        ended.result(HANG)
+    assert asked.get_nowait() == "INCRBY"
+    assert asked.empty()
+
+
+def test_the_url_and_a_client_of_the_app_keep_their_own_limit() -> None:
+    def limits(client) -> tuple:
+        kwargs = client.connection_pool.connection_kwargs
+        return kwargs.get("socket_connect_timeout"), kwargs.get("socket_timeout")
+
+    assert limits(_client("redis://h/0")) == (2, 2)
+    assert limits(_client("redis://h/0?socket_timeout=10")) == (2, 10)
+    own = redis.Redis(host="h")
+    before = limits(own)
+    assert _client(own) is own and limits(own) == before
+
+
+def test_a_nonce_with_a_lost_answer_is_refused_for_good(r) -> None:
+    store = RedisNonceStore(r)
+    r.lost = ("SET",)
+    assert store.use_once("n") is False
+    r.lost = ()
+    assert store.use_once("n") is False
+
+
+def _registry(r) -> tuple[ActionRegistry, list]:
+    store = RedisIdempotencyStore(r, max_keys=2)  # a guest's share is one key, so a kept claim shows
+    reg = ActionRegistry(secret="x" * 40, nonce_store=RedisNonceStore(r), idempotency_store=store)
+    reg.hooks.before.append(rate_limit_hook(RedisRateLimiter(r)))
+    ran: list = []
+
+    @reg.action("pay")
+    async def pay() -> None:
+        ran.append(1)
+
+    return reg, ran
+
+
+@pytest.mark.parametrize("lost", ["INCRBY", "EVAL"])
+def test_a_lost_answer_before_the_handler_can_be_repeated(r, monkeypatch, lost) -> None:
+    reg, ran = _registry(r)
+    released = threading.Event()
+    release = reg.idempotency_store.release
+
+    def release_and_tell(key, token=None):
+        release(key, token)
+        released.set()
+
+    monkeypatch.setattr(reg.idempotency_store, "release", release_and_tell)
+    call = {"action": "pay", "args": {}, "idempotency_key": "k", "cap": reg.mint("pay", {}, once=True)}
+
+    r.lost = (lost,)
+    result = asyncio.run(reg.async_dispatch(call))
+    assert (result.error.code, result.error.retryable, ran) == ("unavailable", True, [])
+
+    r.lost = ()
+    if lost == "EVAL":  # Redis holds the claim until the store gives it back
+        assert released.wait(HANG)
+    result = asyncio.run(reg.async_dispatch(call))
+    assert (result.ok, ran) == (True, [1]), result.error
+
+
+def test_the_rtc_listener_outlives_a_quiet_time_and_a_lost_connection(r, monkeypatch) -> None:
+    class Quiet(fakeredis.FakeRedis):
+        """The first subscription ends the way a quiet ``socket_timeout`` ends it."""
+
+        subscribed = 0
+
+        def pubsub(self, **kwargs):
+            pub = super().pubsub(**kwargs)
+            Quiet.subscribed += 1
+            if Quiet.subscribed == 1:
+
+                def quiet(*args, **kwargs):
+                    raise redis.TimeoutError("Timeout reading from socket")
+
+                pub.parse_response = quiet
+            else:
+                again.set()
+            return pub
+
+    again = threading.Event()
+    server = fakeredis.FakeServer()
+    store = RedisRtcStore(Quiet(server=server, decode_responses=True))
+    assert again.wait(HANG)
+    assert store._pubsub_thread.is_alive()

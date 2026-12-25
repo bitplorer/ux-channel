@@ -28,7 +28,11 @@ from ux_channel.host.context import (
     Principal,
     ClientOps,
     VerifiedContext,
+    _bind_identity,
     _client_ops,
+    _identity,
+    _principal_override,
+    _request_var,
     _verified,
     cap_subject,
 )
@@ -108,9 +112,7 @@ if TYPE_CHECKING:
     from ux_channel.transport.ws_limits import WsRateLimiter
 
 ActionHandler = Callable[..., Any]
-_principal_override: contextvars.ContextVar = contextvars.ContextVar("uid_principal", default=None)
 logger = logging.getLogger("ux_channel.host.registry")
-_request_var: contextvars.ContextVar[Any] = contextvars.ContextVar("ux_channel_request", default=None)
 
 
 def _bound_origin_host(request: Any) -> str | None:
@@ -271,6 +273,8 @@ class ActionRegistry:
         self.require_principal = require_principal
         # /ws connect and message limits; create_channel(config=...) sets it.
         self.ws_limiter: Optional["WsRateLimiter"] = None
+        # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
+        self.mcp_sessions: Any = None
         from ux_channel.devtools.ticket_revoke import revocations_from_config
 
         # Revoked tickets, in this process until create_channel (Redis) or
@@ -544,7 +548,7 @@ class ActionRegistry:
 
         Uses a ContextVar so concurrent ASGI tasks do not clobber each other.
         """
-        _request_var.set(request)
+        _bind_identity(_request_var, request)
 
     def dispatch(
         self,
@@ -552,9 +556,12 @@ class ActionRegistry:
         *,
         principal: Optional[Principal] = None,
     ) -> Result:
+        ops = ClientOps()
+        ops.parent = _client_ops.get()
+        ops_token = _client_ops.set(ops)
         token = None
         if principal is not None:
-            token = _principal_override.set(principal)
+            token = _bind_identity(_principal_override, principal)
         try:
             try:
                 asyncio.get_running_loop()
@@ -565,6 +572,9 @@ class ActionRegistry:
                 "use await registry.async_dispatch(intent) instead"
             )
         finally:
+            # A task the action spawned keeps this list; closed, it drops.
+            ops.close()
+            _client_ops.reset(ops_token)
             if token is not None:
                 _principal_override.reset(token)
 
@@ -575,25 +585,31 @@ class ActionRegistry:
         principal: Optional[Principal] = None,
     ) -> Result:
         """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
+        ops = ClientOps()
+        ops.parent = _client_ops.get()
+        ops_token = _client_ops.set(ops)
         token = None
         if principal is not None:
-            token = _principal_override.set(principal)
+            token = _bind_identity(_principal_override, principal)
         try:
             return await self._async_dispatch(intent)
         finally:
+            # A task the action spawned keeps this list; closed, it drops.
+            ops.close()
+            _client_ops.reset(ops_token)
             if token is not None:
                 _principal_override.reset(token)
 
     dispatch_async = async_dispatch
 
     def _resolve_principal(self) -> Optional[Principal]:
-        override = _principal_override.get()
+        override = _identity(_principal_override)
         if override is not None:
             return override
         if not self.auth_resolver:
             return None
         try:
-            return self.auth_resolver(_request_var.get())
+            return self.auth_resolver(_identity(_request_var))
         except Exception as exc:
             logger.exception("auth_resolver failed")
             _sec(
@@ -1058,7 +1074,7 @@ class ActionRegistry:
             list(result.ops),
             policy=policy,
             allowed_hosts=hosts,
-            origin_host=_bound_origin_host(_request_var.get()),
+            origin_host=_bound_origin_host(_identity(_request_var)),
         )
 
         tr = _trace_api().get_tracer()
@@ -1115,7 +1131,7 @@ class ActionRegistry:
             principal=principal,
             deadline_monotonic=deadline,
             idempotency_key=intent.idempotency_key,
-            request=_request_var.get(),
+            request=_identity(_request_var),
             verified=VerifiedContext.from_claims(cap_data) if cap_data else None,
         )
 
@@ -1333,7 +1349,8 @@ class ActionRegistry:
         return refusal
 
     def _is_rate_limited(self, result: Result) -> bool:
-        return bool(result.error and result.error.code == "rate_limited")
+        # "unavailable": the limiter could not count, so the call may come again.
+        return bool(result.error and result.error.code in ("rate_limited", "unavailable"))
 
     def _cap_expected_sub(self, principal: Optional[Principal]) -> Optional[str]:
         """Caller id the verifier checks a Cap subject against.
@@ -1590,11 +1607,10 @@ class ActionRegistry:
         # (they read ContextVar; principal= on dispatch already set it).
         resolver_token = None
         verified_token = None
-        client_token = None
         slot: Optional[_IdemSlot] = None
         ran: list[bool] = []
-        if principal is not None and _principal_override.get() is None:
-            resolver_token = _principal_override.set(principal)
+        if principal is not None and _identity(_principal_override) is None:
+            resolver_token = _bind_identity(_principal_override, principal)
         try:
             early = self._run_before_hooks_sync(intent, args, principal, _cap)
             # Before its policy is checked: a new handler never runs on the old policy.
@@ -1609,8 +1625,7 @@ class ActionRegistry:
 
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
-            verified_token = _verified.set(ctx.verified)
-            client_token = _client_ops.set(ClientOps())
+            verified_token = _verified.set((_client_ops.get(), ctx.verified))
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -1696,10 +1711,6 @@ class ActionRegistry:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
-            if client_token is not None:
-                # A task the action spawned keeps this list; closed, it drops.
-                _client_ops.get().close()
-                _client_ops.reset(client_token)
             if ran and self._audited(meta["action"]):
                 self._audit(meta["action"], principal)
 
@@ -1779,11 +1790,10 @@ class ActionRegistry:
 
         resolver_token = None
         verified_token = None
-        client_token = None
         slot: Optional[_IdemSlot] = None
         ran: list[bool] = []
-        if principal is not None and _principal_override.get() is None:
-            resolver_token = _principal_override.set(principal)
+        if principal is not None and _identity(_principal_override) is None:
+            resolver_token = _bind_identity(_principal_override, principal)
         try:
             early = await self._run_before_hooks_async(intent, args, principal, _cap)
             # Before its policy is checked: a new handler never runs on the old policy.
@@ -1800,8 +1810,7 @@ class ActionRegistry:
 
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
-            verified_token = _verified.set(ctx.verified)
-            client_token = _client_ops.set(ClientOps())
+            verified_token = _verified.set((_client_ops.get(), ctx.verified))
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -1925,10 +1934,6 @@ class ActionRegistry:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
-            if client_token is not None:
-                # A task the action spawned keeps this list; closed, it drops.
-                _client_ops.get().close()
-                _client_ops.reset(client_token)
             if ran and self._audited(meta["action"]):
                 # In a thread: a slow sink does not hold the event loop. Shielded:
                 # a cancel of the caller does not drop the record.

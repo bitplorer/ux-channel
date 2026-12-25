@@ -9,12 +9,15 @@ limits, a single client or bot can exhaust workers. This module provides:
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Protocol
 
 from ux_channel.protocol.types import Intent, Result
+
+logger = logging.getLogger("ux_channel.security.ratelimit")
 
 
 class RateLimiter(Protocol):
@@ -109,7 +112,14 @@ def rate_limit_hook(
         return 5.0
 
     def hook_fixed(intent: Intent, args: dict[str, Any]) -> Optional[Result]:
-        if limiter.allow(_key(intent, args)):
+        key = _key(intent, args)
+        try:
+            allowed = limiter.allow(key)
+        except Exception:
+            # Not let through: without the shared count nothing limits the caller.
+            logger.exception("rate limiter failed; refusing action=%s", intent.action)
+            return Result.failure("unavailable", "rate limiter unavailable", retryable=True)
+        if allowed:
             return None
         try:
             from ux_channel.security.security_events import emit_security
@@ -135,22 +145,24 @@ def rate_limit_hook(
     return hook_fixed
 
 
-def client_ip_from_scope(scope_or_headers: Any, trusted_proxy: bool = False) -> str:
+def client_ip_from_scope(scope: Any, trusted_proxy: bool = False) -> str:
     """
-    Best-effort client IP extraction for host-layer rate limits.
+    Client IP of an ASGI scope, for host-layer rate limits.
 
-    If trusted_proxy is True, honor X-Forwarded-For first hop (only behind
-    a known reverse proxy — never enable on open internet without proxy).
+    The peer address of the connection. Only with ``trusted_proxy`` do
+    X-Forwarded-For (first hop) and X-Real-IP count: without a known proxy in
+    front that sets them, a client can send any address it likes.
     """
-    # headers: list of (bytes,bytes) or Mapping
-    def _get(name: str) -> str:
-        if hasattr(scope_or_headers, "get"):
-            v = scope_or_headers.get(name) or scope_or_headers.get(name.lower())
-            return str(v) if v else ""
-        return ""
-
     if trusted_proxy:
-        xff = _get("x-forwarded-for") or _get("X-Forwarded-For")
-        if xff:
-            return xff.split(",")[0].strip()
-    return _get("x-real-ip") or "unknown"
+        headers = {k.lower(): v.decode("latin-1") for k, v in scope.get("headers") or ()}
+        forwarded = headers.get(b"x-forwarded-for") or headers.get(b"x-real-ip") or ""
+        first = forwarded.split(",")[0].strip()
+        # Some proxies add the port, which changes with every connection.
+        if first.startswith("["):  # [2001:db8::1]:5555
+            first = first[1:].partition("]")[0]
+        elif first.count(":") == 1:  # 192.0.2.1:5555; a bare IPv6 has more
+            first = first.partition(":")[0]
+        if first:
+            return first
+    client = scope.get("client")
+    return str(client[0]) if client else "unknown"

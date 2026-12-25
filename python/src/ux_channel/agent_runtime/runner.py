@@ -20,7 +20,7 @@ from ux_channel.protocol import serde as _serde
 
 import time
 from dataclasses import dataclass
-from typing import Any, Mapping, Optional
+from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.agent_runtime.tool_audit import (
     AuditEvent,
@@ -29,7 +29,7 @@ from ux_channel.agent_runtime.tool_audit import (
     redact_args,
 )
 from ux_channel.agent_runtime.session import AgentSession
-from ux_channel.agent_runtime.tools import ToolMeta
+from ux_channel.agent_runtime.tools import tool_meta, tools_from_registry
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.protocol.types import Intent, Result
 
@@ -76,14 +76,35 @@ class AgentRunner:
         self.confirmation_secret = confirmation_secret
         self.mint_caps = mint_caps
 
-    def list_tools(self, *, only_marked: bool = False) -> list[dict[str, Any]]:
-        from ux_channel.agent_runtime.tools import tools_from_registry
+    def _offers(self, action: str, only_marked: bool, verticals: Sequence[str]) -> bool:
+        """The one rule for the tool list and for a call."""
+        from ux_channel.mcp.verticals import tool_matches_verticals
 
-        tools = tools_from_registry(self.registry, only_marked=only_marked)
-        # Filter by policy
-        return [t for t in tools if self.session.policy.allows(t["name"])]
+        meta = tool_meta(self.registry.get(action))
+        tool = {"name": action, "annotations": {"tags": meta.tags if meta else ()}}
+        return (
+            self.session.policy.allows(action)
+            and (meta is not None or not only_marked)
+            and tool_matches_verticals(tool, verticals)
+        )
 
-    def call_tool(self, call: ToolCall | Mapping[str, Any]) -> Result:
+    def list_tools(
+        self, *, only_marked: bool = False, verticals: Sequence[str] = ()
+    ) -> list[dict[str, Any]]:
+        return [
+            t
+            for t in tools_from_registry(self.registry)
+            if self._offers(t["name"], only_marked, verticals)
+        ]
+
+    def call_tool(
+        self,
+        call: ToolCall | Mapping[str, Any],
+        *,
+        only_marked: bool = False,
+        verticals: Sequence[str] = (),
+    ) -> Result:
+        """Run a tool that ``list_tools`` with the same filters offers."""
         if not isinstance(call, ToolCall):
             call = ToolCall(
                 name=str(call.get("name") or call.get("action")),
@@ -93,9 +114,15 @@ class AgentRunner:
                 call_id=call.get("call_id") or call.get("id"),
                 idempotency_key=call.get("idempotency_key"),
             )
-        return self.registry.dispatch(self._to_intent(call, dry_run=self._dry(call))) if not self._is_async_needed(call) else self._sync_guard(call)
+        return self.registry.dispatch(self._to_intent(call, dry_run=self._dry(call))) if not self._is_async_needed(call) else self._sync_guard(call, only_marked, verticals)
 
-    async def call_tool_async(self, call: ToolCall | Mapping[str, Any]) -> Result:
+    async def call_tool_async(
+        self,
+        call: ToolCall | Mapping[str, Any],
+        *,
+        only_marked: bool = False,
+        verticals: Sequence[str] = (),
+    ) -> Result:
         if not isinstance(call, ToolCall):
             call = ToolCall(
                 name=str(call.get("name") or call.get("action")),
@@ -106,7 +133,7 @@ class AgentRunner:
                 idempotency_key=call.get("idempotency_key"),
             )
         t0 = time.perf_counter()
-        blocked = self._precheck(call)
+        blocked = self._precheck(call, only_marked, verticals)
         if blocked is not None:
             self._audit(call, blocked, t0)
             return blocked
@@ -147,9 +174,11 @@ class AgentRunner:
     def _is_async_needed(self, call: ToolCall) -> bool:
         return True  # prefer async path documentation; sync uses dispatch
 
-    def _sync_guard(self, call: ToolCall) -> Result:
+    def _sync_guard(
+        self, call: ToolCall, only_marked: bool, verticals: Sequence[str]
+    ) -> Result:
         t0 = time.perf_counter()
-        blocked = self._precheck(call)
+        blocked = self._precheck(call, only_marked, verticals)
         if blocked is not None:
             self._audit(call, blocked, t0)
             return blocked
@@ -177,7 +206,9 @@ class AgentRunner:
             return bool(call.dry_run)
         return bool(self.session.policy.dry_run_default)
 
-    def _precheck(self, call: ToolCall) -> Optional[Result]:
+    def _precheck(
+        self, call: ToolCall, only_marked: bool, verticals: Sequence[str]
+    ) -> Optional[Result]:
         policy = self.session.policy
         action = call.name
         if not action:
@@ -191,7 +222,7 @@ class AgentRunner:
                 retryable=budget == "agent_budget_rate",
             )
 
-        if not policy.allows(action):
+        if not self._offers(action, only_marked, verticals):
             return Result.failure("forbidden", f"action not allowed for agent: {action}")
 
         # payload size
@@ -206,7 +237,7 @@ class AgentRunner:
         if fn is None:
             return Result.failure("not_found", f"unknown action: {action}")
 
-        meta: Optional[ToolMeta] = getattr(fn, "__ux_tool__", None)
+        meta = tool_meta(fn)
         if policy.read_only and meta and not meta.read_only:
             return Result.failure("forbidden", "read_only agent cannot call write tool")
         if policy.read_only and meta is None:
@@ -278,22 +309,22 @@ class AgentRunner:
         if secret and len(str(secret)) >= 16:
             from ux_channel.mcp.confirm import verify_confirm_token
 
-            store = getattr(self, "_confirm_nonces", None)
+            # A runner may live for one request only, so the registry remembers.
+            store = self.registry.nonce_store
             if store is None:
-                self._confirm_nonces = set()  # type: ignore[attr-defined]
-                store = self._confirm_nonces
-            ok, reason = verify_confirm_token(
-                str(secret),
-                call.confirmation,
-                action=call.name,
-                arguments=call.arguments,
-                session_id=self.session.session_id,
-                agent_id=self.session.agent_id,
-                nonce_store=store,
-            )
-            if isinstance(store, set) and len(store) > 50_000:
-                for _ in range(len(store) // 10):
-                    store.pop()
+                return _deny("confirmation needs registry.nonce_store")
+            try:
+                ok, reason = verify_confirm_token(
+                    str(secret),
+                    call.confirmation,
+                    action=call.name,
+                    arguments=call.arguments,
+                    session_id=self.session.session_id,
+                    agent_id=self.session.agent_id,
+                    nonce_store=store,
+                )
+            except Exception:
+                return _deny("nonce store unavailable")
             if not ok:
                 return _deny(str(reason or "invalid confirmation token"))
             return True

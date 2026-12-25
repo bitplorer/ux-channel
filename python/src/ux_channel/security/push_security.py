@@ -8,6 +8,7 @@ This module provides:
 from __future__ import annotations
 
 import re
+import secrets
 import time
 from typing import Any, Mapping, Optional, Tuple
 
@@ -125,6 +126,7 @@ def sign_push_ticket(
         "topic": t,
         "iat": int(time.time()),
         "sub": sub,
+        "jti": secrets.token_urlsafe(16),  # else two of the same second are one ticket
         "extra": dict(extra or {}),
     }
     payload = {k: v for k, v in payload.items() if v is not None and v != {}}
@@ -133,22 +135,11 @@ def sign_push_ticket(
     return _serializer(str(secret)).dumps(payload)
 
 
-def verify_push_ticket(
-    config: Any,
-    ticket: str,
-    topic: str,
-    *,
-    expected_sub: Optional[str] = None,
-    max_age: Optional[int] = None,
-) -> dict[str, Any]:
-    """
-    Verify ticket for this topic. Raises PushAuthError on failure.
-    """
+def read_push_ticket(config: Any, ticket: str, *, max_age: Optional[int] = None) -> dict[str, Any]:
+    """The signed data of a ticket for any topic. Raises PushAuthError on failure."""
     secret = getattr(config, "secret", None) if config is not None else None
     if not secret:
         raise PushAuthError("push tickets not configured")
-    max_len = int(getattr(config, "push_topic_max_len", 128) or 128)
-    t = validate_topic(topic, max_len=max_len)
     age = max_age
     if age is None:
         age = int(getattr(config, "push_ticket_max_age", 300) or 300)
@@ -173,8 +164,25 @@ def verify_push_ticket(
             raise PushAuthError("push ticket expired")
         raise PushAuthError("push ticket invalid")
 
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or not data.get("jti"):
         raise PushAuthError("push ticket invalid")
+    return data
+
+
+def verify_push_ticket(
+    config: Any,
+    ticket: str,
+    topic: str,
+    *,
+    expected_sub: Optional[str] = None,
+    max_age: Optional[int] = None,
+) -> dict[str, Any]:
+    """
+    Verify ticket for this topic. Raises PushAuthError on failure.
+    """
+    max_len = int(getattr(config, "push_topic_max_len", 128) or 128)
+    t = validate_topic(topic, max_len=max_len)
+    data = read_push_ticket(config, ticket, max_age=max_age)
     if data.get("topic") != t:
         raise PushAuthError("push ticket topic mismatch")
     if expected_sub is not None:
