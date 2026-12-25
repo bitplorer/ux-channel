@@ -244,28 +244,14 @@ class RedisIdempotencyStore:
         # Hash tag matches ``_idem_index`` so the script stays in one slot.
         return "{" + self.prefix + "}" + key
 
-    def _legacy_key(self, key: str) -> str:
-        return f"{self.prefix}{key}"
-
-    def _finished(self, raw: Any) -> Optional[dict[str, Any]]:
+    def get(self, key: str) -> Optional[dict]:
+        raw = self.r.get(self._redis_key(key))
         if not raw:
             return None
         text = _idem_text(raw)
         if text.startswith(_PENDING_PREFIX):
             return None
-        body = _serde.loads(text)
-        if not isinstance(body, dict):
-            return None
-        return body
-
-    def get(self, key: str) -> Optional[dict]:
-        raw = self.r.get(self._redis_key(key))
-        if raw:
-            text = _idem_text(raw)
-            if text.startswith(_PENDING_PREFIX):
-                return None
-            return _serde.loads(text)
-        return self._finished(self.r.get(self._legacy_key(key)))
+        return _serde.loads(text)
 
     def claim(
         self, key: str, *, ttl_s: float = 3600
@@ -277,11 +263,6 @@ class RedisIdempotencyStore:
         finish the slot.
         """
         token = uuid.uuid4().hex
-        # Legacy names are untagged, so they must not enter this script.
-        if not self.r.get(self._redis_key(key)):
-            legacy = self._finished(self.r.get(self._legacy_key(key)))
-            if legacy is not None:
-                return "hit", legacy, None
         reply = self.r.eval(
             _IDEM_CLAIM_LUA,
             2,

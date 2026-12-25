@@ -12,6 +12,8 @@ from __future__ import annotations
 
 from ux_channel.protocol import serde as _serde
 
+import hashlib
+import json
 import threading
 import time
 import uuid
@@ -96,6 +98,26 @@ class OutboxItem:
         )
 
 
+def _digest(value: Any) -> str:
+    raw = json.dumps(value, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
+
+
+def _idem_slot(room: str, peer_id: str, action: str, key: str) -> str:
+    # Peers choose their own keys, so a key only means something for its caller and action.
+    return _digest([str(room or ""), str(peer_id or ""), str(action), str(key)])
+
+
+def _args_digest(args: Optional[Mapping[str, Any]]) -> str:
+    # Of the stored form: every key is text there, so mixed key types can be sorted.
+    return _digest(_serde.loads(_serde.dumps(dict(args or {}))))
+
+
+def _refuse_other_args(key: str, stored: str, fingerprint: str) -> None:
+    if stored != fingerprint:
+        raise OutboxError(f"idempotency_key {key!r} was already used with other args")
+
+
 class IntentOutbox(Protocol):
     """Storage protocol for Intent-shaped offline jobs."""
 
@@ -136,7 +158,7 @@ class MemoryIntentOutbox:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._items: dict[str, OutboxItem] = {}
-        self._idem: dict[str, str] = {}
+        self._idem: dict[str, tuple[str, str]] = {}  # slot -> (item id, args digest)
 
     def enqueue(
         self,
@@ -150,10 +172,15 @@ class MemoryIntentOutbox:
         max_attempts: int = 8,
         meta: Optional[Mapping[str, Any]] = None,
     ) -> OutboxItem:
+        if idempotency_key:
+            slot = _idem_slot(room, peer_id, action, idempotency_key)
+            fingerprint = _args_digest(args)
         with self._lock:
-            if idempotency_key and idempotency_key in self._idem:
-                existing = self._items.get(self._idem[idempotency_key])
+            if idempotency_key and slot in self._idem:
+                existing_id, stored = self._idem[slot]
+                existing = self._items.get(existing_id)
                 if existing is not None:
+                    _refuse_other_args(idempotency_key, stored, fingerprint)
                     return existing
             item = OutboxItem(
                 id="obx_" + uuid.uuid4().hex[:16],
@@ -168,7 +195,7 @@ class MemoryIntentOutbox:
             )
             self._items[item.id] = item
             if idempotency_key:
-                self._idem[idempotency_key] = item.id
+                self._idem[slot] = (item.id, fingerprint)
             return item
 
     def get(self, item_id: str) -> Optional[OutboxItem]:
@@ -241,7 +268,7 @@ class RedisIntentOutbox:
     Redis-backed outbox for multi-worker drain.
 
     Keys: ``{prefix}item:{id}`` hash/json, ``{prefix}pending`` zset by created_at,
-    ``{prefix}idem:{key}`` → id.
+    ``{prefix}idem:{slot}`` → ``id:args digest`` (slot: room + peer + action + key).
     """
 
     def __init__(self, redis_url: str | Any, *, prefix: str = "uidch:outbox:") -> None:
@@ -268,13 +295,7 @@ class RedisIntentOutbox:
         max_attempts: int = 8,
         meta: Optional[Mapping[str, Any]] = None,
     ) -> OutboxItem:
-        if idempotency_key:
-            existing_id = self.r.get(f"{self.prefix}idem:{idempotency_key}")
-            if existing_id:
-                raw = self.r.get(self._item_key(existing_id.decode() if isinstance(existing_id, bytes) else existing_id))
-                if raw:
-                    data = _serde.loads(raw)
-                    return OutboxItem.from_dict(data)
+        # Made once: write runs again after a lost race and after a lost reply.
         item = OutboxItem(
             id="obx_" + uuid.uuid4().hex[:16],
             action=str(action),
@@ -286,11 +307,36 @@ class RedisIntentOutbox:
             idempotency_key=idempotency_key,
             meta=dict(meta or {}),
         )
-        self._save(item)
-        self.r.zadd(f"{self.prefix}pending", {item.id: item.created_at})
+        item_key = self._item_key(item.id)
         if idempotency_key:
-            self.r.set(f"{self.prefix}idem:{idempotency_key}", item.id)
-        return item
+            slot = f"{self.prefix}idem:{_idem_slot(room, peer_id, action, idempotency_key)}"
+            fingerprint = _args_digest(args)
+
+        def write(pipe: Any) -> OutboxItem:
+            if idempotency_key:
+                entry = pipe.get(slot)
+                if entry:
+                    entry = entry.decode() if isinstance(entry, bytes) else entry
+                    existing_id, _, stored = entry.partition(":")
+                    raw = pipe.get(self._item_key(existing_id))
+                    if raw:
+                        _refuse_other_args(idempotency_key, stored, fingerprint)
+                        return OutboxItem.from_dict(_serde.loads(raw))
+            else:
+                raw = pipe.get(item_key)
+                if raw:  # Redis ran the first write, only its reply was lost
+                    return OutboxItem.from_dict(_serde.loads(raw))
+            pipe.multi()
+            pipe.set(item_key, _serde.dumps(item.to_dict()))
+            pipe.zadd(f"{self.prefix}pending", {item.id: item.created_at})
+            if idempotency_key:
+                pipe.set(slot, f"{item.id}:{fingerprint}")
+            return item
+
+        # WATCH + MULTI: a worker that loses the slot runs write again and finds the
+        # winner's item; one that dies leaves neither a slot nor an item.
+        watched = slot if idempotency_key else item_key
+        return self.r.transaction(write, watched, value_from_callable=True)
 
     def get(self, item_id: str) -> Optional[OutboxItem]:
         raw = self.r.get(self._item_key(item_id))
