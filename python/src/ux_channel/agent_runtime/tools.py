@@ -58,6 +58,12 @@ def agent_tool(
     return deco
 
 
+def tool_meta(fn: Any) -> Optional[ToolMeta]:
+    """The ``@agent_tool`` mark of a handler, also when a decorator wrapped it."""
+    marked = inspect.unwrap(fn, stop=lambda f: hasattr(f, "__ux_tool__"))
+    return getattr(marked, "__ux_tool__", None)
+
+
 def _schema_from_signature(fn: Callable[..., Any]) -> dict[str, Any]:
     props: dict[str, Any] = {}
     required: list[str] = []
@@ -109,7 +115,7 @@ def tools_from_registry(
         fn = registry.get(name)
         if fn is None:
             continue
-        meta: Optional[ToolMeta] = getattr(fn, "__ux_tool__", None)
+        meta = tool_meta(fn)
         if only_marked and meta is None:
             continue
         desc = (meta.description if meta else None) or entry.get("doc") or name

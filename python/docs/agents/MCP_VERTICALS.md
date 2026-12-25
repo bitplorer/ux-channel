@@ -59,7 +59,13 @@ ChannelConfig.development(
 ```
 
 Pack = tools + tags + default room/scopes + confirm/outbox/io hints.
-Final allow = **marked ∩ policy ∩ pack ∩ claim scopes**.
+Final allow = **marked ∩ policy ∩ pack ∩ claim scopes**, for the list and for each call: a tool that
+`GET /mcp/tools` leaves out is `forbidden` when called.
+
+`@agent_tool` works above or below `@ch.on`, `@Region.action`, `@pydantic_action` and any decorator that uses
+`functools.wraps`. Below a decorator without `functools.wraps` the mark is lost, and MCP refuses the action.
+An `AgentRunner` you call yourself also runs unmarked actions that its policy allows, without confirmation;
+pass `only_marked=True` to `call_tool` to refuse them.
 
 ## Confirmation ladder
 
