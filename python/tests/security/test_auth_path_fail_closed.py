@@ -143,7 +143,7 @@ def test_push_subscribe_fails_closed_when_topic_policy_raises():
 
 
 class _BrokenNonces:
-    def check_and_use(self, key):
+    def use_once(self, key, *, ttl_s):
         raise _StoreDown("nonce store unreachable")
 
 

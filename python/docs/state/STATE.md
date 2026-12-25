@@ -44,6 +44,8 @@ ux-compose does both with its visitor cookie.
 | Action whose Cap has `sub=` | that subject's value | that subject's value |
 | Page GET inside `reading_as(subject)` | that subject's value | `NoSessionSubject` |
 | No subject (Cap without `sub=` and no `reading_as`; a topic push) | the default | `NoSessionSubject` |
+| A task an action started, after that action's dispatch has ended | the default | `NoSessionSubject` |
+| A task started inside `reading_as(subject)`, after that block has ended | the default | `NoSessionSubject` |
 
 A topic push paints for no visitor when the framework renders it:
 `ch.live.publish(topic, *uids)`, `@Region.action(broadcast=...)`,
@@ -76,6 +78,16 @@ It also pings Redis (2 s timeout), so an unreachable server fails at boot
 rather than on the first request. The message carries the error type only,
 never the URL. Development logs an error, warns (`RuntimeWarning`), and falls
 through to step 3, then step 4.
+
+### When a write fails
+
+`change`, `merge`, `incr` and `edit` on `RedisStateStore` raise:
+
+- `StateConflict`: another writer kept winning, or changed the key during
+  `edit`. Nothing was written, so trying again is safe.
+- a redis `ConnectionError` or `TimeoutError`: the connection broke. The write
+  may or may not have happened, and nobody can tell from the error. Read the
+  value before you repeat an `incr`.
 
 ## Rules
 

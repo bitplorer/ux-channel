@@ -61,6 +61,7 @@ if ENV == "production":
     )
 else:
     cfg = ChannelConfig.development(
+        environment=ENV,  # any other name raises
         secret=SECRET,
         allow_memory_stores=True,
         require_cap=True,
@@ -157,7 +158,6 @@ def queue_add(sku: str = "SKU-100") -> Any:
         room=wp().claim.room,
         peer_id=wp().claim.peer_id,
         scopes=tuple(wp().claim.scopes),
-        idempotency_key=f"add:{sku}:{len(CART)}",
     )
     return ch.done(notice=f"queued {item.id}", refresh=["desk"])
 

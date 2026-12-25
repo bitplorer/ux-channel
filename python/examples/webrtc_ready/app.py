@@ -24,10 +24,12 @@ from ux_channel.render.kit import (
 SECRET = os.environ.get(
     "UX_CHANNEL_SECRET", "webrtc-ready-dev-secret-key-32ch!!"
 )
-if os.environ.get("CHANNEL_ENV", "development") == "production":
+ENV = os.environ.get("CHANNEL_ENV", "development")
+if ENV == "production":
     cfg = ChannelConfig.production(SECRET)
 else:
     cfg = ChannelConfig.development(
+        environment=ENV,  # any other name raises
         secret=SECRET,
         allow_memory_stores=True,
         enforce_same_origin=False,
