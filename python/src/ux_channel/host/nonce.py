@@ -1,7 +1,7 @@
 """
 Nonce / one-shot capability store.
 
-Protocol + memory implementation; Redis in ux_channel.redis_extra.
+Protocol, memory and StateStore implementations; Redis in ux_channel.redis_extra.
 """
 
 from __future__ import annotations
@@ -63,6 +63,27 @@ class MemoryNonceStore:
                 break
         for k in dead:
             self._seen.pop(k, None)
+
+
+class StateNonceStore:
+    """One-shot store over a shared StateStore (File sqlite / Redis).
+
+    Workers that share the store see each other's keys, also after a restart.
+    Like ``RedisNonceStore``, a store that fails refuses.
+    """
+
+    # "/" never appears in a session or shared key, so none can reach a record.
+    PREFIX = "nonce/"
+
+    def __init__(self, store: Any) -> None:
+        self._store = store
+
+    def use_once(self, key: str, *, ttl_s: float = 3600) -> bool:
+        try:
+            return self._store.set_if_absent(self.PREFIX + key, 1, ttl_s=ttl_s)
+        except Exception:
+            logging.getLogger("ux_channel.nonce").exception("nonce store failed")
+            return False
 
 
 def is_shared(store: Any) -> bool:

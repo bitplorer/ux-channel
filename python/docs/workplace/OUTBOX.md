@@ -36,6 +36,18 @@ def dispatch(action, args, item):
 stats = drain_outbox(box, dispatch, batch=20)
 ```
 
+`idempotency_key` names one request of one caller: it is kept per `room`,
+`peer_id` and `action`. Repeating it with the same `args` returns the first item,
+also once that item is `done` or `dead`, so a dead item needs a new key to run
+again. With other `args` it raises `OutboxError`; `1` and `1.0` are different. Pass the
+key the client made for the request, and pass `peer_id`: calls without one share
+their keys.
+
+### Limits
+
+- With a key, the memory store refuses args that the JSON engine can't store, such as
+  integers above 64 bits. The Redis store always did, with or without a key.
+
 ## Statuses
 
 `pending` → `draining` → `done` | `failed` → (retry) | `dead` (max attempts)

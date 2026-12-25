@@ -79,6 +79,16 @@ rather than on the first request. The message carries the error type only,
 never the URL. Development logs an error, warns (`RuntimeWarning`), and falls
 through to step 3, then step 4.
 
+### When a write fails
+
+`change`, `merge`, `incr` and `edit` on `RedisStateStore` raise:
+
+- `StateConflict`: another writer kept winning, or changed the key during
+  `edit`. Nothing was written, so trying again is safe.
+- a redis `ConnectionError` or `TimeoutError`: the connection broke. The write
+  may or may not have happened, and nobody can tell from the error. Read the
+  value before you repeat an `incr`.
+
 ## Rules
 
 | Kind | Holds | Must not hold |
