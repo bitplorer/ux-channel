@@ -13,6 +13,9 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from ux_channel.devtools import otel
+from ux_channel.devtools.trace import TraceConfig, get_tracer
+
 REPO = Path(__file__).resolve().parents[3]
 EXAMPLES = REPO / "python" / "examples"
 FOLDERS = sorted(p.name for p in EXAMPLES.iterdir() if p.is_dir() and any(p.glob("*.py")))
@@ -31,6 +34,15 @@ DOC_APPS = [
     for block in [m[1]]
     if "FastAPI()" in block and '@app.get("/"' in block
 ]
+
+
+@pytest.fixture(autouse=True)
+def _no_global_telemetry(monkeypatch):
+    """live_full_harness installs a tracer provider, and a process can set only one."""
+    monkeypatch.setattr(otel, "setup_otel", lambda **_: True)
+    yield
+    otel.detach_otel()
+    get_tracer().configure(TraceConfig(enabled=False))
 
 
 def _load(name):
