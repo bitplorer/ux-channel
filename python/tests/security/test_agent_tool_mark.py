@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import functools
+import importlib.util
+import time
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -49,6 +52,33 @@ def _own_decorator(ch, ran, asynchronous):
     if asynchronous:
         pytest.skip("covered by the sync case")
     ch.on(NAME)(traced)
+
+
+def _partial(register):
+    def through(ch, ran, asynchronous):
+        fn = agent_tool("Pay", **PAY)(_handler(ran, asynchronous))
+        register(ch)(functools.partial(functools.partial(fn)))
+
+    return through
+
+
+def _safe_wrapper(ch, ran, asynchronous):
+    fn = agent_tool("Pay", **PAY)(_handler(ran, asynchronous))
+
+    @agent_tool("Pay, traced")
+    @functools.wraps(fn)
+    def traced():
+        return fn()
+
+    if asynchronous:
+        pytest.skip("covered by the sync case")
+    ch.on(NAME)(traced)
+
+
+def _two_names(ch, ran, asynchronous):
+    fn = _handler(ran, asynchronous)
+    ch.on(NAME)(agent_tool("Pay", **PAY)(fn))
+    ch.on("other")(agent_tool("Other")(fn))
 
 
 class _Nothing(BaseModel):
@@ -113,6 +143,10 @@ REGISTER = {
     "state action": _state,
     "registry.action": _registry,
     "own decorator": _own_decorator,
+    "ch.on over partials": _partial(lambda ch: ch.on(NAME)),
+    "registry.register of partials": _partial(lambda ch: ch.registry.action(NAME)),
+    "a safe mark on a wrapper": _safe_wrapper,
+    "a safe mark for a second name": _two_names,
     "pydantic_action over the mark": _pydantic_inside,
     "the mark over pydantic_action": _pydantic_outside,
     "Region.action over the mark": _region([_mark, _act]),
@@ -238,7 +272,14 @@ def test_the_runner_takes_the_same_filters():
 
 def test_the_example_from_the_docs(monkeypatch):
     """examples/mcp_verticals registers with ``@ch.on`` over ``@agent_tool``."""
-    from examples.mcp_verticals import app as example
+    # A copy of its own: the module signs room tickets when it loads, and a later test
+    # that imports it must not get ones that ran out during the suite.
+    path = Path(__file__).parents[2] / "examples" / "mcp_verticals" / "app.py"
+    spec = importlib.util.spec_from_file_location("mcp_verticals_copy", path)
+    example = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(example)
+
+    assert min(r.claim.expires_at for r in (example.POS, example.LAB)) > time.time() + 3600
 
     # Its policy also names the dangerous tools; the mark alone must be enough.
     names = ["pos_add_line", "pos_pay", "pos_queue_add", "pos_drain", "lab_read", "lab_flash"]

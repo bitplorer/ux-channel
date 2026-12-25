@@ -6,6 +6,7 @@ Modular: does not depend on MCP transport; MCP adapter imports this.
 
 from __future__ import annotations
 
+import functools
 import inspect
 from dataclasses import dataclass
 from typing import Any, Callable, Optional
@@ -37,6 +38,9 @@ def agent_tool(
     """
     Mark an action as agent/MCP-visible with richer metadata.
 
+    ``dangerous`` sticks: another mark on the function, or on a wrapper around
+    it, can add it but not take it away.
+
     Usage::
 
         @reg.action(\"Search.query\")
@@ -46,10 +50,11 @@ def agent_tool(
     """
 
     def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
+        inner = tool_meta(fn)
         fn.__ux_tool__ = ToolMeta(  # type: ignore[attr-defined]
             description=description or (inspect.getdoc(fn) or fn.__name__),
             read_only=read_only,
-            dangerous=dangerous,
+            dangerous=dangerous or bool(inner and inner.dangerous),
             tags=tags,
             input_schema=input_schema,
         )
@@ -59,9 +64,12 @@ def agent_tool(
 
 
 def tool_meta(fn: Any) -> Optional[ToolMeta]:
-    """The ``@agent_tool`` mark of a handler, also when a decorator wrapped it."""
-    marked = inspect.unwrap(fn, stop=lambda f: hasattr(f, "__ux_tool__"))
-    return getattr(marked, "__ux_tool__", None)
+    """The ``@agent_tool`` mark of a handler, also inside a decorator or a partial."""
+    while True:
+        fn = inspect.unwrap(fn, stop=lambda f: hasattr(f, "__ux_tool__"))
+        if hasattr(fn, "__ux_tool__") or not isinstance(fn, functools.partial):
+            return getattr(fn, "__ux_tool__", None)
+        fn = fn.func
 
 
 def _schema_from_signature(fn: Callable[..., Any]) -> dict[str, Any]:

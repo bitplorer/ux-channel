@@ -11,7 +11,7 @@ filtered by `AgentPolicy`, optional **vertical packs**, and optional
 
 | Route | Role |
 |-------|------|
-| `GET /ux-channel/mcp/tools` | Tool list (policy ∩ verticals ∩ claim) |
+| `GET /ux-channel/mcp/tools` | Tool list (marked ∩ policy ∩ verticals) |
 | `POST /ux-channel/mcp/tools/call` | Tool call → Result + **effects** envelope |
 | `POST /ux-channel/mcp/rpc` | JSON-RPC (`tools/*`, `resources/*`, `initialize`) |
 | `GET /ux-channel/mcp/resources` | Resource list |
@@ -59,22 +59,31 @@ ChannelConfig.development(
 ```
 
 Pack = tools + tags + default room/scopes + confirm/outbox/io hints.
-Final allow = **marked ∩ policy ∩ pack ∩ claim scopes**, for the list and for each call: a tool that
-`GET /mcp/tools` leaves out is `forbidden` when called.
+Final allow = **marked ∩ policy ∩ pack ∩ claim scopes**. `GET /mcp/tools` applies the first three (`allow`,
+`deny`, the mark, the pack), and a tool it leaves out is `forbidden` when called. Two policy settings are checked
+only when a tool is called, so a listed tool can still be `forbidden`: `read_only=True` refuses tools without
+`@agent_tool(read_only=True)`, and `required_scopes` refuses every tool when the claim lacks one of them.
 
-`@agent_tool` works above or below `@ch.on`, `@Region.action`, `@pydantic_action` and any decorator that uses
-`functools.wraps`. Below a decorator without `functools.wraps` the mark is lost, and MCP refuses the action.
-An `AgentRunner` you call yourself also runs unmarked actions that its policy allows, without confirmation;
-pass `only_marked=True` to `call_tool` to refuse them.
+`@agent_tool` works above or below `@ch.on`, `@Region.action`, `@pydantic_action`, `functools.partial` and any
+decorator that uses `functools.wraps`. Below a decorator without `functools.wraps` the mark is lost, and MCP refuses
+the action. With several marks on one function or its wrappers the outermost or last one counts, but `dangerous=True`
+stays once any of them has it.
+
+An `AgentRunner` you call yourself also runs unmarked actions that its policy allows, without confirmation. Name the
+high-stakes ones in its policy, `AgentPolicy.production(allow=[...], confirm=["pay"])`: that asks for confirmation
+even when the mark is lost. Pass `only_marked=True` to `call_tool` to refuse unmarked actions.
 
 ## Confirmation ladder
 
 1. Call high-stakes tool without `confirmation`  
 2. Receive `confirm_token` in effects  
 3. Re-call with same args + `confirmation: <token>`  
-4. Token is args-bound, session-bound, one-time  
+4. Token is bound to the args, the session and the agent, and expires
 
-Shared secret string still accepted for tests/dev.
+Over HTTP this needs a session ticket from `/mcp/session`. With the bare `agent_token` every request is a session of
+its own, so a token from one request never fits the next and the call stays at `confirmation_required`.
+An `AgentRunner` takes each token once. Over HTTP each request has its own runner, so a token works again until it
+expires (#111). The confirmation secret itself is not accepted as a `confirmation`.
 
 ## Sessions
 
