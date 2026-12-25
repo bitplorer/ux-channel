@@ -136,23 +136,31 @@ _client_ops: ContextVar[Optional[ClientOps]] = ContextVar(
 )
 
 
-_at_end: ContextVar[list[Callable[[], None]]] = ContextVar("ux_channel_at_end")
+@dataclass(eq=False)
+class DispatchScope:
+    """One running dispatch: its ``at_dispatch_end`` calls, and its Result once there is one."""
+
+    at_end: list[Callable[[], None]] = field(default_factory=list)
+    result: Any = None
+
+
+_scope: ContextVar[Optional[DispatchScope]] = ContextVar("ux_channel_dispatch_scope", default=None)
 
 
 @contextmanager
-def dispatch_scope() -> Iterator[None]:
-    """Bind the ``at_dispatch_end`` calls of one dispatch and run them when it ends."""
-    calls: list[Callable[[], None]] = []
-    token = _at_end.set(calls)
+def dispatch_scope() -> Iterator[DispatchScope]:
+    """Bind the scope of one dispatch and run its ``at_dispatch_end`` calls when it ends."""
+    scope = DispatchScope()
+    token = _scope.set(scope)
     try:
-        yield
+        yield scope
     finally:
-        for fn in calls:
+        for fn in scope.at_end:
             try:
                 fn()
             except Exception:  # the action may have run: its Result still stands
                 logging.getLogger(__name__).exception("at_dispatch_end failed")
-        _at_end.reset(token)
+        _scope.reset(token)
 
 
 def at_dispatch_end(fn: Callable[[], None]) -> None:
@@ -161,7 +169,7 @@ def at_dispatch_end(fn: Callable[[], None]) -> None:
     For a before-hook that takes something it must give back. After-hooks do
     not run for a dispatch that is cancelled or whose hook raises.
     """
-    _at_end.get().append(fn)
+    _scope.get().at_end.append(fn)
 
 
 def current_verified() -> Optional[VerifiedContext]:

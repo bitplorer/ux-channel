@@ -9,6 +9,7 @@ from ux_channel import ActionRegistry, Result
 from ux_channel.devtools.otel import attach_otel, detach_otel, status
 from ux_channel.devtools.trace import ChannelTracer, FrameKind, TraceConfig
 from ux_channel.protocol.types import Intent
+from ux_channel.host.idempotency import MemoryIdempotencyStore
 
 pytest.importorskip("opentelemetry.sdk")
 
@@ -76,7 +77,51 @@ def test_a_refused_call_says_why(reg, finished):
     assert not reg.dispatch(_intent("nope")).ok
     [root] = _requests(finished())
     assert not root.status.is_ok
-    assert root.status.description == "unknown action: nope"
+    assert root.status.description == "not_found"
+
+
+@pytest.mark.parametrize("ok", [True, False])
+def test_a_sampled_call_has_the_status_of_its_result(reg, tracer, finished, monkeypatch, ok):
+    """The tracer keeps or drops each frame by itself; here only ``intent.in`` is kept."""
+    tracer._config.sample_rate = 0.5
+    draws = iter([0.0])
+    monkeypatch.setattr("random.random", lambda: next(draws, 1.0))
+    reg.register("fail", lambda: Result.failure("conflict", "taken"))
+    assert reg.dispatch(_intent("ping" if ok else "fail")).ok is ok
+    [root] = _requests(finished())
+    assert root.status.is_ok is ok
+    assert root.status.description == (None if ok else "conflict")
+
+
+@pytest.mark.parametrize("inner", ["bad name!", "nope"])
+def test_a_refused_inner_call_does_not_fail_the_outer_one(reg, finished, inner):
+    async def outer():
+        assert not (await reg.async_dispatch(_intent(inner))).ok
+        return Result.success()
+
+    reg.register("outer", outer)
+    assert asyncio.run(reg.async_dispatch(_intent("outer"))).ok
+    assert [s.status.is_ok for s in _requests(finished()) if s.attributes["ux.action"] == "outer"] == [True]
+
+
+def test_a_second_intent_frame_in_a_dispatch_opens_no_second_span(reg, tracer, finished):
+    reg.register("emits", lambda: tracer.emit(FrameKind.INTENT_IN, "again", action="again") and None)
+    assert reg.dispatch(_intent("emits")).ok
+    [root] = _requests(finished())
+    assert root.attributes["ux.action"] == "emits"
+
+
+def test_a_failed_idempotency_store_is_named(reg, finished, monkeypatch):
+    def broken(*_args, **_kwargs):
+        raise RuntimeError("store is down")
+
+    reg.idempotency_store = MemoryIdempotencyStore()
+    monkeypatch.setattr(reg.idempotency_store, "set", broken)
+    reg.register("once", Result.success, idempotent=True)
+    intent = Intent(action="once", args={}, request_id="r1", idempotency_key="k")
+    assert reg.dispatch(intent).error.code == "unavailable"
+    [root] = _requests(finished())
+    assert root.status.description == "unavailable"
 
 
 @pytest.mark.parametrize("hooks", ["before", "after"])

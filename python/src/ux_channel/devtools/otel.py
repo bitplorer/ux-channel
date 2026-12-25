@@ -22,7 +22,8 @@ Enable::
 Spans
 -----
 * One **request** span per dispatch (``ux.channel.request``). It ends with the
-  dispatch, also when that is cancelled or a hook raises.
+  dispatch, also when that is cancelled or a hook raises. Its status comes from
+  the Result, not from a frame, which sampling may leave out.
 * One span per frame (``ux.channel.<kind>``), inside the request span during a dispatch.
 * Attributes are scrubbed scalars only (``ux.*``).
 
@@ -58,15 +59,6 @@ _on_frame = None
 # Request spans still open: one per dispatch, not per request_id, which the client chooses.
 _open: set["_RequestSpan"] = set()
 _request: ContextVar[Optional["_RequestSpan"]] = ContextVar("ux_channel_otel_request", default=None)
-_OUTCOME_KINDS = frozenset(
-    {
-        "result.out",
-        "handler.error",
-        "cap.fail",
-        "limit",
-        "rate_limit",
-    }
-)
 
 
 def otel_available() -> bool:
@@ -153,22 +145,14 @@ def _set_attrs(span: Any, frame: TraceFrame) -> None:
 class _RequestSpan:
     """The span of one dispatch, current while it runs."""
 
-    def __init__(self, span: Any) -> None:
+    def __init__(self, span: Any, scope: Any) -> None:
         from opentelemetry import context, trace  # type: ignore[import-not-found]
 
         self.span = span
-        # What went wrong; None for a call that went well.
-        self.error: Optional[str] = "the call did not finish"
-        self.decided = False
+        self.scope = scope
         self._current = context.attach(trace.set_span_in_context(span))
         self._bound = _request.set(self)
         _open.add(self)
-
-    def decide(self, frame: TraceFrame) -> None:
-        """The first outcome counts: a refusal says more than the result after it."""
-        if not self.decided:
-            self.decided = True
-            self.error = (frame.summary or "error") if frame.ok is False else None
 
     def end(self) -> None:
         from opentelemetry import context  # type: ignore[import-not-found]
@@ -177,10 +161,13 @@ class _RequestSpan:
         _open.discard(self)
         _request.reset(self._bound)
         context.detach(self._current)
-        if self.error is None:
+        result = self.scope.result
+        if result is None:
+            self.span.set_status(Status(StatusCode.ERROR, "the call did not finish"))
+        elif result.ok:
             self.span.set_status(Status(StatusCode.OK))
-        else:
-            self.span.set_status(Status(StatusCode.ERROR, self.error[:256]))
+        else:  # the code only: a message can carry what the client sent
+            self.span.set_status(Status(StatusCode.ERROR, result.error.code if result.error else "error"))
         self.span.end()
 
 
@@ -210,7 +197,7 @@ def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
             pass
         return False
 
-    from ux_channel.host.context import _at_end, at_dispatch_end
+    from ux_channel.host.context import _scope
 
     tr = tracer or get_tracer()
     otel = otel_trace.get_tracer("ux_channel", schema_url="")
@@ -219,15 +206,16 @@ def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
         kind = frame.kind or "custom"
 
         # Only a dispatch opens a request span, because only a dispatch ends it.
-        if kind == "intent.in" and _at_end.get(None) is not None:
+        scope, request = _scope.get(), _request.get()
+        if kind == "intent.in" and scope is not None and (request is None or request.scope is not scope):
             span = otel.start_span("ux.channel.request")
             if frame.request_id:
                 span.set_attribute("ux.request_id", frame.request_id)
             if frame.action:
                 span.set_attribute("ux.action", frame.action)
-            at_dispatch_end(_RequestSpan(span).end)
+            request = _RequestSpan(span, scope)
+            scope.at_end.append(request.end)
 
-        request = _request.get()
         parent = None if request is None else otel_trace.set_span_in_context(request.span)
         with otel.start_as_current_span(f"ux.channel.{kind}", context=parent) as span:
             _set_attrs(span, frame)
@@ -235,9 +223,6 @@ def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
                 span.set_status(Status(StatusCode.ERROR, (frame.summary or "error")[:256]))
             else:
                 span.set_status(Status(StatusCode.OK))
-
-        if request is not None and kind in _OUTCOME_KINDS:
-            request.decide(frame)
 
     tr.subscribe(on_frame)
     _on_frame = on_frame

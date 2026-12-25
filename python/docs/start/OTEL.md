@@ -61,7 +61,7 @@ trace.set_tracer_provider(provider)
 
 | Span | When |
 |------|------|
-| `ux.channel.request` | one per dispatch; ends with it, also when the call is cancelled or a hook raises (then status `ERROR`) |
+| `ux.channel.request` | one per dispatch; ends with it, also when the call is cancelled or a hook raises. Status `OK`, or `ERROR` with the error code of the Result. With trace sampling, only a dispatch whose `intent.in` frame is kept has one |
 | `ux.channel.<kind>` | one per frame (`handler.end`, `result.out`, …), inside the request span during a dispatch |
 
 The `http` frame comes before the dispatch, so its span is not inside the request
