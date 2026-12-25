@@ -272,7 +272,8 @@ class ActionRegistry:
         self.require_principal = require_principal
         # /ws connect and message limits; create_channel(config=...) sets it.
         self.ws_limiter: Optional["WsRateLimiter"] = None
-        # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it if nothing did.
+        # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
+        # Channel does not load the WebRTC module.
         self.rtc_limiter: Optional["RateLimiter"] = None
         from ux_channel.devtools.ticket_revoke import revocations_from_config
 

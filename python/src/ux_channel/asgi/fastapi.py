@@ -1294,10 +1294,10 @@ def mount_channel(
         except ValueError:
             return b"", JSONResponse({"ok": False, "error": "request too large"}, status_code=413)
 
-    if registry.rtc_limiter is None:  # mounted without create_channel(config=...)
+    if registry.rtc_limiter is None:
         from ux_channel.realtime.webrtc import rtc_limiter_from_config
 
-        registry.rtc_limiter = rtc_limiter_from_config(config)
+        registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=registry.redis_url)
 
 # WebRTC signaling (HTTP poll + WebSocket trickle)
     if config is None or getattr(config, "webrtc_enabled", True):
