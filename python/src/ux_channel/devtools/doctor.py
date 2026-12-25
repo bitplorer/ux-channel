@@ -90,13 +90,13 @@ def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
         row(
             "memory_stores",
             (not allow_mem) or durable,
-            "production + allow_memory_stores without Redis is a no-go "
+            "production + allow_memory_stores without shared stores is a no-go "
             "(once/rate/state are process-local). Set REDIS_URL or drop the opt-in.",
         )
         row(
             "redis_or_opt_in",
             durable or allow_mem,
-            "production needs REDIS_URL or an explicit allow_memory_stores=True "
+            "production needs REDIS_URL, own shared stores or an explicit allow_memory_stores=True "
             "(single-worker only)",
         )
         row(
