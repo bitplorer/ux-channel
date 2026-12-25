@@ -80,6 +80,9 @@ even when the mark is lost. Pass `only_marked=True` to `call_tool` to refuse unm
 3. Re-call with same args + `confirmation: <token>`  
 4. Token is bound to the args, the session and the agent, works once, and expires
 
+The token is spent when the call is confirmed, not when the action succeeds. If a policy or the rate limit then
+refuses, the handler fails, or the call was only a `dry_run`, confirm again with a new token.
+
 A used token is remembered in `registry.nonce_store` until it has expired. If that store fails, the call is
 refused. `Channel.boot` sets it: Redis with a Redis URL, else a shared state store (`FileStateStore`), else this
 process's memory. With several workers and only memory, each worker accepts the token once, so configure one of

@@ -169,3 +169,19 @@ def test_two_runners_of_one_registry_share_used_tokens():
     assert first.call_tool({"name": NAME, "confirmation": token}).ok
     assert second.call_tool({"name": NAME, "confirmation": token}).error.code == "confirmation_required"
     assert ran == [1]
+
+
+def test_boot_keeps_the_nonce_store_of_the_app(tmp_path):
+    """Also one that extends the memory store, which a shared state store replaces."""
+
+    class Logged(MemoryNonceStore):
+        pass
+
+    def store_after_boot(nonce_store):
+        state = FileStateStore(tmp_path / "state.sqlite")
+        config = ChannelConfig.development(secret=SECRET, allow_memory_stores=True)
+        return Channel.boot(config=config, state=state, nonce_store=nonce_store).registry.nonce_store
+
+    mine = Logged()
+    assert store_after_boot(mine) is mine
+    assert isinstance(store_after_boot(MemoryNonceStore()), StateNonceStore)
