@@ -870,6 +870,7 @@ class RedisRtcStore:
         uidch:rtc:seq                 → INCR signal ids
         uidch:rtc:peers:{room}        → HASH peer_id → JSON {name, last_seen}
         uidch:rtc:inbox:{room}:{peer} → LIST JSON signals (capped)
+        uidch:rtc:publisher:{room}    → "peer ticket-id" of the WHIP publisher
         pubsub uidch:rtc:fan:{room}:{peer} → live WS fanout across workers
 
     Install: ``pip install 'ux-channel[redis]'`` and set ``REDIS_URL`` /
@@ -904,6 +905,38 @@ class RedisRtcStore:
 
     def _ik(self, room: str, peer: str) -> str:
         return f"{self.prefix}inbox:{room}:{peer}"
+
+    def claim_publisher(self, room: str, peer_id: str, ticket_id: str = "") -> bool:
+        """Take or keep the room's one WHIP publisher slot for ``peer_ttl_s``."""
+        key = f"{self.prefix}publisher:{room}"
+
+        def take(pipe: Any) -> bool:
+            held = pipe.get(key)
+            pipe.multi()
+            mine = not held or held.partition(" ")[0] == peer_id
+            if mine:
+                pipe.set(key, f"{peer_id} {ticket_id}", px=int(self.peer_ttl_s * 1000))
+            return mine
+
+        return self.r.transaction(take, key, value_from_callable=True)
+
+    def publisher(self, room: str) -> tuple[str, str] | None:
+        """``(peer id, ticket id)`` of the room's publisher."""
+        held = self.r.get(f"{self.prefix}publisher:{room}")
+        return tuple(held.split(" ", 1)) if held else None
+
+    def release_publisher(self, room: str, held: tuple[str, str]) -> bool:
+        """Free the slot if ``held`` still has it, under that same ticket."""
+        key = f"{self.prefix}publisher:{room}"
+
+        def drop(pipe: Any) -> bool:
+            same = pipe.get(key) == " ".join(held)
+            pipe.multi()
+            if same:
+                pipe.delete(key)
+            return same
+
+        return self.r.transaction(drop, key, value_from_callable=True)
 
     def _fan_ch(self, room: str, peer: str) -> str:
         return f"{self.prefix}fan:{room}:{peer}"
@@ -1007,13 +1040,11 @@ class RedisRtcStore:
         since: int = 0,
         conn_id: str | None = None,
     ) -> dict[str, Any]:
-        import json
         import time
 
-        room = str(room or "default")[:64]
-        peer_id = str(peer_id or "")[:64]
-        if not peer_id:
-            raise ValueError("peer_id required")
+        from ux_channel.realtime.webrtc import rtc_name
+
+        room, peer_id = rtc_name(room or "default"), rtc_name(peer_id)
         self._gc_room(room)
         key = self._pk(room)
         now = time.time()
@@ -1078,19 +1109,15 @@ class RedisRtcStore:
         kind: str,
         payload: Any,
     ) -> dict[str, Any]:
-        import json
         import time
 
-        room = str(room or "default")[:64]
-        from_peer = str(from_peer or "")[:64]
-        to_peer = str(to_peer or "")[:64]
+        from ux_channel.realtime.webrtc import rtc_name, validate_signal_payload
+
+        room = rtc_name(room or "default")
+        from_peer, to_peer = rtc_name(from_peer), rtc_name(to_peer)
         kind = (kind or "").lower().strip()
         if kind not in ("offer", "answer", "ice", "ice-done"):
             raise ValueError("kind must be offer|answer|ice|ice-done")
-        if not from_peer or not to_peer:
-            raise ValueError("from/to required")
-        from ux_channel.realtime.webrtc import validate_signal_payload
-
         payload = validate_signal_payload(kind, payload)
         sid = int(self.r.incr(f"{self.prefix}seq"))
         rec = {
@@ -1189,8 +1216,9 @@ class RedisRtcStore:
     def leave(
         self, room: str, peer_id: str, conn_id: str | None = None
     ) -> dict[str, Any]:
-        room = str(room or "default")[:64]
-        peer_id = str(peer_id or "")[:64]
+        from ux_channel.realtime.webrtc import rtc_name
+
+        room, peer_id = rtc_name(room or "default"), rtc_name(peer_id)
         key = self._pk(room)
         inbox = self._ik(room, peer_id)
         if conn_id is not None:

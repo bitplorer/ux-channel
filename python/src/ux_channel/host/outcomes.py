@@ -552,6 +552,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 user_fn.__signature__ = inspect.signature(fn)  # type: ignore[attr-defined]
             except Exception:
                 pass
+            user_fn.__wrapped__ = fn  # type: ignore[attr-defined]  # keeps @agent_tool readable
             user_fn.__name__ = getattr(fn, "__name__", action_name)
             user_fn.__doc__ = fn.__doc__
             if need_auth:
