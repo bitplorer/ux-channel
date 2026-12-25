@@ -67,7 +67,9 @@ A used once-Cap and a used `idempotency_key` must be known to every worker and
 after a restart. In production `Channel.boot`, `create_channel`, `mount_channel` and
 `ActionRegistry.from_config` raise `ValueError` when the nonce store or the
 idempotency store is missing or lives in one process. The message names the
-store. `allow_memory_stores=True` accepts that for a single worker.
+store. `allow_memory_stores=True` accepts that for a single worker. With a nonce store of
+your own that keeps its keys in memory, an agent's confirmation is then one-time
+per worker only.
 
 ## HTTP surface (default path `/ux-channel`)
 
