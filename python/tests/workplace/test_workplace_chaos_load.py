@@ -231,7 +231,8 @@ def test_integration_rtc_ticket_bridge():
     app, ch = _boot()
     rtc = sign_rtc_ticket(ch.config, "media-1", sub="viewer")
     claim = claim_from_rtc_ticket(
-        ch.config, rtc, "media-1", scopes=["view", "lights"]
+        ch.config, rtc, "media-1", revocations=ch.registry.revocations,
+        scopes=["view", "lights"],
     )
     wp = workplace(ch, claim=claim).allow(LightsAdapter())
     assert wp.claim.peer_id == "viewer"

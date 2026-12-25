@@ -209,6 +209,7 @@ def handle_sfu_token(
     origin: str | None = None,
     host: str | None = None,
     client_key: str = "",
+    revocations: Any = None,
 ) -> tuple[int, dict[str, Any]]:
     """
     Production-safe SFU join-token mint.
@@ -248,13 +249,15 @@ def handle_sfu_token(
     # Temporary shadow config-like: authorize_rtc reads webrtc_require_*
     # If only sfu_require_ticket is set, force ticket check manually.
     tok = ticket or (str(body.get("ticket")) if body.get("ticket") else None)
-    ok, reason = authorize_rtc(config, room, ticket=tok, origin=origin, host=host)
+    ok, reason = authorize_rtc(
+        config, room, ticket=tok, origin=origin, host=host, revocations=revocations
+    )
     if not ok:
         return 403, {"ok": False, "error": reason or "unauthorized"}
     if tok:
         from ux_channel.realtime.webrtc import verify_rtc_ticket
 
-        ok_t, sub_or_reason = verify_rtc_ticket(config, tok, room)
+        ok_t, sub_or_reason = verify_rtc_ticket(config, tok, room, revocations=revocations)
         if not ok_t:
             return 403, {"ok": False, "error": sub_or_reason or "invalid ticket"}
         # Ticket subject bind: non-empty sub must match identity
@@ -266,7 +269,7 @@ def handle_sfu_token(
             return 403, {"ok": False, "error": "ticket required"}
         from ux_channel.realtime.webrtc import verify_rtc_ticket
 
-        ok_t, reason_t = verify_rtc_ticket(config, tok, room)
+        ok_t, reason_t = verify_rtc_ticket(config, tok, room, revocations=revocations)
         if not ok_t:
             return 403, {"ok": False, "error": reason_t or "invalid ticket"}
 

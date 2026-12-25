@@ -41,7 +41,6 @@ from ux_channel.workplace.ticket import (
     WorkplaceTicketError,
     claim_from_rtc_ticket,
     claim_from_workplace_ticket,
-    revoke_workplace_ticket,
     sign_workplace_ticket,
     verify_workplace_ticket_payload,
 )
@@ -64,7 +63,6 @@ __all__ = [
     "claim_from_rtc_ticket",
     "WorkplaceTicketError",
     "verify_workplace_ticket_payload",
-    "revoke_workplace_ticket",
     "WORKPLACE_TICKET_SALT",
     "MeshMembership",
     "issue_mesh_membership",

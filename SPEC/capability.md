@@ -80,6 +80,13 @@ Values derived from the principal (Python: `RegionContext.scope`, with its id, r
 claims such as `tenant_id`) are never set or overridden by Intent args. A Host hands args to the
 handler only as untrusted client data (Python: handler parameters and `RegionContext.args`).
 
+### Action policy
+
+A Host may attach a policy to an action: a single-use Cap, roles, permission scopes. The Host checks it where
+the action runs, after rules 1-7 and against the authenticated principal, whatever minted the Cap and whenever.
+Permission scopes are never Cap `scopes` (rule 6, resource selectors), and no Cap claim stands in for one.
+Python: `ActionPolicy` through `ch.policies.set`, `@ch.on(once=, roles=, audit=)` or `registry.register(policy=)`.
+
 ### Implementation status (Rust Cap 0.1 in this package)
 
 | Rule | Status |
