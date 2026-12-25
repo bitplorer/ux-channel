@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 if TYPE_CHECKING:
@@ -138,6 +139,9 @@ def create_channel(
         hub.load_entry_points()
 
     redis_url = resolve_redis_url(redis_url, config, auto_redis=auto_redis)
+    if config is not None and auto_redis and redis_url != config.redis_url:
+        # WebRTC rooms, the outbox and the doctor read the URL from the config.
+        config = replace(config, redis_url=redis_url)
     nonce_store = options.pop("nonce_store", None)
     idempotency_store = options.pop("idempotency_store", None)
     auth_resolver = options.pop("auth_resolver", None)
@@ -185,6 +189,7 @@ def create_channel(
                 require_cap=require_cap,
                 expose_internal_errors=bool(expose_internal_errors),
                 path=path,
+                redis_url=redis_url if auto_redis else None,
                 **options,
             )
             reg = ActionRegistry.from_config(

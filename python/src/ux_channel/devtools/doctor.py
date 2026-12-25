@@ -27,8 +27,15 @@ CHECKLIST = (
 )
 
 
-def production_go_nogo(config: Any) -> dict[str, Any]:
-    """Return ``{ok, go, no_go, checks, hints}`` for a ChannelConfig."""
+def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
+    """Return ``{ok, go, no_go, checks, hints}`` for a ChannelConfig.
+
+    With the ``registry`` of a started Channel the Redis rows look at the stores
+    it has, else at the Redis URL that ``Channel.boot`` would use.
+    """
+    from ux_channel.host.factory import resolve_redis_url
+    from ux_channel.host.nonce import is_shared
+
     checks: list[dict[str, Any]] = []
     hints: list[str] = []
 
@@ -52,7 +59,6 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
     require_cap = bool(getattr(config, "require_cap", True))
     require_header = bool(getattr(config, "require_channel_header", True))
     allow_mem = bool(getattr(config, "allow_memory_stores", False))
-    redis_url = getattr(config, "redis_url", None)
     morph = str(getattr(config, "morph_html_policy", "off") or "off")
     mount_mcp = bool(getattr(config, "mount_agent_mcp", False))
     agent_token = getattr(config, "agent_token", None)
@@ -77,7 +83,10 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
             require_header,
             "require_channel_header=False weakens CSRF (X-UID-Channel)",
         )
-        durable = bool(redis_url)
+        if registry is None:
+            durable = bool(resolve_redis_url(None, config))
+        else:
+            durable = is_shared(registry.nonce_store) and is_shared(registry.idempotency_store)
         row(
             "memory_stores",
             (not allow_mem) or durable,
@@ -160,10 +169,12 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
     }
 
 
-def merge_go_nogo(report: Mapping[str, Any] | None, config: Any) -> dict[str, Any]:
+def merge_go_nogo(
+    report: Mapping[str, Any] | None, config: Any, registry: Any = None
+) -> dict[str, Any]:
     """Fold go/no-go into an existing Channel.doctor() dict."""
     body = dict(report or {})
-    gn = production_go_nogo(config)
+    gn = production_go_nogo(config, registry)
     body["go"] = gn["go"]
     body["no_go"] = gn["no_go"]
     body["checks"] = gn["checks"]
