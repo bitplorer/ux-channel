@@ -48,6 +48,12 @@ def test_every_page_of_a_template_opens(template, generated, tmp_path):
     _open_every_page(generated("app.main"))
 
 
+def test_the_call_page_logs_with_an_escaped_line_break(generated, tmp_path):
+    assert cli(["create-app", "demo", "--dir", str(tmp_path), "-t", "full", "--force"]) == 0
+    html = TestClient(generated("app.main").app).get("/call").text
+    assert r'textContent += t + "\n";' in html  # a raw one is a SyntaxError in JS
+
+
 @pytest.mark.parametrize("recipe", ["default", "payment", "learn", "banner"])
 def test_a_region_of_every_recipe_renders(recipe, generated, tmp_path):
     out = tmp_path / "app"
