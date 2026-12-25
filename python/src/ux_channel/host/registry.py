@@ -12,12 +12,14 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import copy
+import hashlib
 import inspect
+import json
 import logging
 import threading
 import time
 import weakref
-from typing import Any, Callable, Mapping, Optional, Sequence, TYPE_CHECKING
+from typing import Any, Callable, Mapping, NamedTuple, Optional, Sequence, TYPE_CHECKING
 
 from ux_channel.protocol.capability import CapError, CapService
 from ux_channel.host.context import (
@@ -144,6 +146,29 @@ def _with_client_ops(result: Result) -> Result:
         result.ops = list(result.ops or []) + pending
         pending.clear()
     return result
+
+
+class _IdemSlot(NamedTuple):
+    """The idempotency reservation one dispatch holds."""
+
+    key: str
+    fingerprint: str
+    token: str
+
+
+# Claims that change with every token of one signed-in user.
+_PER_TOKEN_CLAIMS = frozenset({"iat", "exp", "nbf", "jti"})
+
+
+def _digest(value: Any) -> str:
+    def plain(v: Any) -> Any:  # a set's order differs between workers
+        return sorted(v, key=str) if isinstance(v, (set, frozenset)) else str(v)
+
+    try:
+        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), default=plain)
+    except TypeError:  # keys of mixed types; only a Python caller sends them
+        raw = ascii(value)
+    return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
 def _checked_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
@@ -647,35 +672,6 @@ class ActionRegistry:
 
         meta_base = {"action": intent.action, "request_id": intent.request_id}
 
-        # Idempotency short-circuit
-        if intent.idempotency_key and self.idempotency_store:
-            try:
-                cached = self.idempotency_store.get(intent.idempotency_key)
-            except _RedisStoreError:
-                logger.exception("idempotency store failed")
-                return (
-                    intent,
-                    {},
-                    Result.failure(
-                        "unavailable",
-                        "idempotency store failed",
-                        retryable=True,
-                        **{k: v for k, v in meta_base.items() if v is not None},
-                    ),
-                    None,
-                    None,
-                )
-            if cached is not None:
-                tr.emit(
-                    _trace_api().FrameKind.CUSTOM,
-                    "idempotency hit",
-                    request_id=intent.request_id,
-                    action=intent.action,
-                    ok=cached.get("ok"),
-                )
-                cached_result = Result.from_dict(cached)
-                return intent, {}, cached_result, None, None
-
         handler = self._actions.get(intent.action)
         if handler is None:
             return intent, {}, self._unknown_action(intent), None, None
@@ -759,6 +755,10 @@ class ActionRegistry:
                 }
                 if not self._cek_require_owns_once():
                     verify_kw["nonce_store"] = self.nonce_store
+                elif intent.idempotency_key:
+                    # A retry brings back its spent once-Cap. It gets the stored
+                    # Result, or is refused when the Cap is consumed.
+                    verify_kw["check_once"] = False
                 cap_data = self._caps.verify(
                     intent.cap,
                     intent.action,
@@ -864,7 +864,7 @@ class ActionRegistry:
         intent: Intent,
         result: Result,
         t0: float,
-        claim_token: Optional[str] = None,
+        slot: Optional[_IdemSlot] = None,
         handler_ran: bool = False,
     ) -> Result:
         tid = self._stamp_meta(intent, result, t0)
@@ -880,14 +880,14 @@ class ActionRegistry:
                     f"({getattr(hook, '__name__', type(hook).__name__)})"
                 )
             result = self._after_hook_result(intent, hook, result, out, refusal)
-        return self._seal(intent, result, tid, claim_token, handler_ran)
+        return self._seal(intent, result, tid, slot, handler_ran)
 
     async def _finalize_async(
         self,
         intent: Intent,
         result: Result,
         t0: float,
-        claim_token: Optional[str] = None,
+        slot: Optional[_IdemSlot] = None,
         handler_ran: bool = False,
     ) -> Result:
         """``_finalize`` for ``async_dispatch``: awaits async after-hooks."""
@@ -898,7 +898,7 @@ class ActionRegistry:
             if inspect.isawaitable(out):
                 out = await out
             result = self._after_hook_result(intent, hook, result, out, refusal)
-        return self._seal(intent, result, tid, claim_token, handler_ran)
+        return self._seal(intent, result, tid, slot, handler_ran)
 
     def _stamp_meta(self, intent: Intent, result: Result, t0: float) -> Any:
         result.meta.setdefault("action", intent.action)
@@ -957,7 +957,7 @@ class ActionRegistry:
         intent: Intent,
         result: Result,
         tid: Any,
-        claim_token: Optional[str],
+        slot: Optional[_IdemSlot],
         handler_ran: bool,
     ) -> Result:
         """Limits, idempotency store, outbound op filter and trace, after the hooks."""
@@ -994,18 +994,13 @@ class ActionRegistry:
         # Store only a Result the handler produced. A replay hit is already
         # stored; a refusal or before-hook short-circuit never ran it. The flag
         # is a dispatch local, so an after-hook cannot change it.
-        if (
-            intent.idempotency_key
-            and self.idempotency_store
-            and result.ok
-            and handler_ran
-        ):
+        if slot and result.ok and handler_ran:
             try:
                 self.idempotency_store.set(
-                    intent.idempotency_key,
-                    result.to_dict(),
+                    slot.key,
+                    {"fingerprint": slot.fingerprint, "result": result.to_dict()},
                     ttl_s=3600,
-                    token=claim_token,
+                    token=slot.token,
                 )
             except IdempotencyCapacityError:
                 from ux_channel.protocol.error_map import ensure_error_meta
@@ -1387,32 +1382,57 @@ class ActionRegistry:
             return Result.failure("unauthorized", str(exc), **meta)
         return None
 
-    def _idem_release(self, key: Optional[str], token: Optional[str]) -> None:
-        """Release only the reservation identified by ``token``."""
-        store = self.idempotency_store
-        if not key or not token or store is None:
-            return
-        release = getattr(store, "release", None)
-        if release is None:
+    def _idem_release(self, slot: Optional[_IdemSlot]) -> None:
+        """Release only the reservation this dispatch holds."""
+        if slot is None:
             return
         try:
-            release(key, token)
+            self.idempotency_store.release(slot.key, slot.token)
         except _RedisStoreError:
             logger.exception("idempotency release failed")
 
     def _idem_begin(
-        self, intent: Intent
-    ) -> tuple[Optional[Result], Optional[str]]:
+        self,
+        intent: Intent,
+        principal: Optional[Principal],
+        cap_data: Optional[dict],
+    ) -> tuple[Optional[Result], Optional[_IdemSlot]]:
         """Reserve an idempotency slot before the handler.
 
-        Returns ``(stop_result, claim_token)``. The token stays a local of
+        Returns ``(stop_result, slot)``. The slot stays a local of
         this dispatch. It is not stored in a context var, so a nested
         dispatch of the same key cannot release the parent slot.
+
+        The slot belongs to one caller and one action, so nobody else can
+        read it or learn that it exists. The caller is the principal, by its
+        id and ``*_id`` claims (its tenant). Without one it is whoever holds
+        this very Cap. A stored Result is replayed only to the same request
+        with the same claims, so a tenant claim of another name is a conflict.
         """
-        key = intent.idempotency_key
         store = self.idempotency_store
-        if not key or store is None or not hasattr(store, "claim"):
+        if not intent.idempotency_key or store is None:
             return None, None
+        from ux_channel.devtools.enterprise import roles_of
+        from ux_channel.host.regions import _principal_scope
+
+        caller = _principal_scope(principal)
+        caller.pop("roles", None)  # in the fingerprint: a role change is no new caller
+        key = _digest([caller or intent.cap, intent.action, intent.idempotency_key])
+        claims = getattr(principal, "claims", None) or {}
+        cap = cap_data or {}
+        fingerprint = _digest(
+            [
+                intent.args,
+                intent.form,
+                intent.target,
+                sorted(roles_of(principal)),
+                sorted(map(str, getattr(principal, "scopes", ()))),
+                # roles_of already has the roles, in a fixed order
+                {k: v for k, v in claims.items() if k != "roles" and k not in _PER_TOKEN_CLAIMS},
+                cap.get("extra"),
+                sorted(map(str, cap.get("scopes") or ())),
+            ]
+        )
         meta = {
             k: v
             for k, v in {"action": intent.action, "request_id": intent.request_id}.items()
@@ -1441,11 +1461,23 @@ class ActionRegistry:
                 ),
                 None,
             )
-        status = claimed[0]
-        body = claimed[1] if len(claimed) > 1 else None
-        token = claimed[2] if len(claimed) > 2 else None
-        if status == "hit" and isinstance(body, dict):
-            return Result.from_dict(body), None
+        status, body, token = claimed
+        if status == "hit":
+            if body["fingerprint"] != fingerprint:
+                return (
+                    Result.failure(
+                        "conflict", "idempotency key was used for a different request", **meta
+                    ),
+                    None,
+                )
+            _trace_api().get_tracer().emit(
+                _trace_api().FrameKind.CUSTOM,
+                "idempotency hit",
+                request_id=intent.request_id,
+                action=intent.action,
+                ok=True,
+            )
+            return Result.from_dict(body["result"]), None
         if status == "pending":
             return (
                 Result.failure(
@@ -1456,9 +1488,7 @@ class ActionRegistry:
                 ),
                 None,
             )
-        if status == "reserved":
-            return None, token
-        return None, None
+        return None, _IdemSlot(key, fingerprint, token)
 
     def _admit_after_hooks(
         self,
@@ -1467,7 +1497,7 @@ class ActionRegistry:
         principal: Optional[Principal],
         cap_data: Optional[dict],
         early: Optional[Result],
-    ) -> tuple[Optional[Result], Optional[str]]:
+    ) -> tuple[Optional[Result], Optional[_IdemSlot]]:
         """Rate-limit, then policy, then idempotency reserve, then once-consume.
 
         A rate-limited request does not burn a once-cap. A full idempotency
@@ -1483,7 +1513,7 @@ class ActionRegistry:
         refusal = self._policy_refusal(intent, principal, cap_data)
         if refusal is not None:
             return refusal, None
-        stop, reserved = self._idem_begin(intent)
+        stop, reserved = self._idem_begin(intent, principal, cap_data)
         if stop is not None:
             return stop, None
         burned = self._consume_presented_once(intent, args, principal, cap_data)
@@ -1562,7 +1592,7 @@ class ActionRegistry:
         resolver_token = None
         verified_token = None
         client_token = None
-        claim_token: Optional[str] = None
+        slot: Optional[_IdemSlot] = None
         ran: list[bool] = []
         if principal is not None and _principal_override.get() is None:
             resolver_token = _principal_override.set(principal)
@@ -1572,11 +1602,11 @@ class ActionRegistry:
             handler = self._actions.get(intent.action)
             if handler is None and early is None:
                 return self._finalize(intent, self._unknown_action(intent), t0)
-            stop, claim_token = self._admit_after_hooks(
+            stop, slot = self._admit_after_hooks(
                 intent, args, principal, _cap, early
             )
             if stop is not None:
-                return self._finalize(intent, stop, t0, claim_token=claim_token)
+                return self._finalize(intent, stop, t0, slot=slot)
 
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
@@ -1593,7 +1623,7 @@ class ActionRegistry:
                 value = self._call_sync_handler(handler, bound, ran)
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
-                return self._finalize(intent, result, t0, claim_token=claim_token)
+                return self._finalize(intent, result, t0, slot=slot)
             except AsyncDispatchRequired:
                 raise
             except SyncLockTimeout as exc:
@@ -1658,11 +1688,11 @@ class ActionRegistry:
                 intent,
                 _with_client_ops(result),
                 t0,
-                claim_token=claim_token,
+                slot=slot,
                 handler_ran=True,
             )
         finally:
-            self._idem_release(intent.idempotency_key, claim_token)
+            self._idem_release(slot)
             if resolver_token is not None:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
@@ -1693,7 +1723,7 @@ class ActionRegistry:
         intent: Intent,
         meta: dict[str, Any],
         t0: float,
-        claim_token: Optional[str],
+        slot: Optional[_IdemSlot],
         ran: list[bool],
     ) -> None:
         """Store the worker's result, or leave a failure for ``finally`` to release."""
@@ -1703,7 +1733,7 @@ class ActionRegistry:
                 value = await value
                 ran.append(True)
             result = self._encode(value, intent, meta)
-            await self._finalize_committed(intent, result, t0, claim_token)
+            await self._finalize_committed(intent, result, t0, slot)
         except asyncio.CancelledError:
             raise
         except Exception:
@@ -1714,7 +1744,7 @@ class ActionRegistry:
         intent: Intent,
         result: Result,
         t0: float,
-        claim_token: Optional[str],
+        slot: Optional[_IdemSlot],
     ) -> Result:
         """Finalize a handler's Result even if this task is cancelled meanwhile.
 
@@ -1724,7 +1754,7 @@ class ActionRegistry:
         """
         fin = asyncio.create_task(
             self._finalize_async(
-                intent, result, t0, claim_token=claim_token, handler_ran=True
+                intent, result, t0, slot=slot, handler_ran=True
             )
         )
         try:
@@ -1751,7 +1781,7 @@ class ActionRegistry:
         resolver_token = None
         verified_token = None
         client_token = None
-        claim_token: Optional[str] = None
+        slot: Optional[_IdemSlot] = None
         ran: list[bool] = []
         if principal is not None and _principal_override.get() is None:
             resolver_token = _principal_override.set(principal)
@@ -1761,12 +1791,12 @@ class ActionRegistry:
             handler = self._actions.get(intent.action)
             if handler is None and early is None:
                 return await self._finalize_async(intent, self._unknown_action(intent), t0)
-            stop, claim_token = self._admit_after_hooks(
+            stop, slot = self._admit_after_hooks(
                 intent, args, principal, _cap, early
             )
             if stop is not None:
                 return await self._finalize_async(
-                    intent, stop, t0, claim_token=claim_token
+                    intent, stop, t0, slot=slot
                 )
 
             meta = {"action": intent.action, "request_id": intent.request_id}
@@ -1809,7 +1839,7 @@ class ActionRegistry:
                         # store a success or leave the slot pending so finally
                         # can release it. The caller still sees CancelledError.
                         await self._finish_sync_worker_after_cancel(
-                            work, intent, meta, t0, claim_token, ran
+                            work, intent, meta, t0, slot, ran
                         )
                         raise
                     if inspect.isawaitable(value):
@@ -1827,7 +1857,7 @@ class ActionRegistry:
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
                 return await self._finalize_async(
-                    intent, result, t0, claim_token=claim_token
+                    intent, result, t0, slot=slot
                 )
             except SyncLockTimeout as exc:
                 return await self._finalize_async(
@@ -1888,10 +1918,10 @@ class ActionRegistry:
                     t0,
                 )
             return await self._finalize_committed(
-                intent, _with_client_ops(result), t0, claim_token
+                intent, _with_client_ops(result), t0, slot
             )
         finally:
-            self._idem_release(intent.idempotency_key, claim_token)
+            self._idem_release(slot)
             if resolver_token is not None:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:

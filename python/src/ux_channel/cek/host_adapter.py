@@ -185,8 +185,10 @@ class CekHostCapService:
         expected_sub: str | None = None,
         required_scopes: Sequence[str] | None = None,
         consume_once: bool = True,
+        check_once: bool = True,
         nonce_store: Any = None,
     ) -> dict[str, Any]:
+        """``check_once=False`` also accepts a spent once-Cap: never authorize on it."""
         if not token:
             raise CapError("missing capability")
         from cek_host import OnceUsed, StoreDown
@@ -198,6 +200,7 @@ class CekHostCapService:
                 action,
                 dict(args or {}),
                 consume_once=consume_once and once is None,
+                check_once=check_once,
                 subject=expected_sub,
             )
             cap_end(claims.get("not_after"), math.inf)  # the Host lets NaN never expire
