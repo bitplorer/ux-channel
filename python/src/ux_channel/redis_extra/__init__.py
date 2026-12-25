@@ -1,11 +1,12 @@
 """Redis backends for multi-worker production."""
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 import time
 import uuid
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future
 from typing import Any, Optional
 
 from ux_channel.host.idempotency import IdempotencyCapacityError
@@ -381,8 +382,8 @@ class RedisPushBackend:
         self._redis_topics: set[str] = set()
         self._unjoined: set[str] = set()  # wanted here, not subscribed on Redis yet
         self._wake_ch = self._ch(f"wake:{uuid.uuid4().hex}")
-        # One thread: while Redis hangs, more would only hang too, each with its own connection.
-        self._joiner = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ux-redis-join")
+        # One wake-up at a time: while Redis hangs, each would hang on a connection of its own.
+        self._waking = threading.Lock()
         self._outbound_filter = None
 
     def bind_outbound_filter(self, fn) -> None:
@@ -439,19 +440,42 @@ class RedisPushBackend:
                 raise
             return None
 
-        def drop_if_unjoined(done) -> None:
-            if done.cancelled() or done.exception():
+        def drop_if_unjoined(joined) -> None:
+            if joined.cancelled() or joined.exception():
                 self.unsubscribe_local(topic, queue)
 
-        joined = loop.run_in_executor(self._joiner, self._join, topic)
+        done: Future = Future()
+
+        def join() -> None:
+            error = None
+            try:
+                self._join(topic, done.cancelled)
+            except Exception as exc:
+                error = exc
+            if not done.set_running_or_notify_cancel():
+                return
+            if error:
+                done.set_exception(error)
+            else:
+                done.set_result(None)
+
+        # Daemon, not an executor: a process that stops must not wait for a Redis that hangs.
+        threading.Thread(target=join, name="ux-redis-join", daemon=True).start()
+        joined = asyncio.wrap_future(done, loop=loop)
         joined.add_done_callback(drop_if_unjoined)
         return joined
 
-    def _join(self, topic: str) -> None:
-        if topic in self._redis_topics:
-            return
-        # Ends the listener's wait, so it joins the topic now.
-        woken = self._rr.execute(lambda r: r.publish(self._wake_ch, "null"), default=None)
+    def _join(self, topic: str, given_up=lambda: False) -> None:
+        while not self._waking.acquire(timeout=1.0):
+            if given_up():  # clients that reconnect while Redis hangs must not pile up threads
+                return
+        try:
+            if topic in self._redis_topics:
+                return
+            # Ends the listener's wait, so it joins the topic now.
+            woken = self._rr.execute(lambda r: r.publish(self._wake_ch, "null"), default=None)
+        finally:
+            self._waking.release()
         if woken is not None:  # None: Redis is down, and the listener joins when it is back
             with self._joined:
                 # Longer than the listener's 1 s pause before it reconnects.
@@ -468,35 +492,41 @@ class RedisPushBackend:
         # Only this thread touches the PubSub. redis-py reconnects inside a call,
         # and two threads must not do that on one connection.
         pubsub = None
+        asked: set[str] = set()  # SUBSCRIBE sent; joined once Redis confirms it
         while True:
             try:
                 if pubsub is None:
-                    pubsub = self._rr.client().pubsub(ignore_subscribe_messages=True)
+                    pubsub = self._rr.client().pubsub()
                     pubsub.subscribe(self._wake_ch)
                 with self._lock:
                     topics = list(self._unjoined)
                 if topics:
                     pubsub.subscribe(*map(self._ch, topics))
-                    with self._joined:
+                    asked.update(topics)
+                    with self._lock:
                         self._unjoined.difference_update(topics)
-                        self._redis_topics.update(topics)
-                        self._joined.notify_all()
                 msg = pubsub.get_message(timeout=1.0)
             except Exception as exc:
                 logger.warning("push listener reconnect: %s", exc)
                 pubsub = None
                 with self._lock:
-                    self._unjoined |= self._redis_topics
+                    self._unjoined |= asked
                     self._redis_topics.clear()
                 time.sleep(1.0)
                 continue
-            if not msg or msg.get("type") != "message":
+            if not msg or msg.get("type") not in ("message", "subscribe"):
                 continue
             try:
                 ch = msg.get("channel")
                 if isinstance(ch, bytes):
                     ch = ch.decode()
                 topic = ch[len(self.prefix):] if ch and ch.startswith(self.prefix) else ch
+                if msg["type"] == "subscribe":
+                    if topic in asked:
+                        with self._joined:
+                            self._redis_topics.add(topic)
+                            self._joined.notify_all()
+                    continue
                 data = _serde.loads(msg["data"])
                 filt = self._outbound_filter
                 if callable(filt):
