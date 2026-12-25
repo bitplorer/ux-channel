@@ -64,6 +64,8 @@ def channel_routes(
     path = mount_path(path, config)
     if config is not registry.config:  # else the registry has checked it
         require_shared_stores(config, registry.nonce_store, registry.idempotency_store)
+    if getattr(config, "mount_agent_mcp", False):
+        raise TypeError("mount_agent_mcp: only the FastAPI host has the agent MCP routes")
     if trusted_proxy:
         warn_trusted_proxy(True)
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
