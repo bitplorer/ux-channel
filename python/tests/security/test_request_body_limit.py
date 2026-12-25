@@ -62,7 +62,7 @@ def post(app, path, receive, content_type, *headers):
         "headers": [(b"host", b"127.0.0.1"), (b"x-uid-channel", b"1"), (b"authorization", b"Bearer tok"),
                     (b"content-type", content_type.encode()), *headers],
     }
-    asyncio.run(app(scope, receive, send))
+    asyncio.run(asyncio.wait_for(app(scope, receive, send), 30))  # a hang fails
     body = b"".join(m.get("body", b"") for m in sent[1:])
     return sent[0]["status"], json.loads(body or b"{}").get("error")
 
@@ -133,6 +133,47 @@ def test_a_body_that_the_app_has_already_read_is_measured_too(size, status):
         headers={"content-type": "application/json", "x-uid-channel": "1"},
     )
     assert response.status_code == status
+
+
+@pytest.mark.parametrize("reader", ["dependency", "middleware"])
+@pytest.mark.parametrize("read, kind, answered", [
+    ("body", "json", {"dependency", "middleware"}),
+    ("body", "form", {"dependency", "middleware"}),
+    ("form", "form", {"dependency"}),  # Starlette gives the route an empty body after a middleware
+    ("stream", "json", set()),
+])
+def test_the_app_may_read_the_body_first(reader, read, kind, answered):
+    if kind == "form":
+        pytest.importorskip("python_multipart")
+
+    async def first(request: Request):
+        if read == "stream":
+            async for _ in request.stream():
+                pass
+        else:
+            await getattr(request, read)()
+
+    app = FastAPI(dependencies=[Depends(first)] if reader == "dependency" else [])
+    if reader == "middleware":
+        @app.middleware("http")
+        async def middleware(request, call_next):
+            await first(request)
+            return await call_next(request)
+
+    ch = Channel.boot(app, config=config())
+    ch.registry.register("echo", lambda **_: Result.success())
+    cap = ch.registry.mint("echo", {})
+    if kind == "json":
+        content_type, body = "application/json", json.dumps({"action": "echo", "cap": cap}).encode()
+    else:
+        content_type, body = "application/x-www-form-urlencoded", f"_ux_action=echo&_ux_cap={cap}".encode()
+    messages = iter([{"type": "http.request", "body": body, "more_body": False}])
+
+    async def receive():
+        return next(messages, None) or await asyncio.Event().wait()  # the client waits for its answer
+
+    status, _ = post(app, "/ux-channel/action", receive, content_type)
+    assert status == (200 if reader in answered else 400)
 
 
 def test_half_a_body_is_not_used():
