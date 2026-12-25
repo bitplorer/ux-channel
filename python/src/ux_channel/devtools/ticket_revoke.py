@@ -138,8 +138,9 @@ def signed_ticket(config: Any, ticket: str) -> bool:
     from ux_channel.workplace.ticket import WORKPLACE_TICKET_SALT
 
     secrets = [getattr(config, "secret", None), *(getattr(config, "previous_secrets", ()) or ())]
+    # validate() checks the signature only; loads_unsafe() also unpacks an unsigned payload.
     return any(
-        URLSafeTimedSerializer(str(secret), salt=salt).loads_unsafe(ticket)[0]
+        URLSafeTimedSerializer(str(secret), salt=salt).make_signer(salt).validate(ticket)
         for secret in secrets
         if secret
         for salt in (_PUSH_SALT, RTC_TICKET_SALT, WORKPLACE_TICKET_SALT)
@@ -203,7 +204,11 @@ class TicketRevocationList:
     def is_revoked(self, ticket: str) -> bool:
         if not ticket:
             return False
-        return self.store.is_revoked(_token_id(ticket))
+        try:
+            token_id = _token_id(ticket)
+        except UnicodeEncodeError:  # a lone surrogate from JSON: no ticket has one
+            return True
+        return self.store.is_revoked(token_id)
 
 
 def revocations_from_config(

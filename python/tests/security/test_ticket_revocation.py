@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import secrets
 import string
 import threading
 import time
@@ -208,6 +209,7 @@ def test_same_ticket_content_under_another_secret_is_another_ticket(server, monk
     monkeypatch.setattr(time, "time", lambda: now)
     ch, _ = _boot(REDIS)
     other, other_app = _boot(REDIS, secret="another-secret-key-32chars-minimum!")
+    monkeypatch.setattr(secrets, "token_urlsafe", lambda n: "same")
     ticket, theirs = sign(ch), sign(other)
     assert ticket.rpartition(".")[0] == theirs.rpartition(".")[0]
     ch.revoke_ticket(ticket)

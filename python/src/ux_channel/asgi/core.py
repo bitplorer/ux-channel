@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
 from ux_channel.host.registry import ActionRegistry
+from ux_channel.security.ratelimit import client_ip_from_scope
 from ux_channel.security.security import content_length_ok, origin_allowed
 from ux_channel.transport.push import stream_filter_args
 from ux_channel.transport.stream import ResultStream, format_sse
@@ -88,11 +89,7 @@ async def handle_action_asgi(
         return
 
     if ip_limiter is not None:
-        ip = "unknown"
-        if scope.get("client"):
-            ip = scope["client"][0]
-        if trusted_proxy and headers.get("x-forwarded-for"):
-            ip = headers["x-forwarded-for"].split(",")[0].strip()
+        ip = client_ip_from_scope(scope, trusted_proxy)
         if not ip_limiter.allow(f"ip:{ip}"):
             await _send_result(
                 send,
@@ -106,7 +103,7 @@ async def handle_action_asgi(
     ctype = headers.get("content-type", "")
     try:
         raw = await read_body(receive, max_request)
-        body = decode_http_body(raw or b"{}", content_type=ctype)
+        body = decode_http_body(raw or b"{}", content_type=ctype, max_bytes=max_request)
         intent = Intent.from_dict(body)
     except ValueError as exc:
         if str(exc) == "payload_too_large":

@@ -1349,7 +1349,8 @@ class ActionRegistry:
         return refusal
 
     def _is_rate_limited(self, result: Result) -> bool:
-        return bool(result.error and result.error.code == "rate_limited")
+        # "unavailable": the limiter could not count, so the call may come again.
+        return bool(result.error and result.error.code in ("rate_limited", "unavailable"))
 
     def _cap_expected_sub(self, principal: Optional[Principal]) -> Optional[str]:
         """Caller id the verifier checks a Cap subject against.
