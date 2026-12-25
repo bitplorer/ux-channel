@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import threading
-import time
 import unittest
 import zlib
 
@@ -14,7 +13,10 @@ from ux_channel.wire.cxb import (
     MAX_INTERN_ENTRIES,
     decode_cxb,
     encode_cxb,
+    encode_cxb_python,
 )
+
+from tests.helpers.work import steps
 
 
 def _table(doc) -> list[str]:
@@ -111,29 +113,24 @@ class TestInternSafety(unittest.TestCase):
         table = _table({"v": "1", "ok": True, "ops": ops})
         self.assertLessEqual(len(table), MAX_INTERN_ENTRIES)
 
-    def test_encode_latency_scales_near_linear(self):
-        def build(n):
-            return {
-                "v": "1",
-                "ok": True,
-                "ops": [
-                    {"op": "toast", "message": f"m{i}", "level": "info"}
-                    for i in range(n)
-                ],
-            }
+    def test_encode_work_scales_near_linear(self):
+        class Text(str):
+            """Compares in Python, so a scan of a list of strings counts."""
 
-        def timed(n, reps=30):
-            doc = build(n)
-            for _ in range(5):
-                encode_cxb(doc)
-            t0 = time.perf_counter()
-            for _ in range(reps):
-                encode_cxb(doc)
-            return (time.perf_counter() - t0) / reps
+            __hash__ = str.__hash__
 
-        t50 = timed(50)
-        t200 = timed(200)
-        self.assertLess(t200 / max(t50, 1e-9), 8.0)
+            def __eq__(self, other):
+                return str.__eq__(self, other)
+
+        def work(n):
+            # each message twice: the string table grows with n
+            messages = [f"m{i % (n // 2)}" for i in range(n)]
+            ops = [
+                {"op": "toast", "message": Text(m), "level": "info"} for m in messages
+            ]
+            return steps(lambda: encode_cxb_python({"v": "1", "ok": True, "ops": ops}))
+
+        self.assertLess(work(800) / work(100), 9.0)  # linear is 8
 
     def test_no_cross_call_table_leak(self):
         a = encode_cxb(
