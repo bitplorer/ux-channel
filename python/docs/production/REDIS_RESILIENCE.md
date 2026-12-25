@@ -3,6 +3,29 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 # Redis connection failure handling
 
+## Time limit
+
+A client that ux-channel makes from a URL waits at most 2 seconds to connect and 2 seconds
+for an answer, and does not repeat the command. Set other values in the URL:
+`redis://host:6379/0?socket_timeout=10` (also `socket_connect_timeout`).
+
+A client that you pass in stays as you made it. Give it both limits, and no retry:
+
+```python
+redis.Redis(host="...", socket_connect_timeout=2, socket_timeout=2, retry=Retry(NoBackoff(), 0))
+```
+
+Without a limit, a Redis that takes the connection but does not answer stops the worker.
+With retries, a command whose answer was lost runs twice.
+
+A command that ran out of time may still have run. A call then goes like this:
+
+| Check | What the caller gets | If the command did run |
+|-------|----------------------|------------------------|
+| Rate limit | 503 `unavailable`, the handler does not run | the call is counted, and counted again when it is repeated |
+| `idempotency_key` | 503 `unavailable`, the handler does not run | the worker releases the key as soon as Redis answers again; until then a repeat is told that the call is in progress |
+| once-Cap | refused | the Cap is used up; mint a new one |
+
 ## ResilientRedis
 
 ```python
