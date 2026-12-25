@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import copy
 import time
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Any, Callable, Mapping, Optional
@@ -121,9 +121,11 @@ class ClientOps(list):
     """``st.client`` ops queued by one dispatch; closed once its Result is built."""
 
     closed = False
+    parent: Optional["ClientOps"] = None  # of the dispatch around this one
 
     def close(self) -> None:
         self.closed = True
+        self.parent = None  # nothing looks past an ended dispatch
         self.clear()
 
 
@@ -135,24 +137,32 @@ _client_ops: ContextVar[Optional[ClientOps]] = ContextVar(
 )
 
 
+# Who a call is for, as ``(dispatch, value)``. Read it with ``_identity`` only.
 _principal_override: ContextVar[Any] = ContextVar("uid_principal", default=None)
 _request_var: ContextVar[Any] = ContextVar("ux_channel_request", default=None)
 # ``reading_as``: a list with its subject, emptied when the block ends.
-_reader: ContextVar[Optional[list[str]]] = ContextVar("ux_channel_ssr_state_reader", default=None)
+_reader: ContextVar[Any] = ContextVar("ux_channel_ssr_state_reader", default=None)
 
 
-def _leave_ended_dispatch() -> None:
-    """Drop the identity a late task copied from a dispatch that has ended."""
+def _bind_identity(var: ContextVar[Any], value: Any) -> Token[Any]:
+    """Set ``var`` for the dispatch that is running; in a late task, for that task."""
     ops = _client_ops.get()
-    if ops is not None and ops.closed:
-        for var in (_client_ops, _principal_override, _request_var, _reader):
-            var.set(None)
+    return var.set((ops if ops is None or ops.closed else ops.parent, value))
 
 
-def _dispatch_principal() -> Any:
-    """Principal of the dispatch running now, or ``None``."""
-    _leave_ended_dispatch()
-    return _principal_override.get()
+def _identity(var: ContextVar[Any]) -> Any:
+    """The value of ``var``, or ``None`` once a dispatch between its binding and here has ended.
+
+    A task that an action started copied the value. The check is here, at the
+    read, so no restore of an older value can bring an ended one back.
+    """
+    bound_in, value = var.get() or (None, None)
+    ops = _client_ops.get()
+    while ops is not bound_in:
+        if ops is None or ops.closed:
+            return None
+        ops = ops.parent
+    return value
 
 
 def current_verified() -> Optional[VerifiedContext]:

@@ -482,9 +482,9 @@ class RegionBook:
                 if principal is None:
                     principal = getattr(existing_ctx, "principal", None)
                 if principal is None:
-                    from ux_channel.host.context import _dispatch_principal
+                    from ux_channel.host.context import _identity, _principal_override
 
-                    principal = _dispatch_principal()
+                    principal = _identity(_principal_override)
                 scope = _principal_scope(principal)
                 ctx = self.context(principal=principal, scope=scope)
                 ctx.args = freeze(kwargs)

@@ -35,7 +35,7 @@ from dataclasses import dataclass
 import threading
 from typing import Any, Callable, Iterator, Optional, Sequence, Union
 
-from ux_channel.host.context import _leave_ended_dispatch, _reader, current_verified
+from ux_channel.host.context import _client_ops, _identity, _reader, current_verified
 from ux_channel.protocol.errors import ActionError
 from ux_channel.protocol.types import Result
 
@@ -85,9 +85,8 @@ def reading_as(subject: str) -> Iterator[None]:
     """
     if not subject:
         raise ValueError("reading_as needs a subject")
-    _leave_ended_dispatch()  # a late task's own subject is not the one it copied
     held = [str(subject)]
-    token = _reader.set(held)
+    token = _reader.set((_client_ops.get(), held))
     try:
         yield
     finally:
@@ -104,7 +103,6 @@ def no_visitor() -> Iterator[None]:
     """
     from ux_channel.host.context import _verified
 
-    _leave_ended_dispatch()
     v_token, r_token = _verified.set(None), _reader.set(None)
     try:
         yield
@@ -501,8 +499,7 @@ class SsrState:
             verified = current_verified()
             subject = verified.subject if verified is not None else None
             if not subject and not write:
-                _leave_ended_dispatch()
-                subject = next(iter(_reader.get() or ()), None)
+                subject = next(iter(_identity(_reader) or ()), None)
             if not subject:
                 return None
             # Keys have no "/", so a shared key never equals a session key.

@@ -365,3 +365,179 @@ def test_reading_as_inside_another_gives_the_outer_visitor_back(notes):
             assert notes.get() == "secret of bob"
         assert notes.get() == "secret of alice"
     assert notes.get() == "none"
+
+
+@pytest.mark.parametrize("inside", ["reading_as", "no_visitor", "dispatch"])
+def test_leaving_a_block_does_not_bring_the_ended_callers_identity_back(ch, notes, inside):
+    """Alice's action ends while her worker is inside the block; her request stays open."""
+    seen = {}
+
+    async def main():
+        entered, ended, tasks = asyncio.Event(), asyncio.Event(), []
+
+        async def hold():
+            entered.set()
+            await ended.wait()
+            seen["inside"] = notes.get()
+
+        @ch.on("hold")
+        async def hold_action():
+            await hold()
+
+        @ch.on("whoami")
+        def whoami(ctx):
+            return ch.done(meta={"who": getattr(ctx.principal, "id", None)})
+
+        async def work():
+            if inside == "dispatch":
+                assert (await _call(ch, "hold", "bob")).ok
+            else:
+                with reading_as("bob") if inside == "reading_as" else no_visitor():
+                    await hold()
+            seen["after"] = notes.get()
+            seen["who"] = _who(await ch.registry.async_dispatch(_unnamed(ch, "whoami")))
+
+        @ch.on("start")
+        async def start():
+            tasks.append(asyncio.create_task(work()))
+            await entered.wait()
+
+        with reading_as("alice"):
+            assert (await _call(ch, "start", "alice")).ok
+            ended.set()
+            await tasks[0]
+            seen["page"] = notes.get()
+
+    asyncio.run(main())
+    assert seen == {
+        "inside": "none" if inside == "no_visitor" else "secret of bob",
+        "after": "none",
+        "who": None,
+        "page": "secret of alice",
+    }
+
+
+def test_a_streamed_body_reads_its_visitor_after_a_dispatch_of_its_page(ch, notes):
+    async def body():
+        for _ in range(2):
+            yield notes.get()
+            assert (await _call(ch, "peek", "bob")).meta["note"] == "secret of bob"
+
+    async def main():
+        with reading_as("alice"):
+            assert (await _call(ch, "peek", "bob")).ok
+            return [chunk async for chunk in body()]
+
+    assert asyncio.run(main()) == ["secret of alice"] * 2
+
+
+def test_a_dispatch_that_outlives_the_one_that_started_it_does_not_read_its_visitor(ch, notes):
+    """The inner dispatch is still open and has no subject; alice's around it has ended."""
+    seen = []
+
+    async def main():
+        entered, ended, tasks = asyncio.Event(), asyncio.Event(), []
+
+        @ch.on("inner")
+        async def inner():
+            seen.append(notes.get())
+            entered.set()
+            await ended.wait()
+            seen.append(notes.get())
+
+        @ch.on("outer")
+        async def outer():
+            tasks.append(asyncio.create_task(ch.registry.async_dispatch(_unnamed(ch, "inner"))))
+            await entered.wait()
+
+        with reading_as("alice"):
+            assert (await _call(ch, "outer", "alice")).ok
+            ended.set()
+            assert (await tasks[0]).ok
+
+    asyncio.run(main())
+    assert seen == ["secret of alice", "none"]
+
+
+def test_only_what_the_ended_inner_dispatch_started_loses_the_visitor(ch, notes):
+    seen = {}
+
+    async def main():
+        ended, tasks = asyncio.Event(), []
+
+        async def leaf():
+            await ended.wait()
+            seen["task of a task"] = notes.get()
+
+        async def late():
+            tasks.append(asyncio.create_task(leaf()))
+            await ended.wait()
+            seen["task"] = notes.get()
+
+        def job():
+            seen["thread job"] = notes.get()
+
+        @ch.on("inner")
+        async def inner():
+            tasks.append(asyncio.create_task(late()))
+            await asyncio.sleep(0)  # late() starts its own task
+            tasks.append(contextvars.copy_context())
+
+        @ch.on("outer")
+        async def outer():
+            assert (await ch.registry.async_dispatch(_unnamed(ch, "inner"))).ok
+            ended.set()
+            for work in list(tasks):
+                if isinstance(work, contextvars.Context):
+                    await asyncio.to_thread(work.run, job)
+                else:
+                    await work
+            seen["outer handler"] = notes.get()
+
+        with reading_as("alice"):
+            assert (await ch.registry.async_dispatch(_unnamed(ch, "outer"))).ok
+            seen["page"] = notes.get()
+
+    asyncio.run(main())
+    assert seen == {
+        "task of a task": "none",
+        "task": "none",
+        "thread job": "none",
+        "outer handler": "secret of alice",
+        "page": "secret of alice",
+    }
+
+
+def test_a_generator_finished_outside_its_block_reads_defaults(notes):
+    def body():
+        while True:
+            yield notes.get()
+
+    with reading_as("alice"):
+        chunks = body()
+        assert next(chunks) == "secret of alice"
+    assert next(chunks) == "none"
+
+
+def test_a_request_bound_inside_a_handler_ends_with_its_dispatch(who):
+    seen = []
+
+    async def main():
+        go, tasks = asyncio.Event(), []
+
+        async def late():
+            await go.wait()
+            seen.append(_who(await who.registry.async_dispatch(_unnamed(who, "whoami"))))
+
+        @who.on("start")
+        async def start():
+            who.registry.bind_request("alice")
+            seen.append(_who(await who.registry.async_dispatch(_unnamed(who, "whoami"))))
+            tasks.append(asyncio.create_task(late()))
+
+        assert (await who.registry.async_dispatch(_unnamed(who, "start"))).ok
+        go.set()
+        await tasks[0]
+
+    asyncio.run(main())
+    assert seen == ["alice", None]
