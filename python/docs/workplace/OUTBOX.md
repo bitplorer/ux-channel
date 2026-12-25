@@ -36,6 +36,12 @@ def dispatch(action, args, item):
 stats = drain_outbox(box, dispatch, batch=20)
 ```
 
+`idempotency_key` names one request of one caller: it is kept per `room`,
+`peer_id` and `action`. Repeating it with the same `args` returns the first item,
+also once that item is done; with other `args` it raises `OutboxError`. Pass the
+key the client made for the request, and pass `peer_id`: calls without one share
+their keys.
+
 ## Statuses
 
 `pending` → `draining` → `done` | `failed` → (retry) | `dead` (max attempts)

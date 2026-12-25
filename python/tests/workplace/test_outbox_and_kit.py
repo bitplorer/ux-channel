@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import fakeredis
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.transport.outbox import (
     MemoryIntentOutbox,
+    OutboxError,
     OutboxStatus,
+    RedisIntentOutbox,
     attach_outbox,
     drain_outbox,
 )
@@ -35,6 +39,54 @@ def test_memory_outbox_enqueue_drain_idempotent():
     assert stats["done"] == 1
     assert seen == ["A"]
     assert box.get(a.id).status is OutboxStatus.DONE
+
+
+@pytest.fixture(params=["memory", "redis", "redis-str"])
+def box(request):
+    if request.param == "memory":
+        return MemoryIntentOutbox()
+    return RedisIntentOutbox(
+        fakeredis.FakeRedis(decode_responses=request.param == "redis-str")
+    )
+
+
+CALL = {"action": "add_line", "room": "pos", "peer_id": "ana", "idempotency_key": "k1"}
+
+
+@pytest.mark.parametrize(
+    "other",
+    [
+        {"peer_id": "bo"},
+        {"room": "lab"},
+        {"action": "pay"},
+        {"room": "posa", "peer_id": "na"},  # same text once joined
+    ],
+    ids=["peer", "room", "action", "joined"],
+)
+def test_idempotency_key_belongs_to_one_caller_and_action(box, other):
+    mine = box.enqueue(args={"sku": "A"}, **CALL)
+    theirs = box.enqueue(args={"sku": "B"}, **{**CALL, **other})
+    assert theirs.id != mine.id
+    assert theirs.args == {"sku": "B"}
+    assert box.pending_count() == 2
+
+
+def test_idempotency_key_replays_the_same_args(box):
+    first = box.enqueue(args={"sku": "A", "tags": ("x", "y")}, **CALL)
+    again = box.enqueue(args={"tags": ["x", "y"], "sku": "A"}, **CALL)
+    assert again.id == first.id
+    box.claim_batch()
+    box.mark_done(first.id)
+    done = box.enqueue(args={"sku": "A", "tags": ["x", "y"]}, **CALL)
+    assert (done.id, done.status) == (first.id, OutboxStatus.DONE)
+
+
+def test_idempotency_key_with_other_args_is_refused(box):
+    first = box.enqueue(args={"sku": "A"}, **CALL)
+    with pytest.raises(OutboxError, match="other args"):
+        box.enqueue(args={"sku": "B"}, **CALL)
+    assert box.pending_count() == 1
+    assert box.get(first.id).args == {"sku": "A"}
 
 
 def test_outbox_retry_then_dead():
@@ -87,6 +139,17 @@ def test_workplace_kit_import_and_queue_drain():
     r2 = kit.wp().dispatch("drain_now", {})
     assert r2.ok
     assert "SKU-100" in kit.CART
+
+
+def test_workplace_kit_applies_every_queued_add():
+    from examples.workplace_kit import app as kit
+
+    kit.wp().dispatch("drain_now", {})
+    before = kit.CART.get("SKU-200", 0)
+    for _ in range(3):
+        assert kit.wp().dispatch("queue_add", {"sku": "SKU-200"}).ok
+    kit.wp().dispatch("drain_now", {})
+    assert kit.CART["SKU-200"] == before + 3
 
 
 def test_mcp_verticals_import_and_tools_marked():
