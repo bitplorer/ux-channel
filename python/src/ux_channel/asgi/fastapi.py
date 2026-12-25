@@ -978,7 +978,10 @@ def mount_channel(
         confirm_secret = getattr(config, "agent_confirmation_secret", None) if config else None
         mcp_verticals = tuple(getattr(config, "mcp_verticals", ()) or ()) if config else ()
         mcp_regions = tuple(getattr(config, "mcp_resource_regions", ()) or ()) if config else ()
+        import time
+
         from ux_channel.agent_runtime.policy import AgentPolicy
+        from ux_channel.agent_runtime.session import CallBudget
         from ux_channel.host.context import Principal
         from ux_channel.mcp.asgi_routes import create_mcp_adapter, open_session, resolve_mcp_auth
         from ux_channel.mcp.sessions import build_session_store
@@ -1027,15 +1030,19 @@ def mount_channel(
             # Who the agent is comes from the config; a session only narrows it.
             me = config.agent_principal
             verts, rooms, room, sid = mcp_verticals, config.agent_rooms, "", None
+            # The bare token has no session, so its budget lasts as long as one could.
+            calls, life = "token", config.mcp_session_ttl_s
             if sess is not None:
                 scopes = tuple(s for s in me.scopes if s in sess.scopes)
                 me = Principal(id=me.id, scopes=scopes, claims=me.claims)
                 verts, room, sid = sess.verticals, sess.room, sess.session_id
                 rooms = (room,) if room else ()
+                calls, life = f"s:{sid}", sess.exp - time.time() + 1
             return create_mcp_adapter(
                 registry,
                 policy=_agent_policy(),
                 principal=me,
+                budget=CallBudget(registry.mcp_sessions.count, calls, life),
                 confirmation_secret=confirm_secret,
                 only_marked=True,
                 verticals=verts,

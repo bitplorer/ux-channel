@@ -117,6 +117,12 @@ read is `400`.
 * Roles in `claims` stay with every session; only scopes can be left out.
 * Every call checks the session against the current config, so a scope, room or vertical taken out of the config is
   gone from open sessions too. A session of another `agent_principal.id` is refused.
+* `AgentPolicy(max_calls_per_session=, max_calls_per_minute=)` counts per MCP session, over all its requests; with
+  Redis, over all workers. Calls with the bare `agent_token` share one count, which starts again `mcp_session_ttl_s`
+  after its first call. The token holder can open more sessions, each with its own budget, so give an agent that must
+  stay within one a session ticket, not the token.
+* A call counts when it is about to run, or when it brings a `confirmation`. One that is `forbidden`, or that is only
+  told to confirm, does not.
 * The answer has no workplace ticket. Sign one on the server with `sign_workplace_ticket` where a peer needs it.
 
 ## Resources (read-only — not Quantity)
