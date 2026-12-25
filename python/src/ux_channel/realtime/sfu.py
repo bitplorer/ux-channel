@@ -228,7 +228,13 @@ def handle_sfu_token(
     if provider in ("", "none", "mesh"):
         return 501, {"ok": False, "error": "sfu not configured"}
 
-    room = str(body.get("room") or "default").strip() or "default"
+    room = str(body.get("room") or "default")
+    try:
+        ttl_s = int(body.get("ttl_s") or 3600)
+    except (TypeError, ValueError, OverflowError):
+        return 400, {"ok": False, "error": "ttl_s must be a number of seconds"}
+    # The room ticket may expire at any moment; its token does at most one ticket age later.
+    ttl_s = max(1, min(ttl_s, int(getattr(config, "webrtc_ticket_max_age", 300) or 300)))
     identity = str(body.get("identity") or "").strip()
     name = str(body.get("name") or identity)
     env = str(getattr(config, "environment", "development") or "development")
@@ -285,7 +291,7 @@ def handle_sfu_token(
             name=name,
             can_publish=bool(body.get("can_publish", True)),
             can_subscribe=bool(body.get("can_subscribe", True)),
-            ttl_s=int(body.get("ttl_s") or 3600),
+            ttl_s=ttl_s,
         )
         return 200, {
             "ok": True,

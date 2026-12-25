@@ -98,6 +98,17 @@ def _sanitize_id(value: str | None) -> str:
     return cleaned
 
 
+def rtc_name(value: Any) -> str:
+    """A room or peer id, unchanged; ``ValueError`` for one that would need cleaning.
+
+    Cleaning would let two names meet: ``org1:23`` and ``org12:3``.
+    """
+    name = str(value or "")
+    if not name or _sanitize_id(name) != name:
+        raise ValueError("room and peer ids use only letters, digits and . _ - (1 to 64)")
+    return name
+
+
 def _peer_id_ok(peer_id: str, config: Any = None) -> bool:
     """Reject empty / too-short peer ids (set config.webrtc_min_peer_len)."""
     if not peer_id:
@@ -194,6 +205,32 @@ class MemoryRtcStore:
         self._seq = 0
         # room -> peer_id -> list of queue.Queue (WS waiters)
         self._subs: dict[str, dict[str, list[Any]]] = {}
+        self._publishers: dict[str, tuple[str, str, float]] = {}  # room -> peer, ticket id, until
+
+    def claim_publisher(self, room: str, peer_id: str, ticket_id: str = "") -> bool:
+        """Take or keep the room's one WHIP publisher slot for ``peer_ttl_s``."""
+        now = _now()
+        with self._lock:
+            self._publishers = {r: p for r, p in self._publishers.items() if p[2] > now}
+            held = self._publishers.get(room)
+            if held and held[0] != peer_id:
+                return False
+            self._publishers[room] = (peer_id, ticket_id, now + self.peer_ttl_s)
+            return True
+
+    def publisher(self, room: str) -> tuple[str, str] | None:
+        """``(peer id, ticket id)`` of the room's publisher."""
+        with self._lock:
+            held = self._publishers.get(room)
+            return held[:2] if held and held[2] > _now() else None
+
+    def release_publisher(self, room: str, held: tuple[str, str]) -> bool:
+        """Free the slot if ``held`` still has it, under that same ticket."""
+        with self._lock:
+            if self.publisher(room) != held:
+                return False
+            del self._publishers[room]
+            return True
 
     def _gc(self) -> None:
         now = _now()
@@ -257,10 +294,7 @@ class MemoryRtcStore:
         since: int = 0,
         conn_id: str | None = None,
     ) -> dict[str, Any]:
-        room = _sanitize_id(room) or DEFAULT_ROOM
-        peer_id = _sanitize_id(peer_id)
-        if not peer_id:
-            raise ValueError("peer_id required")
+        room, peer_id = rtc_name(room or DEFAULT_ROOM), rtc_name(peer_id)
         with self._lock:
             self._gc()
             self._admit_peer(room, peer_id, name=name, conn_id=conn_id)
@@ -310,14 +344,11 @@ class MemoryRtcStore:
         kind: str,
         payload: Any,
     ) -> dict[str, Any]:
-        room = _sanitize_id(room) or DEFAULT_ROOM
-        from_peer = _sanitize_id(from_peer)
-        to_peer = _sanitize_id(to_peer)
+        room = rtc_name(room or DEFAULT_ROOM)
+        from_peer, to_peer = rtc_name(from_peer), rtc_name(to_peer)
         kind = (kind or "").lower().strip()
         if kind not in SIGNAL_KINDS:
             raise ValueError(f"kind must be one of {sorted(SIGNAL_KINDS)}")
-        if not from_peer or not to_peer:
-            raise ValueError("from/to required")
         payload = validate_signal_payload(kind, payload)
         if kind != "ice-done" and _json_size(payload) > MAX_PAYLOAD_BYTES:
             raise ValueError("payload too large")
@@ -355,8 +386,7 @@ class MemoryRtcStore:
     def leave(
         self, room: str, peer_id: str, conn_id: str | None = None
     ) -> dict[str, Any]:
-        room = _sanitize_id(room) or DEFAULT_ROOM
-        peer_id = _sanitize_id(peer_id)
+        room, peer_id = rtc_name(room or DEFAULT_ROOM), rtc_name(peer_id)
         with self._lock:
             peers = self._peers.get(room)
             rec = peers.get(peer_id) if peers else None
@@ -384,14 +414,10 @@ class MemoryRtcStore:
             return {"ok": True}
 
     def subscribe(self, room: str, peer_id: str, q: Any) -> None:
-        room = _sanitize_id(room) or DEFAULT_ROOM
-        peer_id = _sanitize_id(peer_id)
         with self._lock:
             self._subs.setdefault(room, {}).setdefault(peer_id, []).append(q)
 
     def unsubscribe(self, room: str, peer_id: str, q: Any) -> None:
-        room = _sanitize_id(room) or DEFAULT_ROOM
-        peer_id = _sanitize_id(peer_id)
         with self._lock:
             lst = (self._subs.get(room) or {}).get(peer_id) or []
             if q in lst:
@@ -445,11 +471,11 @@ def sign_rtc_ticket(
     secret = getattr(config, "secret", None) or ""
     if not secret:
         raise ValueError("config.secret required to sign RTC tickets")
+    room_s = rtc_name(room or DEFAULT_ROOM)
     age = max_age
     if age is None:
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
     ser = URLSafeTimedSerializer(str(secret), salt=RTC_TICKET_SALT)
-    room_s = _sanitize_id(room) or DEFAULT_ROOM
     sub_s = str(sub or "")[:128]
     return ser.dumps({"room": room_s, "sub": sub_s, "v": 1})
 
@@ -457,12 +483,15 @@ def sign_rtc_ticket(
 def verify_rtc_ticket(
     config: Any,
     ticket: str,
-    room: str,
+    room: str | None,
     *,
     revocations: Any,
     max_age: int | None = None,
 ) -> tuple[bool, str]:
-    """Return (ok, reason). ``revocations`` is ``ch.registry.revocations``."""
+    """Return (ok, reason). ``revocations`` is ``ch.registry.revocations``.
+
+    ``room=None`` checks all but the room.
+    """
     from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
     secret = getattr(config, "secret", None) or ""
@@ -482,9 +511,7 @@ def verify_rtc_ticket(
         return False, "ticket expired"
     except BadSignature:
         return False, "invalid ticket"
-    want = _sanitize_id(room) or DEFAULT_ROOM
-    got = _sanitize_id(str((data or {}).get("room") or ""))
-    if got != want:
+    if room is not None and (data or {}).get("room") != (room or DEFAULT_ROOM):
         return False, "ticket room mismatch"
     # Optional subject bind: if ticket was minted with sub, caller may pass expect_sub
     return True, str((data or {}).get("sub") or "")
@@ -554,7 +581,7 @@ def allow_rtc_traffic(
 
 def authorize_rtc(
     config: Any,
-    room: str,
+    room: str | None,
     *,
     ticket: str | None = None,
     origin: str | None = None,
@@ -566,7 +593,14 @@ def authorize_rtc(
 
     * ``webrtc_require_origin`` → same origin policy as actions
     * ``webrtc_require_ticket`` → valid HMAC ticket for room
+
+    ``room=None``: the request has not named its room yet.
     """
+    if room is not None:
+        try:
+            rtc_name(room)
+        except ValueError as exc:
+            return False, str(exc)
     if config is None:
         return True, ""
     if getattr(config, "webrtc_require_origin", False):
@@ -937,7 +971,7 @@ class WebRTCPlane:
             return {}
         attrs = {
             "data-channel-webrtc-rtc": self.path,
-            "data-channel-webrtc-room": _sanitize_id(room) or DEFAULT_ROOM,
+            "data-channel-webrtc-room": rtc_name(room or DEFAULT_ROOM),
         }
         if prefer_ws:
             attrs["data-channel-webrtc-ws"] = self.ws_path

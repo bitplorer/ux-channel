@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import asyncio
+import base64
+import json
 import time
 
+import fakeredis
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -11,8 +15,11 @@ from starlette.websockets import WebSocketDisconnect
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
+from ux_channel.realtime import webrtc
 from ux_channel.realtime.webrtc import reset_rtc_store
 from ux_channel.realtime.webrtc_metrics import rtc_metrics
+from ux_channel.redis_extra import RedisRtcStore
+from ux_channel.security.ratelimit import client_ip_from_scope
 
 BASE = "/ux-channel"
 WS = "wss://app.example.com"
@@ -58,10 +65,14 @@ ROUTES = {
 NO_ROOM_DATA = {"GET /rtc/metrics"}
 
 
-@pytest.fixture(autouse=True)
-def _fresh_store():
+@pytest.fixture(autouse=True, params=["memory", "redis"])
+def _fresh_store(request, monkeypatch):
     reset_rtc_store()
     rtc_metrics.reset()
+    monkeypatch.setattr(webrtc, "_RTC_LIMITER", None)
+    if request.param == "redis":
+        redis = fakeredis.FakeRedis(decode_responses=True)
+        monkeypatch.setattr(webrtc, "MemoryRtcStore", lambda **kw: RedisRtcStore(redis, **kw))
     yield
     reset_rtc_store()
 
@@ -290,4 +301,190 @@ def test_public_status_routes_do_not_name_rooms(path):
     r = client.get(BASE + path)
     assert r.status_code == 200 and "secret-board" not in r.text
     if path == "/rtc/metrics":
-        assert r.json()["gauges"] == {"room_peers_max": 1.0}
+        assert set(r.json()["gauges"]) <= {"room_peers_max"}
+
+
+# --- one name, one room ---
+
+
+@pytest.mark.parametrize("name", ["org1:23", "a/b", "two words", "x" * 65, ".hidden", "a..b"])
+def test_a_ticket_is_not_signed_for_a_name_that_would_be_cleaned(name):
+    ch, _ = _boot()
+    with pytest.raises(ValueError, match="room and peer ids"):
+        ch.webrtc.sign_ticket(name, sub="ann")
+    with pytest.raises(ValueError, match="room and peer ids"):
+        ch.webrtc.body_attrs(room=name)
+
+
+def test_every_route_refuses_a_respelled_room(route):
+    ch, client = _boot()
+    ticket = {"ticket": ch.webrtc.sign_ticket("team42", sub="eve")}
+    for room in ("team:42", "te%61m42:", "team42."):
+        assert route(client, room, ticket, OWN) in (400, 403)
+
+
+def test_a_room_ticket_does_not_reach_another_room_through_a_peer_name():
+    ch, client = _boot(webrtc_require_ticket=False)
+    for body in ({"from": "42:bob", "to": "ann"}, {"from": "eve", "to": "42:bob"}):
+        r = client.post(f"{BASE}/rtc", json={"op": "signal", "room": "team", "kind": "offer",
+                                             "payload": {"type": "offer", "sdp": SDP}, **body})
+        assert r.status_code == 400
+    assert client.get(f"{BASE}/rtc", params={"room": "team", "peer": "42:bob"}).status_code == 400
+
+
+# --- the publisher slot ---
+
+
+def test_a_refused_publisher_never_removes_the_real_one(monkeypatch):
+    ch, client = _boot()
+    ann, bob = (ch.webrtc.sign_ticket("lobby", sub=s) for s in ("ann", "bob"))
+    assert _post(client, "/whip/lobby", ann, SDP + "ann").status_code == 202
+    store = webrtc.get_rtc_store(ch.config)
+    during = []
+
+    def keep_alive(real):
+        def call(*args, **kw):
+            if not during:  # another worker serves ann while bob is being refused
+                during.append(None)
+                during[0] = _post(client, "/whip/lobby", ann, SDP + "ann2").status_code
+            return real(*args, **kw)
+
+        return call
+
+    for method in ("leave", "claim_publisher"):
+        monkeypatch.setattr(store, method, keep_alive(getattr(store, method, None)), raising=False)
+    assert _post(client, "/whip/lobby", bob, SDP + "bob").status_code == 409
+    assert during == [202]
+    assert _post(client, "/whip/lobby", bob, SDP + "bob").status_code == 409
+    assert _post(client, "/whep/lobby", bob).text == SDP + "ann2"
+
+
+def test_two_publishers_at_once_leave_one(monkeypatch):
+    ch, client = _boot()
+    ann, bob = (ch.webrtc.sign_ticket("lobby", sub=s) for s in ("ann", "bob"))
+    store, codes = webrtc.get_rtc_store(ch.config), []
+    real = store.poll
+
+    def poll(*args, **kw):
+        if not codes:  # bob asks after ann was let in and before her offer is stored
+            codes.append(None)
+            codes[0] = _post(client, "/whip/lobby", bob, SDP + "bob").status_code
+        return real(*args, **kw)
+
+    monkeypatch.setattr(store, "poll", poll)
+    codes.append(_post(client, "/whip/lobby", ann, SDP + "ann").status_code)
+    assert codes == [409, 202]
+
+
+def test_revoking_the_publishers_ticket_ends_the_session(next_second):
+    ch, client = _boot()
+    ann, bob = (ch.webrtc.sign_ticket("lobby", sub=s) for s in ("ann", "bob"))
+    assert _post(client, "/whip/lobby", ann, SDP + "ann").status_code == 202
+    ch.revoke_ticket(ann)
+    assert _post(client, "/whep/lobby", bob).status_code == 404
+    assert _post(client, "/whip/lobby", bob, SDP + "bob").status_code == 202
+    assert _post(client, "/whep/lobby", bob).text == SDP + "bob"
+
+
+def test_a_full_room_does_not_hold_the_slot():
+    ch, client = _boot(webrtc_max_peers=1)
+    ann, bob = (ch.webrtc.sign_ticket("lobby", sub=s) for s in ("ann", "bob"))
+    member = {"room": "lobby", "peer": "member", "ticket": ann}
+    assert client.get(f"{BASE}/rtc", params=member).status_code == 200
+    assert _post(client, "/whip/lobby", ann, SDP).status_code == 409
+    client.post(f"{BASE}/rtc", params={"ticket": ann},
+                json={"op": "leave", "room": "lobby", "peer": "member"}).raise_for_status()
+    assert _post(client, "/whip/lobby", bob, SDP).status_code == 202
+
+
+def test_whip_location_is_a_valid_header():
+    ch, client = _boot()
+    ticket = ch.webrtc.sign_ticket("caf\u00e9", sub="ann")
+    r = _post(client, "/whip/caf%C3%A9", ticket, SDP)
+    assert (r.status_code, r.headers["location"]) == (202, f"{BASE}/whip/caf%C3%A9")
+
+
+# --- bodies ---
+
+POSTS = ["/rtc", "/sfu/token", "/whip/lobby", "/whep/lobby"]
+
+
+def _upload(app, path, ticket=""):
+    """(status, bytes read) for a 20 MiB body sent without a Content-Length."""
+    read, status = 0, []
+
+    async def receive():
+        nonlocal read
+        read += 65536
+        return {"type": "http.request", "body": b"x" * 65536, "more_body": read < 20 << 20}
+
+    async def send(message):
+        if message["type"] == "http.response.start":
+            status.append(message["status"])
+
+    headers = [(b"host", b"app.example.com"), (b"authorization", f"Bearer {ticket}".encode())]
+    asyncio.run(app({
+        "type": "http", "http_version": "1.1", "method": "POST", "scheme": "https",
+        "path": BASE + path, "raw_path": b"", "query_string": b"", "root_path": "",
+        "headers": headers if ticket else headers[:1],
+        "client": ("192.0.2.1", 1), "server": ("app.example.com", 443),
+    }, receive, send))
+    return status[0], read
+
+
+@pytest.mark.parametrize("path", POSTS)
+def test_a_bad_ticket_is_refused_before_the_body_is_read(path):
+    _, client = _boot()
+    assert _upload(client.app, path, "nonsense") == (403, 0)
+
+
+@pytest.mark.parametrize("path", POSTS)
+def test_a_body_is_read_up_to_the_request_limit(path):
+    ch, client = _boot()
+    limit = ch.config.max_request_bytes + 65536
+    for ticket in (ch.webrtc.sign_ticket("lobby", sub="ann"), ""):
+        status, read = _upload(client.app, path, ticket)
+        assert status in ((413,) if ticket or path in ("/rtc", "/sfu/token") else (403,))
+        assert read <= limit
+
+
+@pytest.mark.parametrize("path", ["/rtc", "/sfu/token"])
+def test_a_ticket_that_is_not_text_is_an_ordinary_refusal(path):
+    _, client = _boot()
+    body = b'{"op":"leave","room":"lobby","peer":"p","identity":"p","ticket":"\\ud800"}'
+    r = client.post(BASE + path, content=body, headers={"content-type": "application/json"})
+    assert r.status_code in (400, 403)
+
+
+# --- SFU ---
+
+
+def _sfu(client, ticket, **body):
+    return client.post(f"{BASE}/sfu/token", json={"room": "lobby", "identity": "ann", **body},
+                       headers={"authorization": f"Bearer {ticket}"})
+
+
+@pytest.mark.parametrize("ttl_s, want", [(None, 300), (10**9, 300), (60, 60), (-5, 1)])
+def test_an_sfu_token_ends_with_its_room_ticket(ttl_s, want):
+    ch, client = _boot()
+    r = _sfu(client, ch.webrtc.sign_ticket("lobby", sub="ann"), ttl_s=ttl_s)
+    assert r.status_code == 200, r.text
+    payload = r.json()["token"].split(".")[1]
+    claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    assert claims["exp"] - claims["nbf"] == want
+
+
+def test_an_sfu_ttl_that_is_not_a_number_is_refused():
+    ch, client = _boot()
+    assert _sfu(client, ch.webrtc.sign_ticket("lobby", sub="ann"), ttl_s="soon").status_code == 400
+
+
+@pytest.mark.parametrize("header, ip", [
+    ("[2001:db8::1]:5555", "2001:db8::1"),
+    ("[2001:db8::1]", "2001:db8::1"),
+    ("2001:db8::1", "2001:db8::1"),
+    ("192.0.2.7:5555, 10.0.0.1", "192.0.2.7"),
+])
+def test_a_forwarded_port_is_not_part_of_the_address(header, ip):
+    scope = {"headers": [(b"x-forwarded-for", header.encode())], "client": ("10.0.0.1", 1)}
+    assert client_ip_from_scope(scope, trusted_proxy=True) == ip

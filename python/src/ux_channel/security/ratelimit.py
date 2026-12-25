@@ -147,6 +147,11 @@ def client_ip_from_scope(scope: Any, trusted_proxy: bool = False) -> str:
         headers = {k.lower(): v.decode("latin-1") for k, v in scope.get("headers") or ()}
         forwarded = headers.get(b"x-forwarded-for") or headers.get(b"x-real-ip") or ""
         first = forwarded.split(",")[0].strip()
+        # Some proxies add the port, which changes with every connection.
+        if first.startswith("["):  # [2001:db8::1]:5555
+            first = first[1:].partition("]")[0]
+        elif first.count(":") == 1:  # 192.0.2.1:5555; a bare IPv6 has more
+            first = first.partition(":")[0]
         if first:
             return first
     client = scope.get("client")

@@ -19,7 +19,9 @@ import secrets
 
 from pathlib import Path
 from typing import Any, Optional, Union
+from urllib.parse import quote
 
+from ux_channel.asgi.core import read_body
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     ensure_registry_push_bus,
@@ -1262,6 +1264,33 @@ def mount_channel(
             return StreamingResponse(gen(), media_type="text/event-stream")
 
 
+    async def _rtc_body(request: Request) -> tuple[bytes, Optional[Response]]:
+        """Body of a room POST, or the refusal. A ticket outside the body is checked first."""
+        from ux_channel.realtime.webrtc import authorize_rtc
+        from ux_channel.realtime.webrtc_http import extract_rtc_ticket
+
+        ticket = extract_rtc_ticket(
+            query=dict(request.query_params), headers=dict(request.headers)
+        )
+        if ticket:
+            ok, why = authorize_rtc(
+                getattr(registry, "config", None) or config,
+                None,  # the body names the room; the handler checks it
+                ticket=ticket,
+                origin=request.headers.get("origin"),
+                host=request.headers.get("host"),
+                revocations=registry.revocations,
+            )
+            if not ok:
+                return b"", JSONResponse({"ok": False, "error": why}, status_code=403)
+        return await _limited_body(request)
+
+    async def _limited_body(request: Request) -> tuple[bytes, Optional[Response]]:
+        try:
+            return await read_body(request.receive, max_request), None
+        except ValueError:
+            return b"", JSONResponse({"ok": False, "error": "request too large"}, status_code=413)
+
 # WebRTC signaling (HTTP poll + WebSocket trickle)
     if config is None or getattr(config, "webrtc_enabled", True):
 
@@ -1342,8 +1371,11 @@ def mount_channel(
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_post
 
             live_config = getattr(registry, "config", None) or config
+            raw, refused = await _rtc_body(request)
+            if refused is not None:
+                return refused
             try:
-                body = await request.json()
+                body = _serde.loads(raw)
             except Exception:
                 return JSONResponse({"ok": False, "error": "invalid json"}, status_code=400)
             if not isinstance(body, dict):
@@ -1626,13 +1658,16 @@ def mount_channel(
             202 + Location.
             """
             from ux_channel.realtime.webrtc import get_rtc_store
+            from ux_channel.realtime.webrtc_http import whip_publisher
             from ux_channel.realtime.whip import is_sdp_offer, parse_sdp_body
 
-            err, pub = _whip_gate(request, room, "pub")
+            err, pub, ticket_id = _whip_gate(request, room, "pub")
             if err is not None:
                 return JSONResponse(err[1], status_code=err[0])
             live_config = getattr(registry, "config", None) or config
-            raw = await request.body()
+            raw, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             ctype = (request.headers.get("content-type") or "").lower()
             if "json" in ctype:
                 try:
@@ -1646,12 +1681,14 @@ def mount_channel(
                 return JSONResponse({"error": "SDP offer required"}, status_code=400)
             store = get_rtc_store(live_config)
             try:
-                inbox = store.poll(room, pub, name="whip-publisher", since=0)
-                if any(
-                    p["id"].startswith("whip-pub-") and p["id"] != pub for p in inbox["peers"]
-                ):
-                    store.leave(room, pub)
+                whip_publisher(store, room, registry.revocations)
+                if not store.claim_publisher(room, pub, ticket_id):
                     return JSONResponse({"error": "room already has a publisher"}, status_code=409)
+                try:
+                    inbox = store.poll(room, pub, name="whip-publisher", since=0)
+                except OverflowError:  # room full: not in it, so not its publisher
+                    store.release_publisher(room, (pub, ticket_id))
+                    raise
                 store.signal(
                     room,
                     from_peer=pub,
@@ -1661,6 +1698,7 @@ def mount_channel(
                 )
             except Exception as exc:
                 return JSONResponse({"error": _rtc_store_error(exc)}, status_code=409)
+            location = {"Location": f"{path}/whip/{quote(room, safe='')}"}
             # look for answer in publisher inbox
             for s in inbox.get("signals") or []:
                 if s.get("kind") == "answer":
@@ -1670,11 +1708,11 @@ def mount_channel(
                         content=body or "",
                         status_code=201,
                         media_type="application/sdp",
-                        headers={"Location": f"{path}/whip/{room}"},
+                        headers=location,
                     )
             return Response(
                 status_code=202,
-                headers={"Location": f"{path}/whip/{room}"},
+                headers=location,
                 content=b"",
             )
 
@@ -1686,18 +1724,23 @@ def mount_channel(
             publisher tells every viewer.
             """
             from ux_channel.realtime.webrtc import get_rtc_store
+            from ux_channel.realtime.webrtc_http import whip_publisher
             from ux_channel.realtime.whip import is_sdp_offer, parse_sdp_body
 
-            err, _viewer = _whip_gate(request, room, "sub")
+            err, _viewer, _ticket_id = _whip_gate(request, room, "sub")
             if err is not None:
                 return JSONResponse(err[1], status_code=err[0])
-            sdp = parse_sdp_body(await request.body())
+            raw, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
+            sdp = parse_sdp_body(raw)
             store = get_rtc_store(getattr(registry, "config", None) or config)
             try:
+                publisher = whip_publisher(store, room, registry.revocations)
                 inbox = store.poll(room, "whip-sub", name="whip-subscriber", since=0)
                 for s in reversed(inbox.get("signals") or []):
-                    # Any member can signal to whip-sub; only /whip can send from whip-pub-*.
-                    if s.get("kind") != "offer" or not str(s.get("from")).startswith("whip-pub-"):
+                    # Any member can signal to whip-sub; only /whip can send as the publisher.
+                    if s.get("kind") != "offer" or s.get("from") != publisher:
                         continue
                     # also store viewer offer for publisher
                     if is_sdp_offer(sdp):
@@ -1725,19 +1768,25 @@ def mount_channel(
     async def uid_sfu_token(request: Request):
         """Mint external SFU join token when sfu_provider configured."""
         from ux_channel.realtime.sfu import handle_sfu_token
+        from ux_channel.realtime.webrtc_http import extract_rtc_ticket
 
         live_config = getattr(registry, "config", None) or config
+        raw, refused = await _rtc_body(request)
+        if refused is not None:
+            return refused
         try:
-            body = await request.json()
+            body = _serde.loads(raw)
         except Exception:
             body = {}
-        ticket = request.query_params.get("ticket") or request.headers.get("x-channel-rtc-ticket")
+        body = body if isinstance(body, dict) else {}
         origin = request.headers.get("origin")
         host = request.headers.get("host")
         status, payload = handle_sfu_token(
             live_config,
-            body if isinstance(body, dict) else {},
-            ticket=ticket or (body.get("ticket") if isinstance(body, dict) else None),
+            body,
+            ticket=extract_rtc_ticket(
+                query=dict(request.query_params), headers=dict(request.headers), body=body
+            ),
             origin=origin,
             host=host,
             client_key=client_ip_from_scope(request.scope, trusted_proxy),

@@ -12,9 +12,9 @@ Practical checklist + answers to **DTLS certificate pinning**, **simulcast**, an
 |----------|-------------|
 | Authenticate room join | `webrtc_require_ticket` + `ch.webrtc.sign_ticket(room, sub=…)` |
 | CSRF / cross-site | `webrtc_require_origin=True` (`production()` default) |
-| Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429. One budget per ticket for all routes below. Without required tickets, one per client address; behind a proxy, set `mount_channel(..., trusted_proxy=True)` or your server's own option (uvicorn `--proxy-headers`), or all clients share the proxy's |
+| Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429. One budget per ticket for all routes below. Without required tickets, one per client address; behind a proxy, set `mount_channel(..., trusted_proxy=True)` or your server's own option (uvicorn `--proxy-headers`), or all clients share the proxy's. With `trusted_proxy=True` the proxy must **overwrite** `X-Forwarded-For`: the first address in it is believed, so a proxy that only appends lets every client pick its own |
 | Cap room size / payload | `webrtc_max_peers`, 32 KiB signal cap |
-| Sanitize ids | room/peer `[A-Za-z0-9._-]{1,64}` |
+| Room and peer ids | 1 to 64 letters, digits, `.` `_` `-`. Any other id is refused, not cleaned: `sign_ticket("team:42")` raises `ValueError`. Cleaning would let `org1:23` and `org12:3` share a room |
 | No secrets in HTML | `ice.html()` only in data-*; TURN only via `ice.live` / `ice.url` |
 | HTTPS | required for `getUserMedia` / secure WebSocket |
 | Multi-worker store | Redis RTC when `redis_url` set |
@@ -47,6 +47,10 @@ header (a client outside a browser) passes the origin check and still needs its
 ticket: `?ticket=`, `X-Channel-Rtc-Ticket`, or `Authorization: Bearer <ticket>`, which
 is what WHIP clients such as OBS send.
 
+The four `POST` routes read at most `max_request_bytes` (413 above that), and check a
+ticket that is in the query or a header before they read the body. A `/sfu/token` token
+lives at most `webrtc_ticket_max_age` seconds, whatever `ttl_s` asks for.
+
 ### What a room ticket does not do
 
 A ticket admits its holder to the **room**. It does not tie them to one peer id on
@@ -57,8 +61,9 @@ inside your app.
 WHIP publishers are the exception. A room has one publisher at a time, and its peer id
 follows the ticket's `sub` (the ticket itself when it has no `sub`), so sign publisher
 tickets with a `sub` that is unique per person. Another ticket gets 409 on `/whip` until
-the publisher has been silent for the peer TTL, and `/rtc` refuses peer ids that start
-with `whip-`. Any member with a ticket may publish or play; there is no publish-only or
+the publisher has been silent for the peer TTL or its ticket is revoked, and `/whep`
+stops serving its offer at the same moment. `/rtc` refuses peer ids that start with
+`whip-`. Any member with a ticket may publish or play; there is no publish-only or
 play-only ticket.
 
 ---

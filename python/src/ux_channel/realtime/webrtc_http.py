@@ -7,7 +7,7 @@ explicit status+body dicts, no framework imports.
 Security chain (every poll/post)::
 
     authorize_rtc (origin + ticket)
-    → peer id sanitize / min length
+    → peer id: only its own characters, min length
     → allow_rtc_traffic (rate)
     → store.poll / store.signal
 """
@@ -78,10 +78,9 @@ def _gate(
     if not ok:
         note_auth_fail()
         return 403, {"ok": False, "error": reason or "unauthorized"}
-    peer_s = _sanitize_id(peer)
-    if not peer_s or not _peer_id_ok(peer_s, config):
+    if not peer or _sanitize_id(peer) != peer or not _peer_id_ok(peer, config):
         return 400, {"ok": False, "error": "invalid peer id"}
-    if peer_s.startswith("whip-") and not whip:
+    if peer.startswith("whip-") and not whip:
         return 403, {"ok": False, "error": "peer id reserved for WHIP/WHEP"}
     allowed, why = allow_rtc_traffic(
         config,
@@ -96,20 +95,31 @@ def _gate(
 
 def gate_whip(
     config: Any, *, room: str, slot: str, ticket: str | None, revocations: Any, **gate: Any
-) -> tuple[tuple[int, dict[str, Any]] | None, str]:
-    """``_gate`` for a WHIP/WHEP request, and the peer id its ticket owns.
+) -> tuple[tuple[int, dict[str, Any]] | None, str, str]:
+    """``_gate`` for a WHIP/WHEP request, the peer id its ticket owns, and the ticket's id.
 
     The id follows the ticket's ``sub`` (the ticket itself without one), so a
     renewed ticket keeps the session and another member cannot take it.
     """
     ok, sub = verify_rtc_ticket(config, ticket, room, revocations=revocations) if ticket else (False, "")
-    owner = "" if not ok else f"sub:{sub}" if sub else f"ticket:{_token_id(ticket)}"
+    ticket_id = _token_id(ticket) if ok else ""
+    owner = "" if not ok else f"sub:{sub}" if sub else f"ticket:{ticket_id}"
     secret = str(getattr(config, "secret", None) or "")
     peer = f"whip-{slot}-" + hmac.new(secret.encode(), owner.encode(), hashlib.sha256).hexdigest()[:16]
     err = _gate(
         config, room=room, peer=peer, ticket=ticket, revocations=revocations, whip=True, **gate
     )
-    return err, peer
+    return err, peer, ticket_id
+
+
+def whip_publisher(store: Any, room: str, revocations: Any) -> str | None:
+    """Peer id of the room's publisher. Frees the slot when its ticket was revoked."""
+    held = store.publisher(room)
+    if held and held[1] and revocations.store.is_revoked(held[1]):
+        if store.release_publisher(room, held):
+            store.leave(room, held[0])
+        held = store.publisher(room)  # someone else may have it by now
+    return held[0] if held else None
 
 
 def handle_rtc_poll(
