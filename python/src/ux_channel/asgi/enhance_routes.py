@@ -8,7 +8,10 @@ Usage (after mount_channel)::
 Or rely on Channel.boot + the hooks below when using the patched fastapi host.
 """
 # No `from __future__ import annotations`: FastAPI cannot resolve the local `Request`.
+import json
 from typing import Any
+
+MAX_HELLO_BYTES = 4096  # a hello with every surface and feature takes under 1 KB
 
 
 def mount_enhance_routes(
@@ -32,7 +35,7 @@ def mount_enhance_routes(
     from ux_channel.wire.core import MEDIA_TYPES
     from ux_channel.wire.negotiate import decode_http_body
     from ux_channel.asgi.core import read_body
-    from ux_channel.enhance.asgi_wire import MAX_HELLO_BYTES, handle_hello, resolve_enhance
+    from ux_channel.enhance.asgi_wire import handle_hello, resolve_enhance
     from ux_channel.enhance.attach import attach_enhance
     from ux_channel.asgi.pipeline import headers_from_starlette
 
@@ -40,23 +43,28 @@ def mount_enhance_routes(
     CHANNEL_JSON = MEDIA_TYPES["json"]
     router = APIRouter(prefix=path, tags=["ux-channel-enhance"])
 
+    def refuse(code: str, message: str, status: int) -> Response:
+        return JSONResponse(
+            Result.failure(code, message).to_dict(), status_code=status, media_type=CHANNEL_JSON
+        )
+
     @router.post("/hello")
     async def peer_hello(request: Request) -> Response:
+        too_large = f"hello is larger than {MAX_HELLO_BYTES} bytes"
         try:
             raw = await read_body(request.receive, MAX_HELLO_BYTES)
+        except ValueError:
+            return refuse("payload_too_large", too_large, 413)
+        try:
             body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
+            # Encoded like the answer: what fails here would fail there, with the session kept.
+            size = len(json.dumps(body, ensure_ascii=False, allow_nan=False).encode())
         except Exception as exc:
-            return JSONResponse(
-                Result.failure("bad_request", f"invalid hello: {exc}").to_dict(),
-                status_code=400,
-                media_type=CHANNEL_JSON,
-            )
+            return refuse("bad_request", f"invalid hello: {exc}", 400)
         if not isinstance(body, dict):
-            return JSONResponse(
-                Result.failure("bad_request", "hello body must be an object").to_dict(),
-                status_code=400,
-                media_type=CHANNEL_JSON,
-            )
+            return refuse("bad_request", "hello body must be an object", 400)
+        if size > MAX_HELLO_BYTES:  # a compressed CXB body is small only on the wire
+            return refuse("payload_too_large", too_large, 413)
         enh = resolve_enhance(registry=registry, app_state=getattr(request.app, "state", None))
         if enh is None:
             ch = getattr(registry, "channel", None) or getattr(request.app.state, "ux_channel", None)
@@ -75,11 +83,7 @@ def mount_enhance_routes(
                 body=body,
             )
         except (TypeError, ValueError) as exc:
-            return JSONResponse(
-                Result.failure("bad_request", f"invalid hello: {exc}").to_dict(),
-                status_code=400,
-                media_type=CHANNEL_JSON,
-            )
+            return refuse("bad_request", f"invalid hello: {exc}", 400)
         return JSONResponse(ack, status_code=200, media_type=CHANNEL_JSON)
 
     app.include_router(router)

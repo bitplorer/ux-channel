@@ -37,6 +37,18 @@ def test_drop_session():
     assert "s2" not in reg.sessions
 
 
+def test_drop_waits_for_the_lock():
+    """accept_hello iterates the sessions, so no other thread may change them then."""
+    class Sessions(dict):
+        def pop(self, *args):
+            assert reg._lock.locked()
+            return super().pop(*args)
+
+    reg = HandshakeRegistry(sessions=Sessions(s=None))
+    reg.drop("s")
+    assert reg.sessions == {}
+
+
 def _kinds(reg, session_id):
     ops = [{"op": "morph", "target": "#x", "html": "1"}, {"op": "toast", "message": "m"}]
     return [op["op"] for op in reg.project_result(session_id, {"ops": ops})["ops"]]

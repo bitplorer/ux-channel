@@ -8,7 +8,6 @@ Used by FastAPI/Starlette adapters so host and peer stay aligned:
 """
 from __future__ import annotations
 
-import json
 import secrets
 from typing import Any, Mapping
 
@@ -17,8 +16,6 @@ from ux_channel.enhance.attach import (
     attach_enhance,
     session_id_from_headers,
 )
-
-MAX_HELLO_BYTES = 4096  # a hello with every surface and feature takes under 1 KB
 
 
 def resolve_enhance(
@@ -55,11 +52,8 @@ def handle_hello(
 
     The client uses the ``session_id`` of the ack from then on. It is the one it
     sent if that session is live, else a new random one. ``ValueError`` or
-    ``TypeError`` for a body that is too large or malformed.
+    ``TypeError`` for a malformed body. The route limits its size.
     """
-    # Measured decoded: a compressed CXB body is small only on the wire.
-    if len(json.dumps(body, default=str)) > MAX_HELLO_BYTES:
-        raise ValueError(f"hello is larger than {MAX_HELLO_BYTES} bytes")
     sid = str(body.get("session_id") or "") or session_id_from_headers(headers)
     if sid not in enhance.handshake.sessions:
         sid = secrets.token_urlsafe(16)

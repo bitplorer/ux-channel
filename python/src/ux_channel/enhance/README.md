@@ -21,12 +21,13 @@ for development only: it keeps every hello, intent and result in memory.
 
 `POST /hello` (`mount_enhance_routes`) answers with a `session_id`. The client sends it as
 `X-Channel-Session` from then on; a request without it gets the classic surfaces. The id is a
-secret: whoever knows it can change the surfaces of that session, so an app that picks its own
-ids must not use a user name.
+secret: whoever knows it can change the surfaces of that session. So an app that picks its own
+ids must not use a user name, and the client takes the id only from the answer to its own hello,
+never from a URL.
 
 The route needs no login. The host keeps the 2,000 sessions used last and refuses a hello over
-4 KB, but one client that sends 2,000 hellos still pushes out all others, so put your rate limit
-in front of it. A client that was pushed out is not told: it gets the classic surfaces until it
+4 KB (413), but one client that sends 2,000 hellos still pushes out all others, so put your
+rate limit in front of it. A client that was pushed out is not told: it gets the classic surfaces until it
 says hello again, and then uses the `session_id` of the new answer.
 
 ## Client load order

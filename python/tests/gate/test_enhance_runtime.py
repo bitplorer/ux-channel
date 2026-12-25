@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -145,7 +146,7 @@ def _hello_app():
     fac, client = attach_enhance(ch), TestClient(app)
 
     def hello(body=None, **headers):
-        return client.post("/ux-channel/hello", json=body or {}, headers=headers)
+        return client.post("/ux-channel/hello", content=json.dumps(body or {}), headers=headers)
 
     return fac, client, hello
 
@@ -203,22 +204,33 @@ def test_a_dropped_client_says_hello_again_over_http():
     assert len(fac.handshake.sessions) == 2
 
 
-@pytest.mark.parametrize("body", [{"surfaces": [{}]}, {"surfaces": 7}, {"actions": ["a" * 100] * 1000}])
-def test_a_refused_hello_changes_nothing(body):
+@pytest.mark.parametrize("body, status", [
+    ({"surfaces": [{}]}, 400),
+    ({"surfaces": 7}, 400),
+    ({"peer_id": "\ud800"}, 400),  # the answer could not be encoded
+    ({"actions": ["a" * 100] * 1000}, 413),
+])
+def test_a_refused_hello_changes_nothing(body, status):
     fac, _, hello = _hello_app()
     fac.handshake.max_sessions = 1
     ann = hello(TOAST).json()["session_id"]
     for sid in (ann, None):
-        assert hello({**body, "session_id": sid}).status_code == 400
+        assert hello({**body, "session_id": sid}).status_code == status
     assert list(fac.handshake.sessions) == [ann]
     assert _kinds(fac, **{"X-Channel-Session": ann}) == ["toast"]
 
 
-def test_a_compressed_hello_is_measured_after_decoding():
+@pytest.mark.parametrize("body, status", [
+    ({"actions": ["a" * 100] * 1000}, 413),  # compressed: small on the wire
+    ({"peer_id": b"\xff"}, 400),
+    ({"features": [b"\xff"]}, 400),
+])
+def test_a_cxb_hello_is_checked_after_decoding(body, status):
     fac, client, _ = _hello_app()
-    raw = encode_cxb({"actions": ["a" * 100] * 1000})
+    client = TestClient(client.app, raise_server_exceptions=False)
+    raw = encode_cxb(body)
     assert len(raw) < 4096
     r = client.post(
         "/ux-channel/hello", content=raw, headers={"Content-Type": "application/ux-channel+cxb"}
     )
-    assert (r.status_code, fac.handshake.sessions) == (400, {})
+    assert (r.status_code, fac.handshake.sessions) == (status, {})

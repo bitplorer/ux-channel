@@ -94,4 +94,5 @@ class HandshakeRegistry:
         return (sess or PeerSession()).project_result(result, drop_unknown=drop_unknown)
 
     def drop(self, session_id: str) -> None:
-        self.sessions.pop(session_id, None)
+        with self._lock:
+            self.sessions.pop(session_id, None)
