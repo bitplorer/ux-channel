@@ -5,7 +5,7 @@ import logging
 import threading
 import time
 import uuid
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ux_channel.host.idempotency import IdempotencyCapacityError
 from ux_channel.protocol import serde as _serde
@@ -233,8 +233,8 @@ class RedisIdempotencyStore:
     has whole-second granularity. A ZSET member whose key was removed
     outside ``release`` stays until its score passes, so the map fails
     closed. ``KEEPTTL`` needs Redis 6 or newer. A failed ``release`` leaves
-    the slot pending until its TTL. So does a ``claim`` whose answer is lost
-    when this process ends before Redis answers again.
+    the slot pending until its TTL. So does a ``claim`` whose answer is lost, or
+    a Result that Redis did not take, when this process ends before Redis answers again.
     """
 
     def __init__(
@@ -247,9 +247,9 @@ class RedisIdempotencyStore:
         self.r = _client(redis_url)
         self.prefix = prefix
         self.max_keys = max_keys
-        self._lost: dict[str, str] = {}  # token -> key
+        self._lost: dict[str, Callable[[], None]] = {}  # token -> what to do once Redis answers
         self._lost_lock = threading.Lock()
-        self._releaser: threading.Thread | None = None
+        self._repairer: threading.Thread | None = None
 
     def _redis_key(self, key: str) -> str:
         # Hash tag matches ``_idem_index`` so the script stays in one slot.
@@ -286,7 +286,8 @@ class RedisIdempotencyStore:
                 _PENDING_PREFIX,
             )
         except Exception:
-            self._release_later(key, token)
+            # Redis may have made the claim, and nobody else knows its token.
+            self._later(token, lambda: self.release(key, token))
             raise
         status, raw = _idem_pair(reply)
         if status == "reserved":
@@ -302,28 +303,29 @@ class RedisIdempotencyStore:
             return "hit", body, None
         raise RuntimeError("idempotency claim returned an unexpected reply")
 
-    def _release_later(self, key: str, token: str) -> None:
-        """Redis may have made a claim whose answer was lost; nobody else knows its token."""
+    def _later(self, token: str, repair: Callable[[], None]) -> None:
         with self._lost_lock:
-            if len(self._lost) < 10_000:  # past that the TTL frees the slot
-                self._lost[token] = key
-            if self._releaser is None:
-                self._releaser = threading.Thread(
-                    target=self._release_lost, name="ux-redis-idem-release", daemon=True
+            if len(self._lost) < 1000:  # past that the slot stays pending until its TTL
+                self._lost[token] = repair
+            if self._repairer is None:
+                self._repairer = threading.Thread(
+                    target=self._repair, name="ux-redis-idem", daemon=True
                 )
-                self._releaser.start()
+                self._repairer.start()
 
-    def _release_lost(self) -> None:
+    def _repair(self) -> None:
         while True:
             time.sleep(1.0)
             with self._lost_lock:
                 lost = list(self._lost.items())
                 if not lost:
-                    self._releaser = None
+                    self._repairer = None
                     return
-            for token, key in lost:
+            for token, repair in lost:
                 try:
-                    self.release(key, token)
+                    repair()
+                except RuntimeError as exc:  # Redis answered: the claim is gone
+                    logger.warning("idempotency result not stored: %s", exc)
                 except Exception:
                     break  # still down
                 with self._lost_lock:
@@ -362,14 +364,27 @@ class RedisIdempotencyStore:
         replace a finished result. ``set`` without a token inserts a
         missing key. On a finished key it replaces the body and keeps the
         existing TTL and capacity score (``KEEPTTL``).
+
+        When Redis fails, this raises and stores the Result of a claim later.
         """
+        body = _serde.dumps(result, default=str)
+        try:
+            self._set(key, body, ttl_s, token)
+        except RuntimeError:
+            raise
+        except Exception:
+            if token:
+                self._later(token, lambda: self._set(key, body, ttl_s, token))
+            raise
+
+    def _set(self, key: str, body: Any, ttl_s: float, token: str | None) -> None:
         reply = self.r.eval(
             _IDEM_SET_LUA,
             2,
             self._redis_key(key),
             _idem_index(self.prefix),
             token or "",
-            _serde.dumps(result, default=str),
+            body,
             str(_idem_seconds(ttl_s)),
             str(int(self.max_keys)),
             _PENDING_PREFIX,

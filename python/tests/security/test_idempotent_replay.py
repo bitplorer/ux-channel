@@ -260,6 +260,8 @@ def test_a_failure_is_not_stored(ch):
 
 # --- duplicates in flight
 
+IN_PROGRESS = "idempotency key in progress; if this lasts, the action may have run"
+
 
 def test_concurrent_duplicates_sync(ch):
     entered, release, out = threading.Event(), threading.Event(), {}
@@ -277,7 +279,7 @@ def test_concurrent_duplicates_sync(ch):
     worker.start()
     try:
         assert entered.wait(30)
-        assert refusal(send(ch, ANN, **call)) == ("unavailable", "idempotency key in progress")
+        assert refusal(send(ch, ANN, **call)) == ("unavailable", IN_PROGRESS)
         # Bob is not told that Ann's call is in flight: he gets as far as the busy handler.
         assert refusal(send(ch, BOB, action="Order.slow", args={}))[0] == "timeout"
     finally:
@@ -306,7 +308,7 @@ def test_concurrent_duplicates_async(ch):
 
         first = asyncio.create_task(call(ANN, cap))
         await entered.wait()
-        assert refusal(await call(ANN, cap)) == ("unavailable", "idempotency key in progress")
+        assert refusal(await call(ANN, cap)) == ("unavailable", IN_PROGRESS)
         assert (await call(BOB, ch.mint("Order.slow"))).ok
         release.set()
         assert (await first).ok and (await call(ANN, cap)).ok

@@ -18,6 +18,7 @@ from ux_channel.redis_extra import (
     RedisNonceStore,
     RedisRateLimiter,
     RedisRtcStore,
+    _IDEM_SET_LUA,
     _client,
 )
 from ux_channel.security.ratelimit import rate_limit_hook
@@ -141,6 +142,37 @@ def test_a_lost_answer_before_the_handler_can_be_repeated(r, monkeypatch, lost) 
         assert released.wait(HANG)
     result = asyncio.run(reg.async_dispatch(call))
     assert (result.ok, ran) == (True, [1]), result.error
+
+
+@pytest.mark.parametrize("failures", [1, 2])
+def test_work_that_ran_does_not_run_again_when_its_result_is_not_stored(r, monkeypatch, failures) -> None:
+    reg, ran = _registry(r)
+    store, stored = reg.idempotency_store, threading.Event()
+    left, script = [failures], r.eval
+
+    def breaks(lua, *args):
+        if lua == _IDEM_SET_LUA:
+            if left[0]:
+                left[0] -= 1
+                raise redis.ConnectionError("Connection closed by server.")
+            stored.set()
+        return script(lua, *args)
+
+    monkeypatch.setattr(r, "eval", breaks)
+    monkeypatch.setattr(store, "_repair", lambda: None)  # by hand below
+    call = {"action": "pay", "args": {}, "idempotency_key": "k", "cap": reg.mint("pay", {})}
+
+    assert asyncio.run(reg.async_dispatch(call)).ok
+    repeat = asyncio.run(reg.async_dispatch(call))
+    if failures == 2:  # nobody has the Result yet
+        assert repeat.error.code == "unavailable" and "may have run" in repeat.error.message
+        monkeypatch.undo()
+        store._repairer = None
+        store._later("other", stored.set)
+        assert stored.wait(HANG)
+        repeat = asyncio.run(reg.async_dispatch(call))
+    assert repeat.ok, repeat.error
+    assert ran == [1]
 
 
 def test_the_rtc_listener_outlives_a_quiet_time_and_a_lost_connection(r, monkeypatch) -> None:

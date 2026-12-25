@@ -602,7 +602,7 @@ def test_cancelled_error_releases_idempotency_slot() -> None:
     asyncio.run(_run())
 
 
-def test_idempotency_set_failure_is_not_success() -> None:
+def test_a_store_that_fails_after_the_handler_does_not_run_it_again() -> None:
     store = MemoryIdempotencyStore(max_keys=10)
     reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
     calls = {"n": 0}
@@ -618,15 +618,12 @@ def test_idempotency_set_failure_is_not_success() -> None:
 
     store.set = _fail_set  # type: ignore[method-assign]
     first = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
-    assert first.ok is False
-    assert first.error is not None
-    assert first.error.code == "unavailable"
-    store.set = lambda key, result, ttl_s=3600, token=None: MemoryIdempotencyStore.set(  # type: ignore[method-assign]
-        store, key, result, ttl_s=ttl_s, token=token
-    )
+    assert first.ok, first.error  # it ran, and this is its Result
     second = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
-    assert second.ok, second.error
-    assert calls["n"] == 2
+    assert second.error is not None
+    assert second.error.code == "unavailable"
+    assert "may have run" in second.error.message
+    assert calls["n"] == 1
 
 
 def test_nested_same_key_does_not_release_or_double_execute() -> None:
@@ -1354,10 +1351,7 @@ def test_redis_store_error_is_retryable_unavailable_before_the_handler() -> None
     store.set = _set_down  # type: ignore[method-assign]
     saved = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
     assert calls["n"] == 1
-    assert saved.ok is False
-    assert saved.error is not None
-    assert saved.error.code == "unavailable"
-    assert saved.error.retryable is True
+    assert saved.ok, saved.error
 
 
 def _replace_result(_intent: object, _result: Result) -> Result:
