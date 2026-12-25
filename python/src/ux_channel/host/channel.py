@@ -18,7 +18,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F4
 
 from ux_channel.host.config import ChannelConfig
 from ux_channel.protocol.navigate_markers import Go
-from ux_channel.host.factory import create_channel, resolve_redis_url
+from ux_channel.host.factory import _MOUNT_OPTIONS, create_channel, resolve_redis_url
 from ux_channel.render.html_safe import esc
 from ux_channel.protocol.ops import (
     Op,
@@ -410,7 +410,9 @@ class Channel:
         One that cannot be used, or that contradicts ``config=``, raises.
         """
         if config is None and environment in (None, "development"):
-            given = {"secret": secret, "path": path, "require_cap": require_cap}
+            fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
+            given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
+            given.update(secret=secret, path=path, require_cap=require_cap)
             config = ChannelConfig.development(
                 **{k: v for k, v in given.items() if v is not None}
             )

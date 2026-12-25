@@ -69,12 +69,20 @@ CXB is a library codec, not an HTTP format.
 
 Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel.boot(app, path=...)` when you pass no config.
 
-Behind a reverse proxy that overwrites `X-Forwarded-For`, pass
-`Channel.boot(app, config=cfg, trusted_proxy=True)`. `static_path=` and
-`mount_agent_mcp=` go to the mount the same way.
+Behind a reverse proxy that **overwrites** `X-Forwarded-For`, pass
+`Channel.boot(app, config=cfg, trusted_proxy=True)`. A proxy that only appends to the
+header is not enough: the first address counts, and the client can write that one. It
+would then get a new rate limit with every request. Today the option covers the
+per-address limit of `POST /action`; `/ws` and the other routes still see the proxy's
+address.
 
-`Channel.boot` and `create_channel` drop no argument. One that contradicts
-`config=` raises `ValueError`; one that cannot be used raises `TypeError`.
+`static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.
+`mount_agent_mcp=False` turns the routes off even if the config turns them on.
+
+`Channel.boot`, `create_channel` and `mount_channel` drop no argument. One that
+contradicts `config=` raises `ValueError`; one that cannot be used raises `TypeError`.
+`environment` is `development` or `production`; any other name raises, also in
+`UX_CHANNEL_ENV`.
 
 **Action URL is always** `{path}/action` — e.g. `/ux-channel/action`, not bare `/ux-channel`.
 

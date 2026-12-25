@@ -61,6 +61,7 @@ if ENV == "production":
     )
 else:
     cfg = ChannelConfig.development(
+        environment=ENV,  # any other name raises
         secret=SECRET,
         allow_memory_stores=True,
         require_cap=True,

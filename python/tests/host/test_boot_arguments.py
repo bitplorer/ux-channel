@@ -8,6 +8,8 @@ from fastapi.testclient import TestClient
 from starlette.applications import Starlette
 
 from ux_channel import Channel, ChannelConfig
+from ux_channel.asgi import fastapi as fastapi_host
+from ux_channel.asgi import starlette as starlette_host
 from ux_channel.host.factory import create_channel
 
 SECRET = "test-secret-key-32chars-minimum!!"
@@ -52,6 +54,23 @@ def test_forwarded_client_is_ignored_by_default():
     app = FastAPI()
     _boot(app, config=_cfg())
     assert _second_client_status(app) == 429
+
+
+@both
+@pytest.mark.parametrize("host, app_type", [("fastapi", FastAPI), ("starlette", Starlette)])
+def test_trusted_proxy_warns_at_boot(boot, host, app_type):
+    with pytest.warns(UserWarning, match="X-Forwarded-For"):
+        boot(app_type(), config=_cfg(), host=host, trusted_proxy=True)
+
+
+@both
+@pytest.mark.parametrize("given, configured, mounted", [
+    (None, True, True), (False, True, False), (True, False, True), (None, False, False),
+])
+def test_mount_agent_mcp_wins_over_the_config_when_given(boot, given, configured, mounted):
+    app = FastAPI()
+    boot(app, config=_cfg(mount_agent_mcp=configured), mount_agent_mcp=given)
+    assert (TestClient(app).get("/ux-channel/mcp/tools").status_code != 404) is mounted
 
 
 @both
@@ -111,7 +130,7 @@ def test_argument_that_contradicts_config_raises(boot, option, value):
 
 @both
 def test_argument_that_repeats_config_is_fine(boot):
-    reg = boot(None, config=_cfg(path="/x"), secret=SECRET, path="/x", require_cap=True)
+    reg = boot(None, config=_cfg(path="/x"), secret=SECRET, path="/x/", require_cap=True)
     assert reg.config.path == "/x"
 
 
@@ -146,6 +165,67 @@ def test_boot_without_secret_uses_path_and_require_cap():
     ch = Channel.boot(path="/x", require_cap=False)
     assert ch.path == "/x"
     assert ch.config.require_cap is False
+
+
+def test_boot_without_a_config_takes_config_fields():
+    ch = Channel.boot(secret=SECRET, expose_internal_errors=False, max_ops=5)
+    assert (ch.registry.expose_internal_errors, ch.registry.max_ops) == (False, 5)
+    with pytest.raises(TypeError, match="no_such_option: unknown option"):
+        Channel.boot(secret=SECRET, no_such_option=1)
+
+
+@both
+@pytest.mark.parametrize("more", [{}, {"environment": "production"}, {"config": True}])
+def test_an_empty_secret_raises(boot, more):
+    more = {**more, "config": _cfg()} if "config" in more else more
+    with pytest.raises(ValueError, match="secret is empty"):
+        boot(None, secret="", **more)
+
+
+BAD_ENVIRONMENTS = ["Production", "prod", "staging", ""]
+
+
+@both
+@pytest.mark.parametrize("name", BAD_ENVIRONMENTS)
+def test_an_unknown_environment_raises(boot, name):
+    with pytest.raises(ValueError, match="environment must be"):
+        boot(None, secret=SECRET, environment=name)
+    with pytest.raises(ValueError, match="environment must be"):
+        boot(None, config=ChannelConfig(secret=SECRET, environment=name))
+    with pytest.raises(ValueError, match="environment must be"):
+        ChannelConfig(secret=SECRET, environment=name).validate()
+
+
+@pytest.mark.parametrize("name", ["prod", "staging", "dev"])
+def test_an_unknown_environment_variable_raises(monkeypatch, name):
+    monkeypatch.setenv("UX_CHANNEL_SECRET", SECRET)
+    monkeypatch.setenv("UX_CHANNEL_ENV", name)
+    with pytest.raises(ValueError, match="environment must be"):
+        ChannelConfig.from_env()
+
+
+@pytest.mark.parametrize("name", ["", "production", "PRODUCTION"])
+def test_the_environment_variable_defaults_to_strict_production(monkeypatch, name):
+    monkeypatch.setenv("UX_CHANNEL_SECRET", SECRET)
+    monkeypatch.setenv("UX_CHANNEL_ENV", name)
+    cfg = ChannelConfig.from_env()
+    assert (cfg.environment, cfg.push_require_auth, cfg.ws_require_origin) == (
+        "production", True, True
+    )
+
+
+@pytest.mark.parametrize("mount, app_type", [
+    (fastapi_host.mount_channel, FastAPI), (starlette_host.mount_channel, Starlette),
+])
+def test_mount_channel_path_and_config_must_agree(mount, app_type):
+    cfg = _cfg(path="/x")
+    reg = create_channel(config=cfg)[0]
+    with pytest.raises(ValueError, match="path"):
+        mount(app_type(), reg, path="/other", config=cfg)
+    for given in ({}, {"path": "/x/"}):
+        app = app_type()
+        mount(app, reg, config=cfg, **given)
+        assert TestClient(app).get("/x/health").status_code == 200
 
 
 def test_production_boot_without_secret_raises():

@@ -89,15 +89,26 @@ def create_channel(
     Prefer ``config=ChannelConfig.from_env()`` in production.
     Set ``REDIS_URL`` or ``redis_url=`` for multi-worker stores (optional).
 
-    With ``config=``, an argument that says something else than the config
-    raises ``ValueError``. ``trusted_proxy``, ``static_path`` and
-    ``mount_agent_mcp`` go to the host mount. Any other option that cannot be
-    used raises ``TypeError``.
+    ``None`` means "not given" for every argument. With ``config=``, a
+    ``secret``, ``path``, ``environment``, ``require_cap`` or
+    ``expose_internal_errors`` that says something else than the config raises
+    ``ValueError``; ``redis_url``, ``max_in_flight`` and ``mount_agent_mcp``
+    win over it. ``trusted_proxy``, ``static_path`` and ``mount_agent_mcp`` go
+    to the host mount. Any other option that cannot be used raises
+    ``TypeError``.
     """
+    from ux_channel.host.config import ChannelConfig, check_environment
+    from ux_channel.host.config import mount_path as resolve_path
+
+    if secret is not None and not secret:
+        raise ValueError("secret is empty")
+    if environment is not None:
+        check_environment(environment)
+    path = resolve_path(path, config)
     if config is not None:
+        check_environment(getattr(config, "environment", "production"))
         given = {
             "secret": secret,
-            "path": path,
             "environment": environment,
             "require_cap": require_cap,
             "expose_internal_errors": expose_internal_errors,
@@ -107,10 +118,10 @@ def create_channel(
             raise ValueError(
                 f"{', '.join(clash)}: config= says otherwise; set it on the ChannelConfig"
             )
-    path = path or "/ux-channel"
-    environment = environment or "development"
+    environment = "development" if environment is None else environment
     require_cap = True if require_cap is None else require_cap
     mount_options = {k: options.pop(k) for k in _MOUNT_OPTIONS if k in options}
+    mount_options = {k: v for k, v in mount_options.items() if v is not None}
     if mount_options and (app is None or not host):
         raise TypeError(f"{', '.join(mount_options)}: needs an app and a host to mount on")
 
@@ -152,10 +163,10 @@ def create_channel(
 
     if config is not None:
         if options:
-            raise TypeError(
-                f"{', '.join(options)}: not usable with config=; "
-                "if it is a ChannelConfig field, set it there"
-            )
+            known = [k for k in options if k in ChannelConfig.__dataclass_fields__]
+            if known:
+                raise TypeError(f"{', '.join(known)}: set it on the ChannelConfig")
+            raise TypeError(f"{', '.join(options)}: unknown option")
         env = getattr(config, "environment", "production")
         allow_mem = bool(getattr(config, "allow_memory_stores", False))
         has_durable = bool(
@@ -176,14 +187,12 @@ def create_channel(
             idempotency_store=idempotency_store,
             auth_resolver=auth_resolver,
         )
-        mount_path = getattr(config, "path", path) or path
+        mount_path = path
         mount_config = config
     else:
         if not secret:
             raise ValueError("secret or config is required")
         if environment == "production":
-            from ux_channel.host.config import ChannelConfig
-
             cfg = ChannelConfig.production(
                 secret,
                 require_cap=require_cap,
