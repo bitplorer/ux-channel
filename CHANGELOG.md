@@ -52,6 +52,9 @@
   `RegionContext.args`, as untrusted client data. `ActionContext.meta` no
   longer copies args, so `ActionContext.key()` reads principal claims only.
 - `mount_channel(..., mount_agent_mcp=True)` mounts the agent MCP routes; before, only `config.mount_agent_mcp` did and the argument was ignored. `include_bridge_js` is removed, and an unknown keyword (including through `FastAPIHostAdapter.mount`) raises `TypeError` instead of being dropped.
+- **Security:** an MCP confirmation token works once over HTTP too (#111). Used tokens were kept on the `AgentRunner`, which is built anew for each request, so one confirmation allowed any number of calls until the token expired. They are now kept in `registry.nonce_store` until the token has expired, and a store that fails refuses the call.
+- `Channel.boot` with a shared state store and no Redis (`FileStateStore`) uses it as `registry.nonce_store` as well, so confirmation tokens, and once-Caps under `cek=off`, are single-use across workers and restarts.
+- **Breaking:** `verify_confirm_token(nonce_store=)` takes a `NonceStore` (`use_once`); a `set` or an object with `seen`/`mark` or `check_and_use` no longer works. An `ActionRegistry` without a `nonce_store` accepts no confirmation.
 - An error on the Cap or ticket path now raises instead of allowing. `mint_continuation` raises on an unknown `cek` mode or a broken `ux_channel.cek.surface_adapter` import; it no longer falls back to native continuations under `cek=require`. When the revocation store raises, push subscribe, RTC ticket verify, and workplace ticket verify raise, and `POST /mcp/session/revoke` returns 500 instead of reporting the ticket revoked. A topic policy engine that raises, or a confirm-token nonce store that raises, propagates instead of allowing the subscribe or accepting the token.
 - `ctx.principal` comes only from `auth_resolver` or `dispatch(principal=)`,
   never from Intent args (#72). A `user_id`, `sub`, `subject`, `principal` or
