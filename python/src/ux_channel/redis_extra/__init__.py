@@ -1,13 +1,17 @@
 """Redis backends for multi-worker production."""
 from __future__ import annotations
 
+import logging
 import threading
+import time
 import uuid
 from typing import Any, Optional
 
 from ux_channel.host.idempotency import IdempotencyCapacityError
 from ux_channel.protocol import serde as _serde
 from ux_channel.transport.push import deliver, subscriber_loop
+
+logger = logging.getLogger("ux_channel.redis")
 
 
 def _client(url: str | Any):
@@ -369,12 +373,13 @@ class RedisPushBackend:
             self.r = None
         self.prefix = channel_prefix
         self._local: dict = {}  # topic -> {queue: subscriber loop}
-        self._lock = __import__("threading").Lock()
-        self._pubsub = None
+        self._lock = threading.Lock()
+        self._joined = threading.Condition(self._lock)
         self._thread: threading.Thread | None = None
-        self._started = False
         self._soft_fail = soft_fail
         self._redis_topics: set[str] = set()
+        self._unjoined: set[str] = set()  # wanted here, not subscribed on Redis yet
+        self._wake_ch = self._ch(f"wake:{uuid.uuid4().hex}")
         self._outbound_filter = None
 
     def bind_outbound_filter(self, fn) -> None:
@@ -398,8 +403,6 @@ class RedisPushBackend:
             # publish back. A second local put would deliver the push twice.
             echo = (
                 topic in self._redis_topics
-                and self._started
-                and self._pubsub is not None
                 and listener_alive
                 and int(n or 0) > 0
             )
@@ -412,12 +415,22 @@ class RedisPushBackend:
     def subscribe_local(self, topic: str, queue):
         with self._lock:
             self._local.setdefault(topic, {})[queue] = subscriber_loop()
-        self._ensure_listener()
-        # subscribe redis channel
-        if self._pubsub is not None:
-            self._pubsub.subscribe(self._ch(topic))
-            with self._lock:
-                self._redis_topics.add(topic)
+            if topic in self._redis_topics:
+                return
+            self._unjoined.add(topic)
+            if self._thread is None:
+                thread = threading.Thread(target=self._listen, name="ux-redis-push", daemon=True)
+                thread.start()
+                self._thread = thread
+        try:
+            # Ends the listener's wait, so it joins the topic now.
+            woken = self._rr.execute(lambda r: r.publish(self._wake_ch, "null"), default=None)
+        except Exception:
+            self.unsubscribe_local(topic, queue)
+            raise
+        if woken is not None:  # None: Redis is down, and the listener joins when it is back
+            with self._joined:
+                self._joined.wait_for(lambda: topic in self._redis_topics, timeout=1.0)
 
     def unsubscribe_local(self, topic: str, queue):
         with self._lock:
@@ -426,41 +439,49 @@ class RedisPushBackend:
                 if not self._local[topic]:
                     del self._local[topic]
 
-    def _ensure_listener(self):
-        if self._started:
-            return
-        self._started = True
-        import threading, json
-        try:
-            self.r = self._rr.client()
-        except Exception:
-            self._started = False
-            return
-        self._pubsub = self.r.pubsub(ignore_subscribe_messages=True)
-
-        def loop():
-            while True:
-                try:
-                    msg = self._pubsub.get_message(timeout=1.0)
-                    if not msg or msg.get("type") != "message":
-                        continue
-                    ch = msg.get("channel")
-                    if isinstance(ch, bytes):
-                        ch = ch.decode()
-                    topic = ch[len(self.prefix):] if ch and ch.startswith(self.prefix) else ch
-                    data = _serde.loads(msg["data"])
-                    filt = self._outbound_filter
-                    if callable(filt):
-                        data = filt(data)
-                    with self._lock:
-                        subs = list(self._local.get(topic, {}).items())
-                    for q, loop in subs:
-                        deliver(loop, q, data)
-                except Exception:
-                    pass
-
-        self._thread = threading.Thread(target=loop, name="ux-redis-push", daemon=True)
-        self._thread.start()
+    def _listen(self) -> None:
+        # Only this thread touches the PubSub. redis-py reconnects inside a call,
+        # and two threads must not do that on one connection.
+        pubsub = None
+        while True:
+            try:
+                if pubsub is None:
+                    pubsub = self._rr.client().pubsub(ignore_subscribe_messages=True)
+                    pubsub.subscribe(self._wake_ch)
+                with self._lock:
+                    topics = list(self._unjoined)
+                if topics:
+                    pubsub.subscribe(*map(self._ch, topics))
+                    with self._joined:
+                        self._unjoined.difference_update(topics)
+                        self._redis_topics.update(topics)
+                        self._joined.notify_all()
+                msg = pubsub.get_message(timeout=1.0)
+            except Exception as exc:
+                logger.warning("push listener reconnect: %s", exc)
+                pubsub = None
+                with self._lock:
+                    self._unjoined |= self._redis_topics
+                    self._redis_topics.clear()
+                time.sleep(1.0)
+                continue
+            if not msg or msg.get("type") != "message":
+                continue
+            try:
+                ch = msg.get("channel")
+                if isinstance(ch, bytes):
+                    ch = ch.decode()
+                topic = ch[len(self.prefix):] if ch and ch.startswith(self.prefix) else ch
+                data = _serde.loads(msg["data"])
+                filt = self._outbound_filter
+                if callable(filt):
+                    data = filt(data)
+                with self._lock:
+                    subs = list(self._local.get(topic, {}).items())
+                for q, loop in subs:
+                    deliver(loop, q, data)
+            except Exception:
+                pass
 
 
 def RedisPushBus(redis_url: str | Any, **kwargs):
