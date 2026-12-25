@@ -92,13 +92,17 @@ def _mint_membership(sub: str = "clerk-1") -> MeshMembership:
     )
 
 
-RUNTIME["membership"] = _mint_membership(
-    os.environ.get("UID_POS_CLERK", "clerk-1")
-)
-RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["membership"]).allow(scanner)
+def _join(sub: str) -> None:
+    RUNTIME["membership"] = _mint_membership(sub)
+    RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["membership"]).allow(scanner)
+
+
+_join(os.environ.get("UID_POS_CLERK", "clerk-1"))
 
 
 def wp():
+    if not RUNTIME["wp"].claim.alive():  # no login here: the server renews its own desk
+        _join(RUNTIME["membership"].sub)
     return RUNTIME["wp"]
 
 
@@ -212,10 +216,8 @@ async def api_membership(
     except Exception:
         body = {}
     sub = str((body or {}).get("sub") or RUNTIME["membership"].sub)[:64]
-    mem = _mint_membership(sub)
-    RUNTIME["membership"] = mem
-    RUNTIME["wp"] = workplace_from_membership(ch, mem).allow(scanner)
-    return JSONResponse(mem.to_dict() | {"workplace": RUNTIME["wp"].snapshot()})
+    _join(sub)
+    return JSONResponse(RUNTIME["membership"].to_dict() | {"workplace": RUNTIME["wp"].snapshot()})
 
 
 @app.get("/api/situation")

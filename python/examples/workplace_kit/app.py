@@ -109,11 +109,17 @@ def _membership(sub: str = "clerk-1"):
     )
 
 
-RUNTIME["mem"] = _membership()
-RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["mem"]).allow(scanner)
+def _join(sub: str = "clerk-1") -> None:
+    RUNTIME["mem"] = _membership(sub)
+    RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["mem"]).allow(scanner)
+
+
+_join()
 
 
 def wp():
+    if not RUNTIME["wp"].claim.alive():  # no login here: the server renews its own desk
+        _join(RUNTIME["mem"].sub)
     return RUNTIME["wp"]
 
 
@@ -222,8 +228,7 @@ async def api_membership(
     except Exception:
         body = {}
     sub = str((body or {}).get("sub") or "clerk-1")[:64]
-    RUNTIME["mem"] = _membership(sub)
-    RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["mem"]).allow(scanner)
+    _join(sub)
     return JSONResponse(RUNTIME["mem"].to_dict())
 
 

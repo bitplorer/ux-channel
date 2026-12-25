@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import importlib
+from dataclasses import replace
 
 import pytest
 from fastapi.testclient import TestClient
@@ -31,6 +32,16 @@ def test_example_page_opens(name):
     if name not in ("mcp_verticals", "payment_agents"):  # plain pages, no client script
         assert "/ux-channel/static/ux-channel.js" in page.text
         assert 'data-channel-endpoint="/ux-channel/action"' in page.text
+
+
+@pytest.mark.parametrize("name", ["workplace_kit", "workplace_lab", "workplace_pos"])
+def test_desk_still_opens_after_its_claim_expired(name):
+    app = _load(name)
+    desk = app.wp()
+    desk.claim = replace(desk.claim, expires_at=1.0)
+    assert TestClient(app.app).get("/").status_code == 200
+    assert app.wp().claim.alive()
+    assert app.wp().claim.peer_id == desk.claim.peer_id
 
 
 @pytest.mark.parametrize(

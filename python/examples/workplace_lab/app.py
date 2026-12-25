@@ -38,20 +38,27 @@ attach_audit(ch)
 lab = LabDutAdapter(dut_id=os.environ.get("UID_DUT_ID", "dut-42"))
 
 RUNTIME: dict[str, Any] = {}
-RUNTIME["membership"] = issue_mesh_membership(
-    ch,
-    "lab-cell",
-    sub=os.environ.get("UID_LAB_TECH", "tech-1"),
-    scopes=["lab", "lab.flash", "view"],
-    trust={"bench": "A"},
-    max_age=900,
-)
-# Prefer ch.webrtc.issue_membership for the same shape:
-# RUNTIME["membership"] = ch.webrtc.issue_membership("lab-cell", sub="tech-1", scopes=[...])
-RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["membership"]).allow(lab)
+
+
+def _join(sub: str) -> None:
+    # ch.webrtc.issue_membership("lab-cell", ...) gives the same shape
+    RUNTIME["membership"] = issue_mesh_membership(
+        ch,
+        "lab-cell",
+        sub=sub,
+        scopes=["lab", "lab.flash", "view"],
+        trust={"bench": "A"},
+        max_age=900,
+    )
+    RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["membership"]).allow(lab)
+
+
+_join(os.environ.get("UID_LAB_TECH", "tech-1"))
 
 
 def wp():
+    if not RUNTIME["wp"].claim.alive():  # no login here: the server renews its own desk
+        _join(RUNTIME["membership"].sub)
     return RUNTIME["wp"]
 
 
@@ -101,14 +108,7 @@ async def api_membership(
     except Exception:
         body = {}
     sub = str((body or {}).get("sub") or RUNTIME["membership"].sub)[:64]
-    RUNTIME["membership"] = ch.webrtc.issue_membership(
-        "lab-cell",
-        sub=sub,
-        scopes=["lab", "lab.flash", "view"],
-        trust={"bench": "A"},
-        max_age=900,
-    )
-    RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["membership"]).allow(lab)
+    _join(sub)
     return JSONResponse(RUNTIME["membership"].to_dict())
 
 
