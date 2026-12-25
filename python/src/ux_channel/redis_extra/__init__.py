@@ -1117,6 +1117,17 @@ __all__ = [
     "RedisRtcStore"]
 
 
+# Number and store in one step, so list order is seq order and a follower's
+# since(seq) never passes an entry that is still to come.
+# The body is spliced, not re-encoded: cjson turns an empty list into {}.
+_ILOG_APPEND_LUA = """
+local seq = redis.call('INCR', KEYS[1])
+redis.call('RPUSH', KEYS[2], '{"seq":' .. seq .. ',' .. string.sub(ARGV[1], 2))
+redis.call('LTRIM', KEYS[2], -tonumber(ARGV[2]), -1)
+return seq
+"""
+
+
 class RedisIntentLog:
     """
     Multi-worker intent log (JSON entries in a Redis list).
@@ -1152,7 +1163,6 @@ class RedisIntentLog:
         *,
         principal: str | None = None,
     ) -> Any:
-        import json
         import time
 
         from ux_channel.devtools.intent_log import IntentLogEntry
@@ -1176,40 +1186,34 @@ class RedisIntentLog:
             e = result.error
             err = getattr(e, "code", None) or str(e)
 
-        def _write(r: Any) -> IntentLogEntry:
-            seq = int(r.incr(self._seq_key))
-            entry = IntentLogEntry(
-                seq=seq,
-                ts=time.time(),
-                action=action,
-                args_keys=tuple(sorted(str(k) for k in args.keys())),
-                ok=bool(getattr(result, "ok", True)),
-                error_code=err,
-                op_kinds=ops,
-                principal=principal,
-                request_id=rid,
-            )
-            r.rpush(self._list_key, _serde.dumps(entry.to_dict(), default=str))
-            r.ltrim(self._list_key, -self.maxlen, -1)
-            return entry
+        entry = IntentLogEntry(
+            seq=0,
+            ts=time.time(),
+            action=action,
+            args_keys=tuple(sorted(str(k) for k in args.keys())),
+            ok=bool(getattr(result, "ok", True)),
+            error_code=err,
+            op_kinds=ops,
+            principal=principal,
+            request_id=rid,
+        )
+        body = entry.to_dict()
+        del body["seq"]  # the script numbers the entry
+        payload = _serde.dumps(body, default=str)
 
-        entry = self._rr.execute(_write, default=None)
-        if entry is not None:
+        def _write(r: Any) -> int:
+            return int(
+                r.eval(_ILOG_APPEND_LUA, 2, self._seq_key, self._list_key, payload, self.maxlen)
+            )
+
+        seq = self._rr.execute(_write, default=None)
+        if seq is not None:
+            entry.seq = seq
             return entry
         # soft-fail local
         with self._lock:
             self._local_seq += 1
-            entry = IntentLogEntry(
-                seq=self._local_seq,
-                ts=time.time(),
-                action=action,
-                args_keys=tuple(sorted(str(k) for k in args.keys())),
-                ok=bool(getattr(result, "ok", True)),
-                error_code=err,
-                op_kinds=ops,
-                principal=principal,
-                request_id=rid,
-            )
+            entry.seq = self._local_seq
             self._local_fallback.append(entry)
             if len(self._local_fallback) > self.maxlen:
                 self._local_fallback = self._local_fallback[-self.maxlen :]
