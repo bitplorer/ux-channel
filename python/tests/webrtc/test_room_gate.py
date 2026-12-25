@@ -406,10 +406,11 @@ def test_an_id_with_no_space_for_the_owner_is_refused():
 def test_a_subject_is_never_cut():
     ch, _ = _boot()
     assert ch.webrtc.sign_ticket("lobby", sub="x" * 128)
-    with pytest.raises(ValueError, match="sub"):
-        ch.webrtc.sign_ticket("lobby", sub="x" * 129)
-    with pytest.raises(ValueError, match="128"):
-        issue_mesh_membership(ch, "lobby", sub="x" * 129)
+    for person in ("x" * 128 + "ann", "x" * 128 + "bob"):  # one owner, if cut
+        with pytest.raises(ValueError, match="sub"):
+            ch.webrtc.sign_ticket("lobby", sub=person)
+        with pytest.raises(ValueError, match="128"):
+            issue_mesh_membership(ch, "lobby", sub=person)
 
 
 def test_only_a_publish_ticket_may_publish():
