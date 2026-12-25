@@ -73,7 +73,7 @@ Not claimed: SIP (RFC 3261), Jingle, full WHIP media ingestion.
 
 | Draft | Our stance |
 |-------|------------|
-| draft-ietf-wish-whip / whep | **Helpers only** (`ux_channel.whip`) when `whip_enabled` — not a complete media ingestion server |
+| draft-ietf-wish-whip / whep | **Helpers only** (`ux_channel.whip`) when `whip_enabled` — not a complete media ingestion server. Same ticket, origin and rate checks as `/rtc` ([security](../webrtc/WEBRTC_SECURITY.md)) |
 | Production broadcast | Use `ux_channel.sfu` → LiveKit/etc. |
 
 ---

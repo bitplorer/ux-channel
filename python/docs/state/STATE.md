@@ -44,6 +44,8 @@ ux-compose does both with its visitor cookie.
 | Action whose Cap has `sub=` | that subject's value | that subject's value |
 | Page GET inside `reading_as(subject)` | that subject's value | `NoSessionSubject` |
 | No subject (Cap without `sub=` and no `reading_as`; a topic push) | the default | `NoSessionSubject` |
+| A task an action started, after that action's dispatch has ended | the default | `NoSessionSubject` |
+| A task started inside `reading_as(subject)`, after that block has ended | the default | `NoSessionSubject` |
 
 A topic push paints for no visitor when the framework renders it:
 `ch.live.publish(topic, *uids)`, `@Region.action(broadcast=...)`,
