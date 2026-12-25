@@ -232,7 +232,7 @@ def create_channel(
             mount_config = None
 
     # The URL automatic Redis stores use; mount_channel's MCP session store
-    # reads it so it never disagrees with nonce / state.
+    # and /ws limiter read it so they never disagree with nonce / state.
     reg.redis_url = redis_url if auto_redis else None
 
     if redis_limiter is not None:
@@ -271,12 +271,7 @@ def create_channel(
             )
         apply_host_adapter(reg, cfg)
 
-    # Wave 1: WS rate limits + Redis ticket revocation
-    if mount_config is not None:
-        from ux_channel.transport.ws_limits import ws_limiter_from_config
-
-        # A limiter that cannot be built fails boot; it never runs unlimited.
-        reg.ws_limiter = ws_limiter_from_config(mount_config, redis_url=redis_url)
+    # Wave 1: Redis ticket revocation
     if redis_url:
         from ux_channel.devtools.ticket_revoke import revocations_from_config
 

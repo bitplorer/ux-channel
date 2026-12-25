@@ -271,7 +271,7 @@ class ActionRegistry:
         self.idempotency_store = idempotency_store
         self.auth_resolver = auth_resolver
         self.require_principal = require_principal
-        # /ws connect and message limits; create_channel(config=...) sets it.
+        # /ws connect and message limits; mount_channel builds it from the config.
         self.ws_limiter: Optional["WsRateLimiter"] = None
         # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
         self.mcp_sessions: Any = None

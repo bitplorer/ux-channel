@@ -36,7 +36,7 @@ Same doors as SSE where applicable:
 | **Public prefixes** | `public.*` open when `push_allow_public` |
 | **Origin** | `allowed_origins` / `enforce_same_origin` via `check_ws_origin` |
 | **Actions** | Caps still verified; `ws_allow_actions=False` disables Intent over WS |
-| **Limits** | `ws_max_subscriptions`, `ws_max_message_bytes` |
+| **Limits** | `ws_connect_per_minute` and `ws_messages_per_minute` per client address, `ws_max_subscriptions`, `ws_max_message_bytes` |
 | **`ws_enabled=False`** | Close with 1008 |
 
 ### Connect policy

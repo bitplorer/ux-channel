@@ -145,6 +145,22 @@ def mount_channel(
 
         ip_limiter = MemoryRateLimiter(rate_per_minute=ip_rpm, burst=ip_burst)
 
+    # create_channel records its Redis URL on the registry; a bare mount resolves
+    # it the same way.
+    if hasattr(registry, "redis_url"):
+        redis_url = registry.redis_url
+    else:
+        from ux_channel.host.factory import resolve_redis_url
+
+        redis_url = resolve_redis_url(None, getattr(registry, "config", None) or config)
+    if registry.ws_limiter is None:
+        from ux_channel.transport.ws_limits import ws_limiter_from_config
+
+        # One that cannot be built fails the mount; /ws never runs unlimited.
+        registry.ws_limiter = ws_limiter_from_config(
+            getattr(registry, "config", None) or config, redis_url=redis_url
+        )
+
     ensure_registry_push_bus(registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
 
@@ -991,17 +1007,9 @@ def mount_channel(
             pass
 
         # P7: prefer Redis session store when redis_url set
-        # Same URL as state / nonce: create_channel records it on the registry;
-        # a bare mount_channel resolves it the same way.
-        if hasattr(registry, "redis_url"):
-            _ru = registry.redis_url
-        else:
-            from ux_channel.host.factory import resolve_redis_url
-
-            _ru = resolve_redis_url(None, config)
         if registry.mcp_sessions is None:
             registry.mcp_sessions = build_session_store(
-                _ru, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
+                redis_url, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
             )
 
         def _auth(request: Request):
