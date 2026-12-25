@@ -204,7 +204,9 @@ def mount_channel(
                         media_type=CHANNEL_JSON,
                     )
 
-                body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
+                body = decode_http_body(
+                    raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
+                )
         except Exception:
             return JSONResponse(
                 Result.failure("bad_request", "invalid request body").to_dict(),
@@ -348,7 +350,11 @@ def mount_channel(
                     status_code=413,
                     media_type=CHANNEL_JSON,
                 )
-            body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
+            body = decode_http_body(
+                raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
+            )
+            if not isinstance(body, dict):
+                raise ValueError("body must be an object")
         except Exception as exc:
             return JSONResponse(
                 Result.failure("bad_request", f"invalid batch: {exc}").to_dict(),
@@ -1669,7 +1675,11 @@ def mount_channel(
             ctype = (request.headers.get("content-type") or "").lower()
             if "json" in ctype:
                 try:
-                    body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
+                    body = decode_http_body(
+                        raw or b"{}",
+                        content_type=request.headers.get("content-type"),
+                        max_bytes=max_request,
+                    )
                     sdp = str(body.get("sdp") or "")
                 except Exception:
                     return JSONResponse({"error": "invalid json"}, status_code=400)
