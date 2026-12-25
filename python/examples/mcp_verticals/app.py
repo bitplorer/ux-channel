@@ -62,10 +62,11 @@ CART: dict[str, int] = {}
 PRICES = {"SKU-100": Decimal("9.50"), "SKU-200": Decimal("14.00")}
 
 # Two logical verticals share one process; separate memberships in real deploy
+DEMO_S = 24 * 3600  # the demo keeps these memberships while it runs; the default is 5 minutes
 POS = workplace_from_membership(
     ch,
     issue_mesh_membership(
-        ch, "pos", sub="mcp-pos", scopes=["pos", "add", "scan", "pay", "outbox"]
+        ch, "pos", sub="mcp-pos", scopes=["pos", "add", "scan", "pay", "outbox"], max_age=DEMO_S
     ),
     attach=False,
 ).allow(scanner)
@@ -73,7 +74,7 @@ POS = workplace_from_membership(
 LAB = workplace_from_membership(
     ch,
     issue_mesh_membership(
-        ch, "lab", sub="mcp-lab", scopes=["lab", "lab.flash", "view"]
+        ch, "lab", sub="mcp-lab", scopes=["lab", "lab.flash", "view"], max_age=DEMO_S
     ),
     attach=False,
 ).allow(lab)

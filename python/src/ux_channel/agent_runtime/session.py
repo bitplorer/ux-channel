@@ -21,14 +21,17 @@ class CallCounter:
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._counts: dict[str, tuple[int, float]] = {}
+        self._purge_at = 1000
 
     def count(self, key: str, ttl_s: float) -> int:
         now = time.monotonic()
         with self._lock:
             n, end = self._counts.get(key, (0, 0.0))
             if now >= end:
-                self._counts = {k: v for k, v in self._counts.items() if now < v[1]}
                 n, end = 0, now + ttl_s
+            if len(self._counts) >= self._purge_at:  # not for each new key: it reads all of them
+                self._counts = {k: v for k, v in self._counts.items() if now < v[1]}
+                self._purge_at = 1000 + 2 * len(self._counts)
             self._counts[key] = n + 1, end
             return n + 1
 

@@ -11,7 +11,7 @@ filtered by `AgentPolicy`, optional **vertical packs**, and optional
 
 | Route | Role |
 |-------|------|
-| `GET /ux-channel/mcp/tools` | Tool list (policy ∩ verticals ∩ claim) |
+| `GET /ux-channel/mcp/tools` | Tool list (marked ∩ policy ∩ verticals) |
 | `POST /ux-channel/mcp/tools/call` | Tool call → Result + **effects** envelope |
 | `POST /ux-channel/mcp/rpc` | JSON-RPC (`tools/*`, `resources/*`, `initialize`) |
 | `GET /ux-channel/mcp/resources` | Resource list |
@@ -79,16 +79,39 @@ ChannelConfig.development(
 ```
 
 Pack = tools + tags + default room/scopes + confirm/outbox/io hints.
-Final allow = **marked ∩ policy ∩ pack ∩ claim scopes**.
+Final allow = **marked ∩ policy ∩ pack ∩ claim scopes**. `GET /mcp/tools` applies the first three (`allow`,
+`deny`, the mark, the pack), and a tool it leaves out is `forbidden` when called. Two policy settings are checked
+only when a tool is called, so a listed tool can still be `forbidden`: `read_only=True` refuses tools without
+`@agent_tool(read_only=True)`, and `required_scopes` refuses every tool when the claim lacks one of them.
+
+`@agent_tool` works above or below `@ch.on`, `@Region.action`, `@pydantic_action`, `functools.partial` and any
+decorator that uses `functools.wraps`. Below a decorator without `functools.wraps` the mark is lost, and MCP refuses
+the action. With several marks on one function or its wrappers the outermost or last one counts, but `dangerous=True`
+stays once any of them has it.
+
+An `AgentRunner` you call yourself also runs unmarked actions that its policy allows, without confirmation. Name the
+high-stakes ones in its policy, `AgentPolicy.production(allow=[...], confirm=["pay"])`: that asks for confirmation
+even when the mark is lost. Pass `only_marked=True` to `call_tool` to refuse unmarked actions.
 
 ## Confirmation ladder
 
 1. Call high-stakes tool without `confirmation`  
 2. Receive `confirm_token` in effects  
 3. Re-call with same args + `confirmation: <token>`  
-4. Token is args-bound, session-bound, one-time  
+4. Token is bound to the args, the session and the agent, works once, and expires
 
-Shared secret string still accepted for tests/dev.
+The token is spent when the call is confirmed, not when the action succeeds. If a policy or the rate limit then
+refuses, the handler fails, or the call was only a `dry_run`, confirm again with a new token.
+
+A used token is remembered in `registry.nonce_store` until it has expired. If that store fails, the call is
+refused. `Channel.boot` sets it: Redis with a Redis URL, else a shared state store (`FileStateStore`), else this
+process's memory. With several workers and only memory, each worker accepts the token once, so configure one of
+the shared stores. An `ActionRegistry` you build without a Channel needs `nonce_store=MemoryNonceStore()` or a
+shared one; without it no confirmation is accepted.
+
+Over HTTP this needs a session ticket from `/mcp/session`. With the bare `agent_token` every request is a session of
+its own, so a token from one request never fits the next and the call stays at `confirmation_required`.
+The confirmation secret itself is not accepted as a `confirmation`.
 
 ## Sessions
 
@@ -120,8 +143,9 @@ read, or a field that is not in this table, is `400`.
   gone from open sessions too. A session of another `agent_principal.id` is refused.
 * `AgentPolicy(max_calls_per_session=, max_calls_per_minute=)` counts per MCP session, over all its requests; with
   Redis, over all workers. Calls with the bare `agent_token` share one count, which starts again `mcp_session_ttl_s`
-  after its first call. The token holder can open more sessions, each with its own budget, so give an agent that must
-  stay within one a session ticket, not the token.
+  after its first call. Opening a session, also when it is refused, takes one call from that count; when it is used up,
+  `POST /mcp/session` answers `429`. Each session has its own budget, so give an agent that must stay within one a
+  session ticket, not the token.
 * A call counts when it is about to run, or when it brings a `confirmation`. One that is `forbidden`, or that is only
   told to confirm, does not.
 * The answer has no workplace ticket. Sign one on the server with `sign_workplace_ticket` where a peer needs it.

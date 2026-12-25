@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, agent_tool
+from ux_channel.agent_runtime.session import CallCounter
 
 TOKEN = {"authorization": "Bearer agent-token"}
 REDIS = "redis://cache:6379/0"
@@ -84,11 +85,12 @@ def test_requests_share_one_budget(url, bare, budget, code):
 
 
 def test_each_session_has_its_own_budget():
-    ch = boot(per_session=1)
+    ch = boot(per_session=3)
     one, two = session(ch), session(ch)
-    assert [call(ch, one), call(ch, one), call(ch, two), call(ch, TOKEN)] == [
-        "ok", SESSION, "ok", "ok"
-    ]  # fmt: skip
+    for head in (one, two):
+        assert [call(ch, head) for _ in range(4)] == ["ok", "ok", "ok", SESSION]
+    # Opening the two took the other two.
+    assert [call(ch, TOKEN), call(ch, TOKEN)] == ["ok", SESSION]
 
 
 @pytest.mark.parametrize("bare", [False, True], ids=["session", "bare token"])
@@ -98,6 +100,28 @@ def test_workers_share_the_budget_over_redis(bare):
     assert [call(one, head), call(two, head), call(one, head), call(two, head)] == [
         "ok", "ok", SESSION, SESSION
     ]  # fmt: skip
+
+
+@pytest.mark.parametrize("url", [None, REDIS], ids=["memory", "redis"])
+@pytest.mark.parametrize("budget, code", [("per_session", SESSION), ("per_minute", RATE)])
+def test_opening_sessions_uses_the_budget_of_the_token(url, budget, code):
+    ch = boot(url, **{budget: 2})
+    head = session(ch)
+    assert call(ch, TOKEN) == "ok"
+    r = ch.client.post("/ux-channel/mcp/session", headers=TOKEN)
+    assert (r.status_code, r.json()) == (429, {"error": code})
+    # The session that is open keeps its own budget.
+    assert [call(ch, head), call(ch, head)] == ["ok", "ok"]
+
+
+def test_the_memory_counter_forgets_what_ended_and_keeps_the_rest(clock):
+    counter = CallCounter()
+    assert counter.count("long", 1e9) == 1
+    for i in range(3000):
+        clock[0] += 1
+        counter.count(str(i), 60)
+    assert len(counter._counts) < 1100
+    assert counter.count("long", 1e9) == 2
 
 
 def test_the_minute_ends_and_the_session_total_stays(clock):

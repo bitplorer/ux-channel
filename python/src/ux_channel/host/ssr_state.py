@@ -35,7 +35,7 @@ from dataclasses import dataclass
 import threading
 from typing import Any, Callable, Iterator, Optional, Sequence, Union
 
-from ux_channel.host.context import current_verified
+from ux_channel.host.context import _client_ops, _identity, _reader, current_verified
 from ux_channel.protocol.errors import ActionError
 from ux_channel.protocol.types import Result
 
@@ -74,25 +74,23 @@ class NoSessionSubject(ActionError):
         return self.hint
 
 
-_reader: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar(
-    "ux_channel_ssr_state_reader", default=None
-)
-
-
 @contextmanager
 def reading_as(subject: str) -> Iterator[None]:
     """Read session values as ``subject`` outside a dispatch (a page GET).
 
     For the host that already knows who the page is for: the same subject it
     mints the page's Caps for. Reads only; a write still needs the verified
-    Cap subject of an action. Inside a dispatch the Cap subject wins.
+    Cap subject of an action. Inside a dispatch the Cap subject wins. A task
+    started in here stops reading as ``subject`` when this block ends.
     """
     if not subject:
         raise ValueError("reading_as needs a subject")
-    token = _reader.set(str(subject))
+    held = [str(subject)]
+    token = _reader.set((_client_ops.get(), held))
     try:
         yield
     finally:
+        held.clear()
         _reader.reset(token)
 
 
@@ -501,7 +499,7 @@ class SsrState:
             verified = current_verified()
             subject = verified.subject if verified is not None else None
             if not subject and not write:
-                subject = _reader.get()
+                subject = next(iter(_identity(_reader) or ()), None)
             if not subject:
                 return None
             # Keys have no "/", so a shared key never equals a session key.

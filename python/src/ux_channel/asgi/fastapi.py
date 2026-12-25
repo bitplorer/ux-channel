@@ -20,6 +20,7 @@ import secrets
 from pathlib import Path
 from typing import Any, Optional, Union
 
+from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     ensure_registry_push_bus,
@@ -88,7 +89,7 @@ class FastAPIHostAdapter:
         app: Any,
         registry: ActionRegistry,
         *,
-        path: str = "/ux-channel",
+        path: Optional[str] = None,
         **kwargs: Any,
     ) -> Any:
         return mount_channel(app, registry, path=path, **kwargs)
@@ -98,28 +99,30 @@ def mount_channel(
     app: Union[FastAPI, Any],
     registry: ActionRegistry,
     *,
-    path: str = "/ux-channel",
+    path: Optional[str] = None,
     static_path: Optional[str] = None,
     config: Any = None,
     trusted_proxy: bool = False,
-    mount_agent_mcp: bool = False,
+    mount_agent_mcp: Optional[bool] = None,
 ) -> APIRouter:
     """
     Mount Channel routes + static assets.
 
     Parameters
     ----------
+    path:
+        Default ``config.path``. One that differs from it raises ``ValueError``.
     config:
         Optional ChannelConfig — enables body limits, origin checks, IP limits.
     trusted_proxy:
         Honor X-Forwarded-For only when behind a known reverse proxy.
     mount_agent_mcp:
-        Mount the agent MCP routes under ``{path}/mcp``. ``config.mount_agent_mcp``
-        also mounts them.
+        Mount the agent MCP routes under ``{path}/mcp``. Default
+        ``config.mount_agent_mcp``; True or False here wins over it.
     """
-    path = path.rstrip("/") or "/ux-channel"
-    if config is not None and getattr(config, "path", None):
-        path = str(config.path).rstrip("/") or path
+    path = mount_path(path, config)
+    if mount_agent_mcp is None:
+        mount_agent_mcp = bool(getattr(config, "mount_agent_mcp", False))
     static_path = static_path or f"{path}/static"
 
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
@@ -973,7 +976,7 @@ def mount_channel(
 
 
     # --- Agent / MCP modular surface (opt-in) ---
-    if mount_agent_mcp or getattr(config, "mount_agent_mcp", False):
+    if mount_agent_mcp:
         agent_token = getattr(config, "agent_token", None) if config else None
         confirm_secret = getattr(config, "agent_confirmation_secret", None) if config else None
         mcp_verticals = tuple(getattr(config, "mcp_verticals", ()) or ()) if config else ()
@@ -1125,6 +1128,10 @@ def mount_channel(
                     {"error": "unauthorized", "detail": "agent_token required to mint session"},
                     status_code=401,
                 )
+            # Each session has a budget of its own, so opening them must have an end too.
+            over = _adapter_for().runner.session.take_call()
+            if over:
+                return JSONResponse({"error": over}, status_code=429)
             try:
                 # An unreadable body is refused: its sender may have asked for less.
                 # json, not _serde: which numbers are readable must not depend on orjson.
