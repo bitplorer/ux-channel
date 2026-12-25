@@ -135,12 +135,16 @@ def test_no_working_store_means_no_confirmed_call(store):
     assert ran == []
 
 
-def test_a_failing_state_store_refuses(tmp_path):
+def test_a_state_store_that_cannot_write_refuses(tmp_path, monkeypatch):
     ran, state = [], FileStateStore(tmp_path / "state.sqlite")
     ch = boot(ran, state=state)
     session = mcp_session(ch)
     token = asked(call(ch, session))
-    state.close()
+
+    def disk_full(*_, **__):
+        raise OSError("disk full")
+
+    monkeypatch.setattr(state, "set_if_absent", disk_full)
     asked(call(ch, session, token))
     assert ran == []
 
