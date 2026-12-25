@@ -13,7 +13,7 @@ import functools
 import inspect
 import time
 from annotationlib import Format, ForwardRef
-from contextvars import ContextVar
+from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from types import MappingProxyType
 from typing import Annotated, Any, Callable, Mapping, Optional, Union, get_args, get_origin, get_type_hints
@@ -183,7 +183,8 @@ class VerifiedContext:
         )
 
 
-_verified: ContextVar[Optional[VerifiedContext]] = ContextVar(
+# The Cap, and the ClientOps of the dispatch that verified it.
+_verified: ContextVar[Optional[tuple["ClientOps", Optional[VerifiedContext]]]] = ContextVar(
     "ux_channel_verified", default=None
 )
 
@@ -192,9 +193,11 @@ class ClientOps(list):
     """``st.client`` ops queued by one dispatch; closed once its Result is built."""
 
     closed = False
+    parent: Optional["ClientOps"] = None  # of the dispatch around this one
 
     def close(self) -> None:
         self.closed = True
+        self.parent = None  # nothing looks past an ended dispatch
         self.clear()
 
 
@@ -206,14 +209,47 @@ _client_ops: ContextVar[Optional[ClientOps]] = ContextVar(
 )
 
 
+# Who a call is for, as ``(dispatch, value)``. Read it with ``_identity`` only.
+_principal_override: ContextVar[Any] = ContextVar("uid_principal", default=None)
+_request_var: ContextVar[Any] = ContextVar("ux_channel_request", default=None)
+# ``reading_as``: a list with its subject, emptied when the block ends.
+_reader: ContextVar[Any] = ContextVar("ux_channel_ssr_state_reader", default=None)
+
+
+def _bind_identity(var: ContextVar[Any], value: Any) -> Token[Any]:
+    """Set ``var`` for the dispatch that is running; in a late task, for that task."""
+    ops = _client_ops.get()
+    return var.set((ops if ops is None or ops.closed else ops.parent, value))
+
+
+def _identity(var: ContextVar[Any]) -> Any:
+    """The value of ``var``, or ``None`` once a dispatch between its binding and here has ended.
+
+    A task that an action started copied the value. The check is here, at the
+    read, so no restore of an older value can bring an ended one back.
+    """
+    bound_in, value = var.get() or (None, None)
+    ops = _client_ops.get()
+    while ops is not bound_in:
+        if ops is None or ops.closed:
+            return None
+        ops = ops.parent
+    return value
+
+
 def current_verified() -> Optional[VerifiedContext]:
     """The verified Cap of the action running now, or ``None``.
 
     ``None`` outside a dispatch (a page paint, a push render) and for an
     Intent that carried no Cap. The registry binds it around the handler and
-    the Result encode, so a region repainted for the action sees it too.
+    the Result encode, so a region repainted for the action sees it too. A task
+    the action started has a copy of the context; it sees ``None`` once that
+    dispatch has ended, and so does another dispatch it makes.
     """
-    return _verified.get()
+    held = _verified.get()
+    if held is None or held[0].closed or held[0] is not _client_ops.get():
+        return None
+    return held[1]
 
 
 @dataclass

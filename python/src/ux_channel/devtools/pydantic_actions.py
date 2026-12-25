@@ -70,6 +70,8 @@ def pydantic_action(
             [sig.parameters[k].replace(kind=inspect.Parameter.KEYWORD_ONLY) for k in server]
             + [inspect.Parameter("kwargs", inspect.Parameter.VAR_KEYWORD)]
         )
+        # Keeps an @agent_tool mark readable.
+        wrapper.__wrapped__ = fn  # type: ignore[attr-defined]
         registry.register(name, wrapper)
         return fn
 

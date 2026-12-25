@@ -380,6 +380,8 @@ class Region:
 
         # So that ch.on binds the method's own parameters, ctx and principal too.
         handler.__signature__ = action_signature(bound)  # type: ignore[attr-defined]
+        # Keeps an @agent_tool mark readable.
+        handler.__wrapped__ = bound  # type: ignore[attr-defined]
 
         # Register via product @ch.on — replace if remounting same wire name
         reg = ch.registry
