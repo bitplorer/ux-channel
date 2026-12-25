@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from ux_channel import ChannelConfig, Principal
 from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel.security.host_csrf import (
     CHANNEL_CSRF_HEADER,
@@ -167,7 +168,7 @@ def test_effects_and_resources_contracts():
         "dry_run",
         "needs_confirmation",
     }
-    res = list_resources(room="r1", region_uids=("cart",), has_claim=True)
+    res = list_resources(rooms=("r1",), region_uids=("cart",), has_claim=True)
     uris = {x["uri"] for x in res}
     assert "uid://verticals" in uris
     assert "uid://claim" in uris
@@ -215,7 +216,7 @@ def test_session_store_and_subscribe_info():
         agent_id="a", room="r", sub="u", scopes=["x"], verticals=["pos"], ttl_s=60
     )
     assert store.get_by_ticket(s.ticket).room == "r"
-    info = subscribe_info(room="r", session_id=s.session_id)
+    info = subscribe_info(rooms=("r",), session_id=s.session_id)
     assert any("mcp.resource.r" in t for t in info["topics"])
     assert info["sse"]
     n = publish_effects_invalidation(room="r", effects={"regions": ["cart"], "ok": True})
@@ -236,8 +237,9 @@ def test_create_mcp_adapter_and_enrich():
         reg,
         policy=AgentPolicy.production(allow=["pos_queue_add"]),
         verticals=("pos",),
+        principal=Principal(id="bot", scopes=("pos",)),
+        rooms=("pos",),
         room="pos",
-        scopes=("pos",),
     )
     tools = ad.list_tools()["tools"]
     assert tools
@@ -258,12 +260,13 @@ def test_outbox_attach_get():
 
 def test_resolve_mcp_auth_shapes():
     store = MemoryMcpSessionStore()
+    config = ChannelConfig.development(agent_token="secret", agent_principal=Principal(id="bot"))
 
     class Req:
         def __init__(self, headers):
             self.headers = headers
 
-    ok, sess, mode = resolve_mcp_auth(Req({"authorization": "Bearer secret"}), agent_token="secret", sessions=store)
+    ok, sess, mode = resolve_mcp_auth(Req({"authorization": "Bearer secret"}), config=config, sessions=store)
     assert ok and mode == "token" and sess is None
-    ok, sess, mode = resolve_mcp_auth(Req({}), agent_token="secret", sessions=store)
+    ok, sess, mode = resolve_mcp_auth(Req({}), config=config, sessions=store)
     assert not ok and mode == "none"
