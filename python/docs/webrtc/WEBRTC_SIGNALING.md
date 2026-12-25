@@ -40,6 +40,11 @@ WS   /ux-channel/rtc/ws?room&peer&name[&ticket]      → push signals + roster
 
 **Client preference:** WebSocket first; HTTP poll fallback.
 
+**Delivery:** the inbox of a peer holds its signals in the order of their ids. An open socket gets each one
+once and in order; a signal that was not pushed arrives with the next one, or with the client's poll every
+5 seconds. A socket that opens again gets the whole inbox, so a client of your own must skip ids up to the
+highest it has handled. `ux-webrtc.js` does.
+
 **Auth (optional):**
 
 ```python

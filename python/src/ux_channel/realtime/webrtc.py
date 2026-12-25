@@ -166,6 +166,8 @@ class RtcStore(Protocol):
         conn_id: str | None = None,
     ) -> dict[str, Any]: ...
 
+    def inbox(self, room: str, peer_id: str, since: int = 0) -> list[dict[str, Any]]: ...
+
     def signal(
         self,
         room: str,
@@ -206,7 +208,9 @@ class MemoryRtcStore:
         self._lock = threading.RLock()
         self._peers: dict[str, dict[str, PeerRecord]] = {}
         self._signals: list[SignalRecord] = []
-        self._seq = 0
+        # From the clock: a page that stays open drops ids it has already seen, so a
+        # restarted server must not give them out again.
+        self._seq = int(_now() * 1000)
         # room -> peer_id -> list of queue.Queue (WS waiters)
         self._subs: dict[str, dict[str, list[Any]]] = {}
         self._publishers: dict[str, tuple[str, str, float]] = {}  # room -> peer, ticket id, until
@@ -289,6 +293,20 @@ class MemoryRtcStore:
             except Exception:
                 pass
 
+    def inbox(self, room: str, peer_id: str, since: int = 0) -> list[dict[str, Any]]:
+        """Signals to ``peer_id`` after ``since``, in the order of their ids."""
+        with self._lock:
+            return [
+                {
+                    "id": s.id,
+                    "from": s.from_peer,
+                    "kind": s.kind,
+                    "payload": s.payload,
+                }
+                for s in self._signals
+                if s.room == room and s.to_peer == peer_id and s.id > since
+            ]
+
     def poll(
         self,
         room: str,
@@ -304,17 +322,7 @@ class MemoryRtcStore:
             self._admit_peer(room, peer_id, name=name, conn_id=conn_id)
             peers = self._peers.get(room) or {}
             roster = self._roster(room)
-            inbox = [
-                {
-                    "id": s.id,
-                    "from": s.from_peer,
-                    "kind": s.kind,
-                    "payload": s.payload,
-                }
-                for s in self._signals
-                if s.room == room and s.to_peer == peer_id and s.id > since
-            ]
-            inbox.sort(key=lambda x: x["id"])
+            inbox = self.inbox(room, peer_id, since)
             # notify others of roster presence (WS)
             for other in peers:
                 if other != peer_id:

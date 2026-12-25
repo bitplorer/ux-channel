@@ -839,6 +839,26 @@ class RedisRtcStore:
 
         self.r.transaction(write, key)
 
+    def inbox(self, room: str, peer_id: str, since: int = 0) -> list[dict[str, Any]]:
+        """Signals to ``peer_id`` after ``since``, in the order of their ids."""
+        out = []
+        for blob in self.r.lrange(self._ik(room, peer_id), 0, -1) or []:
+            try:
+                s = _serde.loads(blob)
+            except Exception:
+                continue
+            if int(s.get("id") or 0) > int(since):
+                out.append(
+                    {
+                        "id": s["id"],
+                        "from": s.get("from"),
+                        "kind": s.get("kind"),
+                        "payload": s.get("payload"),
+                    }
+                )
+        out.sort(key=lambda x: x["id"])
+        return out
+
     def poll(
         self,
         room: str,
@@ -855,25 +875,7 @@ class RedisRtcStore:
         room, peer_id = rtc_name(room or "default"), rtc_name(peer_id)
         self._join(room, peer_id, name, conn_id)
         roster = self._roster(room)
-        # drain inbox after since
-        ik = self._ik(room, peer_id)
-        raw_list = self.r.lrange(ik, 0, -1) or []
-        inbox = []
-        for blob in raw_list:
-            try:
-                s = _serde.loads(blob)
-            except Exception:
-                continue
-            if int(s.get("id") or 0) > int(since):
-                inbox.append(
-                    {
-                        "id": s["id"],
-                        "from": s.get("from"),
-                        "kind": s.get("kind"),
-                        "payload": s.get("payload"),
-                    }
-                )
-        inbox.sort(key=lambda x: x["id"])
+        inbox = self.inbox(room, peer_id, since)
         # publish roster to others (best-effort)
         for p in roster:
             if p["id"] != peer_id:
@@ -916,6 +918,8 @@ class RedisRtcStore:
             # The id is taken under WATCH, so ids rise within an inbox: a poller that
             # has seen a higher one never misses this signal.
             sid = int(pipe.incr(f"{self.prefix}seq"))
+            if sid < 10**12:  # a new counter, or Redis lost it: open pages have seen low ids
+                sid = int(pipe.incrby(f"{self.prefix}seq", int(time.time() * 1000)))
             rec = {
                 "id": sid,
                 "from": from_peer,

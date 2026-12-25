@@ -1408,6 +1408,9 @@ def mount_channel(
             Query: room, peer, name, ticket
             Client JSON: {op: signal|leave|ping|hello, ...}
             Server JSON: {type: hello|roster|signal|peer_left|pong|error, ...}
+
+            Signals are sent from the peer's inbox, each once and in order. A push only
+            says that the inbox has something, so a lost push delays a signal but loses none.
             """
             import asyncio
             import queue as queue_mod
@@ -1475,13 +1478,29 @@ def mount_channel(
             for s in snap.get("signals") or []:
                 if isinstance(s, dict) and s.get("id"):
                     since = max(since, int(s["id"]))
+            sending = asyncio.Lock()  # pump_in and pump_out both send signals
+
+            async def send_signals(read) -> dict:
+                """Send the signals ``read`` finds after ``since``, the last one sent here."""
+                nonlocal since
+                async with sending:
+                    out = read()
+                    for s in out.get("signals") or []:
+                        await websocket.send_json({"type": "signal", "room": room, **s})
+                        since = int(s["id"])
+                return out
+
+            def poll_store() -> dict:
+                return store.poll(room, peer, name=name, since=since, conn_id=conn_id)
+
+            def read_inbox() -> dict:
+                return {"signals": store.inbox(room, peer, since)}
 
             revocations = registry.revocations
             # Only a required ticket keeps this socket open, so only that one can end it.
             door = ticket if getattr(live_config, "webrtc_require_ticket", False) else ""
 
             async def pump_in() -> None:
-                nonlocal since
                 try:
                     while True:
                         raw = await websocket.receive_text()
@@ -1500,26 +1519,7 @@ def mount_channel(
                             continue
                         if op == "hello" or op == "poll":
                             try:
-                                out = store.poll(
-                                    room,
-                                    peer,
-                                    name=name,
-                                    since=int(body.get("since") or since),
-                                    conn_id=conn_id,
-                                )
-                                for s in out.get("signals") or []:
-                                    if s.get("id", 0) > since:
-                                        since = int(s["id"])
-                                    await websocket.send_json(
-                                        {
-                                            "type": "signal",
-                                            "id": s.get("id"),
-                                            "from": s.get("from"),
-                                            "kind": s.get("kind"),
-                                            "payload": s.get("payload"),
-                                            "room": room,
-                                        }
-                                    )
+                                out = await send_signals(poll_store)
                                 await websocket.send_json(
                                     {
                                         "type": "roster",
@@ -1546,8 +1546,6 @@ def mount_channel(
                                     kind=body.get("kind") or "",
                                     payload=body.get("payload"),
                                 )
-                                if out.get("id"):
-                                    since = max(since, int(out["id"]))
                                 await websocket.send_json(
                                     {"type": "ack", "id": out.get("id")}
                                 )
@@ -1563,8 +1561,11 @@ def mount_channel(
                     return
 
             async def pump_out() -> None:
-                nonlocal since
                 try:
+                    try:  # what came between the snapshot and the subscription
+                        await send_signals(read_inbox)
+                    except Exception:
+                        _log.warning("rtc inbox read failed; the next poll reads it", exc_info=True)
                     while True:
                         msg = await await_rtc_inbox(inbox, idle_s=20.0)
                         if revocations.is_revoked(door):
@@ -1577,17 +1578,17 @@ def mount_channel(
                                 return
                             # heartbeat poll to refresh presence TTL
                             try:
-                                store.poll(
-                                    room, peer, name=name, since=since, conn_id=conn_id
-                                )
+                                await send_signals(poll_store)
                             except Exception:
                                 pass
                             continue
-                        if isinstance(msg, dict) and msg.get("id"):
-                            try:
-                                since = max(since, int(msg["id"]))
-                            except Exception:
-                                pass
+                        if isinstance(msg, dict) and msg.get("type") == "signal":
+                            if msg["id"] > since:
+                                try:
+                                    await send_signals(read_inbox)
+                                except Exception:
+                                    _log.warning("rtc inbox read failed; the next poll reads it", exc_info=True)
+                            continue
                         try:
                             await websocket.send_json(msg)
                         except Exception:
