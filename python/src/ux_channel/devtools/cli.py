@@ -92,6 +92,7 @@ _SCAFFOLD = "\n".join(
         "from fastapi.responses import HTMLResponse",
         "",
         "from ux_channel import Channel, ChannelConfig",
+        "from ux_channel.render.kit import demo_button, demo_page",
         "",
         'app = FastAPI(title="uxchannel app")',
         'ch = Channel.boot(app, config=ChannelConfig.development(secret="{secret}", allow_memory_stores=True))',

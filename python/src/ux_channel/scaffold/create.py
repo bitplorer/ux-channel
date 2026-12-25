@@ -632,7 +632,8 @@ def feed(ctx):
 @ch.on(refresh=[stats, feed], idempotent=False)
 def ping(msg: str = "ping"):
     clicks = ch.draft.incr("clicks")
-    ch.draft.change("feed", lambda items: [f"{{clicks}}: {{msg}}", *items][:20], default=[])
+    line = f"{{clicks}}: {{msg}}"
+    ch.draft.change("feed", lambda items: [line, *items][:20], default=[])
 
 
 @app.get("/health")

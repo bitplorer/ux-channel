@@ -186,7 +186,7 @@ class {class_name}(Region):
     uid = "{uid}"
 
     def render(self, ctx: Any) -> str:
-        return f'<div data-channel-id="{{self.uid}}">{type(self).__name__}</div>'
+        return f'<div data-channel-id="{{self.uid}}">{{type(self).__name__}}</div>'
 
     @Region.action(summary="Sample action")
     def ping(self):
