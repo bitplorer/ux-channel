@@ -12,8 +12,6 @@ from ux_channel.devtools.profiling import measure_latency, run_suite
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.protocol.types import Intent, Result
 
-from tests.helpers.work import steps
-
 
 class TestP95Profiling(unittest.TestCase):
     def test_suite_writes_flamegraph_artifacts(self):
@@ -59,21 +57,6 @@ class TestP95Profiling(unittest.TestCase):
         for lat in report["latencies"]:
             self.assertLessEqual(lat["p50_ms"], lat["p95_ms"], msg=lat)
 
-    def test_dispatch_work_does_not_grow_with_earlier_dispatches(self):
-        reg = ActionRegistry(
-            secret="test-secret-key-32chars-minimum!!!!", require_cap=False
-        )
-        reg.action("echo")(lambda n=0: Result.success(n=n))
-
-        def one():
-            assert reg.dispatch(Intent(action="echo", args={"n": 0}, request_id="x")).ok
-
-        one()  # imports and caches
-        first = steps(one)
-        for _ in range(300):
-            one()
-        self.assertLess(steps(one) / first, 1.1)
-
     def test_public_api_dispatch_no_concurrency_api(self):
         reg = ActionRegistry(
             secret="test-secret-key-32chars-minimum!!!!", require_cap=False
@@ -85,6 +68,22 @@ class TestP95Profiling(unittest.TestCase):
 
         r = reg.dispatch(Intent(action="ok", args={}, request_id="1"))
         self.assertTrue(r.ok)
+
+
+def test_dispatch_work_does_not_grow_with_earlier_dispatches(steps):
+    reg = ActionRegistry(
+        secret="test-secret-key-32chars-minimum!!!!", require_cap=False
+    )
+    reg.action("echo")(lambda n=0: Result.success(n=n))
+
+    def one():
+        assert reg.dispatch(Intent(action="echo", args={"n": 0}, request_id="x")).ok
+
+    one()  # imports and caches
+    first = steps(one)
+    for _ in range(300):
+        one()
+    assert steps(one) / first < 1.1
 
 
 if __name__ == "__main__":

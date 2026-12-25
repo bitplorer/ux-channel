@@ -16,8 +16,6 @@ from ux_channel.wire.cxb import (
     encode_cxb_python,
 )
 
-from tests.helpers.work import steps
-
 
 def _table(doc) -> list[str]:
     raw = encode_cxb(doc)
@@ -113,25 +111,6 @@ class TestInternSafety(unittest.TestCase):
         table = _table({"v": "1", "ok": True, "ops": ops})
         self.assertLessEqual(len(table), MAX_INTERN_ENTRIES)
 
-    def test_encode_work_scales_near_linear(self):
-        class Text(str):
-            """Compares in Python, so a scan of a list of strings counts."""
-
-            __hash__ = str.__hash__
-
-            def __eq__(self, other):
-                return str.__eq__(self, other)
-
-        def work(n):
-            # each message twice: the string table grows with n
-            messages = [f"m{i % (n // 2)}" for i in range(n)]
-            ops = [
-                {"op": "toast", "message": Text(m), "level": "info"} for m in messages
-            ]
-            return steps(lambda: encode_cxb_python({"v": "1", "ok": True, "ops": ops}))
-
-        self.assertLess(work(800) / work(100), 9.0)  # linear is 8
-
     def test_no_cross_call_table_leak(self):
         a = encode_cxb(
             {
@@ -172,6 +151,26 @@ class TestInternSafety(unittest.TestCase):
         for th in threads:
             th.join()
         self.assertEqual(err, [])
+
+
+def test_encode_work_scales_near_linear(steps):
+    class Text(str):
+        """Compares in Python, so a scan of a list of strings counts."""
+
+        __hash__ = str.__hash__
+
+        def __eq__(self, other):
+            return str.__eq__(self, other)
+
+    def work(n):
+        # each message twice: the string table grows with n
+        messages = [f"m{i % (n // 2)}" for i in range(n)]
+        ops = [
+            {"op": "toast", "message": Text(m), "level": "info"} for m in messages
+        ]
+        return steps(lambda: encode_cxb_python({"v": "1", "ok": True, "ops": ops}))
+
+    assert work(800) / work(100) < 9.0  # linear is 8
 
 
 if __name__ == "__main__":
