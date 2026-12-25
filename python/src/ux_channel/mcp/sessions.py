@@ -264,15 +264,19 @@ class RedisMcpSessionStore:
 
 
 def build_session_store(
-    redis_url: Optional[str] = None, *, secret: str = "", agent_token: Optional[str] = None
+    redis_url: Optional[str] = None,
+    *,
+    secret: str = "",
+    agent_token: Optional[str] = None,
+    path: str = "",
 ) -> Any:
     """Construct Redis store when url given, else memory (fallback on Redis errors).
 
-    ``secret`` and ``agent_token`` name the Channel in Redis: its workers share
+    ``secret``, ``agent_token`` and mount ``path`` name the Channel in Redis: its workers share
     sessions, another Channel on the same Redis does not see them.
     """
     if redis_url:
-        name = f"mcp-sessions:{agent_token or ''}".encode("utf-8")
+        name = _serde.dumps(["mcp-sessions", path, agent_token or ""]).encode("utf-8")
         channel = hmac.new(str(secret).encode("utf-8"), name, hashlib.sha256).hexdigest()[:32]
         try:
             return RedisMcpSessionStore(redis_url, prefix=f"uidch:mcp:sess:{channel}:")

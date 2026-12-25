@@ -450,7 +450,8 @@ def test_mcp_session_revoke_stores_only_tickets_this_channel_signed(mcp, monkeyp
     assert len(stored) == 3
 
 
-def test_open_mcp_subscribe_stream_ends_after_a_revoke(mcp, monkeypatch):
+@pytest.mark.parametrize("end", ["revoke", "expire"])
+def test_open_mcp_subscribe_stream_ends_with_its_session(mcp, monkeypatch, end):
     ch, app, _, session = mcp
     real, idles = asyncio.wait_for, []
 
@@ -459,8 +460,11 @@ def test_open_mcp_subscribe_stream_ends_after_a_revoke(mcp, monkeypatch):
             return await real(aw, timeout)
         aw.close()
         idles.append(1)
-        assert len(idles) == 1, "still open after the revoke"
-        ch.revoke_ticket(session["workplace_ticket"])
+        assert len(idles) == 1, f"still open after the {end}"
+        if end == "revoke":
+            ch.revoke_ticket(session["workplace_ticket"])
+        else:
+            monkeypatch.setattr("ux_channel.mcp.sessions.McpSession.alive", lambda self: False)
         raise asyncio.TimeoutError
 
     monkeypatch.setattr(asyncio, "wait_for", wait_for)
