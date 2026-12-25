@@ -254,7 +254,7 @@ def test_two_guests_of_the_same_second_hold_two_tickets(monkeypatch):
 def test_a_ticket_without_its_random_part_is_refused(route):
     ch, client = _boot()
     signer = URLSafeTimedSerializer(ch.config.secret, salt=webrtc.RTC_TICKET_SALT)
-    claims = {"room": "lobby", "sub": "", "v": 1}
+    claims = {"room": "lobby", "sub": "", "publish": True, "v": 1}
     assert ROUTES[route](client, "lobby", {"ticket": signer.dumps(claims)}, {}) == 403
     assert ROUTES[route](client, "lobby", {"ticket": signer.dumps({**claims, "jti": "x"})}, {}) != 403
 
@@ -474,7 +474,10 @@ def test_workers_share_the_room_limit_and_a_dead_redis_refuses(monkeypatch):
     cfg = ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!", webrtc_rate_per_minute=1, webrtc_rate_burst=1
     )
-    one, two = (webrtc.rtc_limiter_from_config(cfg, redis_url="redis://cache") for _ in range(2))
+    one, two = (
+        Channel.boot(FastAPI(), config=cfg, redis_url="redis://cache").registry.rtc_limiter
+        for _ in range(2)
+    )
     allowed = [webrtc.allow_rtc_traffic(w, client_key="ip")[0] for w in (one, two, one)]
     assert allowed == [True, True, False]
     monkeypatch.setattr(redis, "incrby", None)

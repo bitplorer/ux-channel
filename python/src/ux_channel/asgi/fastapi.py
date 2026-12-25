@@ -1297,7 +1297,8 @@ def mount_channel(
     if registry.rtc_limiter is None:
         from ux_channel.realtime.webrtc import rtc_limiter_from_config
 
-        registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=registry.redis_url)
+        shared = getattr(registry, "redis_url", None)  # only create_channel sets it
+        registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=shared)
 
 # WebRTC signaling (HTTP poll + WebSocket trickle)
     if config is None or getattr(config, "webrtc_enabled", True):
