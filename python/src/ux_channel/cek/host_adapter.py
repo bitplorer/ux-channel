@@ -6,8 +6,8 @@ require — registry._caps is this façade. One Cap machine (default).
 
 The Cap machine is **cek-runtime Host** (ADR 0008 / 0010 / 0011). Mint / verify
 / once-consume owner is the documented port Host (``cek_host.Host``) — one
-machine on ``registry._caps``. Channel ``nonce_store`` is not re-consumed on
-require (cut #5A). ``CEK_BIN`` / rust_wrap is kernel reachability only
+machine on ``registry._caps``. On require the Host records once-use in the
+Channel ``nonce_store`` when workers share it, else in its own memory. ``CEK_BIN`` / rust_wrap is kernel reachability only
 (host-json is a fresh Host per call). ``cek_surface`` is compose only.
 
 Channel ops stay classic IR 0.1. Declared-catalog pairs only go through cek.project.
@@ -37,6 +37,7 @@ from ux_channel.cek.runtime_host import (
     previous_secrets_nonempty,
     refuse_previous_secrets_on_require,
 )
+from ux_channel.host.nonce import is_shared
 from ux_channel.protocol.capability import CapError, cap_end, checked_extra
 from ux_channel.protocol.types import ErrorObject, Result
 
@@ -70,6 +71,23 @@ def require_cek_min() -> None:
             "pip install -U 'cek-host>=0.2.0' 'cek-surface>=0.2.0' "
             "(required deps; extra [cek] is an empty install alias)"
         )
+
+
+class _NonceStoreOnce:
+    """A ``NonceStore`` as the Host's once record.
+
+    A nonce store cannot be asked without using the key up, so ``get`` never
+    says "used": the refusal comes when the Cap is consumed.
+    """
+
+    def __init__(self, store: Any) -> None:
+        self._store = store
+
+    def get(self, key: str) -> None:
+        return None
+
+    def set_if_absent(self, key: str, value: Any, *, ttl_s: float) -> bool:
+        return self._store.use_once(key, ttl_s=ttl_s)
 
 
 class CekHostCapService:
@@ -229,8 +247,7 @@ class CekHostCapService:
             if "*" not in have and not have.issuperset(required_scopes):
                 raise CapError("capability missing required scopes")
         # Host already consumed once (its OnceBackend: memory, or the shared
-        # StateStore after use_once_store). Do not
-        # re-consume on a Channel nonce_store — that is a second machine.
+        # store after use_once_store). Do not consume it a second time.
         return claims
 
     async def async_verify(
@@ -353,6 +370,9 @@ def apply_host_adapter(registry: Any, config: Any) -> str:
         previous_secrets=(),
     )
     if mode == "require":
+        nonce_store = getattr(registry, "nonce_store", None)
+        if is_shared(nonce_store):
+            adapted.use_once_store(_NonceStoreOnce(nonce_store))
         registry._caps = adapted
         log.info(
             "cek=require: CapService → %s Host (mint owner=port Host, %s, ADR %s)",

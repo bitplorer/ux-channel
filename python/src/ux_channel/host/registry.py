@@ -64,7 +64,7 @@ from ux_channel.security.limits import (
     LimitExceeded,
     enforce_result_limits,
 )
-from ux_channel.host.nonce import NonceStore
+from ux_channel.host.nonce import NonceStore, require_shared_stores
 from ux_channel.security.security import filter_outbound_ops, validate_action_name
 
 
@@ -193,8 +193,9 @@ class ActionRegistry:
         Production True — reject missing/invalid caps.
     nonce_store / idempotency_store:
         Replay protection for once-caps (classic ``CapService`` / ``cek=off``)
-        and client idempotency keys. On ``cek=require``, Host consumes once
-        — Channel ``nonce_store`` is not re-consumed (cut #5A).
+        and client idempotency keys. On ``cek=require`` the Host consumes once
+        and records it in ``nonce_store`` when workers share that store. A
+        production config refuses a missing or in-process store.
     auth_resolver:
         Optional request → Principal.
     action_timeout_s:
@@ -241,6 +242,8 @@ class ActionRegistry:
     ):
         from ux_channel.devtools.enterprise import AuditLog, PolicyRegistry
 
+        if config is not None:
+            require_shared_stores(config, nonce_store, idempotency_store)
         self._actions: dict[str, ActionHandler] = {}
         self._action_meta: dict[str, dict[str, Any]] = {}
         self.policies = PolicyRegistry(self)

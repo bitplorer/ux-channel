@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import threading
 import time
-from typing import Protocol
+from typing import Any, Protocol
+
+from ux_channel.host.idempotency import MemoryIdempotencyStore
 
 
 class NonceStore(Protocol):
@@ -60,3 +62,30 @@ class MemoryNonceStore:
                 break
         for k in dead:
             self._seen.pop(k, None)
+
+
+def is_shared(store: Any) -> bool:
+    """False for no store and for one that lives in this process only."""
+    return store is not None and not isinstance(store, (MemoryNonceStore, MemoryIdempotencyStore))
+
+
+def require_shared_stores(config: Any, nonce_store: Any, idempotency_store: Any) -> None:
+    """``ValueError`` in production unless both stores are shared by all workers.
+
+    Otherwise another worker, or this one after a restart, accepts a used
+    once-Cap and runs an idempotency key again.
+    """
+    if config.environment != "production" or config.allow_memory_stores:
+        return
+    stores = {"nonce_store": nonce_store, "idempotency_store": idempotency_store}
+    missing = [name for name, store in stores.items() if not is_shared(store)]
+    if missing:
+        redis = {"nonce_store": "RedisNonceStore", "idempotency_store": "RedisIdempotencyStore"}
+        raise ValueError(
+            "production needs durable stores that every worker shares; "
+            f"missing: {', '.join(missing)}. Set REDIS_URL and start with Channel.boot or "
+            "create_channel (without auto_redis=False), or pass "
+            + ", ".join(f"{name}={redis[name]}(url)" for name in missing)
+            + " from ux_channel.redis_extra. For a single worker only: "
+            "ChannelConfig(..., allow_memory_stores=True)"
+        )
