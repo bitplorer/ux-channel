@@ -170,7 +170,9 @@
     Array.prototype.forEach.call(nodes, function (el) {
       var id = el.getAttribute("data-channel-bridge-id");
       var pkg = el.getAttribute("data-channel-bridge-package");
-      if (!id || !pkg || instances[id] || loading[id]) return;
+      if (!id || !pkg || loading[id]) return;
+      // Skip a mounted id, unless its host was replaced by this one.
+      if (instances[id] && instances[id].el.isConnected !== false) return;
       var props = {};
       var raw = el.getAttribute("data-channel-bridge-props");
       if (raw) {

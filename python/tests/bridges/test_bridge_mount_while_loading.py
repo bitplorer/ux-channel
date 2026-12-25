@@ -139,6 +139,13 @@ def test_a_remount_that_fails_leaves_no_dead_instance():
     ]
 
 
+def test_a_host_replaced_after_the_load_is_mounted():
+    scenario = (
+        "await scan(); loads[0].ok(); await settle();"
+        "hosts = [b]; await scan(); loads[1].ok(); await settle(); await scan();"
+    )
+    assert _run(scenario, "slow") == [["mount a", "destroy a", "mount b"], ["b"]]
+
 def test_a_shipped_widget_requests_its_library_again_after_a_failure():
     scenario = (
         "load(process.argv[2] + '/adapters/widgets.js'); await settle();"
