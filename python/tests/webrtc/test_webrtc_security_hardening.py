@@ -101,11 +101,11 @@ def test_rate_limit_trips():
         webrtc_rate_per_minute=30,
         webrtc_rate_burst=3,
     )
-    # reset limiter by using unique peer
     peer = "ratepeer_xyz"
+    limiter = rtc_limiter_from_config(cfg)
     codes = []
     for _ in range(10):
-        st, _ = handle_rtc_poll(cfg, room="rate_room", peer=peer, client_key="ip1")
+        st, _ = handle_rtc_poll(cfg, room="rate_room", peer=peer, client_key="ip1", limiter=limiter)
         codes.append(st)
     assert 429 in codes, codes
 

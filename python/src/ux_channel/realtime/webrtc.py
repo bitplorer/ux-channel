@@ -108,7 +108,11 @@ def rtc_name(value: Any) -> str:
     """
     name = str(value or "")
     if not name or _sanitize_id(name) != name:
-        raise ValueError("room and peer ids use only letters, digits and . _ - (1 to 64)")
+        raise ValueError(
+            "room and peer ids use only letters, digits and . _ - (1 to 64), no '..', no dot "
+            "at either end and no combining marks (separate accents, or the vowel signs of "
+            "Hindi, Thai, Tamil or Bengali): use an id, not a display name"
+        )
     return name
 
 
@@ -469,7 +473,7 @@ def sign_rtc_ticket(
     publish: bool = False,
     max_age: int | None = None,
 ) -> str:
-    """Mint short-lived ticket bound to room (+ optional subject).
+    """Mint short-lived ticket bound to room (+ optional subject). No two are alike.
 
     ``sub`` owns the holder's peer ids, so use one that is unique per person.
     ``publish=True`` lets the holder send to ``POST /whip/{room}``.
@@ -487,7 +491,7 @@ def sign_rtc_ticket(
     sub_s = str(sub or "")
     if len(sub_s) > 128:  # cutting it would make one owner of two people
         raise ValueError("sub is longer than 128 characters")
-    claims = {"room": room_s, "sub": sub_s, "id": secrets.token_hex(8), "v": 1}
+    claims = {"room": room_s, "sub": sub_s, "jti": secrets.token_urlsafe(16), "v": 1}
     if publish:
         claims["publish"] = True
     return ser.dumps(claims)

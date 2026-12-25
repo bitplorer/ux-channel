@@ -238,11 +238,15 @@ def test_another_member_cannot_take_or_read_the_publishers_session():
     assert _post(client, "/whep/lobby", bob).text == SDP + "ann2"
 
 
-def test_tickets_without_a_subject_do_not_share_a_publisher_slot():
+def test_two_guests_of_the_same_second_hold_two_tickets(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
     ch, client = _boot()
-    first, second = (ch.webrtc.sign_ticket("lobby", publish=True) for _ in range(2))
-    assert _post(client, "/whip/lobby", first, SDP).status_code == 202
-    assert _post(client, "/whip/lobby", second, SDP).status_code == 409
+    ann, eve = (ch.webrtc.sign_ticket("lobby", publish=True) for _ in range(2))
+    assert _post(client, "/whip/lobby", ann, SDP).status_code == 202
+    assert _post(client, "/whip/lobby", eve, SDP).status_code == 409
+    ch.revoke_ticket(eve)
+    assert _post(client, "/whip/lobby", ann, SDP).status_code == 202
 
 
 @pytest.mark.parametrize("path", ["/whip/lobby", "/whep/lobby"])
@@ -557,7 +561,11 @@ def _upload(app, path, ticket=""):
         if message["type"] == "http.response.start":
             status.append(message["status"])
 
-    headers = [(b"host", b"app.example.com"), (b"authorization", f"Bearer {ticket}".encode())]
+    # /rtc and /sfu/token leave a bearer token for later: it may be the app's own login.
+    in_body = path in ("/rtc", "/sfu/token")
+    ticket_header = (b"x-channel-rtc-ticket", ticket.encode()) if in_body else (
+        b"authorization", f"Bearer {ticket}".encode())
+    headers = [(b"host", b"app.example.com"), ticket_header]
     asyncio.run(app({
         "type": "http", "http_version": "1.1", "method": "POST", "scheme": "https",
         "path": BASE + path, "raw_path": b"", "query_string": b"", "root_path": "",
@@ -581,6 +589,29 @@ def test_a_body_is_read_up_to_the_request_limit(path):
         status, read = _upload(client.app, path, ticket)
         assert status in ((413,) if ticket or path in ("/rtc", "/sfu/token") else (403,))
         assert read <= limit
+
+
+@pytest.mark.parametrize("path", ["/rtc", "/sfu/token"])
+def test_a_ticket_in_the_body_works_next_to_the_apps_own_bearer_token(path):
+    ch, client = _boot()
+    login = {"authorization": "Bearer the-apps-login-token"}
+    body = {"op": "leave", "room": "lobby", "peer": "member", "identity": "ann"}
+
+    def post(ticket):
+        return client.post(BASE + path, headers=login, json={**body, "ticket": ticket}).status_code
+
+    ok, revoked = (ch.webrtc.sign_ticket("lobby") for _ in range(2))
+    assert post(ok) == 200
+    ch.revoke_ticket(revoked)
+    for bad in (revoked, ch.webrtc.sign_ticket("kitchen"), "nonsense", ""):
+        assert post(bad) == 403
+
+
+@pytest.mark.parametrize("name", ["\u0906\u0930\u0924\u0940", "cafe\u0301", "a..b", "team:42"])
+def test_the_refusal_of_a_name_says_what_to_use_instead(name):
+    ch, _ = _boot()
+    with pytest.raises(ValueError, match="combining marks.*use an id, not a display name"):
+        ch.webrtc.sign_ticket(name)
 
 
 @pytest.mark.parametrize("path", ["/rtc", "/sfu/token"])

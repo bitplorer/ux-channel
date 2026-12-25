@@ -14,7 +14,7 @@ Practical checklist + answers to **DTLS certificate pinning**, **simulcast**, an
 | CSRF / cross-site | `webrtc_require_origin=True` (`production()` default) |
 | Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429. One budget per ticket for all routes below, per Channel (with Redis, shared by its workers). Without required tickets, one per client address; behind a proxy, set `mount_channel(..., trusted_proxy=True)` or your server's own option (uvicorn `--proxy-headers`), or all clients share the proxy's. With `trusted_proxy=True` the proxy must **overwrite** `X-Forwarded-For`: the first address in it is believed, so a proxy that only appends lets every client pick its own |
 | Cap room size / payload | `webrtc_max_peers`, 32 KiB signal cap |
-| Room and peer ids | 1 to 64 letters, digits, `.` `_` `-`. Any other id is refused, not cleaned: `sign_ticket("team:42")` raises `ValueError`. Cleaning would let `org1:23` and `org12:3` share a room |
+| Room and peer ids | 1 to 64 letters, digits, `.` `_` `-`. Any other id is refused, not cleaned: `sign_ticket("team:42")` raises `ValueError`. Cleaning would let `org1:23` and `org12:3` share a room. Combining marks are refused too: accents written as a separate character, and the vowel signs of Hindi, Thai, Tamil or Bengali. Use an id, not a display name |
 | No secrets in HTML | `ice.html()` only in data-*; TURN only via `ice.live` / `ice.url` |
 | HTTPS | required for `getUserMedia` / secure WebSocket |
 | Multi-worker store | Redis RTC when `redis_url` set |
@@ -47,8 +47,15 @@ header (a client outside a browser) passes the origin check and still needs its
 ticket: `?ticket=`, `X-Channel-Rtc-Ticket`, or `Authorization: Bearer <ticket>`, which
 is what WHIP clients such as OBS send.
 
+Sign one ticket per page or tab, for example each time the page loads. The rate budget
+belongs to the ticket. Tabs that share one also share its budget, and without the
+WebSocket two or three of them use it up: `/rtc` answers 429, and the client does not send
+a refused signal again, so a call may not connect.
+
 The four `POST` routes read at most `max_request_bytes` (413 above that), and check a
-ticket that is in the query or a header before they read the body. A `/sfu/token` token
+ticket that is in the query or in `X-Channel-Rtc-Ticket` before they read the body.
+`/whip` and `/whep` do the same for a bearer token. On `/rtc` and `/sfu/token` a ticket in
+the body comes first, so your app's own `Authorization` header does not get in its way. A `/sfu/token` token
 lives at most `webrtc_ticket_max_age` seconds, whatever `ttl_s` asks for.
 
 ### Who a ticket speaks for
