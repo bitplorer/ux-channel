@@ -29,6 +29,7 @@ from ux_channel.host.context import (
     ClientOps,
     VerifiedContext,
     _client_ops,
+    dispatch_scope,
     _verified,
     cap_subject,
 )
@@ -559,7 +560,8 @@ class ActionRegistry:
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
-                return self._dispatch_sync(intent)
+                with dispatch_scope():
+                    return self._dispatch_sync(intent)
             raise RuntimeError(
                 "ActionRegistry.dispatch() called from a running event loop; "
                 "use await registry.async_dispatch(intent) instead"
@@ -579,7 +581,8 @@ class ActionRegistry:
         if principal is not None:
             token = _principal_override.set(principal)
         try:
-            return await self._async_dispatch(intent)
+            with dispatch_scope():
+                return await self._async_dispatch(intent)
         finally:
             if token is not None:
                 _principal_override.reset(token)

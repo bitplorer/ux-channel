@@ -43,8 +43,6 @@ class ConcurrencyLimiter:
         self.rejected = 0
         self.completed = 0
         self.total_wait_ms = 0.0
-        # id -> the Intent that holds a slot. Never on the Intent: a client writes its meta.
-        self._holders: dict[int, Intent] = {}
 
     def try_acquire(self, *, timeout_s: float = 0.0) -> bool:
         ok = self._sem.acquire(blocking=timeout_s > 0, timeout=timeout_s if timeout_s > 0 else None)
@@ -85,8 +83,10 @@ def bulkhead_hook(
     """
     Before-hook: try to enter bulkhead. On reject → rate_limited Result.
 
-    Release is attached via after-hook — install both with ``install_bulkhead``.
+    The slot goes back when the dispatch ends, also when it is cancelled.
     """
+    from ux_channel.host.context import at_dispatch_end
+
     def before(intent: Intent, args: dict[str, Any]) -> Optional[Result]:
         t0 = time.perf_counter()
         if not limiter.try_acquire(timeout_s=timeout_s):
@@ -97,30 +97,12 @@ def bulkhead_hook(
                 action=intent.action,
                 request_id=intent.request_id,
             )
+        at_dispatch_end(limiter.release)
         wait_ms = (time.perf_counter() - t0) * 1000
         limiter.total_wait_ms += wait_ms
-        limiter._holders[id(intent)] = intent
         return None
 
     return before
-
-
-def bulkhead_after_hook(
-    limiter: ConcurrencyLimiter,
-) -> Callable[[Intent, Result], Result]:
-    def after(intent: Intent, result: Result) -> Result:
-        if limiter._holders.pop(id(intent), None) is not None:
-            try:
-                limiter.release()
-            except Exception:
-                import logging
-
-                logging.getLogger("ux_channel.security.bulkhead").exception(
-                    "bulkhead release failed — concurrency slot may leak"
-                )
-        return result
-
-    return after
 
 
 def install_bulkhead(
@@ -129,10 +111,9 @@ def install_bulkhead(
     max_in_flight: int = 64,
     timeout_s: float = 0.0,
 ) -> ConcurrencyLimiter:
-    """Attach before+after bulkhead hooks; return limiter for stats/load tests."""
+    """Attach the bulkhead hook; return limiter for stats/load tests."""
     lim = ConcurrencyLimiter(max_in_flight=max_in_flight)
     registry.before(bulkhead_hook(lim, timeout_s=timeout_s))
-    registry.after(bulkhead_after_hook(lim))
     # stash for introspection
     registry._bulkhead = lim  # type: ignore[attr-defined]
     return lim
