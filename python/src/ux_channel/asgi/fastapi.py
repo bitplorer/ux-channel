@@ -1000,7 +1000,7 @@ def mount_channel(
             _ru = resolve_redis_url(None, config)
         if registry.mcp_sessions is None:
             registry.mcp_sessions = build_session_store(
-                _ru, secret=getattr(config, "secret", ""), agent_token=agent_token
+                _ru, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
             )
 
         def _auth(request: Request):
@@ -1211,7 +1211,9 @@ def mount_channel(
                             frame = f"data: {_serde.dumps(item, default=str)}\n\n"
                         except asyncio.TimeoutError:
                             frame = ": keepalive\n\n"
-                        if sess is not None and registry.revocations.is_revoked(sess.ticket):
+                        if sess is not None and (
+                            not sess.alive() or registry.revocations.is_revoked(sess.ticket)
+                        ):
                             break
                         yield frame
                 finally:
