@@ -557,6 +557,8 @@ class ActionRegistry:
         token = None
         if principal is not None:
             token = _principal_override.set(principal)
+        ops = ClientOps()
+        ops_token = _client_ops.set(ops)
         try:
             try:
                 asyncio.get_running_loop()
@@ -567,6 +569,9 @@ class ActionRegistry:
                 "use await registry.async_dispatch(intent) instead"
             )
         finally:
+            # A task the action spawned keeps this list; closed, it drops.
+            ops.close()
+            _client_ops.reset(ops_token)
             if token is not None:
                 _principal_override.reset(token)
 
@@ -580,9 +585,14 @@ class ActionRegistry:
         token = None
         if principal is not None:
             token = _principal_override.set(principal)
+        ops = ClientOps()
+        ops_token = _client_ops.set(ops)
         try:
             return await self._async_dispatch(intent)
         finally:
+            # A task the action spawned keeps this list; closed, it drops.
+            ops.close()
+            _client_ops.reset(ops_token)
             if token is not None:
                 _principal_override.reset(token)
 
@@ -1591,7 +1601,6 @@ class ActionRegistry:
         # (they read ContextVar; principal= on dispatch already set it).
         resolver_token = None
         verified_token = None
-        client_token = None
         slot: Optional[_IdemSlot] = None
         ran: list[bool] = []
         if principal is not None and _principal_override.get() is None:
@@ -1611,7 +1620,6 @@ class ActionRegistry:
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set(ctx.verified)
-            client_token = _client_ops.set(ClientOps())
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -1697,10 +1705,6 @@ class ActionRegistry:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
-            if client_token is not None:
-                # A task the action spawned keeps this list; closed, it drops.
-                _client_ops.get().close()
-                _client_ops.reset(client_token)
             if ran and self._audited(meta["action"]):
                 self._audit(meta["action"], principal)
 
@@ -1780,7 +1784,6 @@ class ActionRegistry:
 
         resolver_token = None
         verified_token = None
-        client_token = None
         slot: Optional[_IdemSlot] = None
         ran: list[bool] = []
         if principal is not None and _principal_override.get() is None:
@@ -1802,7 +1805,6 @@ class ActionRegistry:
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set(ctx.verified)
-            client_token = _client_ops.set(ClientOps())
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -1926,10 +1928,6 @@ class ActionRegistry:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
-            if client_token is not None:
-                # A task the action spawned keeps this list; closed, it drops.
-                _client_ops.get().close()
-                _client_ops.reset(client_token)
             if ran and self._audited(meta["action"]):
                 # In a thread: a slow sink does not hold the event loop. Shielded:
                 # a cancel of the caller does not drop the record.
