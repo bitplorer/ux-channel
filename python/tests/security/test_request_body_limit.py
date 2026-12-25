@@ -87,6 +87,8 @@ def test_the_list_of_routes_is_complete():
 ])
 @pytest.mark.parametrize("headers", [(), ((b"content-length", b"5"),)], ids=["no length", "false length"])
 def test_an_endless_body_is_a_413_at_the_limit(app, path, content_type, headers):
+    if "form" in content_type:
+        pytest.importorskip("python_multipart")
     taken = 0
 
     async def receive():
