@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import uuid
-
 import fakeredis
 import pytest
 import redis
@@ -95,14 +93,14 @@ def test_idempotency_key_with_other_args_is_refused(box):
 def _rival_enqueues_between_read_and_write(monkeypatch, box, args):
     """Run a second worker's enqueue once ``box`` has read the slot as free."""
     rival = RedisIntentOutbox(box.r)
-    real, won = uuid.uuid4, []
+    real, won = redis.client.Pipeline.multi, []
 
-    def uuid4():  # the item id is made after the read and before the write
-        monkeypatch.setattr(uuid, "uuid4", real)
+    def multi(self):  # MULTI comes after the read and before the write
+        monkeypatch.setattr(redis.client.Pipeline, "multi", real)
         won.append(rival.enqueue(args=args, **CALL))
-        return real()
+        return real(self)
 
-    monkeypatch.setattr(uuid, "uuid4", uuid4)
+    monkeypatch.setattr(redis.client.Pipeline, "multi", multi)
     return won
 
 
@@ -140,6 +138,41 @@ def test_redis_worker_dying_mid_enqueue_leaves_nothing_behind(monkeypatch, dies_
     assert box.r.keys("*") == []
     retry = box.enqueue(args={"sku": "A"}, **CALL)
     assert [i.id for i in box.claim_batch()] == [retry.id]
+
+
+@pytest.mark.parametrize("claimed", [False, True], ids=["waiting", "claimed"])
+@pytest.mark.parametrize("key", [None, "k1"])
+def test_redis_enqueue_whose_reply_is_lost_queues_once(monkeypatch, key, claimed):
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    rival = RedisIntentOutbox(box.r)
+    real = redis.client.Pipeline.parse_response
+
+    def lost(self, connection, name, **options):
+        if name != "_":  # redis-py reads a transaction's replies under this name
+            return real(self, connection, name, **options)
+        monkeypatch.setattr(redis.client.Pipeline, "parse_response", real)
+        if claimed:
+            assert len(rival.claim_batch()) == 1
+        raise redis.ConnectionError("Redis ran EXEC, the reply is lost")
+
+    monkeypatch.setattr(redis.client.Pipeline, "parse_response", lost)
+    item = box.enqueue("x", idempotency_key=key)
+    assert [i.id for i in box.list()] == [item.id]
+    status = OutboxStatus.DRAINING if claimed else OutboxStatus.PENDING
+    assert box.get(item.id).status is item.status is status
+
+
+def test_redis_repeated_key_needs_one_connection():
+    box = RedisIntentOutbox(fakeredis.FakeRedis(max_connections=1))
+    first = box.enqueue(args={"sku": "A"}, **CALL)
+    assert box.enqueue(args={"sku": "A"}, **CALL).id == first.id
+
+
+@pytest.mark.parametrize("key", [None, "k1"])
+def test_args_with_mixed_key_types_are_queued(box, key):
+    first = box.enqueue("x", {1: "a", "b": 2}, idempotency_key=key)
+    again = box.enqueue("x", {"b": 2, 1: "a"}, idempotency_key=key)
+    assert (again.id == first.id) is (key is not None)
 
 
 def test_redis_slot_without_its_item_does_not_swallow_the_request():
