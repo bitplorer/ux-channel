@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.devtools.ticket_revoke import TicketRevocationList
 from ux_channel import Channel, ChannelConfig
 from ux_channel.realtime.webrtc import reset_rtc_store, sign_rtc_ticket
 from ux_channel.realtime.webrtc_http import handle_rtc_ice
@@ -41,7 +42,9 @@ def test_handle_rtc_ice_requires_ticket_in_prod():
     st, body = handle_rtc_ice(cfg, room="lobby")
     assert st == 403
     tok = sign_rtc_ticket(cfg, "lobby", sub="u1")
-    st, body = handle_rtc_ice(cfg, room="lobby", ticket=tok, sub="u1")
+    st, body = handle_rtc_ice(
+        cfg, room="lobby", ticket=tok, sub="u1", revocations=TicketRevocationList()
+    )
     assert st == 200
     assert body["ok"] is True
     assert "iceServers" in body

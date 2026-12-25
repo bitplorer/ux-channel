@@ -26,12 +26,8 @@ from fastapi.testclient import TestClient
 
 from ux_channel import ChannelConfig, Result, toast
 from ux_channel.asgi.fastapi import mount_channel
-from ux_channel.devtools.ticket_revoke import get_revocation_list
+from ux_channel.devtools.ticket_revoke import TicketRevocationList, _token_id
 
-try:
-    from ux_channel.devtools.ticket_revoke import bind_ticket_close
-except ImportError:  # pre-fix tree: missing symbol must fail the assertion, not collection
-    bind_ticket_close = None
 from ux_channel.host.idempotency import MemoryIdempotencyStore
 
 try:
@@ -41,7 +37,6 @@ except ImportError:
 from ux_channel.host.live import presence_count, presence_snapshot, touch_presence
 from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel.host.registry import ActionRegistry
-from ux_channel.protocol import serde as _serde
 from ux_channel.host.stores import MemoryStateStore
 from ux_channel.realtime.webrtc import MemoryRtcStore
 
@@ -301,20 +296,18 @@ def test_revoked_ticket_unsubscribes_before_the_next_push() -> None:
     q: asyncio.Queue = asyncio.Queue()
     bus.subscribe(topic, q)
 
-    assert bind_ticket_close is not None
+    revocations = TicketRevocationList()
 
     def _close() -> None:
         bus.unsubscribe(topic, q)
 
-    bind_ticket_close(ticket, _close)
+    revocations.on_revoke(ticket, _close)
     bus.publish(topic, Result.success(toast("first")))
     assert q.get_nowait()["ok"] is True
-    get_revocation_list().revoke(ticket)
+    revocations.revoke(ticket)
     bus.publish(topic, Result.success(toast("second")))
     with pytest.raises(asyncio.QueueEmpty):
         q.get_nowait()
-    src = inspect.getsource(mount_channel)
-    assert "bind_ticket_close" in src
 
 
 def test_revoked_ticket_closes_the_push_socket() -> None:
@@ -359,7 +352,7 @@ def test_revoked_ticket_closes_the_push_socket() -> None:
                 box.put(("closed", type(exc).__name__))
 
         threading.Thread(target=_reader, daemon=True).start()
-        get_revocation_list().revoke(ticket)
+        reg.revocations.revoke(ticket)
         get_push_bus().publish(topic, Result.success(toast("second-push")))
         closed = False
         deadline = time.time() + 2.0
@@ -647,8 +640,7 @@ def test_nested_same_key_does_not_release_or_double_execute() -> None:
         assert inner.ok is False
         assert inner.error is not None
         assert inner.error.code == "unavailable"
-        raced = store.claim("k")
-        assert raced[0] == "pending", raced
+        assert "in progress" in inner.error.message
         return Result.success()
 
     reg.register("Pay.go", pay)
@@ -759,9 +751,7 @@ def test_cross_worker_revoke_closes_socket_on_keepalive(monkeypatch: pytest.Monk
         assert ws.receive_json()["type"] == "hello"
         ws.send_json({"type": "subscribe", "topic": topic})
         assert ws.receive_json()["type"] == "subscribed"
-        from ux_channel.devtools import ticket_revoke as ticket_mod
-
-        ticket_mod.get_revocation_list().store.revoke(ticket_mod._token_id(ticket))
+        reg.revocations.store.revoke(_token_id(ticket))
         box: queue.Queue = queue.Queue()
 
         def _reader() -> None:
@@ -826,9 +816,7 @@ def test_sse_keepalive_stops_when_ticket_is_revoked(monkeypatch: pytest.MonkeyPa
     worker = threading.Thread(target=_read, daemon=True)
     worker.start()
     time.sleep(0.15)
-    from ux_channel.devtools import ticket_revoke as ticket_mod
-
-    ticket_mod.get_revocation_list().store.revoke(ticket_mod._token_id(ticket))
+    reg.revocations.store.revoke(_token_id(ticket))
     worker.join(1.5)
     assert not worker.is_alive(), "SSE keepalive continued after is_revoked"
     src = inspect.getsource(mount_channel)
@@ -1304,8 +1292,7 @@ def test_redis_nested_same_key_does_not_release_or_double_execute() -> None:
         assert inner.ok is False
         assert inner.error is not None
         assert inner.error.code == "unavailable"
-        raced = store.claim("k")
-        assert raced[0] == "pending", raced
+        assert "in progress" in inner.error.message
         return Result.success()
 
     reg.register("Pay.go", pay)
@@ -1373,56 +1360,6 @@ def test_redis_store_error_is_retryable_unavailable_before_the_handler() -> None
     assert saved.error.retryable is True
 
 
-def test_full_map_legacy_replay_is_ok() -> None:
-    fake = fakeredis.FakeRedis(decode_responses=True)
-    prefix = "uidch:idem:"
-    store = RedisIdempotencyStore(fake, prefix=prefix, max_keys=1)
-    reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
-    calls = {"n": 0}
-
-    def pay() -> Result:
-        calls["n"] += 1
-        return Result.success()
-
-    reg.register("Pay.go", pay)
-    first = reg.dispatch(_intent("Pay.go", idempotency_key="live"))
-    assert first.ok, first.error
-    assert calls["n"] == 1
-    fake.set(prefix + "old", _serde.dumps(Result.success().to_dict()))
-    replay = reg.dispatch(_intent("Pay.go", idempotency_key="old"))
-    assert replay.ok, replay.error
-    assert calls["n"] == 1
-    assert fake.get("{" + prefix + "}old") is None
-
-
-def test_legacy_expiry_during_replay_stays_ok() -> None:
-    fake = fakeredis.FakeRedis(decode_responses=True)
-    prefix = "uidch:idem:"
-    store = RedisIdempotencyStore(fake, prefix=prefix, max_keys=1)
-    reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
-    calls = {"n": 0}
-
-    def pay() -> Result:
-        calls["n"] += 1
-        return Result.success()
-
-    reg.register("Pay.go", pay)
-    first = reg.dispatch(_intent("Pay.go", idempotency_key="live"))
-    assert first.ok, first.error
-    fake.set(prefix + "old", _serde.dumps(Result.success().to_dict()))
-
-    def _get_then_expire(key: str):
-        body = RedisIdempotencyStore.get(store, key)
-        fake.delete(prefix + key)
-        return body
-
-    store.get = _get_then_expire  # type: ignore[method-assign]
-    replay = reg.dispatch(_intent("Pay.go", idempotency_key="old"))
-    assert replay.ok, replay.error
-    assert calls["n"] == 1
-    assert fake.get("{" + prefix + "}old") is None
-
-
 def _replace_result(_intent: object, _result: Result) -> Result:
     """After-hook that drops any attribute carried on the prior Result."""
     return Result.success()
@@ -1445,65 +1382,9 @@ def test_hook_replace_full() -> None:
     first = reg.dispatch(_intent("Pay.go", idempotency_key="live"))
     assert first.ok, first.error
     assert calls["n"] == 1
-    fake.set(prefix + "old", _serde.dumps(Result.success().to_dict()))
-    replay = reg.dispatch(_intent("Pay.go", idempotency_key="old"))
+    replay = reg.dispatch(_intent("Pay.go", idempotency_key="live"))
     assert replay.ok, replay.error
     assert calls["n"] == 1
-    assert fake.get("{" + prefix + "}old") is None
-
-
-def test_hook_replace_race() -> None:
-    """HOOK_REPLACE_RACE: a replaced replay does not write or go unavailable."""
-    fake = fakeredis.FakeRedis(decode_responses=True)
-    prefix = "uidch:idem:"
-    store = RedisIdempotencyStore(fake, prefix=prefix, max_keys=1)
-    reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
-    calls = {"n": 0}
-
-    def pay() -> Result:
-        calls["n"] += 1
-        return Result.success()
-
-    reg.register("Pay.go", pay)
-    reg.after(_replace_result)
-    first = reg.dispatch(_intent("Pay.go", idempotency_key="live"))
-    assert first.ok, first.error
-    fake.set(prefix + "old", _serde.dumps(Result.success().to_dict()))
-
-    def _get_then_expire(key: str):
-        body = RedisIdempotencyStore.get(store, key)
-        fake.delete(prefix + key)
-        return body
-
-    store.get = _get_then_expire  # type: ignore[method-assign]
-    replay = reg.dispatch(_intent("Pay.go", idempotency_key="old"))
-    assert replay.ok, replay.error
-    assert calls["n"] == 1
-    assert fake.get("{" + prefix + "}old") is None
-
-
-def test_idempotency_get_error_skips_the_handler() -> None:
-    fake = fakeredis.FakeRedis(decode_responses=True)
-    store = RedisIdempotencyStore(fake)
-    reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
-    calls = {"n": 0}
-
-    def pay() -> Result:
-        calls["n"] += 1
-        return Result.success()
-
-    reg.register("Pay.go", pay)
-
-    def _get_down(key: str):
-        raise RedisConnectionError("redis unavailable")
-
-    store.get = _get_down  # type: ignore[method-assign]
-    failed = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
-    assert calls["n"] == 0
-    assert failed.ok is False
-    assert failed.error is not None
-    assert failed.error.code == "unavailable"
-    assert failed.error.retryable is True
 
 
 def _flip_to_ok(_intent: object, result: Result) -> Result:

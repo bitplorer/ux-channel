@@ -24,7 +24,6 @@ __all__ = [
     "claim_from_workplace_ticket",
     "claim_from_rtc_ticket",
     "WORKPLACE_TICKET_SALT",
-    "revoke_workplace_ticket",
 ]
 
 WORKPLACE_TICKET_SALT = "ux-channel-workplace-v1"
@@ -86,6 +85,7 @@ def verify_workplace_ticket_payload(
     config: Any,
     ticket: str,
     *,
+    revocations: Any,
     room: Optional[str] = None,
     max_age: Optional[int] = None,
     now: Optional[float] = None,
@@ -93,10 +93,10 @@ def verify_workplace_ticket_payload(
     """Return verified payload dict or raise ``WorkplaceTicketError``."""
     from itsdangerous import BadSignature, SignatureExpired
 
-    # Logout / ban denylist (same store as push tickets)
-    from ux_channel.devtools.ticket_revoke import get_revocation_list
+    # Logout / ban: the Channel's list, ch.registry.revocations
+    from ux_channel.devtools.ticket_revoke import ticket_revoked
 
-    if get_revocation_list().is_revoked(ticket):
+    if ticket_revoked(revocations, ticket):
         raise WorkplaceTicketError("workplace ticket revoked")
 
     ser = _serializer(config)
@@ -129,13 +129,14 @@ def claim_from_workplace_ticket(
     config: Any,
     ticket: str,
     *,
+    revocations: Any,
     room: Optional[str] = None,
     max_age: Optional[int] = None,
     now: Optional[float] = None,
 ) -> IoRoomClaim:
     """Verify ticket → ``IoRoomClaim`` (membership ≠ ambient trust)."""
     data = verify_workplace_ticket_payload(
-        config, ticket, room=room, max_age=max_age, now=now
+        config, ticket, revocations=revocations, room=room, max_age=max_age, now=now
     )
     iat = data.get("iat")
     ttl = data.get("ttl")
@@ -157,6 +158,7 @@ def claim_from_rtc_ticket(
     ticket: str,
     room: str,
     *,
+    revocations: Any,
     scopes: Sequence[str],
     peer_id: Optional[str] = None,
     max_age: Optional[int] = None,
@@ -169,7 +171,9 @@ def claim_from_rtc_ticket(
     """
     from ux_channel.realtime.webrtc import verify_rtc_ticket
 
-    ok, detail = verify_rtc_ticket(config, ticket, room, max_age=max_age)
+    ok, detail = verify_rtc_ticket(
+        config, ticket, room, revocations=revocations, max_age=max_age
+    )
     if not ok:
         raise WorkplaceTicketError(detail or "invalid rtc ticket")
     sub = peer_id if peer_id is not None else (detail or "anonymous")
@@ -182,11 +186,3 @@ def claim_from_rtc_ticket(
             "expires_at": time.time() + float(age),
         }
     )
-
-
-def revoke_workplace_ticket(ticket: str, *, ttl_s: float | None = None) -> None:
-    """Revoke a workplace membership ticket (logout / ban)."""
-    from ux_channel.devtools.ticket_revoke import get_revocation_list
-
-    age = 3600.0 if ttl_s is None else float(ttl_s)
-    get_revocation_list().revoke(ticket, ttl_s=age)

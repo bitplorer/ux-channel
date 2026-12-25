@@ -95,7 +95,7 @@ wp = workplace(ch, ticket_token=tok)
 ```
 
 * Browser **never** invents scopes — server mints tickets.
-* WebRTC media tickets: `claim_from_rtc_ticket(config, rtc_tok, room, scopes=[...])`  
+* WebRTC media tickets: `claim_from_mesh_rtc(ch, rtc_tok, room, scopes=[...])`  
   (scopes from **your** policy, not the RTC payload).
 
 ## Claim-aware UI

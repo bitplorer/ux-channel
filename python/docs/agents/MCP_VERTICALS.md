@@ -17,7 +17,7 @@ filtered by `AgentPolicy`, optional **vertical packs**, and optional
 | `GET /ux-channel/mcp/resources` | Resource list |
 | `GET /ux-channel/mcp/resources/read?uri=` | Read situation / region / claim / verticals |
 | `POST /ux-channel/mcp/session` | Mint claim-bound session (requires agent_token) |
-| `POST /ux-channel/mcp/session/revoke` | Revoke session ticket |
+| `POST /ux-channel/mcp/session/revoke` | Revoke the session and its workplace ticket |
 
 Auth:
 
@@ -66,7 +66,13 @@ Final allow = **marked ∩ policy ∩ pack ∩ claim scopes**.
 1. Call high-stakes tool without `confirmation`  
 2. Receive `confirm_token` in effects  
 3. Re-call with same args + `confirmation: <token>`  
-4. Token is args-bound, session-bound, one-time  
+4. Token is args-bound, session-bound, one-time
+
+A used token is remembered in `registry.nonce_store` until it has expired. If that store fails, the call is
+refused. `Channel.boot` sets it: Redis with a Redis URL, else a shared state store (`FileStateStore`), else this
+process's memory. With several workers and only memory, each worker accepts the token once, so configure one of
+the shared stores. An `ActionRegistry` you build without a Channel needs `nonce_store=MemoryNonceStore()` or a
+shared one; without it no confirmation is accepted.
 
 Shared secret string still accepted for tests/dev.
 

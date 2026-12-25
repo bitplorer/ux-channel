@@ -216,6 +216,25 @@ An after-hook may decorate a failed Result but cannot turn it into `ok=True`:
 the registry keeps the failure and logs `after_hook_refusal_kept`. Only a
 Result the handler produced is stored under an `idempotency_key`.
 
+A retry with the same key gets the stored Result after it passes every check again (Cap, principal, policy,
+before-hooks), also when its once-Cap is spent. The key counts per caller and action:
+
+- The caller is the principal: its id and its `*_id` claims, such as `tenant_id`. Leave out a `*_id` claim that
+  changes between requests, such as a token id, or a retry looks like a new caller and runs again.
+- Put the tenant in a claim whose name ends in `_id`. Any other claim that differs, such as `tenant`, is refused
+  with `conflict`; only `iat`, `exp`, `nbf` and `jti` may change between retries.
+- Put only stable, plain claims in `claims`. A copied token holds values that change when it is refreshed, such as
+  `at_hash`, `uti` or `aio`, and a retry after the refresh is then refused with `conflict`.
+- Guests who share one principal id, such as `Principal(id="guest")`, are one caller: one guest can get another
+  guest's Result, and his own action does not run. Return `None` for guests, or give each one an id.
+- Without a principal the caller is whoever holds the same Cap. With `require_cap=False` and no principal
+  nothing tells callers apart, and one page cached for many visitors gives them one Cap. Use a key there that is
+  random for each visitor, not one rendered into the page.
+- A visitor without a principal who gets a new Cap, for example by reloading the page, is a new caller: the same key
+  runs the action again. A payment by such a visitor needs its own duplicate check.
+- The same key with other args, form, target, roles, scopes, Cap scopes or signed Cap `extra` is refused with
+  `conflict`.
+
 Async hooks work on sync dispatch when no event loop is running.
 
 ## 11. Testing
