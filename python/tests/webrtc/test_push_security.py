@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.devtools.ticket_revoke import TicketRevocationList
 from ux_channel import Channel, ChannelConfig, Result, morph
 from ux_channel.render.kit import attr_string, demo_button, demo_page, demo_scripts, script_tags
 from ux_channel.asgi.fastapi import mount_channel
@@ -95,7 +96,9 @@ def test_ticket_roundtrip_and_mismatch():
         verify_push_ticket(cfg, ticket, "shop.b")
     with pytest.raises(PushAuthError):
         verify_push_ticket(cfg, ticket, "shop.a", expected_sub="other")
-    ok, _ = authorize_push_subscribe(cfg, "shop.a", ticket=ticket)
+    ok, _ = authorize_push_subscribe(
+        cfg, "shop.a", ticket=ticket, revocations=TicketRevocationList()
+    )
     assert ok
 
 
@@ -132,7 +135,9 @@ def test_channel_sign_push():
         config=ChannelConfig.production(secret=PROD_SECRET, allow_memory_stores=True)
     )
     t = ch.sign_push("orders.live", sub="u9")
-    ok, reason = authorize_push_subscribe(ch.config, "orders.live", ticket=t)
+    ok, reason = authorize_push_subscribe(
+        ch.config, "orders.live", ticket=t, revocations=ch.registry.revocations
+    )
     assert ok and reason == "ticket"
 
 
@@ -164,7 +169,9 @@ def test_http_auth_matrix_matches_authorize():
     assert authorize_push_subscribe(cfg, "public.rates")[0]
     assert authorize_push_subscribe(cfg, "shop.board", token="push-shared-secret")[0]
     assert authorize_push_subscribe(cfg, "shop.board", bearer="push-shared-secret")[0]
-    assert authorize_push_subscribe(cfg, "shop.board", ticket=ticket)[0]
+    assert authorize_push_subscribe(
+        cfg, "shop.board", ticket=ticket, revocations=TicketRevocationList()
+    )[0]
 
 
 def test_push_bus_publish_delivers_to_queue():

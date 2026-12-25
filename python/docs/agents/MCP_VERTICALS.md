@@ -17,7 +17,7 @@ filtered by `AgentPolicy`, optional **vertical packs**, and optional
 | `GET /ux-channel/mcp/resources` | Resource list |
 | `GET /ux-channel/mcp/resources/read?uri=` | Read situation / region / claim / verticals |
 | `POST /ux-channel/mcp/session` | Mint claim-bound session (requires agent_token) |
-| `POST /ux-channel/mcp/session/revoke` | Revoke session ticket |
+| `POST /ux-channel/mcp/session/revoke` | Revoke the session and its workplace ticket |
 
 Auth:
 
