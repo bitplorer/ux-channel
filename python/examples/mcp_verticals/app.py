@@ -40,6 +40,8 @@ ch = Channel.boot(
         require_channel_header=False,
         mount_agent_mcp=True,
         agent_token=AGENT_TOKEN,
+        agent_principal=Principal(id="mcp-bot", scopes=("pos", "lab")),
+        agent_rooms=("pos", "lab"),
         agent_confirmation_secret=SECRET,
         mcp_verticals=("pos", "lab"),
         mcp_resource_regions=("cart",),

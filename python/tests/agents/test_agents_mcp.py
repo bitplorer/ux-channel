@@ -4,6 +4,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
 from ux_channel import ActionRegistry, Result, toast
 from ux_channel.agent_runtime import (
     AgentPolicy,
@@ -157,6 +158,7 @@ def test_http_mcp_mount():
         rate_limit_per_minute=0,
         mount_agent_mcp=True,
         agent_token="agent-secret",
+        agent_principal=Principal(id="agent", scopes=()),
     )
     app = FastAPI()
     from ux_channel.agent_runtime.policy import AgentPolicy
@@ -186,7 +188,7 @@ def test_http_mcp_mount():
 
     call = client.post(
         "/ux-channel/mcp/tools/call",
-        headers={"Authorization": "Bearer agent-secret", "X-Channel-Agent-Id": "t1"},
+        headers={"Authorization": "Bearer agent-secret"},
         json={"name": "Search.query", "arguments": {"q": "z"}},
     )
     assert call.status_code == 200

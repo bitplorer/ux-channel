@@ -36,6 +36,7 @@ class McpToolAdapter:
         only_marked: bool = True,
         verticals: Sequence[str] = (),
         resource_regions: Sequence[str] = (),
+        rooms: Sequence[str] = (),
         room: str = "",
         scopes: Sequence[str] = (),
         sub: str = "",
@@ -46,6 +47,7 @@ class McpToolAdapter:
         self.verticals = tuple(verticals or ())
         self.resource_regions = tuple(resource_regions or ())
         self.room = room or ""
+        self.rooms = tuple(rooms)  # may be read; room is the session's own
         self.scopes = tuple(scopes or ())
         self.sub = sub or ""
         self.channel = channel
@@ -89,7 +91,7 @@ class McpToolAdapter:
 
         return {
             "resources": list_resources(
-                room=self.room,
+                rooms=self.rooms,
                 region_uids=self.resource_regions,
                 verticals=self.verticals,
                 has_claim=bool(self.room or self.scopes),
@@ -116,6 +118,7 @@ class McpToolAdapter:
         return read_resource(
             uri,
             channel=ch,
+            rooms=self.rooms,
             room=self.room,
             scopes=self.scopes,
             sub=self.sub,

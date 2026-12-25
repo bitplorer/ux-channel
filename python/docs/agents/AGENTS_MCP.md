@@ -23,7 +23,9 @@ ag.effects(result)
 ```python
 ChannelConfig.development(
     mount_agent_mcp=True,
-    agent_token="…",                 # bootstrap only
+    agent_token="…",
+    agent_principal=Principal(id="support-bot", scopes=("pos",)),  # who that token is
+    agent_rooms=("pos",),            # rooms it may read; none by default
     agent_confirmation_secret=…,     # optional; falls back to secret
     mcp_verticals=("pos", "lab"),
     mcp_resource_regions=("cart",),
@@ -43,7 +45,7 @@ app.state.uid_agent_policy = AgentPolicy.production(allow=[…], confirm=[…])
 | GET | `/ux-channel/mcp/resources` | list |
 | GET | `/ux-channel/mcp/resources/read?uri=` | read |
 | GET | `/ux-channel/mcp/resources/subscribe?topic=` | SSE invalidation |
-| POST | `/ux-channel/mcp/session` | **agent_token only** (mint) |
+| POST | `/ux-channel/mcp/session` | **agent_token only** (same identity, same rights or fewer) |
 | POST | `/ux-channel/mcp/session/revoke` | token or session |
 
 ### Effects (`_meta.effects`)

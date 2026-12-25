@@ -7,6 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
 from ux_channel import Channel, ChannelConfig
 
 
@@ -29,6 +30,8 @@ def boot(secret, token, redis_url=None):
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token=token,
+        agent_principal=Principal(id="bot", scopes=("pos",)),
+        agent_rooms=("desk",),
         rate_limit_per_minute=0,
     )
     Channel.boot(app, config=config)
