@@ -466,6 +466,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
         toast: Optional[str] = None,
         login: bool = False,
         toast_level: str = "info",
+        replace: bool = False,
     ):
         """
         Register an action.
@@ -480,6 +481,8 @@ def attach_outcomes(channel: Any) -> Outcomes:
 
             @ch.on("cart.add", refresh=[cart_badge])
             def add(...): ...
+
+        ``replace=True`` takes over a name that is already registered.
         """
         # @ch.on  (bare — name is the function)
         if callable(name) and not isinstance(name, str):
@@ -494,6 +497,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 idempotent=idempotent,
                 roles=roles,
                 audit=audit,
+                replace=replace,
             )(fn)
 
         rev = resolve_uids(refresh) if refresh else resolve_uids(after)
@@ -557,6 +561,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 login=False,
                 policy=ActionPolicy(once=once, roles=roles or (), audit=audit),
                 idempotent=idempotent,
+                replace=replace,
             )(user_fn)
 
             # stamp for demo_button(ch, fn) / refresh=[fn]

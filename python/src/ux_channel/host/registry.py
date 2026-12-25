@@ -404,6 +404,7 @@ class ActionRegistry:
         *,
         idempotent: bool = False,
         policy: Optional["ActionPolicy"] = None,
+        replace: bool = False,
     ) -> Callable[[ActionHandler], ActionHandler]:
         """
         Register an action.
@@ -413,11 +414,14 @@ class ActionRegistry:
         (default). Once-caps remain single-use regardless.
 
         ``policy`` (``ActionPolicy``) is checked on every dispatch.
+
+        ``replace=True`` takes over a name that is already registered.
         """
 
         def decorator(fn: ActionHandler) -> ActionHandler:
             key = name if name is not None else fn.__name__
-            self.register(key, fn, idempotent=idempotent, policy=policy)
+            put = self.replace if replace else self.register
+            put(key, fn, idempotent=idempotent, policy=policy)
             return fn
 
         return decorator

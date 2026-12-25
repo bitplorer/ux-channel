@@ -452,6 +452,7 @@ class RegionBook:
         policy: Any = None,
         login: bool = False,
         idempotent: bool = False,
+        replace: bool = False,
     ):
         """
         Internal: register a mutation action that may revalidate regions.
@@ -557,13 +558,13 @@ class RegionBook:
                 )
 
             if inspect.iscoroutinefunction(fn):
-                @ch.registry.action(name, idempotent=idempotent, policy=policy)
+                @ch.registry.action(name, idempotent=idempotent, policy=policy, replace=replace)
                 async def _wrapped(*args: Any, **kwargs: Any) -> Any:
                     args, call_kwargs, principal, scope = _prepare_call(args, kwargs)
                     out = await fn(*args, **call_kwargs)
                     return _coerce_out(out, principal, scope)
             else:
-                @ch.registry.action(name, idempotent=idempotent, policy=policy)
+                @ch.registry.action(name, idempotent=idempotent, policy=policy, replace=replace)
                 def _wrapped(*args: Any, **kwargs: Any) -> Any:
                     args, call_kwargs, principal, scope = _prepare_call(args, kwargs)
                     out = fn(*args, **call_kwargs)
