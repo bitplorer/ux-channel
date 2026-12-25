@@ -8,6 +8,7 @@ Used by FastAPI/Starlette adapters so host and peer stay aligned:
 """
 from __future__ import annotations
 
+import json
 from typing import Any, Mapping
 
 from ux_channel.enhance.attach import (
@@ -15,6 +16,8 @@ from ux_channel.enhance.attach import (
     attach_enhance,
     session_id_from_headers,
 )
+
+MAX_HELLO_BYTES = 4096  # a hello with every surface and feature takes under 1 KB
 
 
 def resolve_enhance(
@@ -50,8 +53,11 @@ def handle_hello(
 ) -> dict[str, Any]:
     """Accept PeerHello; return ack with session_id + surface count.
 
-    ``ValueError`` for a session id longer than 128 characters.
+    ``ValueError`` for a session id longer than 128 characters or a large body.
     """
+    # Measured decoded: a compressed CXB body is small only on the wire.
+    if len(json.dumps(body, default=str)) > MAX_HELLO_BYTES:
+        raise ValueError(f"hello is larger than {MAX_HELLO_BYTES} bytes")
     sid = session_id_from_headers(
         headers,
         peer_id=body.get("peer_id") if isinstance(body, Mapping) else None,

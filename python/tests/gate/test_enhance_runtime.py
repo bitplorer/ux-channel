@@ -1,6 +1,7 @@
 """Gate: enhance runtime wiring (handshake project + continuation mint + recorder)."""
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 
 import pytest
@@ -19,6 +20,7 @@ from ux_channel.enhance.negotiation import PeerHello, SurfaceSet, negotiate_ops
 from ux_channel.enhance.continuations import Continuation
 from ux_channel.enhance.delta import region_hash, prefer_delta
 from ux_channel.enhance.recorder import SessionRecorder
+from ux_channel.wire.cxb import encode_cxb
 
 
 class _FakeReg:
@@ -170,3 +172,37 @@ def test_an_action_with_a_long_session_id_keeps_its_result():
         fac, headers={"X-Channel-Session": LONG + "ann"}, result=result
     )
     assert out["ops"] == result["ops"]
+
+
+def _hello_app():
+    ch = SimpleNamespace(enhance=None, config=None)
+    app = FastAPI()
+    mount_enhance_routes(app, SimpleNamespace(channel=ch))
+    return attach_enhance(ch), TestClient(app)
+
+
+def test_hello_over_http_keeps_a_limited_number_of_sessions():
+    fac, client = _hello_app()
+    fac.handshake.max_sessions = 3
+    for n in [*range(5), 0]:  # 0 was dropped and says hello again
+        assert client.post("/ux-channel/hello", json={"session_id": f"s{n}"}).status_code == 200
+    assert list(fac.handshake.sessions) == ["s3", "s4", "s0"]
+
+
+@pytest.mark.parametrize("packed", [False, True])
+def test_hello_refuses_a_large_body(packed):
+    """Packed, it is small on the wire and large in memory."""
+    fac, client = _hello_app()
+    body = {"session_id": "s", "actions": ["a" * 100] * 1000}
+    if packed:
+        raw, kind = encode_cxb(body), "application/ux-channel+cxb"
+        assert len(raw) < 4096
+    else:
+        raw, kind = json.dumps(body).encode(), "application/json"
+    r = client.post("/ux-channel/hello", content=raw, headers={"Content-Type": kind})
+    assert (r.status_code, fac.handshake.sessions) == (400, {})
+
+
+def test_hello_with_a_malformed_list_is_a_bad_request():
+    fac, client = _hello_app()
+    assert client.post("/ux-channel/hello", json={"surfaces": [{}]}).status_code == 400

@@ -31,7 +31,8 @@ def mount_enhance_routes(
     from ux_channel.protocol.types import Result
     from ux_channel.wire.core import MEDIA_TYPES
     from ux_channel.wire.negotiate import decode_http_body
-    from ux_channel.enhance.asgi_wire import resolve_enhance, handle_hello
+    from ux_channel.asgi.core import read_body
+    from ux_channel.enhance.asgi_wire import MAX_HELLO_BYTES, handle_hello, resolve_enhance
     from ux_channel.enhance.attach import attach_enhance
     from ux_channel.asgi.pipeline import headers_from_starlette
 
@@ -42,7 +43,7 @@ def mount_enhance_routes(
     @router.post("/hello")
     async def peer_hello(request: Request) -> Response:
         try:
-            raw = await request.body()
+            raw = await read_body(request.receive, MAX_HELLO_BYTES)
             body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
         except Exception as exc:
             return JSONResponse(
@@ -75,7 +76,7 @@ def mount_enhance_routes(
                 body=body,
                 client_ip=ip,
             )
-        except ValueError as exc:
+        except (TypeError, ValueError) as exc:
             return JSONResponse(
                 Result.failure("bad_request", f"invalid hello: {exc}").to_dict(),
                 status_code=400,

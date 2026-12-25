@@ -16,7 +16,11 @@ cont = ch.enhance.mint_continuation(event="http.response", action="Search.done",
 result_dict = ch.enhance.with_continuations(result.to_dict(), [cont])
 ```
 
-Opt-out: `ChannelConfig` with `enhance=False`. Enable recorder: `enhance_record=True`.
+Opt-out: `ChannelConfig` with `enhance=False`. Enable recorder: `enhance_record=True`,
+for development only: it keeps every hello, intent and result in memory.
+
+`POST /hello` needs no login, so the host keeps the 2,000 sessions used last and refuses a
+hello over 4 KB. A client that was dropped gets the classic surfaces until it says hello again.
 
 ## Client load order
 
