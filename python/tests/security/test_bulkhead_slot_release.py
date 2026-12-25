@@ -7,6 +7,7 @@ import threading
 import pytest
 
 from ux_channel import ActionRegistry, Result
+from ux_channel.host.registry import AsyncDispatchRequired
 from ux_channel.protocol.types import Intent
 from ux_channel.security.bulkhead import install_bulkhead
 
@@ -84,6 +85,15 @@ def test_the_handler_ends_the_thread(reg):
 
     with pytest.raises(SystemExit):
         reg.dispatch(Intent(action="exit", args={}))
+
+
+def test_an_async_action_in_a_sync_dispatch(reg):
+    @reg.action("later")
+    async def later():
+        pass
+
+    with pytest.raises(AsyncDispatchRequired):
+        reg.dispatch(Intent(action="later", args={}))
 
 
 def test_one_intent_object_in_two_calls_at_once():
