@@ -12,7 +12,7 @@ from starlette.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.asgi.core import handle_action_asgi
-from ux_channel.host.context import _identity, _request_var
+from ux_channel.host.context import Principal, _identity, _request_var
 
 SECRET = "body-limit-secret-key-32-bytes-min!"
 LIMIT = 10_000
@@ -28,7 +28,8 @@ def config(**fields):
 def fastapi_app():
     app = FastAPI()
     Channel.boot(app, config=config(
-        whip_enabled=True, mount_agent_mcp=True, agent_token="tok", trace_enabled=True, trace_http=True,
+        whip_enabled=True, mount_agent_mcp=True, agent_token="tok", agent_principal=Principal(id="bot"),
+        trace_enabled=True, trace_http=True,
     ))
     return app
 

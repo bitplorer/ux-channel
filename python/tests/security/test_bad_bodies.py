@@ -13,7 +13,7 @@ from security.test_request_body_limit import NOT_HERE
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig, Result
+from ux_channel import Channel, ChannelConfig, Principal, Result
 from ux_channel.agent_runtime import AgentPolicy, agent_tool
 from ux_channel.asgi.core import handle_action_asgi
 from ux_channel.devtools.trace import get_tracer
@@ -59,7 +59,8 @@ class Site:
 def full():
     """Every POST route the FastAPI host has."""
     yield Site(
-        whip_enabled=True, mount_agent_mcp=True, agent_token="tok", trace_enabled=True, trace_http=True,
+        whip_enabled=True, mount_agent_mcp=True, agent_token="tok",
+        agent_principal=Principal(id="bot", scopes=("a",)), agent_rooms=("r",), trace_enabled=True, trace_http=True,
         sfu_provider="livekit", sfu_url="wss://sfu.example", sfu_api_key="key", sfu_api_secret="s" * 32,
         rate_limit_per_minute=0, webrtc_rate_per_minute=10**6, webrtc_rate_burst=10**6,
     )
@@ -74,7 +75,7 @@ GOOD = {
                "retry_backoff_max_ms": 1, "retry_backoff_factor": 1, "retry_backoff_strategy": "fixed",
                "retry_after_mode": "max", "retry_retryable": True},
     "/mcp/rpc": {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": CALL},
-    "/mcp/session": {"room": "r", "sub": "s", "scopes": ["a"], "verticals": ["pos"], "ttl_s": 60},
+    "/mcp/session": {"room": "r", "sub": "bot", "scopes": ["a"], "verticals": ["pos"], "ttl_s": 60},
     "/mcp/session/revoke": {"ticket": "t"},
     "/mcp/tools/call": {**CALL, "dry_run": False, "id": "1"},
     "/rtc": {"op": "signal", "room": "r", "from": "a", "to": "b", "kind": "offer",

@@ -47,9 +47,15 @@ def static_dir() -> Path:
     return Path(__file__).resolve().parent.parent / "static"
 
 
+MAX_FORM_FIELDS = 1000  # not every Starlette we allow has a limit of its own
+
+
 async def form_body(request: Request) -> dict[str, Any]:
     """The Intent of a form post. A repeated name becomes a list, as in ux-channel.js."""
     form = await request.form()
+    items = form.multi_items()
+    if len(items) > MAX_FORM_FIELDS:
+        raise ValueError(f"a form has at most {MAX_FORM_FIELDS} fields")
 
     def text(*names: str) -> Optional[str]:
         values = (form.get(n) for n in names)
@@ -58,7 +64,10 @@ async def form_body(request: Request) -> dict[str, Any]:
     action = text("_ux_action", "action")
     if not action:
         raise ValueError("missing _ux_action in form")
-    fields = {k: form.getlist(k) for k in form if not k.startswith("_")}
+    fields: dict[str, list[Any]] = {}
+    for name, value in items:  # one pass: getlist() reads the whole form for each name
+        if not name.startswith("_"):
+            fields.setdefault(name, []).append(value)
     return {
         "action": action,
         "form": {k: v if len(v) > 1 else v[0] for k, v in fields.items()},

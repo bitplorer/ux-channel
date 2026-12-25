@@ -16,7 +16,7 @@ from ux_channel.transport.middleware import check_client_version
 from ux_channel.security.security import channel_header_ok, content_length_ok, origin_allowed
 from ux_channel.protocol.json_codec import check_json_limits
 from ux_channel.protocol.types import Result
-from ux_channel.wire.core import MEDIA_TYPES, available_formats, loads
+from ux_channel.wire.core import MEDIA_TYPES, available_formats
 
 logger = logging.getLogger("ux_channel.asgi")
 
@@ -103,7 +103,8 @@ def check_body(body: Any) -> dict[str, Any]:
 def json_object(raw: bytes) -> dict[str, Any]:
     """The JSON object in a request body, ``{}`` for an empty one; else ``ValueError``."""
     try:
-        body = loads(raw or b"{}")
+        # json, not _serde: what is readable must not depend on orjson.
+        body = json.loads(raw.decode() or "{}")
     except Exception:  # RecursionError too
         raise ValueError("invalid json") from None
     return check_body(body)

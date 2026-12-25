@@ -127,7 +127,8 @@ f"""<form method="post" action="/ux-channel/action" {save.attr_string}>
 ```
 
 - **Fields** reach the handler as keyword arguments, as they do from `ux-channel.js`. A name that
-  occurs more than once arrives as a list. Names that start with `_` are left out.
+  occurs more than once arrives as a list. A form has at most 1000 fields. Names that start with
+  `_` are left out; `ux-channel.js` does send them, so with `**fields` a handler sees them.
 - **The browser gets a page:** a redirect (303) if the Result navigates, else the HTML of its
   first `morph` or `swap`, else the error. A failed Result has status 422. The HTML is only that
   fragment, so navigate to show a whole page.
@@ -135,6 +136,9 @@ f"""<form method="post" action="/ux-channel/action" {save.attr_string}>
   form has to fit `max_request_bytes` (256 KB by default); more is a 413. `ux-channel.js` does not
   send files, so leave `{save.attr_string}` out of a form that has one, or use a route of your own.
 - **Origin** is checked as for JSON. The channel header is not needed, since a form cannot send it.
+  On a page with `Referrer-Policy: no-referrer` the browser sends `Origin: null` with a form, as a
+  sandboxed frame does, and the answer is a 403. Use `same-origin` or
+  `strict-origin-when-cross-origin` on that page.
 
 The parser is `python-multipart`, part of the `asgi`, `fastapi` and `starlette` extras. Without it
 the log says so at startup, and form posts get a 503.
