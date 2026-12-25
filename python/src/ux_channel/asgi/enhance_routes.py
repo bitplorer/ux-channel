@@ -7,8 +7,7 @@ Usage (after mount_channel)::
 
 Or rely on Channel.boot + the hooks below when using the patched fastapi host.
 """
-from __future__ import annotations
-
+# No `from __future__ import annotations`: FastAPI cannot resolve the local `Request`.
 from typing import Any
 
 
@@ -69,12 +68,19 @@ def mount_enhance_routes(
                 media_type=CHANNEL_JSON,
             )
         ip = request.client.host if request.client else "unknown"
-        ack = handle_hello(
-            enh,
-            headers=headers_from_starlette(request.headers),
-            body=body,
-            client_ip=ip,
-        )
+        try:
+            ack = handle_hello(
+                enh,
+                headers=headers_from_starlette(request.headers),
+                body=body,
+                client_ip=ip,
+            )
+        except ValueError as exc:
+            return JSONResponse(
+                Result.failure("bad_request", f"invalid hello: {exc}").to_dict(),
+                status_code=400,
+                media_type=CHANNEL_JSON,
+            )
         return JSONResponse(ack, status_code=200, media_type=CHANNEL_JSON)
 
     app.include_router(router)

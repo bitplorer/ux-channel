@@ -48,14 +48,19 @@ def handle_hello(
     body: Mapping[str, Any],
     client_ip: str | None = None,
 ) -> dict[str, Any]:
-    """Accept PeerHello; return ack with session_id + surface count."""
+    """Accept PeerHello; return ack with session_id + surface count.
+
+    ``ValueError`` for a session id longer than 128 characters.
+    """
     sid = session_id_from_headers(
         headers,
         peer_id=body.get("peer_id") if isinstance(body, Mapping) else None,
         client_ip=client_ip,
     )
     if isinstance(body, Mapping) and body.get("session_id"):
-        sid = str(body["session_id"])[:128]
+        sid = str(body["session_id"])
+    if len(sid) > 128:  # cutting it would make one session of two
+        raise ValueError("session id is longer than 128 characters")
     hello = enhance.accept_hello(sid, body)
     return {
         "ok": True,

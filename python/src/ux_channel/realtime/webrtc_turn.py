@@ -77,8 +77,10 @@ def mint_turn_credential(
         raise ValueError("TURN secret required")
     ttl_s = max(30, min(int(ttl_s), 86400))
     exp = int((now if now is not None else time.time()) + ttl_s)
-    # strip odd characters from user part
-    user = "".join(c for c in str(username or "uid") if c.isalnum() or c in "-_.@")[:64] or "uid"
+    name = str(username or "uid")
+    readable = "".join(c for c in name if c.isalnum() or c in "-_.@")[:47]
+    # The hash keeps two names apart that read the same after cleaning and cutting.
+    user = f"{readable}-{hashlib.sha256(name.encode()).hexdigest()[:16]}"
     turn_user = f"{exp}:{user}"
     digest = hmac.new(
         secret.encode("utf-8"),
