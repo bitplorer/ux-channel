@@ -36,6 +36,10 @@ POST /ux-channel/rtc  {op:signal|leave, kind, payload, ticket?}
 WS   /ux-channel/rtc/ws?room&peer&name[&ticket]      → push signals + roster
 ```
 
+The poll and the socket's `hello` answer with `peer`. A client of your own must use that id
+from then on: with required tickets it differs from the one it asked for
+([why](WEBRTC_SECURITY.md#who-a-ticket-speaks-for)).
+
 **Kinds:** `offer` | `answer` | `ice` | `ice-done`
 
 **Client preference:** WebSocket first; HTTP poll fallback.
