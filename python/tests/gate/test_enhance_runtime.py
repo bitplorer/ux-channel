@@ -220,12 +220,15 @@ def test_a_refused_hello_changes_nothing(body, status):
     assert _kinds(fac, **{"X-Channel-Session": ann}) == ["toast"]
 
 
-@pytest.mark.parametrize("body, status", [
-    ({"actions": ["a" * 100] * 1000}, 413),  # compressed: small on the wire
-    ({"peer_id": b"\xff"}, 400),
-    ({"features": [b"\xff"]}, 400),
+@pytest.mark.parametrize("body, status, why", [
+    # compressed: never unpacked past the limit
+    ({"actions": ["a" * 100] * 1000}, 400, "unpacks to more than 4096 bytes"),
+    # a repeated string is written once: the frame is small, the hello is not
+    ({"ops": [{"op": "toast", "message": "a" * 60}] * 100}, 413, "larger than 4096 bytes"),
+    ({"peer_id": b"\xff"}, 400, "invalid hello"),
+    ({"features": [b"\xff"]}, 400, "invalid hello"),
 ])
-def test_a_cxb_hello_is_checked_after_decoding(body, status):
+def test_a_cxb_hello_is_checked_after_decoding(body, status, why):
     fac, client, _ = _hello_app()
     client = TestClient(client.app, raise_server_exceptions=False)
     raw = encode_cxb(body)
@@ -234,3 +237,4 @@ def test_a_cxb_hello_is_checked_after_decoding(body, status):
         "/ux-channel/hello", content=raw, headers={"Content-Type": "application/ux-channel+cxb"}
     )
     assert (r.status_code, fac.handshake.sessions) == (status, {})
+    assert why in r.json()["error"]["message"]

@@ -56,14 +56,18 @@ def mount_enhance_routes(
         except ValueError:
             return refuse("payload_too_large", too_large, 413)
         try:
-            body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
+            body = decode_http_body(
+                raw or b"{}",
+                content_type=request.headers.get("content-type"),
+                max_bytes=MAX_HELLO_BYTES,
+            )
             # Encoded like the answer: what fails here would fail there, with the session kept.
             size = len(json.dumps(body, ensure_ascii=False, allow_nan=False).encode())
         except Exception as exc:
             return refuse("bad_request", f"invalid hello: {exc}", 400)
         if not isinstance(body, dict):
             return refuse("bad_request", "hello body must be an object", 400)
-        if size > MAX_HELLO_BYTES:  # a compressed CXB body is small only on the wire
+        if size > MAX_HELLO_BYTES:  # a CXB frame writes a repeated string once
             return refuse("payload_too_large", too_large, 413)
         enh = resolve_enhance(registry=registry, app_state=getattr(request.app, "state", None))
         if enh is None:
