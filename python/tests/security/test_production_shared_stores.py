@@ -150,7 +150,7 @@ def test_mounting_a_registry_without_a_config_is_checked_too(cfg, mount, app):
 def test_one_worker_may_opt_in_to_memory_and_the_log_says_so_once(cfg, setup, caplog):
     setup(ChannelConfig.production(SECRET, cek=cfg.cek, allow_memory_stores=True))
     (record,) = [r for r in caplog.records if "allow_memory_stores" in r.getMessage()]
-    for words in ("nonce_store and idempotency_store", "once-Cap again", "second worker or a restart"):
+    for words in ("nonce_store and idempotency_store", "once-Cap or confirmation again", "second worker or a restart"):
         assert words in record.getMessage()
 
 
