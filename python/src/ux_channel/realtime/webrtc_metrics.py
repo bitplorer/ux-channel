@@ -71,9 +71,8 @@ def note_auth_fail() -> None:
     rtc_metrics.inc("auth_fail")
 
 
-def note_room_size(room: str, n: int) -> None:
-    rtc_metrics.set_gauge(f"room_peers:{room[:32]}", n)
-    # rolling max
+def note_room_size(n: int) -> None:
+    """Rolling max only: GET /rtc/metrics is public and room names are not."""
     with rtc_metrics._lock:
         cur = rtc_metrics.gauges.get("room_peers_max", 0)
         if n > cur:

@@ -203,7 +203,11 @@ class TicketRevocationList:
     def is_revoked(self, ticket: str) -> bool:
         if not ticket:
             return False
-        return self.store.is_revoked(_token_id(ticket))
+        try:
+            token_id = _token_id(ticket)
+        except UnicodeEncodeError:  # a lone surrogate from JSON: no ticket has one
+            return True
+        return self.store.is_revoked(token_id)
 
 
 def revocations_from_config(

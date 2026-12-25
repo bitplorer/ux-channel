@@ -11,7 +11,7 @@ filtered by `AgentPolicy`, optional **vertical packs**, and optional
 
 | Route | Role |
 |-------|------|
-| `GET /ux-channel/mcp/tools` | Tool list (policy ∩ verticals ∩ claim) |
+| `GET /ux-channel/mcp/tools` | Tool list (marked ∩ policy ∩ verticals) |
 | `POST /ux-channel/mcp/tools/call` | Tool call → Result + **effects** envelope |
 | `POST /ux-channel/mcp/rpc` | JSON-RPC (`tools/*`, `resources/*`, `initialize`) |
 | `GET /ux-channel/mcp/resources` | Resource list |
@@ -59,16 +59,39 @@ ChannelConfig.development(
 ```
 
 Pack = tools + tags + default room/scopes + confirm/outbox/io hints.
-Final allow = **marked ∩ policy ∩ pack ∩ claim scopes**.
+Final allow = **marked ∩ policy ∩ pack ∩ claim scopes**. `GET /mcp/tools` applies the first three (`allow`,
+`deny`, the mark, the pack), and a tool it leaves out is `forbidden` when called. Two policy settings are checked
+only when a tool is called, so a listed tool can still be `forbidden`: `read_only=True` refuses tools without
+`@agent_tool(read_only=True)`, and `required_scopes` refuses every tool when the claim lacks one of them.
+
+`@agent_tool` works above or below `@ch.on`, `@Region.action`, `@pydantic_action`, `functools.partial` and any
+decorator that uses `functools.wraps`. Below a decorator without `functools.wraps` the mark is lost, and MCP refuses
+the action. With several marks on one function or its wrappers the outermost or last one counts, but `dangerous=True`
+stays once any of them has it.
+
+An `AgentRunner` you call yourself also runs unmarked actions that its policy allows, without confirmation. Name the
+high-stakes ones in its policy, `AgentPolicy.production(allow=[...], confirm=["pay"])`: that asks for confirmation
+even when the mark is lost. Pass `only_marked=True` to `call_tool` to refuse unmarked actions.
 
 ## Confirmation ladder
 
 1. Call high-stakes tool without `confirmation`  
 2. Receive `confirm_token` in effects  
 3. Re-call with same args + `confirmation: <token>`  
-4. Token is args-bound, session-bound, one-time  
+4. Token is bound to the args, the session and the agent, works once, and expires
 
-Shared secret string still accepted for tests/dev.
+The token is spent when the call is confirmed, not when the action succeeds. If a policy or the rate limit then
+refuses, the handler fails, or the call was only a `dry_run`, confirm again with a new token.
+
+A used token is remembered in `registry.nonce_store` until it has expired. If that store fails, the call is
+refused. `Channel.boot` sets it: Redis with a Redis URL, else a shared state store (`FileStateStore`), else this
+process's memory. With several workers and only memory, each worker accepts the token once, so configure one of
+the shared stores. An `ActionRegistry` you build without a Channel needs `nonce_store=MemoryNonceStore()` or a
+shared one; without it no confirmation is accepted.
+
+Over HTTP this needs a session ticket from `/mcp/session`. With the bare `agent_token` every request is a session of
+its own, so a token from one request never fits the next and the call stays at `confirmation_required`.
+The confirmation secret itself is not accepted as a `confirmation`.
 
 ## Sessions
 
@@ -131,7 +154,11 @@ Kinds: `read` · `command` · `outbox.queue` · `io.read` · `io.command`.
 ## P7 — Redis MCP sessions
 
 When `ChannelConfig.redis_url` is set, MCP sessions use `RedisMcpSessionStore`
-(multi-worker mint/get/revoke). Otherwise memory store.
+(multi-worker mint/get/revoke). Otherwise memory store. Each Channel has its own,
+`ch.registry.mcp_sessions`; a ticket works only at the Channel that minted it. On a shared Redis the
+Channel is named by its `secret`, `agent_token` and mount path: workers with the same three share sessions,
+and changing one of them ends the sessions. One registry mounted twice is one Channel with one store, also when
+the two mounts have different tokens.
 
 ```python
 ChannelConfig.development(...).with_redis("redis://…")

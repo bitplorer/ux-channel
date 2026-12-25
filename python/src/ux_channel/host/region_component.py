@@ -398,6 +398,10 @@ class Region:
                         )
             return out
 
+        # __wrapped__ keeps an @agent_tool mark readable; handler still takes any kwargs.
+        handler.__signature__ = inspect.signature(handler)  # type: ignore[attr-defined]
+        handler.__wrapped__ = bound  # type: ignore[attr-defined]
+
         # Register via product @ch.on — replace if remounting same wire name
         reg = ch.registry
         if action_name in getattr(reg, "_actions", {}):
