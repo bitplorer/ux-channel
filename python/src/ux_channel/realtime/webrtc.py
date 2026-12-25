@@ -515,6 +515,8 @@ def verify_rtc_ticket(
         return False, "ticket expired"
     except BadSignature:
         return False, "invalid ticket"
+    if not (data or {}).get("jti"):  # without it, two of the same second are one ticket
+        return False, "invalid ticket"
     if room is not None and (data or {}).get("room") != (room or DEFAULT_ROOM):
         return False, "ticket room mismatch"
     # Optional subject bind: if ticket was minted with sub, caller may pass expect_sub
