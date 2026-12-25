@@ -28,8 +28,7 @@ did not run:
 | Storing the Result of a keyed action | 503 `unavailable`, although the handler ran | a repeat gets the stored Result. If the command did not run, a repeat runs the action **again**, and `ux-channel.js` repeats a 503 once by itself (#184) |
 | once-Cap | refused | the Cap is used up; mint a new one |
 
-A push that ran out of time may also run later: after a stall an older push can arrive after a newer one,
-and the page shows the older state until the next push.
+A push that ran out of time may also run later. See [What a push promises](#what-a-push-promises).
 
 ## ResilientRedis
 
@@ -59,6 +58,18 @@ off the loop the number that Redis reports. While Redis hangs, up to 10,000 push
 wait; more are dropped and logged. Off the loop a push waits at most 10 seconds. At exit the
 waiting ones get 2 seconds, but not when a signal ends the process, as uvicorn does after
 SIGTERM. Push only after a server forked its workers: the thread does not exist in the child.
+
+## What a push promises
+
+A push carries a state, not an event: the newest one counts.
+
+- On one topic, a reader never gets a push of a worker after a newer push of that same worker. One
+  that a stalled Redis runs late is dropped. Pushes of different workers have no fixed order.
+- A push arrives at most once, and it can be lost: while Redis is down, while the reader is
+  disconnected, or when it comes late. Keep an event that must not be lost, such as an order, in your
+  own store, and push the state that contains it.
+- `publish` off the loop reports a push that is still waiting after 10 seconds as failed, and does not
+  send it. One that was already on its way to Redis may still arrive, so trying again can bring it twice.
 
 ## Health
 

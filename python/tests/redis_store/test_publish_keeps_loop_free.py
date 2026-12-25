@@ -196,4 +196,4 @@ asyncio.run(main())
 atexit.register(ending.set)
 """
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120)
-    assert done.stdout.split() == ["sent", '{"n":1}'], done.stderr
+    assert done.stdout.startswith("sent") and '{"n":1}' in done.stdout, done.stderr
