@@ -11,6 +11,7 @@ import fakeredis
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from itsdangerous import URLSafeTimedSerializer
 from starlette.websockets import WebSocketDisconnect
 
 from ux_channel import Channel, ChannelConfig
@@ -248,6 +249,15 @@ def test_two_guests_of_the_same_second_hold_two_tickets(monkeypatch):
     assert _post(client, "/whip/lobby", eve, SDP).status_code == 409
     ch.revoke_ticket(eve)
     assert _post(client, "/whip/lobby", ann, SDP).status_code == 202
+
+
+@pytest.mark.parametrize("route", ROUTES)
+def test_a_ticket_without_its_random_part_is_refused(route):
+    ch, client = _boot()
+    signer = URLSafeTimedSerializer(ch.config.secret, salt=webrtc.RTC_TICKET_SALT)
+    claims = {"room": "lobby", "sub": "", "v": 1}
+    assert ROUTES[route](client, "lobby", {"ticket": signer.dumps(claims)}, {}) == 403
+    assert ROUTES[route](client, "lobby", {"ticket": signer.dumps({**claims, "jti": "x"})}, {}) != 403
 
 
 @pytest.mark.parametrize("path", ["/whip/lobby", "/whep/lobby"])
