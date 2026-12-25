@@ -20,6 +20,7 @@ rr.execute(lambda r: r.ping(), default=False)
 | Intent log | falls back to process-local buffer |
 | Intent sync publish | returns 0, local handlers still fire |
 | Push publish | local queues still receive |
+| WebRTC signals of other workers | the listener subscribes again, with a warning in the log |
 
 ## Health
 

@@ -1,13 +1,17 @@
 """Redis backends for multi-worker production."""
 from __future__ import annotations
 
+import logging
 import threading
+import time
 import uuid
 from typing import Any, Optional
 
 from ux_channel.host.idempotency import IdempotencyCapacityError
 from ux_channel.protocol import serde as _serde
 from ux_channel.transport.push import deliver, subscriber_loop
+
+logger = logging.getLogger("ux_channel.redis")
 
 
 def _client(url: str | Any):
@@ -756,8 +760,7 @@ class RedisRtcStore:
         # local WS queues still process-local; redis pubsub bridges workers
         self._subs: dict[str, dict[str, list]] = {}
         self._lock = __import__("threading").RLock()
-        self._pubsub_thread: threading.Thread | None = None
-        self._start_pubsub()
+        threading.Thread(target=self._listen, name="ux-redis-rtc", daemon=True).start()
 
     def _pk(self, room: str) -> str:
         return f"{self.prefix}peers:{room}"
@@ -800,33 +803,34 @@ class RedisRtcStore:
     def _fan_ch(self, room: str, peer: str) -> str:
         return f"{self.prefix}fan:{room}:{peer}"
 
-    def _start_pubsub(self) -> None:
-        import json
-        
-        def loop() -> None:
-            pub = self.r.pubsub(ignore_subscribe_messages=True)
-            # pattern subscribe all fan channels
-            pub.psubscribe(f"{self.prefix}fan:*")
-            for msg in pub.listen():
-                if msg is None or msg.get("type") not in ("pmessage", "message"):
-                    continue
-                try:
-                    data = _serde.loads(msg["data"])
-                except Exception:
-                    continue
-                room = data.get("room") or ""
-                peer = data.get("to") or data.get("peer") or ""
-                with self._lock:
-                    for q in list((self._subs.get(room) or {}).get(peer) or []):
-                        try:
-                            q.put_nowait(data.get("message") or data)
-                        except Exception:
-                            pass
+    def _listen(self) -> None:
+        while True:
+            try:
+                with self.r.pubsub(ignore_subscribe_messages=True) as pub:
+                    # pattern subscribe all fan channels
+                    pub.psubscribe(f"{self.prefix}fan:*")
+                    while True:
+                        # Not listen(): a quiet socket_timeout would end that.
+                        self._fan_in(pub.get_message(timeout=1.0))
+            except Exception as exc:
+                logger.warning("rtc listener reconnect: %s", exc)
+                time.sleep(1.0)
 
-        self._pubsub_thread = threading.Thread(
-            target=loop, name="ux-redis-rtc", daemon=True
-        )
-        self._pubsub_thread.start()
+    def _fan_in(self, msg: Any) -> None:
+        if msg is None or msg.get("type") not in ("pmessage", "message"):
+            return
+        try:
+            data = _serde.loads(msg["data"])
+            room = data.get("room") or ""
+            peer = data.get("to") or data.get("peer") or ""
+        except Exception:
+            return
+        with self._lock:
+            for q in list((self._subs.get(room) or {}).get(peer) or []):
+                try:
+                    q.put_nowait(data.get("message") or data)
+                except Exception:
+                    pass
 
     def _roster(self, room: str) -> list[dict[str, str]]:
         import json
