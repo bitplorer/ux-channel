@@ -297,7 +297,8 @@ class ActionRegistry:
 
         ``Channel`` and the mounts ask again, as they can bring another config.
         """
-        if config is not self._stores_checked_for:
+        production = getattr(config, "environment", None) == "production"
+        if production and config is not self._stores_checked_for:
             require_shared_stores(config, self.nonce_store, self.idempotency_store)
             self._stores_checked_for = config
 
@@ -312,8 +313,9 @@ class ActionRegistry:
     @nonce_store.setter
     def nonce_store(self, store: Optional[NonceStore]) -> None:
         self._nonce_store = store
-        # Classic CapService only. require Host owns once — do not wire.
-        if not self._cek_require_owns_once():
+        if self._cek_require_owns_once():
+            self._caps.use_nonce_store(store)
+        else:
             self._caps.nonce_store = store
 
     @property

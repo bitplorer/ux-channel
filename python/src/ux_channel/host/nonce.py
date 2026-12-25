@@ -92,14 +92,12 @@ def is_shared(store: Any) -> bool:
 
 
 def require_shared_stores(config: Any, nonce_store: Any, idempotency_store: Any) -> None:
-    """``ValueError`` in production unless both stores are shared by all workers.
+    """For a production config: ``ValueError`` unless all workers share both stores.
 
     Otherwise another worker, or this one after a restart, accepts a used
     once-Cap and runs an idempotency key again. ``allow_memory_stores`` accepts
     that for a single worker and logs it.
     """
-    if getattr(config, "environment", None) != "production":
-        return
     stores = {"nonce_store": nonce_store, "idempotency_store": idempotency_store}
     missing = [name for name, store in stores.items() if not is_shared(store)]
     if missing and config.allow_memory_stores:

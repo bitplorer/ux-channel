@@ -96,8 +96,8 @@ class CekHostCapService:
 
     One mint / verify / once-consume owner: the documented port Host
     (hex+HMAC), not itsdangerous and not a sibling ``RustHostKernel``.
-    ``kernel_ssot`` is always ``cek-runtime``. Channel ``nonce_store`` is
-    not wired and not re-consumed (cut #5A). Classic ``CapService`` +
+    ``kernel_ssot`` is always ``cek-runtime``. It records once-use in the
+    Channel ``nonce_store`` when workers share that. Classic ``CapService`` +
     ``nonce_store`` remain for ``cek=off``. ``previous_secrets`` is not a
     Host API — non-empty on this façade is a hard refuse (cut #5D).
     """
@@ -143,6 +143,11 @@ class CekHostCapService:
         once = StateStoreOnceBackend(store, ttl_s=self.max_age)
         self._host = port_host(self._host.secret, max_age=self.max_age, once=once)
         self._once = once
+
+    def use_nonce_store(self, store: Any) -> None:
+        """Record once-use in ``store`` if workers share it, else keep the current record."""
+        if is_shared(store):
+            self.use_once_store(_NonceStoreOnce(store))
 
     def hash_args(self, args: Mapping[str, Any] | None = None) -> str:
         # Seal canon is the Host's. Channel's hash_args stays on cek=off only.
@@ -371,9 +376,7 @@ def apply_host_adapter(registry: Any, config: Any) -> str:
         previous_secrets=(),
     )
     if mode == "require":
-        nonce_store = getattr(registry, "nonce_store", None)
-        if is_shared(nonce_store):
-            adapted.use_once_store(_NonceStoreOnce(nonce_store))
+        adapted.use_nonce_store(getattr(registry, "nonce_store", None))
         registry._caps = adapted
         log.info(
             "cek=require: CapService → %s Host (mint owner=port Host, %s, ADR %s)",

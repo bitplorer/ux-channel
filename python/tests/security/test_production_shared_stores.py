@@ -51,6 +51,12 @@ def _from_config(cfg, **kw):
     return reg
 
 
+def _assign_later(cfg):
+    reg = ActionRegistry.from_config(ChannelConfig.development(SECRET, cek=cfg.cek))
+    reg.nonce_store, reg.idempotency_store = RedisNonceStore(URL), RedisIdempotencyStore(URL)
+    return Channel(reg, config=cfg).registry
+
+
 def _nonce():
     return {"nonce_store": RedisNonceStore(URL)}
 
@@ -75,6 +81,7 @@ SHARED = {
     "boot URL and idempotency_store": lambda cfg: _boot(cfg.with_redis(URL), **_idem()),
     "boot URL and memory state": lambda cfg: _boot(cfg.with_redis(URL), state=MemoryStateStore()),
     "from_config both stores": lambda cfg: _from_config(cfg, **_nonce(), **_idem()),
+    "stores assigned later": lambda cfg: _assign_later(cfg),
 }
 
 both = "nonce_store, idempotency_store"
@@ -168,7 +175,10 @@ def test_the_message_names_the_store_that_a_shared_state_can_give(tmp_path):
     lambda cfg: mount_channel(
         FastAPI(), Channel(ActionRegistry(SECRET), config=cfg).registry, config=cfg
     ),
-], ids=["boot", "create_channel", "from_config", "mount only", "Channel"])
+    lambda cfg: mount_channel(
+        FastAPI(), Channel(ActionRegistry.from_config(cfg)).registry, config=cfg
+    ),
+], ids=["boot", "create_channel", "from_config", "mount only", "Channel", "Channel without config"])
 def test_one_worker_may_opt_in_to_memory_and_the_log_says_so_once(cfg, setup, caplog):
     setup(ChannelConfig.production(SECRET, cek=cfg.cek, allow_memory_stores=True))
     (record,) = [r for r in caplog.records if "allow_memory_stores" in r.getMessage()]
