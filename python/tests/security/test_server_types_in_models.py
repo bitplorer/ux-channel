@@ -4,6 +4,7 @@ import dataclasses
 from typing import Any, ClassVar, Generic, NamedTuple, NotRequired, Optional, TypedDict, TypeVar, Unpack
 
 import pytest
+import typing_extensions
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel, ConfigDict, Field, PrivateAttr
@@ -58,6 +59,18 @@ class Fields(TypedDict):
     user: NotRequired[Principal]
 
 
+class Backport(typing_extensions.TypedDict):  # to typing.is_typeddict this is none
+    user: NotRequired[Principal]
+
+
+class More(typing_extensions.TypedDict, extra_items=Principal):
+    n: NotRequired[int]
+
+
+class Heir(More):  # takes the same extra keys, but only More says so
+    pass
+
+
 @dataclasses.dataclass
 class Order:
     user: Caller = None
@@ -73,7 +86,11 @@ class Context(BaseModel):
     context: Optional[ActionContext] = None
 
 
-HOLDERS = [Row, Fields, Order, Once]
+HOLDERS = {
+    **{cls: f"{cls.__name__}.user" for cls in (Row, Fields, Backport, Order, Once)},
+    More: "More.__extra_items__",
+    Heir: "More.__extra_items__",
+}
 
 
 @dataclasses.dataclass
@@ -145,7 +162,7 @@ def refused(ch, register, field):
         (Box[list[Plain]], "Plain.user"),
         (Tree, "Late.user"),
         (Context, "Context.context"),
-        *((Box[h], f"{h.__name__}.user") for h in HOLDERS),
+        *((Box[h], field) for h, field in HOLDERS.items()),
     ],
     ids=lambda v: getattr(v, "__name__", ""),
 )
@@ -157,20 +174,25 @@ def test_a_model_with_a_server_type_is_refused(app, model, field):
 
 
 @pytest.mark.parametrize("way", [on, registry, region], ids=lambda f: f.__name__)
-@pytest.mark.parametrize("cls", [Plain, *HOLDERS, list[Order]], ids=lambda c: getattr(c, "__name__", str(c)))
-def test_a_parameter_of_such_a_class_is_refused(app, cls, way):
+@pytest.mark.parametrize(
+    "cls, field",
+    [(Plain, "Plain.user"), *HOLDERS.items(), (list[Order], "Order.user")],
+    ids=lambda v: getattr(v, "__name__", ""),
+)
+def test_a_parameter_of_such_a_class_is_refused(app, cls, field, way):
     def act(order: cls):
         raise AssertionError("runs")
 
-    refused(app, lambda: way(app, act), rf"{'Order' if cls == list[Order] else cls.__name__}.user")
+    refused(app, lambda: way(app, act), field)
 
 
 @pytest.mark.parametrize("way", [on, registry], ids=lambda f: f.__name__)
-def test_unpacked_fields_are_refused_too(app, way):
-    def act(**fields: Unpack[Fields]):
+@pytest.mark.parametrize("cls", [Fields, Backport, More, Heir], ids=lambda c: c.__name__)
+def test_unpacked_fields_are_refused_too(app, cls, way):
+    def act(**fields: Unpack[cls]):
         raise AssertionError("runs")
 
-    refused(app, lambda: way(app, act), "Fields.user")
+    refused(app, lambda: way(app, act), HOLDERS[cls])
 
 
 def test_a_field_the_client_cannot_fill_is_fine(app):
@@ -230,8 +252,12 @@ def test_two_models_can_name_each_other(app):
 
 
 def test_a_model_of_plain_data_still_works(app):
+    class Size(typing_extensions.TypedDict):
+        mm: int
+
     class Item(BaseModel):
         name: str
+        size: Size = {"mm": 1}
         tags: dict[str, Any] = {}
 
     seen = []
@@ -240,5 +266,5 @@ def test_a_model_of_plain_data_still_works(app):
     async def act(data):
         seen.append(data)
 
-    assert post(app, {"name": "pen", "tags": {"user": CLIENT}}).status_code == 200
-    assert seen == [Item(name="pen", tags={"user": CLIENT})]
+    assert post(app, {"name": "pen", "size": {"mm": 9}, "tags": {"user": CLIENT}}).status_code == 200
+    assert seen == [Item(name="pen", size={"mm": 9}, tags={"user": CLIENT})]

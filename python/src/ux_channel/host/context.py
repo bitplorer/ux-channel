@@ -15,8 +15,8 @@ import time
 from annotationlib import Format, ForwardRef
 from contextvars import ContextVar, Token
 from dataclasses import InitVar, dataclass, field, fields, is_dataclass
-from types import MappingProxyType
-from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Union, get_args, get_origin, get_type_hints, is_typeddict
+from types import MappingProxyType, get_original_bases
+from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Union, get_args, get_origin, get_type_hints
 
 
 @dataclass
@@ -114,7 +114,12 @@ def _client_fields(cls: type) -> dict[str, Any]:
         return {f.name: hints[f.name] for f in fields(cls) if f.init} | {
             name: h.type for name, h in hints.items() if isinstance(h, InitVar)
         }
-    if is_typeddict(cls) or (issubclass(cls, tuple) and hasattr(cls, "_fields")):
+    if hasattr(cls, "__required_keys__"):  # a TypedDict; ``is_typeddict`` is False for one of typing_extensions
+        # ``extra_items=`` counts for a subclass too, but only the base has it.
+        bases = {f"base {i}": base for i, base in enumerate(get_original_bases(cls))}
+        extra = {"__extra_items__": getattr(cls, "__extra_items__", None)}
+        return get_type_hints(cls, format=Format.FORWARDREF) | bases | extra
+    if issubclass(cls, tuple) and hasattr(cls, "_fields"):
         return get_type_hints(cls, format=Format.FORWARDREF)
     return {}
 
