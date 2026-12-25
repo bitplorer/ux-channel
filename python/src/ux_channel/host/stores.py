@@ -255,7 +255,7 @@ class MemoryStateStore:
             try:
                 with self.edit(key, default=default) as slot:
                     slot.value = fn(slot.value)
-                return self.get(key, default)
+                return copy.deepcopy(slot.value)
             except StateConflict as exc:
                 last = exc
                 continue
@@ -542,7 +542,7 @@ class FileStateStore:
             try:
                 with self.edit(key, default=default) as slot:
                     slot.value = fn(slot.value)
-                return self.get(key, default)
+                return copy.deepcopy(slot.value)
             except StateConflict as exc:
                 last = exc
                 continue

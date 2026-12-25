@@ -81,9 +81,8 @@ class WsRateLimiter:
         redis = self._redis
         if redis is None:
             return True, "ok"
-        n = redis.incr(rkey)
-        if n == 1:
-            redis.expire(rkey, 120)
+        # One transaction: a key never stays without an expiry.
+        n, _ = redis.pipeline().incr(rkey).expire(rkey, 120).execute()
         if n > limit:
             return False, "ws rate limit"
         return True, "ok"

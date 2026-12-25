@@ -47,9 +47,8 @@ class RedisRateLimiter:
 
         window = int(time.time() // 60)
         rkey = f"{self.prefix}{key}:{window}"
-        n = self.r.incrby(rkey, int(cost))
-        if n == int(cost):
-            self.r.expire(rkey, 120)
+        # One transaction: a key never stays without an expiry.
+        n, _ = self.r.pipeline().incrby(rkey, int(cost)).expire(rkey, 120).execute()
         return n <= self.rate
 
 
