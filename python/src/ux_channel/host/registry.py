@@ -102,6 +102,7 @@ from ux_channel.protocol.types import Intent, Result
 
 if TYPE_CHECKING:
     from ux_channel.host.config import ChannelConfig
+    from ux_channel.security.ratelimit import RateLimiter
     from ux_channel.transport.ws_limits import WsRateLimiter
 
 ActionHandler = Callable[..., Any]
@@ -231,6 +232,8 @@ class ActionRegistry:
         self.require_principal = require_principal
         # /ws connect and message limits; create_channel(config=...) sets it.
         self.ws_limiter: Optional["WsRateLimiter"] = None
+        # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it if nothing did.
+        self.rtc_limiter: Optional["RateLimiter"] = None
         from ux_channel.devtools.ticket_revoke import revocations_from_config
 
         # Revoked tickets, in this process until create_channel (Redis) or
