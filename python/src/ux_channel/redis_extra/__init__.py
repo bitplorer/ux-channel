@@ -477,6 +477,9 @@ __all__ = [
     "RedisIntentLog"]
 
 
+_WRITE_TRIES = 16
+
+
 class RedisStateStore:
     """
     Multi-worker region state (JSON values).
@@ -549,74 +552,25 @@ class RedisStateStore:
         Redis client); await only yields the event loop between enter/exit.
         """
         import copy
-        import json
 
         from ux_channel.host.stores import EditSlot, StateConflict
 
         k = self._k(key)
-        raw = self.r.get(k)
-        if raw is None:
-            value = copy.deepcopy(default)
-            expected: Any = None
-        else:
-            if isinstance(raw, bytes):
-                raw_s = raw.decode("utf-8")
-            else:
-                raw_s = str(raw)
-            value = _serde.loads(raw_s)
-            expected = raw_s
+        expected = self.r.get(k)
+        value = copy.deepcopy(default) if expected is None else _serde.loads(expected)
 
         store = self
 
         class _Backend:
             def _cas_set(self, _key: str, _ver: int, new_value: Any) -> None:
-                import time
+                def step(raw: Any) -> Any:
+                    if raw != expected:
+                        raise StateConflict(
+                            f"redis state key {key!r} changed during edit; retry"
+                        )
+                    return new_value
 
-                payload = _serde.dumps(new_value, default=str)
-                for attempt in range(16):
-                    try:
-                        store.r.watch(k)
-                        cur = store.r.get(k)
-                        if cur is None:
-                            cur_s = None
-                        elif isinstance(cur, bytes):
-                            cur_s = cur.decode("utf-8")
-                        else:
-                            cur_s = str(cur)
-                        if cur_s != expected:
-                            raise StateConflict(
-                                f"redis state key {key!r} changed during edit; retry"
-                            )
-                        pipe = store.r.pipeline(True)
-                        pipe.multi()
-                        if store.default_ttl_s > 0:
-                            pipe.set(k, payload, ex=store.default_ttl_s)
-                        else:
-                            pipe.set(k, payload)
-                        pipe.execute()
-                        return
-                    except StateConflict:
-                        try:
-                            store.r.unwatch()
-                        except Exception:
-                            pass
-                        raise
-                    except Exception as exc:
-                        name = type(exc).__name__
-                        if "WatchError" in name:
-                            time.sleep(0.001 * (attempt + 1))
-                            continue
-                        try:
-                            store.r.unwatch()
-                        except Exception:
-                            pass
-                        raise
-                    finally:
-                        try:
-                            store.r.unwatch()
-                        except Exception:
-                            pass
-                raise StateConflict(f"redis state key {key!r} CAS retries exhausted")
+                store._write_from(key, step)
 
             async def _acas_set(self, _key: str, _ver: int, new_value: Any) -> None:
                 # Redis client is sync; run CAS off the event loop if possible.
@@ -630,54 +584,59 @@ class RedisStateStore:
 
     def update(self, key: str, mutator: Any, *, default: Any = None) -> Any:
         """
-        Optimistic lock RMW via Redis WATCH/MULTI (up to 16 retries).
+        Optimistic lock RMW via Redis WATCH/MULTI.
+
+        ``mutator`` runs again when another writer got in first. After
+        ``_WRITE_TRIES`` lost races it raises ``StateConflict`` and writes nothing.
 
         For very hot keys prefer a Lua script in the app; this covers common drafts.
         """
         import copy
-        import json
+
+        def step(raw: Any) -> Any:
+            return mutator(copy.deepcopy(default) if raw is None else _serde.loads(raw))
+
+        return copy.deepcopy(self._write_from(key, step))
+
+    def _write_from(self, key: str, step: Any) -> Any:
+        """Write ``step(raw value)`` only if *key* did not change since the read.
+
+        A connection that breaks raises redis's own error and is never retried:
+        the write may already be done.
+        """
+        import random
+        import sys
         import time
 
+        from redis.exceptions import WatchError
+
+        from ux_channel.host.stores import StateConflict
+
         k = self._k(key)
-        for attempt in range(16):
-            try:
-                self.r.watch(k)
-                raw = self.r.get(k)
-                if raw is None:
-                    current = copy.deepcopy(default)
-                else:
-                    current = _serde.loads(raw)
-                new = mutator(current)
-                payload = _serde.dumps(new, default=str)
-                pipe = self.r.pipeline(True)
-                pipe.multi()
-                if self.default_ttl_s > 0:
-                    pipe.set(k, payload, ex=self.default_ttl_s)
-                else:
-                    pipe.set(k, payload)
-                pipe.execute()
-                return copy.deepcopy(new)
-            except Exception as exc:
-                # WatchError name varies with client
-                name = type(exc).__name__
-                if name in ("WatchError", "WatchErrorError") or "WatchError" in name:
-                    time.sleep(0.001 * (attempt + 1))
-                    continue
+        handling = sys.exception()  # an error the caller is handling, usually None
+        # WATCH holds for one connection, so the read and the write share the
+        # pipeline's. ``Redis.watch()`` on the client watches nothing.
+        with self.r.pipeline(True) as pipe:
+            for attempt in range(_WRITE_TRIES):
                 try:
-                    self.r.unwatch()
-                except Exception:
-                    pass
-                raise
-            finally:
-                try:
-                    self.r.unwatch()
-                except Exception:
-                    pass
-        # last resort non-atomic
-        current = self.get(key, default=default)
-        new = mutator(current)
-        self.set(key, new)
-        return copy.deepcopy(new)
+                    pipe.watch(k)
+                    new = step(pipe.get(k))
+                    pipe.multi()
+                    pipe.set(
+                        k,
+                        _serde.dumps(new, default=str),
+                        ex=self.default_ttl_s if self.default_ttl_s > 0 else None,
+                    )
+                    pipe.execute()
+                    return new
+                except WatchError as exc:
+                    # redis-py also raises WatchError while handling a broken connection.
+                    if exc.__context__ is not handling:
+                        raise exc.__context__
+                    time.sleep(random.uniform(0, 0.001 * (attempt + 1)))
+        raise StateConflict(
+            f"redis state key {key!r} kept changing: {_WRITE_TRIES} tries, nothing written"
+        )
 
     def incr(self, key: str, delta: float = 1, *, default: float = 0) -> float:
         def _mut(cur: Any) -> Any:
