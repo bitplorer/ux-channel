@@ -77,14 +77,14 @@ def channel_routes(
 
     async def uid_action(request: Request) -> Response:
         from ux_channel.asgi.pipeline import headers_from_starlette, preflight_action
+        from ux_channel.security.ratelimit import client_ip_from_scope
 
-        ip = request.client.host if request.client else "unknown"
+        ip = client_ip_from_scope(request.scope, trusted_proxy)
         fail = preflight_action(
             headers_from_starlette(request.headers),
             config=config,
             ip_limiter=ip_limiter,
             client_ip=ip,
-            trusted_proxy=trusted_proxy,
         )
         if fail is not None:
             result, status, extra = fail
@@ -97,7 +97,9 @@ def channel_routes(
                     Result.failure("payload_too_large", "request too large").to_dict(),
                     status_code=413,
                 )
-            body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
+            body = decode_http_body(
+                raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
+            )
             intent = Intent.from_dict(body)
         except Exception as exc:
             return JSONResponse(

@@ -241,18 +241,13 @@ def test_idle_rtc_wait_does_not_pin_the_default_executor() -> None:
         loop = asyncio.get_running_loop()
         loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
         inbox: queue.Queue = queue.Queue()
-        started = time.perf_counter()
-        waiter = asyncio.create_task(await_rtc_inbox(inbox, idle_s=5.0, poll_s=0.01))
+        waiter = asyncio.create_task(await_rtc_inbox(inbox, idle_s=30.0, poll_s=0.01))
         await asyncio.sleep(0.05)
-
-        def job() -> float:
-            return time.perf_counter()
-
-        finished = await loop.run_in_executor(None, job)
-        assert finished - started < 0.5
+        # the pool has one thread: a wait that holds it would end before this job
+        await loop.run_in_executor(None, lambda: None)
+        assert not waiter.done()
         inbox.put({"type": "signal"})
-        msg = await asyncio.wait_for(waiter, timeout=0.5)
-        assert msg == {"type": "signal"}
+        assert await waiter == {"type": "signal"}
 
     assert await_rtc_inbox is not None
     asyncio.run(_run())
@@ -679,10 +674,13 @@ def test_different_sync_owners_do_not_block_each_other() -> None:
     entered = threading.Event()
     release = threading.Event()
 
+    left = threading.Event()
+
     class Hold:
         def run(self) -> Result:
             entered.set()
-            assert release.wait(2)
+            release.wait(30)
+            left.set()
             return Result.success()
 
     class Other:
@@ -694,23 +692,12 @@ def test_different_sync_owners_do_not_block_each_other() -> None:
     threading.Thread(
         target=lambda: reg.dispatch(_intent("Hold.run")), daemon=True
     ).start()
-    assert entered.wait(1)
-    box: queue.Queue = queue.Queue()
-
-    def _other() -> None:
-        started = time.perf_counter()
-        result = reg.dispatch(_intent("Other.run"))
-        box.put((time.perf_counter() - started, result))
-
-    threading.Thread(target=_other, daemon=True).start()
-    try:
-        elapsed, result = box.get(timeout=0.5)
-    except queue.Empty:
-        release.set()
-        raise AssertionError("different owners blocked each other")
+    assert entered.wait(30)
+    result = reg.dispatch(_intent("Other.run"))
+    held = not left.is_set()
     release.set()
-    assert result.ok
-    assert elapsed < 0.4
+    assert result.ok, result.error
+    assert held, "different owners blocked each other"
 
 
 def test_cross_worker_revoke_closes_socket_on_keepalive(monkeypatch: pytest.MonkeyPatch) -> None:

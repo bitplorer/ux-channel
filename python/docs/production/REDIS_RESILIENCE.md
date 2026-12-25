@@ -27,6 +27,9 @@ A command that ran out of time may still have run. A call then goes like this:
 | Storing the Result of a keyed action | its Result, because the action ran | nothing changes. If it did not run, a repeat within the hour is refused with "in progress", and gets the Result once Redis answers this worker again. A worker keeps up to 1,000 of them, 32 MB in all; for a Result past that, the key stays taken for the hour and a repeat is told that the action may have run |
 | once-Cap | refused | the Cap is used up; mint a new one |
 
+A push that ran out of time may also run later: after a stall an older push can arrive after a newer one,
+and the page shows the older state until the next push.
+
 ## ResilientRedis
 
 ```python
