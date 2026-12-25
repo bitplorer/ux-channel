@@ -97,6 +97,8 @@ class Intent:
 
     @classmethod
     def from_dict(cls, data: Mapping[str, Any]) -> "Intent":
+        if not isinstance(data, Mapping):
+            raise ValueError("an intent must be an object")
         ver = str(data.get("v", PROTOCOL_VERSION))
         if ver.split(".")[0] != PROTOCOL_VERSION:
             raise ValueError(f"unsupported protocol v={ver!r}")

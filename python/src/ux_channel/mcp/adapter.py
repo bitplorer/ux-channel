@@ -185,6 +185,8 @@ class McpToolAdapter:
                 "error": {"code": code, "message": msg},
             }
 
+        if not isinstance(params, Mapping):
+            return err(-32602, "params must be an object")
         if method in ("tools/list", "list_tools"):
             return ok(self.list_tools())
         if method in ("tools/call", "call_tool"):
@@ -192,6 +194,8 @@ class McpToolAdapter:
             if not name:
                 return err(-32602, "name required")
             arguments = params.get("arguments") or params.get("args") or {}
+            if not isinstance(name, str) or not isinstance(arguments, Mapping):
+                return err(-32602, "name must be a string and arguments an object")
             conf = params.get("confirmation")
             dry = params.get("dry_run")
             out = await self.call_tool(

@@ -423,11 +423,11 @@ def _upload(app, path, ticket=""):
     in_body = path in ("/rtc", "/sfu/token")
     ticket_header = (b"x-channel-rtc-ticket", ticket.encode()) if in_body else (
         b"authorization", f"Bearer {ticket}".encode())
-    headers = [(b"host", b"app.example.com"), ticket_header]
+    headers = [(b"host", b"app.example.com"), (b"content-type", b"application/json"), ticket_header]
     asyncio.run(app({
         "type": "http", "http_version": "1.1", "method": "POST", "scheme": "https",
         "path": BASE + path, "raw_path": b"", "query_string": b"", "root_path": "",
-        "headers": headers if ticket else headers[:1],
+        "headers": headers if ticket else headers[:2],
         "client": ("192.0.2.1", 1), "server": ("app.example.com", 443),
     }, receive, send))
     return status[0], read

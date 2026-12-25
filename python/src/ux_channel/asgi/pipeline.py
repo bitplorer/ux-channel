@@ -1,20 +1,22 @@
 """
-Shared HTTP preflight for POST /action — one policy for FastAPI + Starlette.
-
-Keeps security checks (body size, origin, channel header, client version, IP
-rate limit) in a single pure module so hosts cannot drift.
+What the POST routes accept, for every host: content types, channel header, origin,
+size, client version and IP rate limit (``preflight_action``), and the JSON of a body
+(``json_object``). One module, so hosts and routes cannot drift.
 """
 
 from __future__ import annotations
 
+import json
 import logging
+import sys
 from importlib.util import find_spec
 from typing import Any, Mapping, Optional, Tuple
 
 from ux_channel.transport.middleware import check_client_version
 from ux_channel.security.security import channel_header_ok, content_length_ok, origin_allowed
+from ux_channel.protocol.json_codec import check_json_limits
 from ux_channel.protocol.types import Result
-from ux_channel.wire.core import MEDIA_TYPES, available_formats
+from ux_channel.wire.core import MEDIA_TYPES, available_formats, loads
 
 logger = logging.getLogger("ux_channel.asgi")
 
@@ -62,19 +64,49 @@ def warn_without_forms() -> None:
         )
 
 
-def http_action_content_type_ok(content_type: str | None) -> bool:
-    """HTTP /action and /batch accept JSON or form only (CXB is library-side).
+def content_type_error(content_type: str | None, route: str, *, forms: bool = False) -> str:
+    """Why *route* refuses this Content-Type, or ``""``.
 
-    Missing or empty Content-Type is not a format. Health ``formats`` lists
-    JSON; live clients declare ``+json`` or form. Empty was fail-open leftover
-    from "reject CXB" without requiring a type.
+    Routes read JSON; only ``/action`` reads forms too. A form type is exempt from the
+    channel header, so a route that takes one but reads JSON has no CSRF check. A missing
+    type is refused. ``/whip`` and ``/whep`` read SDP and do not ask.
     """
-    mt = media_type_name(content_type)
-    if not mt:
-        return False
-    if mt in _HTTP_JSON_TYPES or mt in _HTTP_FORM_TYPES:
-        return True
-    return False
+    if media_type_name(content_type) in _HTTP_JSON_TYPES or (forms and is_form(content_type)):
+        return ""
+    kinds = "JSON or form" if forms else "JSON"
+    return (
+        f"HTTP {route} requires a {kinds} Content-Type; "
+        "CXB is a library codec (see health.formats vs health.codecs)"
+    )
+
+
+# Intent args stop at 12 levels (check_json_limits); a batch or an MCP call wraps them in a few more.
+MAX_BODY_DEPTH = 32
+
+
+def check_body(body: Any) -> dict[str, Any]:
+    """*body*, if it is an object that an answer can repeat; else ``ValueError``.
+
+    A string can hold half a surrogate pair, a number can be NaN, and nesting has no end:
+    a response with one of those cannot be encoded.
+    """
+    if not isinstance(body, dict):
+        raise ValueError("object required")
+    check_json_limits(body, max_depth=MAX_BODY_DEPTH, max_keys=sys.maxsize, max_list=sys.maxsize)
+    try:
+        json.dumps(body, ensure_ascii=False, allow_nan=False, default=str).encode()
+    except ValueError:
+        raise ValueError("invalid json") from None  # the original text can hold the string
+    return body
+
+
+def json_object(raw: bytes) -> dict[str, Any]:
+    """The JSON object in a request body, ``{}`` for an empty one; else ``ValueError``."""
+    try:
+        body = loads(raw or b"{}")
+    except Exception:  # RecursionError too
+        raise ValueError("invalid json") from None
+    return check_body(body)
 
 
 def health_payload(
@@ -119,9 +151,12 @@ def preflight_action(
     config: Any = None,
     ip_limiter: Any = None,
     client_ip: str = "unknown",
+    route: str = "/action",
+    forms: bool = True,
 ) -> Optional[PreflightFail]:
     """
-    Run shared action preflight. Return ``None`` if the request may proceed.
+    Run the preflight of a route that dispatches Intents. Return ``None`` if the
+    request may proceed. ``forms``: the caller reads form bodies.
 
     ``headers`` should be a case-insensitive or lowercased mapping of
     header name → value (string).
@@ -158,17 +193,9 @@ def preflight_action(
         return Result.failure("forbidden", "origin not allowed"), 403, []
 
     ctype = (h.get("content-type") or "").lower()
-    if not http_action_content_type_ok(ctype):
-        return (
-            Result.failure(
-                "bad_request",
-                "HTTP /action requires a JSON or form Content-Type; "
-                "CXB is a library codec "
-                "(see health.formats vs health.codecs)",
-            ),
-            400,
-            [],
-        )
+    wrong_type = content_type_error(ctype, route, forms=forms)
+    if wrong_type:
+        return Result.failure("bad_request", wrong_type), 400, []
     if not channel_header_ok(h, required=require_ch, content_type=ctype):
         try:
             from ux_channel.security.security_events import emit_security
