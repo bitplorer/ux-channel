@@ -28,6 +28,9 @@ did not run:
 | Storing the Result of a keyed action | 503 `unavailable`, although the handler ran | a repeat gets the stored Result. If the command did not run, a repeat runs the action **again**, and `ux-channel.js` repeats a 503 once by itself (#184) |
 | once-Cap | refused | the Cap is used up; mint a new one |
 
+A push that ran out of time may also run later: after a stall an older push can arrive after a newer one,
+and the page shows the older state until the next push.
+
 ## ResilientRedis
 
 ```python
