@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
-from ux_channel import Channel
+from ux_channel import Channel, state
 from ux_channel.host.config import ChannelConfig
 from ux_channel.host.context import Principal
 from ux_channel.host.region_component import Region
@@ -275,6 +275,122 @@ def test_a_nested_dispatch_gives_the_outer_values_back(inner):
     result = asyncio.run(_call(ch, "outer", "alice"))
     assert _pages(result.ops) == [_page("alice")]
     assert _pages(seen["inner"].ops) == ([_page("bob")] if inner == "on" else [])
+
+
+def test_a_worker_that_outlives_its_handler_does_not_answer_as_that_caller():
+    """The first call starts the worker, so the worker has a copy of that call's context."""
+    ch = _boot()
+
+    async def main():
+        jobs, workers = asyncio.Queue(), []
+
+        async def work():
+            while True:
+                answer = await jobs.get()
+                answer.set_result(ch.done("saved"))
+
+        @ch.on(refresh=["balance"])
+        async def start():
+            workers.append(asyncio.create_task(work()))
+
+        @ch.on(refresh=["balance"])
+        async def save():
+            answer = asyncio.get_running_loop().create_future()
+            await jobs.put(answer)
+            return await answer
+
+        first = await _call(ch, "start", "alice")
+        second = await _call(ch, "save", "bob")
+        workers[0].cancel()
+        return first, second
+
+    first, second = asyncio.run(main())
+    assert _pages(first.ops) == [_page("alice")]
+    assert second.ok and _pages(second.ops) == []
+
+
+def test_done_after_a_handler_called_without_a_dispatch_refreshes_nothing():
+    ch = _boot()
+
+    async def main():
+        go, tasks = asyncio.Event(), []
+
+        async def late():
+            await go.wait()
+            return ch.done()
+
+        @ch.on(refresh=["balance"])
+        async def show():
+            tasks.append(asyncio.create_task(late()))
+
+        await ch.registry.get("show")()
+        go.set()
+        return await tasks[0]
+
+    assert _pages(asyncio.run(main()).ops) == []
+
+
+@pytest.mark.parametrize("mode", ["sync", "async"])
+@pytest.mark.parametrize("hook", ["before", "after_bad_cap", "after_unknown"])
+def test_the_hooks_of_an_inner_call_do_not_run_as_the_outer_caller(hook, mode):
+    ch, seen = _boot(), {}
+
+    def paint(intent):
+        state(ch).client.set("ui.from_hook", intent.action)
+        return ch.done()
+
+    def before(intent, args):
+        return paint(intent) if intent.action == "inner" else None
+
+    def after(intent, result):
+        if intent.action != "outer":
+            result.ops = [*(result.ops or []), *paint(intent).ops]
+        return result
+
+    ch.registry.before(before) if hook == "before" else ch.registry.after(after)
+
+    @ch.on("inner", refresh=["balance"])
+    def _inner():
+        return ch.done()
+
+    action = "nobody" if hook == "after_unknown" else "inner"
+    cap = "bad" if hook == "after_bad_cap" else ch.registry.mint(action, {}, sub="bob")
+    intent = Intent(action=action, args={}, cap=cap)
+
+    if mode == "sync":
+        @ch.on(refresh=["balance"])
+        def outer():
+            seen["inner"] = ch.registry.dispatch(intent, principal=Principal(id="bob"))
+            return ch.done()
+
+        cap = ch.registry.mint("outer", {}, sub="alice")
+        result = ch.registry.dispatch(
+            Intent(action="outer", args={}, cap=cap), principal=Principal(id="alice")
+        )
+    else:
+        @ch.on(refresh=["balance"])
+        async def outer():
+            seen["inner"] = await ch.registry.async_dispatch(intent, principal=Principal(id="bob"))
+            return ch.done()
+
+        result = asyncio.run(_call(ch, "outer", "alice"))
+
+    assert _pages(seen["inner"].ops) == []
+    assert _pages(result.ops) == [_page("alice")]
+    assert "ui.from_hook" not in str(result.ops)
+
+
+def test_client_ops_queued_in_a_before_hook_are_in_that_calls_result():
+    ch = _boot()
+    ch.registry.before(lambda intent, args: state(ch).client.set("ui.from_hook", "x") and None)
+
+    @ch.on(refresh=["balance"])
+    async def show():
+        return ch.done()
+
+    result = asyncio.run(_call(ch, "show", "alice"))
+    assert _pages(result.ops) == [_page("alice")]
+    assert str(result.ops).count("ui.from_hook") == 1
 
 
 def test_done_without_a_dispatch_refreshes_nothing():

@@ -40,6 +40,8 @@ badge = ch.use(CartBadge)
 ## Refresh behavior
 
 - `ch.done(refresh=[…])` / decorator `refresh=` re-runs loaders and emits morph ops.
+- After the `@ch.on` handler has ended (in a task it left running, or a shared
+  worker), `ch.done()` refreshes nothing: pass `refresh=`, `principal=` and `scope=`.
 - **Unknown** region uids are skipped (warning).
 - **Paint exceptions** on one region are skipped so other regions still update.
 

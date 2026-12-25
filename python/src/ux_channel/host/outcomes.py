@@ -220,10 +220,12 @@ class Outcomes:
         """What ``done()`` refreshes, and for whom, while one ``@ch.on`` handler runs."""
         # _client_ops identifies the dispatch: an action dispatched by the handler
         # inherits this context, and its done() must not paint for this caller.
-        token = self._auto.set((_client_ops.get(), uids, principal, scope))
+        held = {"now": (_client_ops.get(), uids, principal, scope)}
+        token = self._auto.set(held)
         try:
             yield
         finally:
+            held.clear()  # a task the handler started has a copy of the context
             self._auto.reset(token)
 
     def done(
@@ -241,14 +243,15 @@ class Outcomes:
         """
         Success Result: optional region reload, notice (→ toast op), go (→ navigate).
 
-        * ``refresh=None`` — use ``@ch.on(refresh=[...])`` stack when present
+        * ``refresh=None`` — the running handler's ``@ch.on(refresh=[...])`` list; nothing
+          once that handler has ended (pass ``refresh=``, ``principal=`` and ``scope=``)
         * ``refresh=[]`` — force no reload
         * ``refresh=[uids…]`` — reload exactly these regions
         * ``meta`` — Result.meta (diagnostics only; never secrets)
 
         Product kwargs only: notice / notice_level / refresh / scope / principal / go / etags / meta.
         """
-        auto = self._auto.get()
+        auto = (self._auto.get() or {}).get("now")
         if auto is None or auto[0] is not _client_ops.get():
             auto = (None, (), None, {})
         uids = resolve_uids(refresh) if refresh is not None else auto[1]
