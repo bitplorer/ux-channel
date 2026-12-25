@@ -145,7 +145,7 @@ def action(
             "name": name,
             "auth": auth,
             "once": once,
-            "roles": tuple(roles or ()),
+            "roles": roles or (),
             "audit": audit,
             "notice": notice,
             "broadcast": broadcast,

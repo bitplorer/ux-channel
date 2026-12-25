@@ -174,11 +174,9 @@ def test_refund_requires_admin_role():
     assert not r.ok
     # with admin principal
     cap = ch.mint("refund_last", {}, sub="admin1")
-    # dispatch with principal roles via keys - enterprise require_roles
     from ux_channel.host.context import Principal
 
     principal = Principal.of(sub="admin1", roles=["admin"])
-    # registry may need principal in intent meta - check how require_roles works
     r2 = ch.registry.dispatch(
         Intent(action="refund_last", args={}, cap=cap),
         principal=principal,

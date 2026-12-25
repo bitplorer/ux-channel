@@ -502,20 +502,13 @@ def attach_outcomes(channel: Any) -> Outcomes:
         if toast_level and notice_level == "info":
             notice_level = toast_level
         need_auth = auth or login
-        role_list = tuple(roles or ())
         explicit_name = name if isinstance(name, str) else None
 
         def decorator(fn: Handler):
             import inspect
-            from ux_channel.devtools.enterprise import ActionPolicy, require_roles
+            from ux_channel.devtools.enterprise import ActionPolicy
 
             action_name = explicit_name or fn.__name__
-
-            if hasattr(channel, "policies"):
-                channel.policies.set(
-                    action_name,
-                    ActionPolicy(once=once, roles=role_list, audit=audit),
-                )
 
             def _finish(out: Any, *, notice=notice, notice_level=notice_level, rev=rev):
                 if out is None:
@@ -531,18 +524,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                     principal = _principal_from_call(*args, **kwargs)
                     outcomes.push_refresh(rev, principal=principal, scope=scope)
                     try:
-                        if role_list:
-                            denied = require_roles(
-                                channel, role_list, principal=principal, ctx=ctx
-                            )
-                            if denied is not None:
-                                return denied
                         out = await fn(*args, **kwargs)
-                        if audit and hasattr(channel, "audit"):
-                            actor = None
-                            if ctx is not None:
-                                actor = getattr(ctx, "subject", None) or ctx.user_id
-                            channel.audit(action_name, actor=actor, keys=dict(scope))
                         return _finish(out)
                     finally:
                         outcomes.clear_refresh()
@@ -553,18 +535,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                     principal = _principal_from_call(*args, **kwargs)
                     outcomes.push_refresh(rev, principal=principal, scope=scope)
                     try:
-                        if role_list:
-                            denied = require_roles(
-                                channel, role_list, principal=principal, ctx=ctx
-                            )
-                            if denied is not None:
-                                return denied
                         out = fn(*args, **kwargs)
-                        if audit and hasattr(channel, "audit"):
-                            actor = None
-                            if ctx is not None:
-                                actor = getattr(ctx, "subject", None) or ctx.user_id
-                            channel.audit(action_name, actor=actor, keys=dict(scope))
                         return _finish(out)
                     finally:
                         outcomes.clear_refresh()
@@ -585,7 +556,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 toast=notice,
                 toast_level=notice_level,
                 login=False,
-                once=once,
+                policy=ActionPolicy(once=once, roles=roles or (), audit=audit),
                 idempotent=idempotent,
             )(user_fn)
 
