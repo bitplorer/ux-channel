@@ -390,7 +390,7 @@ def _principal_from_call(*args: Any, **kwargs: Any) -> Any:
         principal = getattr(ctx, "principal", None)
     if principal is None:
         try:
-            from ux_channel.host.registry import _dispatch_principal
+            from ux_channel.host.context import _dispatch_principal
             principal = _dispatch_principal()
         except Exception:
             principal = None

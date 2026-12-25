@@ -135,6 +135,26 @@ _client_ops: ContextVar[Optional[ClientOps]] = ContextVar(
 )
 
 
+_principal_override: ContextVar[Any] = ContextVar("uid_principal", default=None)
+_request_var: ContextVar[Any] = ContextVar("ux_channel_request", default=None)
+# ``reading_as``: a list with its subject, emptied when the block ends.
+_reader: ContextVar[Optional[list[str]]] = ContextVar("ux_channel_ssr_state_reader", default=None)
+
+
+def _leave_ended_dispatch() -> None:
+    """Drop the identity a late task copied from a dispatch that has ended."""
+    ops = _client_ops.get()
+    if ops is not None and ops.closed:
+        for var in (_client_ops, _principal_override, _request_var, _reader):
+            var.set(None)
+
+
+def _dispatch_principal() -> Any:
+    """Principal of the dispatch running now, or ``None``."""
+    _leave_ended_dispatch()
+    return _principal_override.get()
+
+
 def current_verified() -> Optional[VerifiedContext]:
     """The verified Cap of the action running now, or ``None``.
 

@@ -29,6 +29,9 @@ from ux_channel.host.context import (
     ClientOps,
     VerifiedContext,
     _client_ops,
+    _leave_ended_dispatch,
+    _principal_override,
+    _request_var,
     _verified,
     cap_subject,
 )
@@ -108,24 +111,7 @@ if TYPE_CHECKING:
     from ux_channel.transport.ws_limits import WsRateLimiter
 
 ActionHandler = Callable[..., Any]
-_principal_override: contextvars.ContextVar = contextvars.ContextVar("uid_principal", default=None)
 logger = logging.getLogger("ux_channel.host.registry")
-_request_var: contextvars.ContextVar[Any] = contextvars.ContextVar("ux_channel_request", default=None)
-
-
-def _leave_ended_dispatch() -> None:
-    """Drop the principal and request a late task copied from a dispatch that has ended."""
-    ops = _client_ops.get()
-    if ops is not None and ops.closed:
-        _client_ops.set(None)
-        _principal_override.set(None)
-        _request_var.set(None)
-
-
-def _dispatch_principal() -> Any:
-    """Principal of the dispatch running now, or ``None``."""
-    _leave_ended_dispatch()
-    return _principal_override.get()
 
 
 def _bound_origin_host(request: Any) -> str | None:

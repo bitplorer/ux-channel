@@ -278,22 +278,22 @@ class AgentRunner:
         if secret and len(str(secret)) >= 16:
             from ux_channel.mcp.confirm import verify_confirm_token
 
-            store = getattr(self, "_confirm_nonces", None)
+            # A runner may live for one request only, so the registry remembers.
+            store = self.registry.nonce_store
             if store is None:
-                self._confirm_nonces = set()  # type: ignore[attr-defined]
-                store = self._confirm_nonces
-            ok, reason = verify_confirm_token(
-                str(secret),
-                call.confirmation,
-                action=call.name,
-                arguments=call.arguments,
-                session_id=self.session.session_id,
-                agent_id=self.session.agent_id,
-                nonce_store=store,
-            )
-            if isinstance(store, set) and len(store) > 50_000:
-                for _ in range(len(store) // 10):
-                    store.pop()
+                return _deny("confirmation needs registry.nonce_store")
+            try:
+                ok, reason = verify_confirm_token(
+                    str(secret),
+                    call.confirmation,
+                    action=call.name,
+                    arguments=call.arguments,
+                    session_id=self.session.session_id,
+                    agent_id=self.session.agent_id,
+                    nonce_store=store,
+                )
+            except Exception:
+                return _deny("nonce store unavailable")
             if not ok:
                 return _deny(str(reason or "invalid confirmation token"))
             return True

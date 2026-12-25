@@ -10,7 +10,7 @@ import pytest
 from ux_channel import Channel, state
 from ux_channel.host.config import ChannelConfig
 from ux_channel.host.context import Principal, current_verified
-from ux_channel.host.ssr_state import NoSessionSubject
+from ux_channel.host.ssr_state import NoSessionSubject, no_visitor, reading_as
 from ux_channel.protocol.types import Intent
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
@@ -268,3 +268,100 @@ def test_the_next_dispatch_of_the_same_request_keeps_its_identity(who):
         return [await who.registry.async_dispatch(_unnamed(who, "whoami")) for _ in range(2)]
 
     assert [_who(result) for result in asyncio.run(main())] == ["alice", "alice"]
+
+
+@pytest.fixture
+def notes(ch):
+    """Alice and Bob each have a stored note; ``peek`` answers with the caller's own."""
+    note = state(ch).session("note", "none")
+
+    @ch.on("write")
+    def write(ctx):
+        note.set(f"secret of {ctx.verified.subject}")
+
+    @ch.on("peek")
+    def peek():
+        return ch.done(meta={"note": note.get()})
+
+    for who in ("alice", "bob"):
+        assert asyncio.run(_call(ch, "write", who)).ok
+    return note
+
+
+@pytest.mark.parametrize("request_open", [True, False], ids=["request_open", "request_ended"])
+def test_a_late_task_does_not_read_as_the_visitor_of_its_request(ch, notes, request_open):
+    """A host may wrap each request, also a WebSocket, in ``reading_as``."""
+    seen = {}
+
+    async def main():
+        go, tasks = asyncio.Event(), []
+
+        async def late():
+            await go.wait()
+            with no_visitor():  # as a push does
+                seen["push"] = notes.get()
+            seen["read"] = notes.get()
+            seen["region"] = str(ch.done(refresh=["note"], principal=Principal(id="bob")).ops)
+            answer = await ch.registry.async_dispatch(_unnamed(ch, "peek"))
+            seen["dispatch"] = answer.meta["note"]
+            seen["read after it"] = notes.get()
+            with reading_as("bob"):
+                seen["own reading_as"] = notes.get()
+
+        @ch.on("start")
+        async def start():
+            tasks.append(asyncio.create_task(late()))
+
+        with reading_as("alice"):
+            assert (await _call(ch, "start", "alice")).ok
+            seen["rest of the page"] = notes.get()
+            if request_open:
+                go.set()
+                await tasks[0]
+        go.set()
+        await tasks[0]
+
+    asyncio.run(main())
+    assert "bob reads none" in seen.pop("region")
+    assert seen == {
+        "rest of the page": "secret of alice",
+        "push": "none",
+        "read": "none",
+        "dispatch": "none",
+        "read after it": "none",
+        "own reading_as": "secret of bob",
+    }
+
+
+@pytest.mark.parametrize("where", ["task", "to_thread"])
+def test_a_task_of_a_page_get_reads_as_the_visitor_until_the_request_ends(notes, where):
+    seen = []
+
+    async def main():
+        first, go = asyncio.Event(), asyncio.Event()
+
+        async def read():
+            seen.append(await asyncio.to_thread(notes.get) if where == "to_thread" else notes.get())
+
+        async def job():
+            await read()
+            first.set()
+            await go.wait()
+            await read()
+
+        with reading_as("alice"):
+            task = asyncio.create_task(job())
+            await first.wait()
+        go.set()
+        await task
+
+    asyncio.run(main())
+    assert seen == ["secret of alice", "none"]
+
+
+def test_reading_as_inside_another_gives_the_outer_visitor_back(notes):
+    with reading_as("alice"):
+        with reading_as("bob"):
+            assert notes.get() == "secret of bob"
+        assert notes.get() == "secret of alice"
+    assert notes.get() == "none"
