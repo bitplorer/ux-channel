@@ -73,8 +73,8 @@
   from args. Classic `CapService` now refuses a whitespace-only Cap subject,
   as the cek-runtime Host does.
 - **Security:** an action parameter annotated `Principal`, `ActionContext` or `RegionContext`, whatever its name, is filled by the server and never from what the client sent (#171). It could hold client data in a region action, and in any action whose module uses string annotations. This holds for `Optional`, `| None`, `Annotated` and string annotations, on every transport, and tool schemas and the action catalog no longer list these parameters. For a guest a `Principal` parameter keeps its default, and without one the call is refused. An `@ch.on` action with such an annotation now works; it used to answer 400.
-- **Breaking:** registering an action raises `TypeError` when a parameter annotation cannot be resolved, for example a type imported only under `TYPE_CHECKING`. Import it at runtime. Parameters named `ctx` and `principal` are exempt.
-- A region action ignores fields it has no parameter for, as `@ch.on` does; it used to answer 400.
+- **Breaking:** registering an action raises `TypeError` when a parameter annotation cannot be resolved, for example a type imported only under `TYPE_CHECKING`, or one defined inside a function in a module with string annotations. Define it at module level or import it at runtime. It also raises when `Principal`, `ActionContext` or `RegionContext` is inside a form it does not support, such as `list[Principal]`, a generic alias or a `TypeVar` bound to one; write the type itself or `Principal | None`. Parameters named `ctx` and `principal` are exempt.
+- A region action ignores fields it has no parameter for, as `@ch.on` does; it used to answer 400. The logger `ux_channel.host.registry` names such fields at debug level, for every action.
 - `ux-bridge.js` is opt-in. `ch.runtime()`, `demo_scripts(ch)` and
   `demo_page(ch, ...)` default to `bridge=False`, and the media plane's
   scripts no longer include it. That script runs any method a `bridge.call`

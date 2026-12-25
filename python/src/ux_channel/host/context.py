@@ -16,7 +16,7 @@ from annotationlib import Format, ForwardRef
 from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Annotated, Any, Callable, Mapping, Optional, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Union, get_args, get_origin, get_type_hints
 
 
 @dataclass
@@ -93,7 +93,7 @@ def action_signature(fn: Any) -> inspect.Signature:
             except Exception as exc:
                 raise TypeError(
                     f"action {getattr(fn, '__name__', fn)!r}: the annotation {param.annotation!r} of {name!r} cannot be "
-                    f"resolved ({exc}); import the type at runtime, not only for type checkers"
+                    f"resolved ({exc}); define the type at module level or import it at runtime"
                 ) from exc
         params.append(param)
     return sig.replace(parameters=params)
@@ -103,15 +103,14 @@ def server_params(sig: inspect.Signature) -> dict[str, Any]:
     """The parameters of an ``action_signature`` that only the server fills: name -> type.
 
     By name (``ctx``, ``principal``) or by type, alone or in a union. A request
-    field with such a name is client data and is ignored.
+    field with such a name is client data and is ignored. Raises ``TypeError`` when
+    a server type is anywhere else in the annotation, as in ``list[Principal]``.
     """
     from ux_channel.host.regions import RegionContext
 
     def server_type(ann: Any) -> Any:
         if isinstance(ann, type):
             return next((t for t in (Principal, ActionContext, RegionContext) if issubclass(ann, t)), None)
-        if isinstance(ann, (str, ForwardRef)):
-            raise TypeError(f"the type alias to {ann!r} cannot be resolved; write the type, not a string")
         if get_origin(ann) is Union:
             return next((t for t in map(server_type, get_args(ann)) if t), None)
         # ``type Caller = Principal``, ``NewType`` and ``Annotated`` name another type.
@@ -120,20 +119,53 @@ def server_params(sig: inspect.Signature) -> dict[str, Any]:
                 return server_type(getattr(ann, link))
         return server_type(get_args(ann)[0]) if get_origin(ann) is Annotated else None
 
+    def mentions_server_type(ann: Any) -> bool:
+        seen: dict[int, Any] = {}  # an alias can name itself
+        todo = [ann]
+        while todo:
+            ann = todo.pop()
+            if id(ann) in seen or get_origin(ann) is Literal:
+                continue
+            seen[id(ann)] = ann
+            if isinstance(ann, (str, ForwardRef)):
+                raise TypeError(f"the type alias to {ann!r} cannot be resolved; write the type, not a string")
+            if isinstance(ann, type):
+                if server_type(ann):
+                    return True
+            elif isinstance(ann, (list, tuple)):  # the parameters of a Callable
+                todo += ann
+            else:
+                origin, args = get_origin(ann), get_args(ann)
+                todo += [origin, *(args[:1] if origin is Annotated else args)]
+                todo += [getattr(ann, k, None) for k in ("__value__", "__supertype__", "__bound__", "__default__")]
+                todo += getattr(ann, "__constraints__", ())
+        return False
+
     out = {}
     for name, param in sig.parameters.items():
-        kind = {"ctx": ActionContext, "principal": Principal}.get(name) or server_type(param.annotation)
+        kind = {"ctx": ActionContext, "principal": Principal}.get(name)
+        try:
+            kind = kind or server_type(param.annotation)
+            unclear = not kind and mentions_server_type(param.annotation)
+        except NameError as exc:  # inside a ``type`` alias, which is read only now
+            raise TypeError(f"the annotation {param.annotation!r} of {name!r} cannot be resolved ({exc})") from exc
+        if unclear:
+            raise TypeError(
+                f"the annotation {param.annotation!r} of {name!r} has a type that only the server fills, in a form "
+                "that is not supported; write the type itself, or the type | None"
+            )
         if kind:
             out[name] = kind
     return out
 
 
-def check_signature(fn: Any) -> None:
-    """Refuse at registration what the binding could not tell apart on a dispatch."""
+def check_signature(fn: Any) -> Optional[tuple[Any, inspect.Signature, dict[str, Any]]]:
+    """``fn`` with what the binding needs of it; ``TypeError`` for what it could not tell apart."""
     try:
-        server_params(action_signature(fn))
+        sig = action_signature(fn)
+        return fn, sig, server_params(sig)
     except ValueError:  # no signature at all, as for some builtins
-        pass
+        return None
 
 
 # Context keys that name the caller. They are filled from the principal only:

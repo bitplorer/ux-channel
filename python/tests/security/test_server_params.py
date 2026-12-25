@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import functools
 import json
-from typing import Annotated, Any, NewType, Optional, Union
+from typing import Annotated, Any, Callable, Final, Generic, Literal, NewType, Optional, TypeVar, Union
 
 import pytest
 from fastapi import FastAPI
@@ -21,6 +21,16 @@ Caller = Principal
 New = NewType("New", Principal)
 type Alias = Annotated[Principal, "the caller"] | None
 type Unclear = "Principal"
+type Gone = NotImported  # noqa: F821
+type Maybe[X] = X | None
+type Tree = dict[str, Tree] | list[Tree] | str
+type Forest = dict[str, Forest] | type[ActionContext]
+P = TypeVar("P", bound=Principal)
+X = TypeVar("X")
+
+
+class Team(Principal, Generic[X]):
+    pass
 CLIENT = {"id": "from the client"}
 HEAD = {"x-ux-channel": "1"}
 
@@ -231,7 +241,7 @@ def test_an_agent_is_not_offered_the_parameter(way):
     assert '"act"' in listed and '"who"' not in listed
 
 
-@pytest.mark.parametrize("ann, says", [("NotImported", "act.*who.*NotImported"), ("Unclear", "alias to 'Principal'")])
+@pytest.mark.parametrize("ann, says", [("NotImported", "act.*who.*NotImported"), ("Unclear", "alias to 'Principal'"), ("Gone", "who.*NotImported")])
 @pytest.mark.parametrize("way", WAYS.values(), ids=WAYS)
 def test_an_annotation_that_cannot_be_resolved_fails_at_registration(way, ann, says):
     ch, _ = boot()
@@ -261,6 +271,55 @@ def test_a_guest_gives_none_only_when_that_is_the_default(way):
     assert seen == []
     assert post(ch, http, "act", {"who": CLIENT}, "ann").status_code == 200
     assert seen == [Principal(id="ann")]
+
+
+# Not a list of all: whatever the form, a server type in it is not left to the client.
+@pytest.mark.parametrize("way", WAYS.values(), ids=WAYS)
+@pytest.mark.parametrize(
+    "ann",
+    ["Maybe[Principal]", "P", "Team[int] | None", Final[Principal], "Callable[[int, list[RegionContext]], None]", "Forest"],
+    ids=str,
+)
+def test_a_server_type_in_an_unknown_form_fails_at_registration(way, ann):
+    ch, _ = boot()
+    with pytest.raises(TypeError, match="'who' has a type that only the server fills"):
+        way(ch, [], ann)
+    assert "act" not in ch.registry.names()
+
+
+def test_other_annotations_stay_the_clients():
+    ch, http = boot()
+    fine = ["Maybe[int]", "X", "Tree", "Literal['Principal']", "Annotated[str, 'Principal', Principal]", "Callable[..., int]"]
+    for i, ann in enumerate(fine):
+        seen = []
+        _registry(ch, seen, ann, f"act{i}")
+        assert post(ch, http, f"act{i}", {"who": "me"}).status_code == 200, ann
+        assert seen == ["me"]
+
+
+def test_a_signature_is_read_at_registration_and_belongs_to_its_handler(monkeypatch):
+    (ch, http), seen = boot(), []
+    _registry(ch, seen, "Optional[Principal]")
+    with monkeypatch.context() as patch:
+        patch.setattr("ux_channel.host.context.get_type_hints", None)
+        assert post(ch, http, "act", {"who": CLIENT}, "ann").status_code == 200
+
+    def other(n=0, boss: Principal | None = None, who=None):
+        seen.append((boss, who))
+
+    # As when a dispatch has read one of the two while the action is replaced.
+    ch.registry._actions["act"] = other
+    assert post(ch, http, "act", {"who": "me", "boss": CLIENT}, "ann").status_code == 200
+    assert seen == [Principal(id="ann"), (Principal(id="ann"), "me")]
+
+
+@pytest.mark.parametrize("way", ["on", "registry", "region"])
+def test_a_field_without_a_parameter_is_named_in_the_debug_log(way, caplog):
+    ch, http = boot()
+    WAYS[way](ch, [], int)
+    with caplog.at_level("DEBUG", logger="ux_channel.host.registry"):
+        assert post(ch, http, "act", {"n": 1, "m\n": 5}).status_code == 200
+    assert "no parameter for ['m\\n']" in caplog.text
 
 
 def test_a_partial_of_a_decorated_function_is_seen_through():

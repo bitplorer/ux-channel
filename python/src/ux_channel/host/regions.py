@@ -565,13 +565,11 @@ class RegionBook:
                 )
 
             if inspect.iscoroutinefunction(fn):
-                @ch.registry.action(name, idempotent=idempotent, policy=policy)
                 async def _wrapped(*args: Any, **kwargs: Any) -> Any:
                     args, call_kwargs, principal, scope = _prepare_call(args, kwargs)
                     out = await fn(*args, **call_kwargs)
                     return _coerce_out(out, principal, scope)
             else:
-                @ch.registry.action(name, idempotent=idempotent, policy=policy)
                 def _wrapped(*args: Any, **kwargs: Any) -> Any:
                     args, call_kwargs, principal, scope = _prepare_call(args, kwargs)
                     out = fn(*args, **call_kwargs)
@@ -587,7 +585,8 @@ class RegionBook:
             _wrapped.__name__ = getattr(fn, "__name__", name)
             if sig is not None:
                 _wrapped.__signature__ = sig
-            return _wrapped
+            # Last: the registry reads the signature now.
+            return ch.registry.action(name, idempotent=idempotent, policy=policy)(_wrapped)
 
         return decorator
 

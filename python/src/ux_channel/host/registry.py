@@ -247,6 +247,7 @@ class ActionRegistry:
         from ux_channel.devtools.enterprise import AuditLog, PolicyRegistry
 
         self._actions: dict[str, ActionHandler] = {}
+        self._signatures: dict[str, Any] = {}  # name -> check_signature(handler)
         self._action_meta: dict[str, dict[str, Any]] = {}
         self.policies = PolicyRegistry(self)
         self.audit_log = AuditLog()
@@ -438,13 +439,14 @@ class ActionRegistry:
         **extra_meta: Any,
     ) -> None:
         name = validate_action_name(name)
-        check_signature(fn)
+        checked = check_signature(fn)
         if name in self._actions:
             raise ValueError(f"action already registered: {name}")
         meta = {"idempotent": bool(idempotent) or bool(getattr(fn, "idempotent", False))}
         meta.update(_checked_meta(extra_meta))
         # Before the handler: a live registry never runs it without its policy.
         self._action_meta[name] = meta
+        self._signatures[name] = checked
         self._actions[name] = fn
         try:
             setattr(fn, "idempotent", meta["idempotent"])
@@ -460,7 +462,7 @@ class ActionRegistry:
         **extra_meta: Any,
     ) -> None:
         name = validate_action_name(name)
-        check_signature(fn)
+        checked = check_signature(fn)
         prev = dict(self._action_meta.get(name, {}))
         flag = (
             bool(idempotent)
@@ -470,6 +472,7 @@ class ActionRegistry:
         prev["idempotent"] = flag
         prev.update(_checked_meta(extra_meta))
         self._action_meta[name] = prev
+        self._signatures[name] = checked
         self._actions[name] = fn
         try:
             setattr(fn, "idempotent", flag)
@@ -485,6 +488,7 @@ class ActionRegistry:
 
     def unregister(self, name: str) -> None:
         self._actions.pop(name, None)
+        self._signatures.pop(name, None)
         self._action_meta.pop(name, None)
 
     def is_idempotent(self, name: str) -> bool:
@@ -1146,8 +1150,12 @@ class ActionRegistry:
         args: Mapping[str, Any],
         ctx: Optional[ActionContext] = None,
     ) -> dict[str, Any]:
-        sig = action_signature(handler)
-        server = server_params(sig)
+        checked = self._signatures.get(ctx.action) if ctx is not None else None
+        if checked and checked[0] is handler:  # it can be replaced during a dispatch
+            _, sig, server = checked
+        else:
+            sig = action_signature(handler)
+            server = server_params(sig)
         accepts_var_kw = any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         )
@@ -1171,6 +1179,8 @@ class ActionRegistry:
                 continue
             else:
                 raise TypeError(f"missing required argument: {name}")
+        if not accepts_var_kw and (unknown := args.keys() - sig.parameters.keys()):
+            logger.debug("action %s has no parameter for %a", ctx and ctx.action, list(unknown))
         if accepts_var_kw:
             for k, v in args.items():
                 if k not in server and k not in ("ctx", "principal"):
