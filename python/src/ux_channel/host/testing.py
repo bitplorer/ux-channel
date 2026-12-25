@@ -158,7 +158,7 @@ class ChannelTest:
         principal = _principal_from_args(
             call_args, principal=principal, default_sub=self.sub
         )
-        if cap is None and self.mint_cap and getattr(self.registry, "require_cap", True):
+        if cap is None and self.mint_cap and self.registry.needs_cap(action):
             mint_kw: dict[str, Any] = {"once": once}
             # Bind the Cap subject exactly as the registry will verify it
             # (one source of truth: ActionRegistry._cap_expected_sub). A
