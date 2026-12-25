@@ -646,7 +646,7 @@ CXB1 | kind=1 | table | nfields | (v)(action)(args)(cap)(request_id) | ext=0 | ~
 ### 17.2 Result with ops
 
 ```python
-from ux_channel import ops as O
+from ux_channel.protocol import ops as O
 
 doc = {
     "v": "1",

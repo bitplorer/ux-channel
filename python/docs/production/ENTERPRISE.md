@@ -43,7 +43,9 @@ GRANTS = {"refund": "orders:write"}
 def who(request):
     try:
         ticket = request.cookies.get("room_ticket", "")
-        claims = verify_workplace_ticket_payload(ch.config, ticket, room="pos")
+        claims = verify_workplace_ticket_payload(
+            ch.config, ticket, room="pos", revocations=ch.registry.revocations
+        )
     except WorkplaceTicketError:
         return None
     if not claims["sub"]:

@@ -147,14 +147,16 @@ ch.draft.merge("form", email=email)
 ## 7. Page shell
 
 ```python
+from ux_channel.render.kit import attr_string, demo_scripts
+
 @app.get("/", response_class=HTMLResponse)
 def index():
     a = ch.control(add, trust_product_id="sku").as_dict()
     attr = " ".join(f'{k}="{v}"' for k, v in a.items())
     return f"""<!doctype html>
 <html>
-<head>{ch.scripts()}</head>
-<body {ch.body_attr_string()}>
+<head>{demo_scripts(ch)}</head>
+<body {attr_string(ch.body_attrs())}>
   {ch.html(cart_badge)}
   <button type="button" {attr}>Add</button>
 </body>
@@ -271,7 +273,7 @@ Server publishes Results; browser EventSource applies them automatically.
 ```python
 from ux_channel.transport.push import get_push_bus
 
-# body: ch.body_attr_string(push_topic="live.board")
+# body: attr_string(ch.body_attrs(push_topic="live.board"))
 result = ch.refresh(ticker_region)
 get_push_bus().publish("live.board", result)
 ```

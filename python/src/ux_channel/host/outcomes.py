@@ -103,14 +103,17 @@ class Fail:
         self,
         fields: dict[str, list[str]],
         *,
-        region: str,
-        html: Any,
+        region: Optional[str] = None,
+        html: Any = None,
         message: str = "Please fix the highlighted fields",
         focus: Optional[str] = None,
         notice: bool = False,
     ) -> Result:
-        html_s = html if isinstance(html, str) else str(html)
-        b = self._ch.ui.region(region, html_s)
+        if (region is None) != (html is None):
+            raise TypeError("ch.fail.valid: pass region= and html= together, or neither")
+        b = self._ch.ui
+        if region is not None:
+            b.region(region, html if isinstance(html, str) else str(html))
         if focus:
             b.focus(focus, select=True)
         if notice:

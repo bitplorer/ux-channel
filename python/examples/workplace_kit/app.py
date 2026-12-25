@@ -23,7 +23,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from ux_channel import Channel, ChannelConfig, attach_audit, state
 from ux_channel.agent_runtime import AgentPolicy, agent_tool
-from ux_channel.render.kit import script_tags
+from ux_channel.render.kit import attr_string, demo_scripts
 from ux_channel.io_adapters import ScannerAdapter
 from ux_channel.transport.outbox import (
     MemoryIntentOutbox,
@@ -89,6 +89,7 @@ KIT_SCOPES = [
     "pos",
     "add",
     "scan",
+    "scanner_scan",
     "pay",
     "clear",
     "cart",
@@ -132,7 +133,7 @@ def load_price(sku: str) -> Quantity:
 def add_line(sku: str = "") -> Any:
     code = (sku or "").strip()
     if code not in PRICES:
-        return ch.fail.validation(f"unknown {code}")
+        return ch.fail.code("validation", f"unknown {code}")
     CART[code] = CART.get(code, 0) + 1
     return ch.done(notice=f"added {code}", refresh=["cart", "desk"])
 
@@ -141,7 +142,7 @@ def add_line(sku: str = "") -> Any:
 @agent_tool("Pay cart totals from store prices", dangerous=True, tags=("pos", "pay"))
 def pay_cart() -> Any:
     if not CART:
-        return ch.fail.validation("empty")
+        return ch.fail.code("validation", "empty")
     total = sum(load_price(s).magnitude * n for s, n in CART.items())
     q = Quantity.from_store(total, "USD", source="db.cart.total", revision=1)
     CART.clear()
@@ -285,8 +286,8 @@ def index() -> HTMLResponse:
     return HTMLResponse(
         f"""<!doctype html><html><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Workplace Kit</title>{script_tags(ch)}<style>{css}</style>
-</head><body {ch.body_attr_string()}>
+<title>Workplace Kit</title>{demo_scripts(ch)}<style>{css}</style>
+</head><body {attr_string(ch.body_attrs())}>
 <main>
 {desk_region(None)}
 {cart_region(None)}

@@ -117,7 +117,8 @@ Implements: `static/ux-channel.js`
 `input` / `change` on the same control are latest-wins: a later signal
 aborts the in-flight fetch (the `AbortController` already on
 `postIntent`). The replaced Result does not morph and does not toast.
-Click, swipe, and longpress still drop while in-flight (no double submit).
+Click, swipe, and longpress still drop while in-flight (no double submit),
+and for 280 ms after the answer (`SIGNAL_COOLDOWN_MS`).
 `delay:` is still the debounce before the first fire.
 
 
