@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import uuid
+
 import fakeredis
 import pytest
+import redis
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -87,6 +90,64 @@ def test_idempotency_key_with_other_args_is_refused(box):
         box.enqueue(args={"sku": "B"}, **CALL)
     assert box.pending_count() == 1
     assert box.get(first.id).args == {"sku": "A"}
+
+
+def _rival_enqueues_between_read_and_write(monkeypatch, box, args):
+    """Run a second worker's enqueue once ``box`` has read the slot as free."""
+    rival = RedisIntentOutbox(box.r)
+    real, won = uuid.uuid4, []
+
+    def uuid4():  # the item id is made after the read and before the write
+        monkeypatch.setattr(uuid, "uuid4", real)
+        won.append(rival.enqueue(args=args, **CALL))
+        return real()
+
+    monkeypatch.setattr(uuid, "uuid4", uuid4)
+    return won
+
+
+def test_redis_same_new_key_in_two_workers_is_queued_once(monkeypatch):
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    won = _rival_enqueues_between_read_and_write(monkeypatch, box, {"sku": "A"})
+    mine = box.enqueue(args={"sku": "A"}, **CALL)
+    assert [i.id for i in won] == [mine.id]
+    assert [i.id for i in box.list()] == [mine.id]
+
+
+def test_redis_loser_with_other_args_is_refused(monkeypatch):
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    won = _rival_enqueues_between_read_and_write(monkeypatch, box, {"sku": "B"})
+    with pytest.raises(OutboxError, match="other args"):
+        box.enqueue(args={"sku": "A"}, **CALL)
+    assert [i.id for i in box.list()] == [won[0].id]
+
+
+@pytest.mark.parametrize("dies_at", ["item:", "pending", "idem:"])
+def test_redis_worker_dying_mid_enqueue_leaves_nothing_behind(monkeypatch, dies_at):
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    with monkeypatch.context() as m:
+        for name in ("set", "zadd"):  # Pipeline inherits both from Redis
+            real = getattr(redis.Redis, name)
+
+            def write(self, key, *a, _real=real, **k):
+                if key.startswith(box.prefix + dies_at):
+                    raise redis.ConnectionError("died")
+                return _real(self, key, *a, **k)
+
+            m.setattr(redis.Redis, name, write)
+        with pytest.raises(redis.ConnectionError):
+            box.enqueue(args={"sku": "A"}, **CALL)
+    assert box.r.keys("*") == []
+    retry = box.enqueue(args={"sku": "A"}, **CALL)
+    assert [i.id for i in box.claim_batch()] == [retry.id]
+
+
+def test_redis_slot_without_its_item_does_not_swallow_the_request():
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    lost = box.enqueue(args={"sku": "A"}, **CALL)
+    box.r.delete(box._item_key(lost.id))
+    again = box.enqueue(args={"sku": "A"}, **CALL)
+    assert [i.id for i in box.claim_batch()] == [again.id]
 
 
 def test_outbox_retry_then_dead():

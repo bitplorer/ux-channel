@@ -290,33 +290,40 @@ class RedisIntentOutbox:
         max_attempts: int = 8,
         meta: Optional[Mapping[str, Any]] = None,
     ) -> OutboxItem:
-        if idempotency_key:
-            slot = f"{self.prefix}idem:{_idem_slot(room, peer_id, action, idempotency_key)}"
-            fingerprint = _digest(dict(args or {}))
-            entry = self.r.get(slot)
-            if entry:
-                entry = entry.decode() if isinstance(entry, bytes) else entry
-                existing_id, _, stored = entry.partition(":")
-                existing = self.get(existing_id)
-                if existing is not None:
-                    _refuse_other_args(idempotency_key, stored, fingerprint)
-                    return existing
-        item = OutboxItem(
-            id="obx_" + uuid.uuid4().hex[:16],
-            action=str(action),
-            args=dict(args or {}),
-            room=str(room or ""),
-            peer_id=str(peer_id or ""),
-            scopes=tuple(str(s) for s in scopes),
-            max_attempts=int(max_attempts),
-            idempotency_key=idempotency_key,
-            meta=dict(meta or {}),
-        )
-        self._save(item)
-        self.r.zadd(f"{self.prefix}pending", {item.id: item.created_at})
-        if idempotency_key:
-            self.r.set(slot, f"{item.id}:{fingerprint}")
-        return item
+        slot = f"{self.prefix}idem:{_idem_slot(room, peer_id, action, idempotency_key or '')}"
+        fingerprint = _digest(dict(args or {}))
+
+        def write(pipe: Any) -> OutboxItem:
+            if idempotency_key:
+                entry = pipe.get(slot)
+                if entry:
+                    entry = entry.decode() if isinstance(entry, bytes) else entry
+                    existing_id, _, stored = entry.partition(":")
+                    existing = self.get(existing_id)
+                    if existing is not None:
+                        _refuse_other_args(idempotency_key, stored, fingerprint)
+                        return existing
+            item = OutboxItem(
+                id="obx_" + uuid.uuid4().hex[:16],
+                action=str(action),
+                args=dict(args or {}),
+                room=str(room or ""),
+                peer_id=str(peer_id or ""),
+                scopes=tuple(str(s) for s in scopes),
+                max_attempts=int(max_attempts),
+                idempotency_key=idempotency_key,
+                meta=dict(meta or {}),
+            )
+            pipe.multi()
+            pipe.set(self._item_key(item.id), _serde.dumps(item.to_dict()))
+            pipe.zadd(f"{self.prefix}pending", {item.id: item.created_at})
+            if idempotency_key:
+                pipe.set(slot, f"{item.id}:{fingerprint}")
+            return item
+
+        # WATCH + MULTI: a worker that loses the slot runs write again and finds the
+        # winner's item; one that dies leaves neither a slot nor an item.
+        return self.r.transaction(write, slot, value_from_callable=True)
 
     def get(self, item_id: str) -> Optional[OutboxItem]:
         raw = self.r.get(self._item_key(item_id))
