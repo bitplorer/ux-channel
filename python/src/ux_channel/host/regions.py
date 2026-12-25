@@ -449,7 +449,7 @@ class RegionBook:
         revalidate: Sequence[str] = (),
         toast: Optional[str] = None,
         toast_level: str = "info",
-        once: bool = False,
+        policy: Any = None,
         login: bool = False,
         idempotent: bool = False,
     ):
@@ -557,13 +557,13 @@ class RegionBook:
                 )
 
             if inspect.iscoroutinefunction(fn):
-                @ch.registry.action(name, idempotent=idempotent)
+                @ch.registry.action(name, idempotent=idempotent, policy=policy)
                 async def _wrapped(*args: Any, **kwargs: Any) -> Any:
                     args, call_kwargs, principal, scope = _prepare_call(args, kwargs)
                     out = await fn(*args, **call_kwargs)
                     return _coerce_out(out, principal, scope)
             else:
-                @ch.registry.action(name, idempotent=idempotent)
+                @ch.registry.action(name, idempotent=idempotent, policy=policy)
                 def _wrapped(*args: Any, **kwargs: Any) -> Any:
                     args, call_kwargs, principal, scope = _prepare_call(args, kwargs)
                     out = fn(*args, **call_kwargs)

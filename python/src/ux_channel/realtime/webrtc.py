@@ -429,6 +429,8 @@ async def await_rtc_inbox(
 
 # Tickets (HMAC) — optional door for /rtc
 
+RTC_TICKET_SALT = "ux-channel-rtc-v1"
+
 
 def sign_rtc_ticket(
     config: Any,
@@ -446,7 +448,7 @@ def sign_rtc_ticket(
     age = max_age
     if age is None:
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
-    ser = URLSafeTimedSerializer(str(secret), salt="ux-channel-rtc-v1")
+    ser = URLSafeTimedSerializer(str(secret), salt=RTC_TICKET_SALT)
     room_s = _sanitize_id(room) or DEFAULT_ROOM
     sub_s = str(sub or "")[:128]
     return ser.dumps({"room": room_s, "sub": sub_s, "v": 1})
@@ -457,9 +459,10 @@ def verify_rtc_ticket(
     ticket: str,
     room: str,
     *,
+    revocations: Any,
     max_age: int | None = None,
 ) -> tuple[bool, str]:
-    """Return (ok, reason)."""
+    """Return (ok, reason). ``revocations`` is ``ch.registry.revocations``."""
     from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
     secret = getattr(config, "secret", None) or ""
@@ -468,9 +471,10 @@ def verify_rtc_ticket(
     age = max_age
     if age is None:
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
-    ser = URLSafeTimedSerializer(str(secret), salt="ux-channel-rtc-v1")
-    from ux_channel.devtools.ticket_revoke import get_revocation_list
-    if get_revocation_list().is_revoked(ticket):
+    ser = URLSafeTimedSerializer(str(secret), salt=RTC_TICKET_SALT)
+    from ux_channel.devtools.ticket_revoke import ticket_revoked
+
+    if ticket_revoked(revocations, ticket):
         return False, "ticket revoked"
     try:
         data = ser.loads(ticket, max_age=age)
@@ -553,6 +557,7 @@ def authorize_rtc(
     ticket: str | None = None,
     origin: str | None = None,
     host: str | None = None,
+    revocations: Any = None,
 ) -> tuple[bool, str]:
     """
     Gate /rtc access.
@@ -581,7 +586,7 @@ def authorize_rtc(
             except Exception:
                 pass
             return False, "rtc ticket required"
-        ok, detail = verify_rtc_ticket(config, ticket, room)
+        ok, detail = verify_rtc_ticket(config, ticket, room, revocations=revocations)
         if not ok:
             try:
                 from ux_channel.realtime.webrtc_metrics import note_auth_fail

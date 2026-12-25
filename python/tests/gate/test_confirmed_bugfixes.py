@@ -26,12 +26,8 @@ from fastapi.testclient import TestClient
 
 from ux_channel import ChannelConfig, Result, toast
 from ux_channel.asgi.fastapi import mount_channel
-from ux_channel.devtools.ticket_revoke import get_revocation_list
+from ux_channel.devtools.ticket_revoke import TicketRevocationList, _token_id
 
-try:
-    from ux_channel.devtools.ticket_revoke import bind_ticket_close
-except ImportError:  # pre-fix tree: missing symbol must fail the assertion, not collection
-    bind_ticket_close = None
 from ux_channel.host.idempotency import MemoryIdempotencyStore
 
 try:
@@ -301,20 +297,18 @@ def test_revoked_ticket_unsubscribes_before_the_next_push() -> None:
     q: asyncio.Queue = asyncio.Queue()
     bus.subscribe(topic, q)
 
-    assert bind_ticket_close is not None
+    revocations = TicketRevocationList()
 
     def _close() -> None:
         bus.unsubscribe(topic, q)
 
-    bind_ticket_close(ticket, _close)
+    revocations.on_revoke(ticket, _close)
     bus.publish(topic, Result.success(toast("first")))
     assert q.get_nowait()["ok"] is True
-    get_revocation_list().revoke(ticket)
+    revocations.revoke(ticket)
     bus.publish(topic, Result.success(toast("second")))
     with pytest.raises(asyncio.QueueEmpty):
         q.get_nowait()
-    src = inspect.getsource(mount_channel)
-    assert "bind_ticket_close" in src
 
 
 def test_revoked_ticket_closes_the_push_socket() -> None:
@@ -359,7 +353,7 @@ def test_revoked_ticket_closes_the_push_socket() -> None:
                 box.put(("closed", type(exc).__name__))
 
         threading.Thread(target=_reader, daemon=True).start()
-        get_revocation_list().revoke(ticket)
+        reg.revocations.revoke(ticket)
         get_push_bus().publish(topic, Result.success(toast("second-push")))
         closed = False
         deadline = time.time() + 2.0
@@ -759,9 +753,7 @@ def test_cross_worker_revoke_closes_socket_on_keepalive(monkeypatch: pytest.Monk
         assert ws.receive_json()["type"] == "hello"
         ws.send_json({"type": "subscribe", "topic": topic})
         assert ws.receive_json()["type"] == "subscribed"
-        from ux_channel.devtools import ticket_revoke as ticket_mod
-
-        ticket_mod.get_revocation_list().store.revoke(ticket_mod._token_id(ticket))
+        reg.revocations.store.revoke(_token_id(ticket))
         box: queue.Queue = queue.Queue()
 
         def _reader() -> None:
@@ -826,9 +818,7 @@ def test_sse_keepalive_stops_when_ticket_is_revoked(monkeypatch: pytest.MonkeyPa
     worker = threading.Thread(target=_read, daemon=True)
     worker.start()
     time.sleep(0.15)
-    from ux_channel.devtools import ticket_revoke as ticket_mod
-
-    ticket_mod.get_revocation_list().store.revoke(ticket_mod._token_id(ticket))
+    reg.revocations.store.revoke(_token_id(ticket))
     worker.join(1.5)
     assert not worker.is_alive(), "SSE keepalive continued after is_revoked"
     src = inspect.getsource(mount_channel)

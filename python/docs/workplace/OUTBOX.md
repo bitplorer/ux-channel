@@ -43,6 +43,11 @@ again. With other `args` it raises `OutboxError`; `1` and `1.0` are different. P
 key the client made for the request, and pass `peer_id`: calls without one share
 their keys.
 
+### Limits
+
+- With a key, the memory store refuses args that the JSON engine can't store, such as
+  integers above 64 bits. The Redis store always did, with or without a key.
+
 ## Statuses
 
 `pending` → `draining` → `done` | `failed` → (retry) | `dead` (max attempts)

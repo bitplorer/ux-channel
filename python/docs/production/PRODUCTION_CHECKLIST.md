@@ -23,14 +23,14 @@ Use with a real workplace app ([workplace_pos](../../examples/workplace_pos/), [
 
 ## Durable stores
 
-- [ ] `REDIS_URL` for multi-worker nonce / idempotency / rate / revoke
+- [ ] `REDIS_URL` for multi-worker nonce / idempotency / rate / revoke (without it or a shared state store, a restart forgets ticket revokes)
 - [ ] Do **not** leave `allow_memory_stores=True` across multiple workers
 
 ## Membership
 
 - [ ] Mint with `issue_mesh_membership` / `ch.webrtc.issue_membership` (server scopes)
 - [ ] Never accept scopes from the browser
-- [ ] Logout calls `revoke_mesh_membership(mem)`
+- [ ] Logout calls `revoke_mesh_membership(mem, channel=ch)`
 - [ ] Short `max_age` / ticket TTL
 
 ## Quantity
