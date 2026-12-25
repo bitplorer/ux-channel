@@ -3,16 +3,19 @@ Ticket revocation — logout / ban kills live push tickets.
 
 WHY
 ---
-HMAC tickets cannot be "deleted" cryptographically. A process-local or Redis
-denylist (by jti / raw token hash) makes logout meaningful for SSE/WS.
+HMAC tickets cannot be "deleted" cryptographically. A denylist makes logout
+meaningful for push, WS, RTC, workplace and MCP session tickets. Each Channel
+has its own list object, ``ch.registry.revocations``. It is kept in Redis when
+the Channel has one, else in a shared state store (``FileStateStore``), and both
+are shared by every Channel on them. Without either it lives in this process:
+lost on restart, unknown to other workers.
 
 USAGE
 -----
 ::
 
-    from ux_channel.devtools.ticket_revoke import get_revocation_list
-    get_revocation_list().revoke(ticket)
-    assert get_revocation_list().is_revoked(ticket)
+    ch.revoke_ticket(ticket)
+    assert ch.registry.revocations.is_revoked(ticket)
 """
 
 from __future__ import annotations
@@ -23,15 +26,37 @@ import threading
 import time
 from typing import Any, Callable, Optional, Protocol
 
+from itsdangerous import URLSafeTimedSerializer
+from itsdangerous.encoding import base64_decode
+from itsdangerous.exc import BadData
+
 logger = logging.getLogger("ux_channel.ticket_revoke")
+
+# How long a revoked ticket is remembered: raising a ticket age to 30 days later
+# does not bring one back.
+_KEEP_S = 30 * 86400.0
+# Workers' clocks and the store's clock (Redis TTL) may disagree.
+_SKEW_S = 300.0
 
 
 def _token_id(ticket: str) -> str:
-    return hashlib.sha256(ticket.encode("utf-8")).hexdigest()[:32]
+    """Identity of a ticket: the bytes its signature covers, plus the decoded signature.
+
+    Never the raw string: several base64 spellings decode to the same signature,
+    and itsdangerous accepts them all.
+    """
+    signed, _, sig = ticket.encode("utf-8").rpartition(b".")
+    try:
+        sig = base64_decode(sig)
+    except BadData:
+        pass  # verifies nowhere
+    return hashlib.sha256(signed + b"." + sig).hexdigest()[:32]
 
 
 class RevocationStore(Protocol):
-    def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None: ...
+    def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
+        """Remember for ``ttl_s``; never shortens an earlier, longer revoke."""
+
     def is_revoked(self, token_id: str) -> bool: ...
 
 
@@ -41,8 +66,12 @@ class MemoryRevocationStore:
         self._until: dict[str, float] = {}
 
     def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
+        now = time.time()
         with self._lock:
-            self._until[token_id] = time.time() + max(1.0, float(ttl_s))
+            while self._until and next(iter(self._until.values())) < now:
+                del self._until[next(iter(self._until))]  # oldest first
+            until = max(now + max(1.0, float(ttl_s)), self._until.pop(token_id, 0.0))
+            self._until[token_id] = until
 
     def is_revoked(self, token_id: str) -> bool:
         now = time.time()
@@ -64,15 +93,67 @@ class RedisRevocationStore:
         self.prefix = prefix
 
     def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
-        self.r.set(f"{self.prefix}{token_id}", "1", ex=int(max(1, ttl_s)))
+        key, ttl = f"{self.prefix}{token_id}", int(max(1, ttl_s))
+
+        def extend(pipe: Any) -> None:
+            longer = pipe.ttl(key) >= ttl
+            pipe.multi()
+            if not longer:
+                pipe.set(key, "1", ex=ttl)
+
+        self.r.transaction(extend, key)  # runs again if another worker wrote the key
 
     def is_revoked(self, token_id: str) -> bool:
         return bool(self.r.get(f"{self.prefix}{token_id}"))
 
 
+class StateRevocationStore:
+    """Over a shared StateStore, so its other processes and a restart see a revoke."""
+
+    # "/" never appears in a state key, so no st.shared / st.session key can touch it.
+    PREFIX = "ticket/revoked/"
+
+    def __init__(self, state: Any) -> None:
+        self.state = state
+
+    def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
+        key, now = self.PREFIX + token_id, time.time()
+        if self.state.set_if_absent(key, now + ttl_s, ttl_s=ttl_s):
+            return
+        until = self.state.change(key, lambda old: max(old or 0, now + ttl_s))
+        self.state.expire(key, until - now)
+        # Our expire may have cut a longer revoke that landed after our change.
+        while (longer := self.state.get(key, 0)) > until:
+            until = longer
+            self.state.expire(key, until - now)
+
+    def is_revoked(self, token_id: str) -> bool:
+        return self.state.get(self.PREFIX + token_id) is not None
+
+
+def signed_ticket(config: Any, ticket: str) -> bool:
+    """True for a push, RTC or workplace ticket signed by ``config``, also an expired one."""
+    from ux_channel.realtime.webrtc import RTC_TICKET_SALT
+    from ux_channel.security.push_security import _PUSH_SALT
+    from ux_channel.workplace.ticket import WORKPLACE_TICKET_SALT
+
+    secrets = [getattr(config, "secret", None), *(getattr(config, "previous_secrets", ()) or ())]
+    return any(
+        URLSafeTimedSerializer(str(secret), salt=salt).loads_unsafe(ticket)[0]
+        for secret in secrets
+        if secret
+        for salt in (_PUSH_SALT, RTC_TICKET_SALT, WORKPLACE_TICKET_SALT)
+    )
+
+
 class TicketRevocationList:
-    def __init__(self, store: Optional[RevocationStore] = None) -> None:
+    """One Channel's revoked tickets; ``min_ttl_s`` must cover the life of any ticket."""
+
+    def __init__(
+        self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _KEEP_S
+    ) -> None:
         self.store: RevocationStore = store or MemoryRevocationStore()
+        self.min_ttl_s = min_ttl_s
         self._hook_lock = threading.Lock()
         self._hooks: dict[str, list[Callable[[], None]]] = {}
 
@@ -100,18 +181,24 @@ class TicketRevocationList:
             if not self._hooks[tid]:
                 del self._hooks[tid]
 
-    def revoke(self, ticket: str, *, ttl_s: float = 3600) -> None:
+    def revoke(self, ticket: str, *, ttl_s: float = 0) -> None:
+        """Refuse ``ticket`` from now on, for ``min_ttl_s`` or a longer ``ttl_s``.
+
+        A store error is raised after this process's sockets are closed.
+        """
         if not ticket:
             return
-        self.store.revoke(_token_id(ticket), ttl_s=ttl_s)
         tid = _token_id(ticket)
-        with self._hook_lock:
-            hooks = self._hooks.pop(tid, [])
-        for hook in hooks:
-            try:
-                hook()
-            except Exception:
-                logger.exception("ticket revoke hook failed")
+        try:
+            self.store.revoke(tid, ttl_s=max(self.min_ttl_s, ttl_s))
+        finally:
+            with self._hook_lock:
+                hooks = self._hooks.pop(tid, [])
+            for hook in hooks:
+                try:
+                    hook()
+                except Exception:
+                    logger.exception("ticket revoke hook failed")
 
     def is_revoked(self, ticket: str) -> bool:
         if not ticket:
@@ -119,39 +206,25 @@ class TicketRevocationList:
         return self.store.is_revoked(_token_id(ticket))
 
 
-def bind_ticket_close(ticket: str, close: Callable[[], None]) -> Callable[[], None]:
-    """Unsubscribe or close ``close`` when ``ticket`` is revoked.
-
-    Returns the registered callback so the caller can cancel it on
-    a normal disconnect.
-    """
-    if not ticket:
-        return close
-
-    def _cb() -> None:
-        close()
-
-    get_revocation_list().on_revoke(ticket, _cb)
-    return _cb
-
-
-def cancel_ticket_close(ticket: str, callback: Callable[[], None]) -> None:
-    get_revocation_list().cancel_on_revoke(ticket, callback)
+def revocations_from_config(
+    config: Any, *, redis_url: Optional[str] = None
+) -> TicketRevocationList:
+    ages = (
+        float(getattr(config, name, None) or 0)
+        for name in (
+            "push_ticket_max_age",
+            "webrtc_ticket_max_age",
+            "workplace_ticket_max_age",
+            "mcp_session_ttl_s",
+        )
+    )
+    return TicketRevocationList(
+        RedisRevocationStore(redis_url) if redis_url else None,
+        min_ttl_s=max(_KEEP_S, *ages) + _SKEW_S,
+    )
 
 
-_list: Optional[TicketRevocationList] = None
-_lock = threading.Lock()
-
-
-def get_revocation_list() -> TicketRevocationList:
-    global _list
-    with _lock:
-        if _list is None:
-            _list = TicketRevocationList()
-        return _list
-
-
-def set_revocation_list(lst: TicketRevocationList) -> None:
-    global _list
-    with _lock:
-        _list = lst
+def ticket_revoked(revocations: Optional[TicketRevocationList], ticket: str) -> bool:
+    if revocations is None:
+        raise TypeError("checking a ticket needs its Channel's list: revocations=ch.registry.revocations")
+    return revocations.is_revoked(ticket)
