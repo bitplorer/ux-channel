@@ -67,7 +67,7 @@ def dispatch_peer(
     args_d = dict(args or {})
     cap = None
     should_mint = peer is None or getattr(peer, "mint_caps", True)
-    if should_mint and getattr(reg, "require_cap", False):
+    if should_mint and reg.needs_cap(action):
         mint_fn = getattr(reg, "mint", None)
         if callable(mint_fn):
             # Bind the Cap to the authenticated principal only, as tools_for does.

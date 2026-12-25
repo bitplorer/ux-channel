@@ -138,18 +138,7 @@ class AgentRunner:
             return result
 
         intent = self._to_intent(call, dry_run=False)
-        # Bind agent principal via temporary auth_resolver if none
-        prev = self.registry.auth_resolver
-        principal = self.session.principal
-
-        def _resolve(_req):
-            return principal
-
-        self.registry.auth_resolver = _resolve
-        try:
-            result = await self.registry.async_dispatch(intent)
-        finally:
-            self.registry.auth_resolver = prev
+        result = await self.registry.async_dispatch(intent, principal=self.session.principal)
 
         self.session.record_call()
         self._audit(call, result, t0)
@@ -178,17 +167,7 @@ class AgentRunner:
             self._audit(call, result, t0)
             return result
         intent = self._to_intent(call, dry_run=False)
-        prev = self.registry.auth_resolver
-        principal = self.session.principal
-
-        def _resolve(_req):
-            return principal
-
-        self.registry.auth_resolver = _resolve
-        try:
-            result = self.registry.dispatch(intent)
-        finally:
-            self.registry.auth_resolver = prev
+        result = self.registry.dispatch(intent, principal=self.session.principal)
         self.session.record_call()
         self._audit(call, result, t0)
         return result
@@ -324,8 +303,8 @@ class AgentRunner:
     def _to_intent(self, call: ToolCall, *, dry_run: bool) -> Intent:
         args = dict(call.arguments)
         cap = None
-        if self.mint_caps and self.registry.require_cap:
-            # agent path: sign with empty extra; principal bound via auth_resolver
+        if self.mint_caps and self.registry.needs_cap(call.name):
+            # agent path: sign with empty extra; principal passed to dispatch
             sub = self.session.principal.id if self.session.principal else None
             cap = self.registry.mint(call.name, args, sub=sub, once=False)
         return Intent(
