@@ -519,6 +519,22 @@ def test_an_emit_that_returns_an_awaitable_is_reported(ch, dispatch, handler, em
     assert (event["action"], event["reason"]) == ("Pay.go", "TypeError")
 
 
+def _siem_down(*args, **detail):
+    raise ConnectionError("siem is down")
+
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.parametrize("emit, error", [(_send, TypeError), (_siem_down, ConnectionError)])
+def test_a_record_that_ch_audit_loses_is_reported(ch, emit, error):
+    ch.audit_log = SimpleNamespace(emit=emit)
+    seen = len(ch.security_events(500, kind="audit_failed"))
+    with pytest.raises(error):
+        ch.audit("mine", actor="ann", order="o1")
+    gc.collect()  # an unclosed coroutine would warn here
+    (event,) = ch.security_events(500, kind="audit_failed")[seen:]
+    assert (event["action"], event["principal"], event["reason"]) == ("mine", "ann", error.__name__)
+
+
 @pytest.mark.parametrize("send", [_sync, _async])
 def test_an_action_unregistered_while_it_runs_is_recorded(ch, send):
     def last(sku):

@@ -15,6 +15,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
     does not undo or fail the action: the caller gets its Result, and the lost record is logged as
     `audit_failed` (error, with traceback) and shown in `ch.security_events(kind="audit_failed")`. If the
     record must exist whenever the action happened, write it in the handler's own database transaction.
+    `ch.audit(...)` reports a lost record the same way and raises the error to its caller.
   - `emit` runs last: after the handler, and after its Result is stored for a retry. `action_timeout_s` does not
     cover it, and the caller waits for it. Give a remote sink its own timeout: one that never returns holds a
     thread of the pool that runs sync handlers, and enough of them stall every sync action.

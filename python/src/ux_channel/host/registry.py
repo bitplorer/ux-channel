@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import copy
 import inspect
@@ -1265,21 +1266,28 @@ class ActionRegistry:
         """
         from ux_channel.host.regions import _principal_scope
 
-        actor = getattr(principal, "id", None)
-        try:
+        def detail() -> dict[str, Any]:
             scope = _principal_scope(principal)
-            out = self.audit_log.emit(
-                action, actor=actor, tenant_id=scope.get("tenant_id"), roles=scope.get("roles")
-            )
+            return {"tenant_id": scope.get("tenant_id"), "roles": scope.get("roles")}
+
+        # The action ran, so its Result stands. A cancel of the caller is
+        # delivered at an await, never here, so this one is the sink's own.
+        with contextlib.suppress(Exception, asyncio.CancelledError):
+            self.emit_audit(action, getattr(principal, "id", None), detail)
+
+    def emit_audit(self, action: str, actor: Any, detail: Callable[[], Mapping[str, Any]]) -> Any:
+        """Write one record to ``audit_log``; report one that is lost, and raise."""
+        try:
+            out = self.audit_log.emit(action, actor=actor, **detail())
             if inspect.isawaitable(out):
                 if inspect.iscoroutine(out):
                     out.close()
                 raise TypeError("emit() returned an awaitable, which nothing awaits")
+            return out
         except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001
-            # The action ran, so its Result stands. A cancel of the caller is
-            # delivered at an await, never here, so this one is the sink's own.
             logger.exception("audit_failed action=%s actor=%s", action, actor)
             _sec("audit_failed", action=action, principal=actor, reason=type(exc).__name__)
+            raise
 
     def _call_sync_handler(
         self, handler: ActionHandler, bound: dict[str, Any], ran: list[bool]
