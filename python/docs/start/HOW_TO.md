@@ -223,6 +223,8 @@ before-hooks), also when its once-Cap is spent. The key counts per caller and ac
   changes between requests, such as a token id, or a retry looks like a new caller and runs again.
 - Put the tenant in a claim whose name ends in `_id`. Any other claim that differs, such as `tenant`, is refused
   with `conflict`; only `iat`, `exp`, `nbf` and `jti` may change between retries.
+- Put only stable, plain claims in `claims`. A copied token holds values that change when it is refreshed, such as
+  `at_hash`, `uti` or `aio`, and a retry after the refresh is then refused with `conflict`.
 - Guests who share one principal id, such as `Principal(id="guest")`, are one caller: one guest can get another
   guest's Result, and his own action does not run. Return `None` for guests, or give each one an id.
 - Without a principal the caller is whoever holds the same Cap. With `require_cap=False` and no principal
