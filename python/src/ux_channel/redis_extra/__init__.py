@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 import threading
 import time
 import uuid
@@ -218,6 +219,9 @@ def _idem_code(reply: Any) -> int:
     return int(reply)
 
 
+_MAX_WAITING_BYTES = 32_000_000  # Results that wait for Redis, per store
+
+
 class RedisIdempotencyStore:
     """Shared idempotency map for workers on one Redis.
 
@@ -247,7 +251,8 @@ class RedisIdempotencyStore:
         self.r = _client(redis_url)
         self.prefix = prefix
         self.max_keys = max_keys
-        self._lost: dict[str, Callable[[], Any]] = {}  # token -> what to do once Redis answers
+        # token -> (what to do once Redis answers, the bytes it holds until then)
+        self._lost: dict[str, tuple[Callable[[], Any], int]] = {}
         self._lost_lock = threading.Lock()
         self._repairer: threading.Thread | None = None
 
@@ -308,11 +313,16 @@ class RedisIdempotencyStore:
             return "hit", body, None
         raise RuntimeError("idempotency claim returned an unexpected reply")
 
-    def _later(self, token: str, repair: Callable[[], Any]) -> None:
+    def _later(self, token: str, repair: Callable[[], Any], size: int = 0) -> None:
         """Call ``repair`` every second until Redis answers and it returns nothing or False."""
         with self._lost_lock:
-            if len(self._lost) < 1000:  # past that the slot stays pending until its TTL
-                self._lost[token] = repair
+            waiting = sum(held for _, held in self._lost.values())
+            if token in self._lost or (
+                len(self._lost) < 1000 and waiting + size <= _MAX_WAITING_BYTES
+            ):
+                self._lost[token] = (repair, size)
+            else:
+                logger.warning("idempotency: too much waits for Redis, a key stays taken until its TTL")
             if self._repairer is None:
                 self._repairer = threading.Thread(
                     target=self._repair, name="ux-redis-idem", daemon=True
@@ -327,7 +337,7 @@ class RedisIdempotencyStore:
                 if not lost:
                     self._repairer = None
                     return
-            for token, repair in lost:
+            for token, (repair, _) in lost:
                 try:
                     if repair():
                         continue
@@ -382,7 +392,9 @@ class RedisIdempotencyStore:
             raise
         except Exception:
             if token:
-                self._later(token, lambda: self._set(key, body, ttl_s, token))
+                self._later(
+                    token, lambda: self._set(key, body, ttl_s, token), sys.getsizeof(body)
+                )
             raise
 
     def _set(self, key: str, body: Any, ttl_s: float, token: str | None) -> None:

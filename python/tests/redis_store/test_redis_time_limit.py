@@ -202,6 +202,40 @@ def test_work_that_ran_does_not_run_again_when_its_result_is_not_stored(r, monke
     assert ran == [1]
 
 
+def test_a_result_that_no_longer_fits_keeps_its_key_taken(r, monkeypatch, caplog) -> None:
+    reg, ran = _registry(r)
+    store, script = reg.idempotency_store, r.eval
+
+    def down(lua, *args):
+        if lua == _IDEM_SET_LUA:
+            raise redis.ConnectionError("Connection closed by server.")
+        return script(lua, *args)
+
+    cap = reg.mint("pay", {})  # the same caller each time
+
+    def call(key):
+        return asyncio.run(
+            reg.async_dispatch({"action": "pay", "args": {}, "idempotency_key": key, "cap": cap})
+        )
+
+    monkeypatch.setattr(r, "eval", down)
+    monkeypatch.setattr(store, "_repair", lambda: None)  # by hand below
+    assert call("fits").ok
+    ((_, size),) = store._lost.values()
+    monkeypatch.setattr("ux_channel.redis_extra._MAX_WAITING_BYTES", size + 1)
+    assert call("too much").ok
+    assert "too much waits for Redis" in caplog.text
+
+    monkeypatch.undo()
+    stored = threading.Event()
+    store._repairer = None
+    store._later("other", stored.set)
+    assert stored.wait(HANG)
+    assert call("fits").ok
+    assert "may have run" in call("too much").error.message
+    assert ran == [1, 1]
+
+
 def test_the_rtc_listener_outlives_a_quiet_time_and_a_lost_connection(r, monkeypatch) -> None:
     class Quiet(fakeredis.FakeRedis):
         """The first subscription ends the way a quiet ``socket_timeout`` ends it."""
