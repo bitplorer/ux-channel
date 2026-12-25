@@ -15,6 +15,7 @@ from pydantic import BaseModel
 
 from ux_channel import Channel, ChannelConfig, Region, state
 from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, agent_tool
+from ux_channel.agent_runtime.tools import tool_meta
 from ux_channel.devtools.pydantic_actions import pydantic_action
 
 PAY = {"dangerous": True, "tags": ("vertical:pos",)}
@@ -293,3 +294,28 @@ def test_the_example_from_the_docs(monkeypatch):
     assert dangerous == {"pos_pay", "pos_drain", "lab_flash"}
     for name in dangerous:
         assert _http(example.ch, name)["error"]["code"] == "confirmation_required"
+
+
+@pytest.mark.parametrize("register", [lambda ch: ch.on, lambda ch: lambda n: state(ch).action(name=n)])
+@pytest.mark.parametrize("first", ["safe", "dangerous"])
+def test_a_function_marked_dangerous_asks_under_every_name(register, first):
+    """``state(ch).action`` copies the mark into its wrapper, so the safe name kept the old one."""
+    ch, fn = boot(["safe", "dangerous"]), _handler([], False)
+    for name in sorted(["safe", "dangerous"], key=lambda n: n != first):
+        register(ch)(name)(agent_tool(name, dangerous=name == "dangerous")(fn))
+    assert listed(ch) == {"safe": True, "dangerous": True}
+
+
+def _swapped(fn):
+    return functools.update_wrapper(fn, functools.partial(fn))
+
+
+def _its_own_wrapper(fn):
+    fn.__wrapped__ = fn
+    return fn
+
+
+@pytest.mark.parametrize("broken", [_swapped, _its_own_wrapper])
+def test_a_wrapper_chain_that_goes_in_a_circle_ends(broken):
+    assert tool_meta(broken(_handler([], False))) is None
+    assert tool_meta(broken(agent_tool("Pay", **PAY)(_handler([], False)))).dangerous

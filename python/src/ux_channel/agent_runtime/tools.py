@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import functools
 import inspect
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
 from ux_channel.host.action_catalog import action_catalog
@@ -64,12 +64,22 @@ def agent_tool(
 
 
 def tool_meta(fn: Any) -> Optional[ToolMeta]:
-    """The ``@agent_tool`` mark of a handler, also inside a decorator or a partial."""
-    while True:
-        fn = inspect.unwrap(fn, stop=lambda f: hasattr(f, "__ux_tool__"))
-        if hasattr(fn, "__ux_tool__") or not isinstance(fn, functools.partial):
-            return getattr(fn, "__ux_tool__", None)
-        fn = fn.func
+    """The ``@agent_tool`` mark of a handler, also inside a decorator or a partial.
+
+    The outermost mark counts, but one ``dangerous`` mark anywhere inside is enough.
+    """
+    marks: list[ToolMeta] = []
+    seen: dict[int, Any] = {}  # a wrong update_wrapper call can make a circle
+    while fn is not None and id(fn) not in seen:
+        seen[id(fn)] = fn
+        mark = getattr(fn, "__ux_tool__", None)
+        if mark is not None:
+            marks.append(mark)
+        inner = fn.func if isinstance(fn, functools.partial) else None
+        fn = getattr(fn, "__wrapped__", inner)
+    if not marks:
+        return None
+    return replace(marks[0], dangerous=any(m.dangerous for m in marks))
 
 
 def _schema_from_signature(fn: Callable[..., Any]) -> dict[str, Any]:
