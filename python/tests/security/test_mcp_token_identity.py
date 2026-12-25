@@ -42,10 +42,11 @@ def boot(sessions=None, **changes):
         ch.registry.mcp_sessions = sessions  # the shared store of a restarted app
     ch.client, ch.ran = TestClient(app, raise_server_exceptions=False), []
 
-    def who(ctx):
-        ch.ran.append(ctx.principal)
-
     for name, vertical in (("who", "pos"), ("refund", "pos"), ("flash", "lab")):
+
+        def who(ctx):
+            ch.ran.append(ctx.principal)
+
         ch.registry.register(name, agent_tool(name, tags=(f"vertical:{vertical}",))(who))
     ch.policies.set("refund", ActionPolicy(scopes=("orders:write",), roles=("admin",)))
     app.state.uid_agent_policy = AgentPolicy.production(allow=["who", "refund", "flash"])
@@ -176,6 +177,14 @@ def test_a_session_lives_at_most_as_long_as_configured(monkeypatch, asked, lives
     now = time.time()
     monkeypatch.setattr("ux_channel.mcp.sessions.time.time", lambda: now)
     assert mint(boot(), asked).json()["expires_at"] == now + lives
+
+
+def test_a_session_does_not_outlive_the_revoke_of_its_ticket(monkeypatch):
+    now = time.time()
+    monkeypatch.setattr("ux_channel.mcp.sessions.time.time", lambda: now)
+    ch = boot()
+    ch.registry.revocations.min_ttl_s = 60
+    assert mint(ch).json()["expires_at"] == now + 60
 
 
 @pytest.mark.parametrize("ttl", ["NaN", "Infinity", "-Infinity", "0", "-1", '"60"', "true", "null", "[60]"])

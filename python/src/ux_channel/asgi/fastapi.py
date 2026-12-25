@@ -1120,7 +1120,12 @@ def mount_channel(
             try:
                 # An unreadable body is refused: its sender may have asked for less.
                 body = _serde.loads(await request.body() or b"{}")
-                return open_session(body, config=config, sessions=registry.mcp_sessions).to_public()
+                return open_session(
+                    body,
+                    config=config,
+                    sessions=registry.mcp_sessions,
+                    revocations=registry.revocations,
+                ).to_public()
             except PermissionError as exc:
                 return JSONResponse({"error": "forbidden", "detail": str(exc)}, status_code=403)
             except ValueError as exc:

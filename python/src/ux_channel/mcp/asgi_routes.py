@@ -100,7 +100,7 @@ def _names(body: Mapping[str, Any], key: str) -> Optional[tuple[str, ...]]:
     return tuple(value)
 
 
-def open_session(body: Any, *, config: Any, sessions: Any) -> McpSession:
+def open_session(body: Any, *, config: Any, sessions: Any, revocations: Any) -> McpSession:
     """Mint a session for the holder of ``config.agent_token``.
 
     The body may ask for less than the config grants. Asking for more raises
@@ -126,7 +126,8 @@ def open_session(body: Any, *, config: Any, sessions: Any) -> McpSession:
     verticals = _names(body, "verticals") or config.mcp_verticals
     if config.mcp_verticals and not set(verticals) <= set(config.mcp_verticals):
         raise PermissionError("verticals exceed the ones of this token")
-    longest = config.mcp_session_ttl_s
+    # A session must not outlive the revoke of its ticket.
+    longest = min(config.mcp_session_ttl_s, revocations.min_ttl_s)
     ttl = body.get("ttl_s", longest)
     if type(ttl) not in (int, float) or not 0 < ttl < math.inf:
         raise ValueError("ttl_s must be a positive number of seconds")
