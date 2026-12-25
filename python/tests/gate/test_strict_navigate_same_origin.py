@@ -11,6 +11,7 @@ absolute URL is allowed only through ``navigate_allowed_hosts``.
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 
 from fastapi import FastAPI
@@ -94,9 +95,14 @@ def test_strict_dispatch_uses_the_request_host() -> None:
             {"op": "push_url", "href": "/\t/x"},
         )
 
-    ch.registry.bind_request(_Request("app.test"))
-    cap = ch.registry.mint("Go.there", {})
-    result = ch.registry.dispatch(Intent(action="Go.there", args={}, cap=cap))
+    def request() -> Result:
+        ch.registry.bind_request(_Request("app.test"))
+        cap = ch.registry.mint("Go.there", {})
+        return ch.registry.dispatch(Intent(action="Go.there", args={}, cap=cap))
+
+    # A server runs each request in a context of its own; bound in the context of
+    # pytest, the request would stay for every later test.
+    result = contextvars.copy_context().run(request)
     assert result.ok, result.error
     blob = json.dumps(result.to_dict())
     assert "evil.test" not in blob
