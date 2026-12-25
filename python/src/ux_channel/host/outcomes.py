@@ -27,8 +27,11 @@ See: docs/HOW_TO.md, docs/ERRORS.md.
 
 from __future__ import annotations
 
-from typing import Any, Callable, Mapping, Optional, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
+from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
+from ux_channel.host.context import _client_ops
 from ux_channel.protocol.types import Result
 
 Handler = Callable[..., Any]
@@ -208,25 +211,20 @@ class Outcomes:
         self.ch = channel
         self.fail = Fail(channel)
         self.draft = DraftBag(channel)
-        self._refresh_uids: list[str] = []
-        self._refresh_principal: Any = None
-        self._refresh_scope: dict[str, Any] = {}
+        self._auto: ContextVar[Any] = ContextVar("ux_channel_refresh", default=None)
 
-    def push_refresh(
-        self,
-        uids: Sequence[str],
-        *,
-        principal: Any = None,
-        scope: Optional[Mapping[str, Any]] = None,
-    ) -> None:
-        self._refresh_uids = resolve_uids(uids)
-        self._refresh_principal = principal
-        self._refresh_scope = dict(scope or {})
-
-    def clear_refresh(self) -> None:
-        self._refresh_uids = []
-        self._refresh_scope = {}
-        self._refresh_principal = None
+    @contextmanager
+    def auto_refresh(
+        self, uids: Sequence[str], principal: Any, scope: Mapping[str, Any]
+    ) -> Iterator[None]:
+        """What ``done()`` refreshes, and for whom, while one ``@ch.on`` handler runs."""
+        # _client_ops identifies the dispatch: an action dispatched by the handler
+        # inherits this context, and its done() must not paint for this caller.
+        token = self._auto.set((_client_ops.get(), uids, principal, scope))
+        try:
+            yield
+        finally:
+            self._auto.reset(token)
 
     def done(
         self,
@@ -250,9 +248,12 @@ class Outcomes:
 
         Product kwargs only: notice / notice_level / refresh / scope / principal / go / etags / meta.
         """
-        uids = resolve_uids(refresh) if refresh is not None else list(self._refresh_uids)
-        princ = principal if principal is not None else self._refresh_principal
-        sc = dict(self._refresh_scope)
+        auto = self._auto.get()
+        if auto is None or auto[0] is not _client_ops.get():
+            auto = (None, (), None, {})
+        uids = resolve_uids(refresh) if refresh is not None else auto[1]
+        princ = principal if principal is not None else auto[2]
+        sc = dict(auto[3])
         if scope:
             sc.update(scope)
 
@@ -522,23 +523,17 @@ def attach_outcomes(channel: Any) -> Outcomes:
                     ctx = kwargs.get("ctx")
                     scope = dict(getattr(ctx, "scope", None) or {})
                     principal = _principal_from_call(*args, **kwargs)
-                    outcomes.push_refresh(rev, principal=principal, scope=scope)
-                    try:
+                    with outcomes.auto_refresh(rev, principal, scope):
                         out = await fn(*args, **kwargs)
                         return _finish(out)
-                    finally:
-                        outcomes.clear_refresh()
             else:
                 def user_fn(*args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]
                     ctx = kwargs.get("ctx")
                     scope = dict(getattr(ctx, "scope", None) or {})
                     principal = _principal_from_call(*args, **kwargs)
-                    outcomes.push_refresh(rev, principal=principal, scope=scope)
-                    try:
+                    with outcomes.auto_refresh(rev, principal, scope):
                         out = fn(*args, **kwargs)
                         return _finish(out)
-                    finally:
-                        outcomes.clear_refresh()
 
             try:
                 user_fn.__signature__ = inspect.signature(fn)  # type: ignore[attr-defined]
