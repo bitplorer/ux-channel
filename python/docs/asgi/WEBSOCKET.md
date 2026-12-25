@@ -108,6 +108,10 @@ ch.body_attr_string(ws=True, push_topic="shop.lobby", push_ticket=ticket)
 | `ws_max_message_bytes` | `UX_CHANNEL_WS_MAX_MESSAGE_BYTES` | 256000 |
 | Shared with SSE | `UX_CHANNEL_PUSH_TOKEN`, ticket max age, public prefixes | |
 
+`ws_max_message_bytes` also holds on `/rtc/ws`. It is checked when a message is complete, so
+until then your web server holds the message in memory, up to its own limit. uvicorn's is 16 MB.
+Set it to the same size: `uvicorn app:app --ws-max-size 256000`.
+
 ---
 
 ## Client
