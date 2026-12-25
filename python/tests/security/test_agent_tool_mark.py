@@ -306,16 +306,41 @@ def test_a_function_marked_dangerous_asks_under_every_name(register, first):
     assert listed(ch) == {"safe": True, "dangerous": True}
 
 
+def test_a_partial_with_the_name_of_a_safe_tool_stays_dangerous():
+    """The partial runs ``func``; ``update_wrapper`` points its ``__wrapped__`` elsewhere."""
+    pay = agent_tool("Pay", **PAY)(_handler([], False))
+    look = agent_tool("Look")(_handler([], False))
+    assert tool_meta(functools.update_wrapper(functools.partial(pay), look)).dangerous
+
+
+def _counted(steps):
+    """A walk that never ends fails here instead of hanging."""
+    steps.append(1)
+    assert len(steps) < 100, "walks in a circle"
+
+
+class _Partial(functools.partial):
+    @property
+    def func(self):
+        _counted(self.__dict__.setdefault("steps", []))
+        return super().func
+
+
+class _OwnWrapper:
+    def __init__(self, fn):
+        self.steps, self.__ux_tool__ = [], getattr(fn, "__ux_tool__", None)
+
+    @property
+    def __wrapped__(self):
+        _counted(self.steps)
+        return self
+
+
 def _swapped(fn):
-    return functools.update_wrapper(fn, functools.partial(fn))
+    return functools.update_wrapper(fn, _Partial(fn))
 
 
-def _its_own_wrapper(fn):
-    fn.__wrapped__ = fn
-    return fn
-
-
-@pytest.mark.parametrize("broken", [_swapped, _its_own_wrapper])
+@pytest.mark.parametrize("broken", [_swapped, _OwnWrapper])
 def test_a_wrapper_chain_that_goes_in_a_circle_ends(broken):
     assert tool_meta(broken(_handler([], False))) is None
     assert tool_meta(broken(agent_tool("Pay", **PAY)(_handler([], False)))).dangerous

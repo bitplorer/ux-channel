@@ -70,13 +70,18 @@ def tool_meta(fn: Any) -> Optional[ToolMeta]:
     """
     marks: list[ToolMeta] = []
     seen: dict[int, Any] = {}  # a wrong update_wrapper call can make a circle
-    while fn is not None and id(fn) not in seen:
+    todo = [fn]
+    while todo:
+        fn = todo.pop()
+        if fn is None or id(fn) in seen:
+            continue
         seen[id(fn)] = fn
         mark = getattr(fn, "__ux_tool__", None)
         if mark is not None:
             marks.append(mark)
-        inner = fn.func if isinstance(fn, functools.partial) else None
-        fn = getattr(fn, "__wrapped__", inner)
+        if isinstance(fn, functools.partial):
+            todo.append(fn.func)  # what runs; __wrapped__ can name another function
+        todo.append(getattr(fn, "__wrapped__", None))
     if not marks:
         return None
     return replace(marks[0], dangerous=any(m.dangerous for m in marks))
