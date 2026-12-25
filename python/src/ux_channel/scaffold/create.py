@@ -544,7 +544,7 @@ ch = Channel.boot(app, config=get_channel_config())
 def counter(ctx):
     """Live counter badge. ``ctx`` is reserved for future request scope."""
     n = ch.draft.get("n", 0)
-    return f'<strong data-channel-id="counter">{{n}}</strong>'
+    return f'<strong>{{n}}</strong>'
 
 
 # Actions — Intent → mutate → Result(ops) including region refresh
@@ -619,14 +619,14 @@ ch = Channel.boot(app, config=get_channel_config())
 @ch.region
 def stats(ctx):
     clicks = int(ch.draft.get("clicks", 0) or 0)
-    return f'<div data-channel-id="stats">Clicks: <b>{{clicks}}</b></div>'
+    return f'Clicks: <b>{{clicks}}</b>'
 
 
 @ch.region
 def feed(ctx):
     items = ch.draft.get("feed") or []
     lis = "".join(f"<li>{{x}}</li>" for x in items[:8])
-    return f'<ul data-channel-id="feed">{{lis or "<li>empty</li>"}}</ul>'
+    return f'<ul>{{lis or "<li>empty</li>"}}</ul>'
 
 
 @ch.on(refresh=[stats, feed], idempotent=False)

@@ -1,4 +1,4 @@
-"""Everything ``uxchannel`` generates runs: each app opens, each region renders."""
+"""Everything ``uxchannel`` generates runs: each page opens with its regions in it."""
 
 from __future__ import annotations
 
@@ -32,6 +32,9 @@ def _open_every_page(main):
     assert "/" in pages
     client = TestClient(main.app, raise_server_exceptions=False)
     assert {path: client.get(path).status_code for path in pages} == dict.fromkeys(pages, 200)
+    html = client.get("/").text
+    for uid in main.ch.regions._regions:
+        assert html.count(f'data-channel-id="{uid}"') == 1
 
 
 def test_the_single_file_app_opens(generated, tmp_path):
