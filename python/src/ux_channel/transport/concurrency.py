@@ -27,7 +27,6 @@ from ux_channel.transport.batch import (  # noqa: F401
 )
 from ux_channel.security.bulkhead import (  # noqa: F401
     ConcurrencyLimiter,
-    bulkhead_after_hook,
     bulkhead_hook,
     install_bulkhead,
 )
@@ -46,7 +45,6 @@ __all__ = [
     "ConcurrencyLimiter",
     "install_bulkhead",
     "bulkhead_hook",
-    "bulkhead_after_hook",
     "dispatch_batch",
     "dispatch_batch_async",
     "DEFAULT_MAX_BATCH",

@@ -9,11 +9,13 @@ Cap Host verified (``ctx.verified``).
 from __future__ import annotations
 
 import copy
+import logging
 import time
+from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Callable, Mapping, Optional
+from typing import Any, Callable, Iterator, Mapping, Optional
 
 
 @dataclass
@@ -132,6 +134,34 @@ class ClientOps(list):
 _client_ops: ContextVar[Optional[ClientOps]] = ContextVar(
     "ux_channel_client_ops", default=None
 )
+
+
+_at_end: ContextVar[list[Callable[[], None]]] = ContextVar("ux_channel_at_end")
+
+
+@contextmanager
+def dispatch_scope() -> Iterator[None]:
+    """Bind the ``at_dispatch_end`` calls of one dispatch and run them when it ends."""
+    calls: list[Callable[[], None]] = []
+    token = _at_end.set(calls)
+    try:
+        yield
+    finally:
+        for fn in calls:
+            try:
+                fn()
+            except Exception:  # the action may have run: its Result still stands
+                logging.getLogger(__name__).exception("at_dispatch_end failed")
+        _at_end.reset(token)
+
+
+def at_dispatch_end(fn: Callable[[], None]) -> None:
+    """Call ``fn`` once when the running dispatch ends, however it ends.
+
+    For a before-hook that takes something it must give back. After-hooks do
+    not run for a dispatch that is cancelled or whose hook raises.
+    """
+    _at_end.get().append(fn)
 
 
 def current_verified() -> Optional[VerifiedContext]:
