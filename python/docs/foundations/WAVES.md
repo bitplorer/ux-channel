@@ -16,7 +16,7 @@ vary.
 | `ch.control` + `trust_*` | sealed args |
 | Draft atomic `edit` / `change` / `merge` | façades over `ch.state` |
 | SSE + WS auth (ticket / token / public.*) | same policy |
-| Ticket revoke | `ch.revoke_ticket` |
+| Ticket revoke (push, WS, RTC, workplace) | `ch.revoke_ticket`; needs Redis or a shared state store to reach other workers and survive a restart |
 | Navigate host allowlist | `navigate_allowed_hosts` / `with_navigate_hosts` |
 | WS connect/message rate limits | configured on boot |
 | Morph id stability | client copy + `ch.multi` wrap |

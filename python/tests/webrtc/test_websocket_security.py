@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.devtools.ticket_revoke import TicketRevocationList
 from ux_channel import Channel, ChannelConfig, Result, morph, toast
 from ux_channel.render.kit import attr_string, demo_button, demo_page, demo_scripts, script_tags
 from ux_channel.asgi.fastapi import mount_channel
@@ -58,7 +59,7 @@ def test_authorize_ws_connect_token_and_ticket():
     cfg = ChannelConfig.production(secret=PROD_SECRET, push_token="ws-tok")
     assert authorize_ws_connect(cfg, token="ws-tok")[0]
     ticket = sign_push_ticket(cfg, "shop.x")
-    assert authorize_ws_connect(cfg, ticket=ticket)[0]
+    assert authorize_ws_connect(cfg, ticket=ticket, revocations=TicketRevocationList())[0]
     # initial private topic without creds
     assert authorize_ws_connect(cfg, initial_topics=["private.x"])[0] is False
     assert authorize_ws_connect(cfg, token="ws-tok", initial_topics=["private.x"])[0]
@@ -70,7 +71,9 @@ def test_authorize_ws_subscribe_matches_sse():
     assert authorize_ws_subscribe(cfg, "public.a")[0]
     assert authorize_ws_subscribe(cfg, "secret.b")[0] is False
     t = sign_push_ticket(cfg, "secret.b")
-    assert authorize_ws_subscribe(cfg, "secret.b", ticket=t)[0]
+    assert authorize_ws_subscribe(
+        cfg, "secret.b", ticket=t, revocations=TicketRevocationList()
+    )[0]
 
 
 def test_check_ws_origin_null_denied():
@@ -218,7 +221,9 @@ def test_channel_sign_ws_alias():
         config=ChannelConfig.production(secret=PROD_SECRET, allow_memory_stores=True)
     )
     t = ch.sign_ws("shop.z", sub="u1")
-    assert authorize_ws_subscribe(ch.config, "shop.z", ticket=t)[0]
+    assert authorize_ws_subscribe(
+        ch.config, "shop.z", ticket=t, revocations=ch.registry.revocations
+    )[0]
 
 
 def test_body_attr_ws():

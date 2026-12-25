@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import Any, List, Optional, Sequence, Tuple
 
+from ux_channel.devtools.ticket_revoke import ticket_revoked
 from ux_channel.security.push_security import (
     authorize_push_subscribe,
     validate_topic,
@@ -65,6 +66,7 @@ def authorize_ws_connect(
     ticket: Optional[str] = None,
     bearer: Optional[str] = None,
     initial_topics: Optional[Sequence[str]] = None,
+    revocations: Any = None,
 ) -> Tuple[bool, str]:
     """
     Gate the WebSocket handshake.
@@ -90,11 +92,14 @@ def authorize_ws_connect(
             except PushAuthError as exc:
                 return False, str(exc)
             ok, reason = authorize_push_subscribe(
-                config, t, token=token, ticket=ticket, bearer=bearer
+                config, t, token=token, ticket=ticket, bearer=bearer, revocations=revocations
             )
             if not ok:
                 return False, reason
         return True, "topics_ok"
+
+    if ticket and ticket_revoked(revocations, ticket):
+        return False, "push ticket revoked"
 
     # No topics at connect — still need connect credential in production
     if config is None:
@@ -161,10 +166,11 @@ def authorize_ws_subscribe(
     token: Optional[str] = None,
     ticket: Optional[str] = None,
     bearer: Optional[str] = None,
+    revocations: Any = None,
 ) -> Tuple[bool, str]:
     """Per-message subscribe authorization (same policy as SSE topic)."""
     return authorize_push_subscribe(
-        config, topic, token=token, ticket=ticket, bearer=bearer
+        config, topic, token=token, ticket=ticket, bearer=bearer, revocations=revocations
     )
 
 
