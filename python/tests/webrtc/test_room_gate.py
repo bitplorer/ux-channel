@@ -21,6 +21,7 @@ from ux_channel.realtime.webrtc import reset_rtc_store
 from ux_channel.realtime.webrtc_metrics import rtc_metrics
 from ux_channel.redis_extra import RedisRtcStore
 from ux_channel.security.ratelimit import client_ip_from_scope
+from ux_channel.workplace import issue_mesh_membership
 
 BASE = "/ux-channel"
 WS = "wss://app.example.com"
@@ -407,6 +408,8 @@ def test_a_subject_is_never_cut():
     assert ch.webrtc.sign_ticket("lobby", sub="x" * 128)
     with pytest.raises(ValueError, match="sub"):
         ch.webrtc.sign_ticket("lobby", sub="x" * 129)
+    with pytest.raises(ValueError, match="128"):
+        issue_mesh_membership(ch, "lobby", sub="x" * 129)
 
 
 def test_only_a_publish_ticket_may_publish():
