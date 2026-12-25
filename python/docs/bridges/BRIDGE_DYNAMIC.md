@@ -58,7 +58,7 @@ Each package maps **into** that shape inside the adapter. That is how diversity 
 ## DX
 
 ```bash
-uxchannel bridge new chartjs --npm chart.js --methods resetZoom,setData
+uxchannel bridge new chartjs --npm chart.js --methods reset,resize
 # edit bridges/adapter-chartjs/contract.json  ← declare args
 ```
 
@@ -66,7 +66,7 @@ uxchannel bridge new chartjs --npm chart.js --methods resetZoom,setData
 ch.bridge.load_contract("bridges/adapter-chartjs/contract.json")
 print(ch.bridge.describe("chartjs"))
 # validate + emit
-ch.bridge.call("c1", "setData", data={...}, package="chartjs")
+ch.bridge.call("c1", "resize", 400, 300, package="chartjs")
 ```
 
 ## Optional: browser describe

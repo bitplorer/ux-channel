@@ -1,6 +1,8 @@
-"""Chrome: a generated builtin preset must not replace the real builtins.js adapter.
+"""Chrome: a generated preset must not replace a shipped builtins.js / widgets.js adapter.
 
-The page loads the app's channel scripts (ux-bridge.js, builtins.js), then what
+Destroying the widget must also leave its host empty, with no timer that still touches it.
+
+The page loads the app's channel scripts (ux-bridge.js, builtins.js, widgets.js), then what
 the preset README says to load, then every generated ``ux-bridge-*.js`` (what
 ``create-app`` copies to ``app/static/bridges/``).
 
@@ -14,6 +16,8 @@ import json
 import re
 import tempfile
 from pathlib import Path
+
+import pytest
 
 from gate.test_chrome_navigate_style import _dump_dom
 from ux_channel.bridge.bridge_preset_gen import create_bridge_preset
@@ -31,9 +35,35 @@ def _readme_scripts(readme: str) -> str:
     return "\n".join(out)
 
 
-def test_confetti_preset_loaded_per_readme_mounts_canvas():
+# The library as a page global (what widgets.js uses) and as an npm import.
+_LEAFLET = """<script type="importmap">
+{"imports": {"leaflet": "data:text/javascript,export default class { constructor() {} }"}}
+</script>
+<script>
+window.L = {
+  map(el) {
+    el.textContent = "shipped";
+    return { setView() { return this; }, invalidateSize() {}, remove() { el.textContent = ""; } };
+  },
+  tileLayer() { return { addTo() {} }; }
+};
+</script>"""
+
+
+@pytest.mark.parametrize(
+    ("key", "head", "expected"),
+    [
+        ("confetti", "", {"canvas": 1, "text": "", "left": ""}),
+        ("particles", "", {"canvas": 1, "text": "", "left": ""}),
+        ("aurora", "", {"canvas": 1, "text": "", "left": ""}),
+        ("countup", "", {"canvas": 0, "text": "0", "left": ""}),
+        ("spotlight", "", {"canvas": 0, "text": "", "left": ""}),
+        ("leaflet", _LEAFLET, {"canvas": 0, "text": "shipped", "left": ""}),
+    ],
+)
+def test_preset_loaded_per_readme_mounts_the_shipped_adapter(key, head, expected):
     with tempfile.TemporaryDirectory() as td:
-        root = create_bridge_preset(td, "confetti", force=True)
+        root = create_bridge_preset(td, key, force=True)
         package = json.loads((root / "PRESET.json").read_text())["package"]
         scripts = _readme_scripts((root / "README.md").read_text())
         scripts = re.sub(
@@ -47,10 +77,10 @@ def test_confetti_preset_loaded_per_readme_mounts_canvas():
         )
     channel = "\n".join(
         f"<script>{(_STATIC / rel).read_text(encoding='utf-8')}</script>"
-        for rel in ("ux-bridge.js", "adapters/builtins.js")
+        for rel in ("ux-bridge.js", "adapters/builtins.js", "adapters/widgets.js")
     )
     page = f"""<!doctype html>
-<html><body>
+<html><head>{head}</head><body>
 <div id="host" data-channel-bridge-id="c1" data-channel-bridge-package="{package}"
      style="position:relative;width:200px;height:100px"></div>
 <pre id="score">PENDING</pre>
@@ -58,15 +88,19 @@ def test_confetti_preset_loaded_per_readme_mounts_canvas():
 {scripts}
 {generated}
 <script type="module">
+const timers = [];
+window.setTimeout = (fn) => timers.push(fn);
 // The bridge.mount op the host sends once the page is up.
 await window.uxBridge.apply({{ op: "bridge.mount", id: "c1", package: "{package}", props: {{}} }});
+await window.uxBridge.instances.c1.handle.ready;
 const host = document.getElementById("host");
-document.getElementById("score").textContent = JSON.stringify({{
-  canvas: host.querySelectorAll("canvas").length,
-  text: host.textContent.trim()
-}});
+const score = {{ canvas: host.querySelectorAll("canvas").length, text: host.textContent.trim() }};
+await window.uxBridge.apply({{ op: "bridge.destroy", id: "c1" }});
+timers.forEach((fn) => fn());
+score.left = host.innerHTML;
+document.getElementById("score").textContent = JSON.stringify(score);
 </script>
 </body></html>"""
     dom = _dump_dom(page)
     score = json.loads(re.search(r'<pre id="score">(.*?)</pre>', dom, re.S).group(1))
-    assert score == {"canvas": 1, "text": ""}, score
+    assert score == expected, score
