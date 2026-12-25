@@ -126,7 +126,7 @@ class ClientOps(list):
         self.clear()
 
 
-# The registry binds a fresh ClientOps per dispatch and appends what is left to
+# The registry binds a fresh ClientOps per dispatch, before its hooks, and appends what is left to
 # that dispatch's Result, so one visitor's ops never reach another visitor's
 # Result. Unbound (None) outside a dispatch: ops queued there are dropped.
 _client_ops: ContextVar[Optional[ClientOps]] = ContextVar(
