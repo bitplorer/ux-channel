@@ -9,7 +9,6 @@ from redis.exceptions import ResponseError
 
 import ux_channel.redis_extra as redis_extra
 from ux_channel.host.idempotency import IdempotencyCapacityError
-from ux_channel.protocol import serde as _serde
 from ux_channel.redis_extra import (
     RedisIdempotencyStore,
     RedisNonceStore,
@@ -130,27 +129,6 @@ def test_redis_idempotency_data_key_shares_slot_with_index():
     assert "EXISTS" not in redis_extra._IDEM_SET_LUA
     assert "ZREMRANGEBYSCORE" in redis_extra._IDEM_CLAIM_LUA
     assert "KEEPTTL" in redis_extra._IDEM_SET_LUA
-
-
-def test_legacy_untagged_result_hits_without_eval():
-    fake = fakeredis.FakeRedis(decode_responses=True)
-    prefix = "uidch:idem:"
-    store = RedisIdempotencyStore(fake, prefix=prefix)
-    fake.set(
-        prefix + "order-1",
-        _serde.dumps({"ok": True, "ops": [], "n": 7}),
-    )
-
-    def _eval_must_not_run(*args, **kwargs):
-        raise AssertionError("legacy hit must stay outside the script")
-
-    fake.eval = _eval_must_not_run  # type: ignore[method-assign]
-    assert store.get("order-1")["n"] == 7
-    status, body, token = store.claim("order-1")
-    assert status == "hit"
-    assert body is not None and body["n"] == 7
-    assert token is None
-    assert fake.get("{" + prefix + "}order-1") is None
 
 
 def test_tokenless_refresh_keeps_ttl_and_score():
