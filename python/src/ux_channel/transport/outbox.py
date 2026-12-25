@@ -209,11 +209,10 @@ class _Claims:
             if item.attempts >= item.max_attempts:  # the last worker never reported
                 item.status = OutboxStatus.DEAD
                 item.last_error = "claim expired, no attempts left"
-                item.claim = ""
             else:
                 item.status = OutboxStatus.DRAINING
                 item.attempts += 1
-                item.claim = claim
+            item.claim = claim  # on a dead item too: a repeated write still logs it
             return True
 
         claimed = 0

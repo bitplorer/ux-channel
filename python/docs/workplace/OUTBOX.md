@@ -71,7 +71,9 @@ What the app must do:
   it: a clock that runs ahead takes over items that are still running, or delays the
   recovery of its own.
 - Watch for dead items. Each one is logged as a warning, and
-  `box.list(status=OutboxStatus.DEAD)` returns them.
+  `box.list(status=OutboxStatus.DEAD)` returns the oldest 100 (raise `limit` for more).
+- Put `?socket_timeout=10` in the Redis URL. Without it, a Redis that goes silent but
+  keeps the connection open blocks the worker.
 
 Without `drain_outbox`, loop over `box.claim(n)`: it claims an item each time the
 loop asks for the next one. `mark_done(item)` and `mark_failed(item, error)` take

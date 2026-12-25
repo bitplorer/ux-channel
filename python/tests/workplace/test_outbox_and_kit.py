@@ -382,6 +382,17 @@ def test_a_dead_item_is_listed_and_logged(box, clock, caplog, how):
     assert [r.levelname for r in caplog.records if item.id in r.getMessage()] == ["WARNING"]
 
 
+def test_redis_dead_item_is_logged_when_the_reply_is_lost(monkeypatch, clock, caplog):
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    item = box.enqueue("x", max_attempts=1)
+    list(box.claim())
+    clock[0] += LEASE
+    _lose_next_exec_reply(monkeypatch)
+    assert list(box.claim()) == []
+    assert [i.id for i in box.list(status=OutboxStatus.DEAD)] == [item.id]
+    assert [r.levelname for r in caplog.records if item.id in r.getMessage()] == ["WARNING"]
+
+
 def test_drain_does_not_count_a_claim_it_lost(box, clock):
     item = box.enqueue("x")
 
