@@ -102,7 +102,7 @@ _META = {
     },
     "chart-widget": {
         "summary": "Chart.js without Chart.js — Chart(ch, id).set_values",
-        "avoid": ("raw bridge.call setType unless needed",),
+        "avoid": ("raw bridge.call unless needed",),
     },
 }
 

@@ -24,7 +24,6 @@ from ux_channel.mcp import (
     VerticalPack,
 )
 from ux_channel.mcp.confirm import mint_confirm_token, verify_confirm_token, args_hash
-from ux_channel.mcp.sessions import McpSessionStore, set_session_store, get_session_store
 from ux_channel.mcp.verticals import clear_verticals, filter_tools_by_verticals
 from ux_channel.protocol.ops import morph
 
@@ -189,7 +188,6 @@ def test_mcp_adapter_effects_envelope():
 def test_http_mcp_session_and_resources():
     clear_verticals()
     register_builtin_verticals(replace=True)
-    set_session_store(McpSessionStore())
 
     app = FastAPI()
     cfg = ChannelConfig.development(

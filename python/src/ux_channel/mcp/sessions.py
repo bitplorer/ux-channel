@@ -1,13 +1,16 @@
 """
 Claim-bound MCP sessions.
 
-Memory store (default) or Redis when ``redis_url`` is configured.
+Memory store (default) or Redis when ``redis_url`` is configured. Each Channel
+has its own, ``ch.registry.mcp_sessions``, set when the MCP routes are mounted.
 """
 
 from __future__ import annotations
 
 from ux_channel.protocol import serde as _serde
 
+import hashlib
+import hmac
 import secrets
 import threading
 import time
@@ -19,8 +22,6 @@ __all__ = [
     "McpSessionStore",
     "MemoryMcpSessionStore",
     "RedisMcpSessionStore",
-    "get_session_store",
-    "set_session_store",
     "build_session_store",
 ]
 
@@ -262,34 +263,19 @@ class RedisMcpSessionStore:
         return True
 
 
-_store: Any = None
-_store_lock = threading.Lock()
+def build_session_store(
+    redis_url: Optional[str] = None, *, secret: str = "", agent_token: Optional[str] = None
+) -> Any:
+    """Construct Redis store when url given, else memory (fallback on Redis errors).
 
-
-def build_session_store(redis_url: Optional[str] = None) -> Any:
-    """Construct Redis store when url given, else memory (fallback on Redis errors)."""
+    ``secret`` and ``agent_token`` name the Channel in Redis: its workers share
+    sessions, another Channel on the same Redis does not see them.
+    """
     if redis_url:
+        name = f"mcp-sessions:{agent_token or ''}".encode("utf-8")
+        channel = hmac.new(str(secret).encode("utf-8"), name, hashlib.sha256).hexdigest()[:32]
         try:
-            return RedisMcpSessionStore(redis_url)
+            return RedisMcpSessionStore(redis_url, prefix=f"uidch:mcp:sess:{channel}:")
         except Exception:
             return MemoryMcpSessionStore()
     return MemoryMcpSessionStore()
-
-
-def get_session_store(*, redis_url: Optional[str] = None) -> Any:
-    """
-    Process-wide store. Pass redis_url on first call to select Redis backend;
-    later calls ignore redis_url unless store was reset via set_session_store(None).
-    """
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = build_session_store(redis_url)
-        return _store
-
-
-def set_session_store(store: Any) -> None:
-    """Replace process-wide store (tests / boot). Pass None to rebuild on next get."""
-    global _store
-    with _store_lock:
-        _store = store

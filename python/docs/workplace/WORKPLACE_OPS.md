@@ -72,3 +72,30 @@ revoke_mesh_membership(mem, channel=ch)
 ```
 
 Revoked tickets fail verify (workplace + RTC).
+
+`ch.revoke_ticket(ticket)` takes any push, WS, RTC or workplace ticket. The ticket
+stays refused for at least 30 days and for any configured ticket age. An MCP session
+ends with its workplace ticket, and `POST /mcp/session/revoke` revokes that ticket.
+That route also takes any ticket this Channel signed; another string is answered with
+`"revoked": false` and not stored.
+
+Where the list is kept decides who sees a revoke:
+
+- **Redis URL**: every worker and every Channel on that Redis.
+- **No Redis, but a shared state store** (`FileStateStore`, as under `serve dev`):
+  every process on that store, also after a restart. `uxcompose serve
+  restart-channel` empties that store: the revokes survive it only with a ux-compose
+  that keeps the `ticket/revoked/` keys (its `clear_shared_state`, ux-compose#174).
+  With an older one, that command forgets every revoke. Stopping `serve dev` always
+  deletes the store.
+- **Neither**: only this Channel in this process. **A restart forgets every revoke,
+  so a banned user's ticket works again until it expires, and other workers never
+  see it.** A production boot logs a warning.
+
+If the shared store is down, checking a ticket raises, so nobody gets in with one,
+and `revoke_ticket` raises, so retry it.
+
+Sockets open in the worker that revokes close at once. In another worker, the
+next message in either direction is refused and the socket closes; an idle one
+closes within 20 s (`/ws`, `/rtc/ws`) or 15 s (`/push`). An open
+`/mcp/resources/subscribe` closes at its next event or within 15 s in any worker.
