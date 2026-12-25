@@ -781,6 +781,15 @@ class Channel:
         self.registry.register(name, fn, **kwargs)
         return fn
 
+    @property
+    def audit_log(self) -> Any:
+        """Where ``audit=True`` actions and ``ch.audit`` record. Assign to swap it."""
+        return self.registry.audit_log
+
+    @audit_log.setter
+    def audit_log(self, log: Any) -> None:
+        self.registry.audit_log = log
+
     def mint(
         self,
         action: str,

@@ -24,6 +24,11 @@ class Principal:
     scopes: tuple[str, ...] = ()
     claims: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        # A bare string would make has_scope a substring test.
+        if isinstance(self.scopes, str):
+            self.scopes = (self.scopes,)
+
     @classmethod
     def of(
         cls,
@@ -38,7 +43,7 @@ class Principal:
         if pid is None:
             raise TypeError("Principal.of requires id= or sub=")
         cl = dict(claims or {})
-        sc = list(scopes or ())
+        sc = [scopes] if isinstance(scopes, str) else list(scopes or ())
         if roles is not None:
             role_list = list(roles) if not isinstance(roles, str) else [roles]
             cl.setdefault("roles", role_list)
@@ -54,6 +59,8 @@ class Principal:
 
     def has_role(self, role: str) -> bool:
         roles = self.claims.get("roles") or []
+        if isinstance(roles, str):
+            roles = [roles]
         return role in roles or role in self.scopes
 
 
