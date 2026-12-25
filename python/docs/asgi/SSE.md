@@ -187,7 +187,7 @@ Source: `ux_channel/push_security.py`, `asgi/fastapi.py`, `static/ux-channel.js`
 | Layer | Action |
 |-------|--------|
 | Tokens | Prefer **short TTL** tickets, not long-lived master secrets in HTML |
-| HTTP | `Referrer-Policy: no-referrer` (or strict-origin) on app pages |
+| HTTP | `Referrer-Policy: same-origin` or `strict-origin-when-cross-origin` on app pages: other sites do not get the page's path or query. Not `no-referrer`: [forms without JavaScript](FASTAPI.md#forms-without-javascript) then get a 403 |
 | Ops | Scrub `token=` from access logs |
 | Client | Non-browser consumers should use **Bearer** (supported by the route) |
 | Future | `fetch` + stream reader if you must avoid query tokens in browsers |

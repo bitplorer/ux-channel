@@ -2,14 +2,17 @@
 
 from __future__ import annotations
 
+import asyncio
 import sys
 
 import pytest
 from fastapi import FastAPI
 from starlette.applications import Starlette
+from starlette.datastructures import FormData
 from starlette.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Result, morph, navigate
+from ux_channel.asgi.starlette import MAX_FORM_FIELDS, form_body
 
 URL = "/ux-channel/action"
 FORM = "application/x-www-form-urlencoded"
@@ -76,6 +79,49 @@ def test_an_error_is_shown_as_text(site):
 def test_a_repeated_name_is_a_list(site):
     site.post({"email": "a@b.c", "color": ["red", "blue"]})
     assert site.seen[0]["color"] == ["red", "blue"]
+
+
+class Parsed:
+    """A request whose form counts the items it hands out."""
+
+    def __init__(self, fields):
+        self.read = 0
+        request = self
+
+        class Counted(FormData):
+            def multi_items(self):
+                request.read += len(self._list)
+                return super().multi_items()
+
+            def getlist(self, key):
+                request.read += len(self._list)
+                return super().getlist(key)
+
+        self._form = Counted([("action", "x"), *fields])
+
+    async def form(self):
+        return self._form
+
+
+def test_a_form_is_read_once_however_many_names_it_has():
+    request = Parsed([(f"n{i}", "v") for i in range(MAX_FORM_FIELDS - 2)] + [("n0", "w")])
+    form = asyncio.run(form_body(request))["form"]
+    assert form["n0"] == ["v", "w"] and form["n1"] == "v"
+    assert request.read == MAX_FORM_FIELDS
+
+
+@pytest.mark.parametrize("name", ["same", "n{}", "_n{}"])
+def test_a_form_with_too_many_fields_is_refused(name):
+    request = Parsed([(name.format(i), "v") for i in range(MAX_FORM_FIELDS)])
+    with pytest.raises(ValueError, match="at most 1000 fields"):
+        asyncio.run(form_body(request))
+
+
+def test_too_many_fields_is_a_400(site):
+    body = b"_ux_action=Profile.save" + b"&a=" * MAX_FORM_FIELDS
+    r = site.client.post(URL, content=body, headers={"content-type": FORM})
+    assert r.status_code == 400
+    assert site.seen == []
 
 
 def test_a_file_within_the_limit_and_over_it(site):
