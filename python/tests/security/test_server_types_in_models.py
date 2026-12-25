@@ -127,22 +127,33 @@ def region(ch, fn):
     ch.use(Place)
 
 
-def refused(ch, register):
-    with pytest.raises(TypeError, match="only the server fills.*parameter of its own"):
+def refused(ch, register, field):
+    says = rf"the field {field} has \w+ in it, which only the server fills; take that as a parameter of its own"
+    with pytest.raises(TypeError, match=says):
         register()
     assert "act" not in ch.registry.names()
 
 
 @pytest.mark.parametrize(
-    "model",
-    [Plain, Excluded, NoInit, Extras, Box[Principal], Box[list[Plain]], Tree, Context, *(Box[h] for h in HOLDERS)],
-    ids=lambda m: m.__name__,
+    "model, field",
+    [
+        (Plain, "Plain.user"),
+        (Excluded, "Excluded.user"),
+        (NoInit, "NoInit.user"),
+        (Extras, "Extras.__pydantic_extra__"),
+        (Box[Principal], r"Box\[Principal\].inside"),
+        (Box[list[Plain]], "Plain.user"),
+        (Tree, "Late.user"),
+        (Context, "Context.context"),
+        *((Box[h], f"{h.__name__}.user") for h in HOLDERS),
+    ],
+    ids=lambda v: getattr(v, "__name__", ""),
 )
-def test_a_model_with_a_server_type_is_refused(app, model):
+def test_a_model_with_a_server_type_is_refused(app, model, field):
     async def act(data):
         raise AssertionError("runs")
 
-    refused(app, lambda: pydantic_action(app.registry, "act", model)(act))
+    refused(app, lambda: pydantic_action(app.registry, "act", model)(act), field)
 
 
 @pytest.mark.parametrize("way", [on, registry, region], ids=lambda f: f.__name__)
@@ -151,7 +162,7 @@ def test_a_parameter_of_such_a_class_is_refused(app, cls, way):
     def act(order: cls):
         raise AssertionError("runs")
 
-    refused(app, lambda: way(app, act))
+    refused(app, lambda: way(app, act), rf"{'Order' if cls == list[Order] else cls.__name__}.user")
 
 
 @pytest.mark.parametrize("way", [on, registry], ids=lambda f: f.__name__)
@@ -159,7 +170,7 @@ def test_unpacked_fields_are_refused_too(app, way):
     def act(**fields: Unpack[Fields]):
         raise AssertionError("runs")
 
-    refused(app, lambda: way(app, act))
+    refused(app, lambda: way(app, act), "Fields.user")
 
 
 def test_a_field_the_client_cannot_fill_is_fine(app):
@@ -174,17 +185,48 @@ def test_a_field_the_client_cannot_fill_is_fine(app):
     assert seen == [(None, None, None)]
 
 
-def test_a_class_that_cannot_be_read_is_refused(app):
-    """Also with a ValueError, which elsewhere means that a function has no signature."""
+class Unready(BaseModel):
+    item: "Optional[NotImported]" = None  # noqa: F821
 
-    for text in ("NotImported", "int('x')"):
-        cls = dataclasses.make_dataclass("Unclear", [("user", text)])
 
-        def act(order: cls):
-            raise AssertionError("runs")
+UNREADABLE = {
+    "model": Unready,
+    "dataclass": dataclasses.make_dataclass("Unready", [("item", "NotImported")]),
+    "TypedDict": TypedDict("Unready", {"item": "NotImported"}),
+    # Not a NameError, and elsewhere a ValueError means that a function has no signature.
+    "ValueError": dataclasses.make_dataclass("Unready", [("item", "int('x')")]),
+}
 
-        with pytest.raises(TypeError, match="'order' cannot be resolved"):
-            on(app, act)
+
+@pytest.mark.parametrize("cls", UNREADABLE.values(), ids=UNREADABLE)
+def test_a_class_that_cannot_be_read_is_refused(app, cls):
+    def act(order: cls):
+        raise AssertionError("runs")
+
+    says = "of 'order' is refused: the type .* of the field Unready.item cannot be resolved; define or import it"
+    with pytest.raises(TypeError, match=says):
+        on(app, act)
+    assert "act" not in app.registry.names()
+
+
+class Parent(BaseModel):
+    child: "Optional[Child]" = None
+
+
+class Child(BaseModel):
+    parent: "Optional[Parent]" = None
+    n: int = 0
+
+
+def test_two_models_can_name_each_other(app):
+    seen = []
+
+    @pydantic_action(app.registry, "act", Parent)
+    async def act(data):
+        seen.append(data.child.parent.child.n)
+
+    assert post(app, {"child": {"parent": {"child": {"n": 3}}}}).status_code == 200
+    assert seen == [3]
 
 
 def test_a_model_of_plain_data_still_works(app):
