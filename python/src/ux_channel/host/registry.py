@@ -30,7 +30,10 @@ from ux_channel.host.context import (
     VerifiedContext,
     _client_ops,
     _verified,
+    action_signature,
     cap_subject,
+    check_signature,
+    server_params,
 )
 from ux_channel.protocol.navigate_markers import Navigate
 from ux_channel.protocol.errors import ActionError
@@ -433,6 +436,7 @@ class ActionRegistry:
         **extra_meta: Any,
     ) -> None:
         name = validate_action_name(name)
+        check_signature(fn)
         if name in self._actions:
             raise ValueError(f"action already registered: {name}")
         meta = {"idempotent": bool(idempotent) or bool(getattr(fn, "idempotent", False))}
@@ -454,6 +458,7 @@ class ActionRegistry:
         **extra_meta: Any,
     ) -> None:
         name = validate_action_name(name)
+        check_signature(fn)
         prev = dict(self._action_meta.get(name, {}))
         flag = (
             bool(idempotent)
@@ -1137,30 +1142,19 @@ class ActionRegistry:
         args: Mapping[str, Any],
         ctx: Optional[ActionContext] = None,
     ) -> dict[str, Any]:
-        sig = inspect.signature(handler)
+        sig = action_signature(handler)
+        server = server_params(sig)
         accepts_var_kw = any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         )
         bound: dict[str, Any] = {}
         for name, param in sig.parameters.items():
-            # inject ActionContext by name or annotation
-            ann = param.annotation
-            wants_ctx = name == "ctx" or (
-                ann is not inspect.Parameter.empty
-                and (ann is ActionContext or getattr(ann, "__name__", "") == "ActionContext")
-            )
-            if wants_ctx and ctx is not None:
-                bound[name] = ctx
-                continue
-            # inject Principal when handler asks for it
-            wants_principal = name == "principal" or (
-                ann is not inspect.Parameter.empty
-                and (ann is Principal or getattr(ann, "__name__", "") == "Principal")
-            )
-            if wants_principal:
+            if name in server:
                 # Never bound from args: a client-sent "principal" is not one.
-                if ctx is not None and ctx.principal is not None:
-                    bound[name] = ctx.principal
+                # A RegionContext is made further in, by RegionBook.command.
+                value = {ActionContext: ctx, Principal: ctx and ctx.principal}.get(server[name])
+                if value is not None:
+                    bound[name] = value
                 continue
             if name in args:
                 bound[name] = args[name]
@@ -1175,7 +1169,7 @@ class ActionRegistry:
                 raise TypeError(f"missing required argument: {name}")
         if accepts_var_kw:
             for k, v in args.items():
-                if k != "principal":
+                if k not in server and k not in ("ctx", "principal"):
                     bound.setdefault(k, v)
             # region wrappers expect principal in kwargs
             if ctx is not None and ctx.principal is not None:
@@ -1185,7 +1179,7 @@ class ActionRegistry:
             hints = {
                 k: v
                 for k, v in getattr(handler, "__annotations__", {}).items()
-                if k not in ("return", "ctx")
+                if k != "return" and k not in server
             }
         except Exception:
             hints = {}

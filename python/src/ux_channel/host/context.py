@@ -9,11 +9,14 @@ Cap Host verified (``ctx.verified``).
 from __future__ import annotations
 
 import copy
+import functools
+import inspect
 import time
+from annotationlib import Format, ForwardRef
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Callable, Mapping, Optional
+from typing import Annotated, Any, Callable, Mapping, Optional, Union, get_args, get_origin, get_type_hints
 
 
 @dataclass
@@ -62,6 +65,75 @@ class Principal:
         if isinstance(roles, str):
             roles = [roles]
         return role in roles or role in self.scopes
+
+
+def action_signature(fn: Any) -> inspect.Signature:
+    """The signature of a handler, with every string annotation resolved to its type.
+
+    Raises ``TypeError`` for one that names nothing: it could be a parameter that
+    only the server may fill. ``ctx`` and ``principal`` are that by name.
+    """
+    inner = inspect.unwrap(fn)
+    while isinstance(inner, functools.partial):
+        inner = inspect.unwrap(inner.func)
+    module = getattr(inner, "__globals__", None)
+    if module is None:
+        module = getattr(getattr(type(inner), "__call__", None), "__globals__", {})
+    sig = inspect.signature(fn, annotation_format=Format.FORWARDREF)
+    params = []
+    for name, param in sig.parameters.items():
+        # A plain type, ``Parameter.empty`` too, is resolved already.
+        if name not in ("ctx", "principal") and not isinstance(param.annotation, type):
+
+            def holder() -> None: ...
+
+            holder.__annotations__ = {name: param.annotation}
+            try:
+                param = param.replace(annotation=get_type_hints(holder, module)[name])
+            except Exception as exc:
+                raise TypeError(
+                    f"action {getattr(fn, '__name__', fn)!r}: the annotation {param.annotation!r} of {name!r} cannot be "
+                    f"resolved ({exc}); import the type at runtime, not only for type checkers"
+                ) from exc
+        params.append(param)
+    return sig.replace(parameters=params)
+
+
+def server_params(sig: inspect.Signature) -> dict[str, Any]:
+    """The parameters of an ``action_signature`` that only the server fills: name -> type.
+
+    By name (``ctx``, ``principal``) or by type, alone or in a union. A request
+    field with such a name is client data and is ignored.
+    """
+    from ux_channel.host.regions import RegionContext
+
+    def server_type(ann: Any) -> Any:
+        if isinstance(ann, type):
+            return next((t for t in (Principal, ActionContext, RegionContext) if issubclass(ann, t)), None)
+        if isinstance(ann, (str, ForwardRef)):
+            raise TypeError(f"the type alias to {ann!r} cannot be resolved; write the type, not a string")
+        if get_origin(ann) is Union:
+            return next((t for t in map(server_type, get_args(ann)) if t), None)
+        # ``type Caller = Principal``, ``NewType`` and ``Annotated`` name another type.
+        for link in ("__value__", "__supertype__"):
+            if hasattr(ann, link):
+                return server_type(getattr(ann, link))
+        return server_type(get_args(ann)[0]) if get_origin(ann) is Annotated else None
+
+    out = {}
+    for name, param in sig.parameters.items():
+        kind = {"ctx": ActionContext, "principal": Principal}.get(name) or server_type(param.annotation)
+        if kind:
+            out[name] = kind
+    return out
+
+
+def check_signature(fn: Any) -> None:
+    """Refuse at registration what the binding could not tell apart on a dispatch."""
+    try:
+        server_params(action_signature(fn))
+    except ValueError:  # no signature at all, as for some builtins
+        pass
 
 
 # Context keys that name the caller. They are filled from the principal only:

@@ -33,7 +33,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
-from ux_channel.host.context import _client_ops
+from ux_channel.host.context import _client_ops, action_signature
 from ux_channel.protocol.types import Result
 
 Handler = Callable[..., Any]
@@ -549,8 +549,8 @@ def attach_outcomes(channel: Any) -> Outcomes:
                         return _finish(out)
 
             try:
-                user_fn.__signature__ = inspect.signature(fn)  # type: ignore[attr-defined]
-            except Exception:
+                user_fn.__signature__ = action_signature(fn)  # type: ignore[attr-defined]
+            except ValueError:
                 pass
             user_fn.__name__ = getattr(fn, "__name__", action_name)
             user_fn.__doc__ = fn.__doc__

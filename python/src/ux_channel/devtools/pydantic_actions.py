@@ -6,6 +6,7 @@ import inspect
 from typing import Any, Callable, Type
 
 from ux_channel.protocol.errors import ActionError
+from ux_channel.host.context import action_signature, server_params
 from ux_channel.host.registry import ActionRegistry
 
 
@@ -29,9 +30,12 @@ def pydantic_action(
     """
 
     def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
+        sig = action_signature(fn)
+        server = server_params(sig)
+
         async def wrapper(**kwargs: Any) -> Any:
-            # strip ctx for model
-            ctx = kwargs.pop("ctx", None)
+            # The model sees client data only.
+            given = {k: kwargs.pop(k) for k in ("principal", *server) if k in kwargs}
             try:
                 data = model.model_validate(kwargs)
             except Exception as exc:
@@ -44,15 +48,16 @@ def pydantic_action(
                         fields.setdefault(loc or "_", []).append(e.get("msg", "invalid"))
                 raise ActionError("validation", "Invalid input", fields=fields or None) from exc
             # call original with data= and optional ctx=
-            sig = inspect.signature(fn)
             call: dict[str, Any] = {}
             if "data" in sig.parameters:
                 call["data"] = data
             else:
                 # expand fields
                 call.update(data.model_dump())
-            if "ctx" in sig.parameters and ctx is not None:
-                call["ctx"] = ctx
+            for k in server:
+                call.pop(k, None)
+                if k in given:
+                    call[k] = given[k]
             if inspect.iscoroutinefunction(fn):
                 return await fn(**call)
             return fn(**call)
@@ -60,6 +65,11 @@ def pydantic_action(
         # preserve name for registry
         wrapper.__name__ = fn.__name__
         wrapper.__annotations__ = {"return": Any}
+        # The registry fills what is the server's; the rest goes to the model.
+        wrapper.__signature__ = inspect.Signature(  # type: ignore[attr-defined]
+            [sig.parameters[k].replace(kind=inspect.Parameter.KEYWORD_ONLY) for k in server]
+            + [inspect.Parameter("kwargs", inspect.Parameter.VAR_KEYWORD)]
+        )
         registry.register(name, wrapper)
         return fn
 

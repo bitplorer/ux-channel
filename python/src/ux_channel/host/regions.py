@@ -60,7 +60,16 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
 from ux_channel.render.html_safe import SafeHtml
 from ux_channel.protocol.types import Result
-from ux_channel.host.context import IDENTITY_KEYS, VerifiedContext, freeze
+from ux_channel.host.context import (
+    IDENTITY_KEYS,
+    ActionContext,
+    Principal,
+    VerifiedContext,
+    action_signature,
+    check_signature,
+    freeze,
+    server_params,
+)
 
 
 def _principal_scope(principal: Any) -> dict[str, Any]:
@@ -464,6 +473,7 @@ class RegionBook:
             import functools
             import inspect
 
+            check_signature(fn)
             ch = self.channel
             if login:
                 from ux_channel.host.outcomes import _auth_wrap
@@ -477,8 +487,14 @@ class RegionBook:
                 ``principal``. scope comes only from that principal; every
                 other kwarg is a client arg and goes to ``ctx.args`` alone.
                 """
-                principal = kwargs.pop("principal", None)
-                existing_ctx = kwargs.pop("ctx", None)
+                try:
+                    sig = action_signature(fn)
+                    server = server_params(sig)
+                except ValueError:
+                    sig, server = None, {"ctx": ActionContext}
+                given = {k: kwargs.pop(k) for k in {"ctx", "principal", *server} if k in kwargs}
+                principal = given.get("principal")
+                existing_ctx = next((v for v in given.values() if isinstance(v, ActionContext)), None)
                 if principal is None:
                     principal = getattr(existing_ctx, "principal", None)
                 if principal is None:
@@ -489,23 +505,17 @@ class RegionBook:
                 ctx = self.context(principal=principal, scope=scope)
                 ctx.args = freeze(kwargs)
                 ctx.verified = getattr(existing_ctx, "verified", None)
-                try:
-                    sig = inspect.signature(fn)
-                    params = sig.parameters
-                    accepts_var_kw = any(
-                        p.kind == inspect.Parameter.VAR_KEYWORD for p in params.values()
-                    )
-                    call_kwargs = {}
-                    for k, v in kwargs.items():
-                        if k in params or accepts_var_kw:
-                            call_kwargs[k] = v
-                    if "ctx" in params:
-                        call_kwargs["ctx"] = ctx
-                    if "principal" in params and principal is not None:
-                        call_kwargs["principal"] = principal
-                except (TypeError, ValueError):
-                    call_kwargs = dict(kwargs)
-                    call_kwargs["ctx"] = ctx
+                accepts_var_kw = sig is None or any(
+                    p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
+                )
+                call_kwargs = {k: v for k, v in kwargs.items() if accepts_var_kw or k in sig.parameters}
+                for k, kind in server.items():
+                    if kind is Principal:
+                        value = principal
+                    else:
+                        value = ctx if k == "ctx" or kind is RegionContext else existing_ctx
+                    if value is not None:
+                        call_kwargs[k] = value
                 return args, call_kwargs, principal, scope
 
             def _coerce_out(out: Any, principal: Any, scope: dict) -> Any:
@@ -578,7 +588,7 @@ class RegionBook:
             functools.update_wrapper(_wrapped, fn)
             _wrapped.__name__ = getattr(fn, "__name__", name)
             try:
-                _wrapped.__signature__ = inspect.signature(fn)
+                _wrapped.__signature__ = action_signature(fn)
             except (TypeError, ValueError):
                 pass
             return _wrapped
