@@ -270,19 +270,16 @@ def create_channel(
         # A limiter that cannot be built fails boot; it never runs unlimited.
         reg.ws_limiter = ws_limiter_from_config(mount_config, redis_url=redis_url)
     if redis_url:
+        from ux_channel.devtools.ticket_revoke import revocations_from_config
+
         try:
-            from ux_channel.devtools.ticket_revoke import (
-                RedisRevocationStore,
-                TicketRevocationList,
-                set_revocation_list,
-            )
-
-            set_revocation_list(TicketRevocationList(RedisRevocationStore(redis_url)))
-        except Exception:
-            import logging
-
-            logging.getLogger("ux_channel.host.factory").exception(
-                "ticket revocation list attach failed for redis_url (non-fatal)"
+            reg.revocations = revocations_from_config(mount_config, redis_url=redis_url)
+        except ImportError:
+            # A per-process list misses other workers' revokes: development only.
+            if env == "production":
+                raise
+            logging.getLogger("ux_channel.host.factory").warning(
+                "the redis extra is missing: ticket revokes stay per-process"
             )
 
     if app is not None and host:
@@ -321,8 +318,6 @@ def create_channel(
         if eng:
             _configure_wire(engine=eng)
     except Exception:
-        import logging
-
         logging.getLogger("ux_channel.host.factory").exception(
             "concurrency/wire configure failed"
         )
@@ -344,15 +339,11 @@ def create_channel(
             setup_otel(service_name="ux_channel")
             ok = attach_otel(get_tracer())
             if not ok:
-                import logging
-
                 logging.getLogger("ux_channel.host.factory").warning(
                     "observe=otel but OpenTelemetry attach failed "
                     "(install ux-channel[otel])"
                 )
         except Exception as exc:
-            import logging
-
             logging.getLogger("ux_channel.host.factory").warning(
                 "observe=otel attach error: %s", exc
             )

@@ -17,6 +17,7 @@ from ux_channel.agent_runtime.policy import AgentPolicy
 from ux_channel.agent_runtime.runner import AgentRunner
 from ux_channel.agent_runtime.session import AgentSession
 from ux_channel.mcp.adapter import McpToolAdapter
+from ux_channel.devtools.ticket_revoke import ticket_revoked
 from ux_channel.mcp.sessions import McpSession, get_session_store
 from ux_channel.host.registry import ActionRegistry
 
@@ -96,9 +97,11 @@ def resolve_mcp_auth(
     request: Any,
     *,
     agent_token: Optional[str],
+    revocations: Any = None,
 ) -> tuple[bool, Optional[McpSession], str]:
     """
-    Returns (ok, session_or_none, mode).
+    Returns (ok, session_or_none, mode). A session whose ticket is on the
+    Channel's ``revocations`` (``ch.registry.revocations``) is refused.
 
     mode: "token" | "session" | "none"
     """
@@ -113,7 +116,7 @@ def resolve_mcp_auth(
     cand = ticket_hdr or bearer
     if cand:
         sess = get_session_store().get_by_ticket(cand)
-        if sess is not None:
+        if sess is not None and not ticket_revoked(revocations, sess.ticket):
             return True, sess, "session"
 
     # bootstrap agent token

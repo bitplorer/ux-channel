@@ -46,6 +46,8 @@ def test_production_redis_url_without_redis_extra_refuses(monkeypatch):
     cfg = ChannelConfig.production("s" * 32, redis_url="redis://localhost:6379/0")
     with pytest.raises(RuntimeError, match=r"ux-channel\[redis\]"):
         create_channel(config=cfg, app=None, host=None)
+    with pytest.raises(ImportError, match=r"ux-channel\[redis\]"):  # own nonce store: revokes
+        create_channel(config=cfg, app=None, host=None, nonce_store=object())
 
 
 def test_dev_redis_url_without_redis_extra_warns(monkeypatch, caplog):
@@ -58,3 +60,4 @@ def test_dev_redis_url_without_redis_extra_warns(monkeypatch, caplog):
         r.levelno == logging.WARNING and "redis extra is missing" in r.getMessage()
         for r in caplog.records
     )
+    assert "ticket revokes stay per-process" in caplog.text
