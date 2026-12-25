@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 
+from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel.security.host_csrf import (
     CHANNEL_CSRF_HEADER,
     intent_headers,
@@ -203,7 +204,7 @@ def test_confirm_token_docs_contract():
         SECRET, action="x", arguments={"a": 1}, session_id="s", agent_id="b"
     )
     ok, reason = verify_confirm_token(
-        SECRET, tok, action="x", arguments={"a": 1}, session_id="s", agent_id="b", nonce_store=set()
+        SECRET, tok, action="x", arguments={"a": 1}, session_id="s", agent_id="b", nonce_store=MemoryNonceStore()
     )
     assert ok and reason == "ok"
     assert exp > 0

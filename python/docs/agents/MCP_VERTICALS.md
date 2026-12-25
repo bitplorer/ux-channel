@@ -17,7 +17,7 @@ filtered by `AgentPolicy`, optional **vertical packs**, and optional
 | `GET /ux-channel/mcp/resources` | Resource list |
 | `GET /ux-channel/mcp/resources/read?uri=` | Read situation / region / claim / verticals |
 | `POST /ux-channel/mcp/session` | Mint claim-bound session (requires agent_token) |
-| `POST /ux-channel/mcp/session/revoke` | Revoke session ticket |
+| `POST /ux-channel/mcp/session/revoke` | Revoke the session and its workplace ticket |
 
 Auth:
 
@@ -78,12 +78,17 @@ even when the mark is lost. Pass `only_marked=True` to `call_tool` to refuse unm
 1. Call high-stakes tool without `confirmation`  
 2. Receive `confirm_token` in effects  
 3. Re-call with same args + `confirmation: <token>`  
-4. Token is bound to the args, the session and the agent, and expires
+4. Token is bound to the args, the session and the agent, works once, and expires
+
+A used token is remembered in `registry.nonce_store` until it has expired. If that store fails, the call is
+refused. `Channel.boot` sets it: Redis with a Redis URL, else a shared state store (`FileStateStore`), else this
+process's memory. With several workers and only memory, each worker accepts the token once, so configure one of
+the shared stores. An `ActionRegistry` you build without a Channel needs `nonce_store=MemoryNonceStore()` or a
+shared one; without it no confirmation is accepted.
 
 Over HTTP this needs a session ticket from `/mcp/session`. With the bare `agent_token` every request is a session of
 its own, so a token from one request never fits the next and the call stays at `confirmation_required`.
-An `AgentRunner` takes each token once. Over HTTP each request has its own runner, so a token works again until it
-expires (#111). The confirmation secret itself is not accepted as a `confirmation`.
+The confirmation secret itself is not accepted as a `confirmation`.
 
 ## Sessions
 

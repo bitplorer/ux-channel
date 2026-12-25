@@ -453,8 +453,13 @@ class Channel:
         # A shared store (File / Redis) also records once-Cap use, so a
         # once-Cap is not replayable per worker or after a restart (ADR 0006).
         # Memory has no set_if_absent: the Host keeps its memory once set.
+        from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
         from ux_channel.host.stores import MemoryStateStore
 
+        if hasattr(ch.state, "set_if_absent") and isinstance(
+            reg.nonce_store, (MemoryNonceStore, type(None))
+        ):
+            reg.nonce_store = StateNonceStore(ch.state)
         use_once_store = getattr(reg._caps, "use_once_store", None)
         if use_once_store is not None and hasattr(ch.state, "set_if_absent"):
             use_once_store(ch.state)
@@ -465,6 +470,17 @@ class Channel:
                     "%s has no set_if_absent: once-Caps are recorded per process, "
                     "so each worker accepts a once-Cap again (ADR 0006)",
                     type(ch.state).__name__,
+                )
+        # The same store keeps ticket revokes when no Redis does.
+        from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, StateRevocationStore
+
+        if isinstance(reg.revocations.store, MemoryRevocationStore):
+            if hasattr(ch.state, "set_if_absent") and hasattr(ch.state, "expire"):
+                reg.revocations.store = StateRevocationStore(ch.state)
+            elif (getattr(config, "environment", environment) if config else environment) == "production":
+                logging.getLogger("ux_channel.boot").warning(
+                    "ticket revokes are kept in this process only: a restart forgets them "
+                    "and other workers do not see them. Set REDIS_URL or a shared state store"
                 )
         # agents façade always available
         import logging as _logging
@@ -821,13 +837,13 @@ class Channel:
         return self.sign_push(topic, sub=sub, max_age=max_age, **kwargs)
 
     def revoke_ticket(self, ticket: str, *, ttl_s: float | None = None) -> None:
-        """Revoke a push/WS ticket (logout / ban)."""
-        from ux_channel.devtools.ticket_revoke import get_revocation_list
+        """Revoke a push, WS, RTC or workplace ticket of this Channel (logout / ban).
 
-        age = ttl_s
-        if age is None and self.config is not None:
-            age = float(getattr(self.config, "push_ticket_max_age", 300) or 300)
-        get_revocation_list().revoke(ticket, ttl_s=float(age or 300))
+        It stays revoked for at least 30 days and for any configured ticket age.
+        Without Redis or a shared state store, only in this process and until it restarts.
+        Pass ``ttl_s`` if you verify tickets with a longer ``max_age`` than those.
+        """
+        self.registry.revocations.revoke(ticket, ttl_s=ttl_s or 0)
 
     def security_events(self, n: int = 50, *, kind: str | None = None) -> list:
         """Recent security events (cap fail, origin, rate, ticket…)."""

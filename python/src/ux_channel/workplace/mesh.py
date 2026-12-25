@@ -62,10 +62,13 @@ class MeshMembership:
             "trust": dict(self.trust),
         }
 
-    def claim(self, config: Any) -> IoRoomClaim:
+    def claim(self, channel: Any) -> IoRoomClaim:
         """Verify workplace ticket → claim (preferred)."""
         return claim_from_workplace_ticket(
-            config, self.workplace_ticket, room=self.room
+            channel.config,
+            self.workplace_ticket,
+            revocations=channel.registry.revocations,
+            room=self.room,
         )
 
 
@@ -139,7 +142,13 @@ def claim_from_mesh_rtc(
     """RTC ticket + **server** scopes → claim (browser cannot invent scopes)."""
     cfg = getattr(channel, "config", None)
     return claim_from_rtc_ticket(
-        cfg, rtc_ticket, room, scopes=scopes, peer_id=peer_id, max_age=max_age
+        cfg,
+        rtc_ticket,
+        room,
+        revocations=channel.registry.revocations,
+        scopes=scopes,
+        peer_id=peer_id,
+        max_age=max_age,
     )
 
 
@@ -212,22 +221,12 @@ def workplace_from_membership(
 def revoke_mesh_membership(
     membership: MeshMembership,
     *,
+    channel: Any,
     ttl_s: float | None = None,
-    channel: Any = None,
 ) -> None:
     """
-    Revoke both workplace and RTC tickets for a membership (logout / ban).
-
-    RTC revoke uses the shared revocation list; workplace verify checks it too.
+    Revoke both workplace and RTC tickets on the Channel that issued them (logout / ban).
     """
-    from ux_channel.devtools.ticket_revoke import get_revocation_list
-    from ux_channel.workplace.ticket import revoke_workplace_ticket
-
-    age = float(ttl_s) if ttl_s is not None else float(membership.max_age or 3600)
-    revoke_workplace_ticket(membership.workplace_ticket, ttl_s=age)
-    get_revocation_list().revoke(membership.rtc_ticket, ttl_s=age)
-    if channel is not None and hasattr(channel, "revoke_ticket"):
-        try:
-            channel.revoke_ticket(membership.rtc_ticket, ttl_s=age)
-        except Exception:
-            pass
+    age = max(ttl_s or 0, membership.max_age or 0)
+    channel.revoke_ticket(membership.workplace_ticket, ttl_s=age)
+    channel.revoke_ticket(membership.rtc_ticket, ttl_s=age)

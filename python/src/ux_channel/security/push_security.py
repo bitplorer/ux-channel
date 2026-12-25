@@ -13,6 +13,7 @@ from typing import Any, Mapping, Optional, Tuple
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
+from ux_channel.devtools.ticket_revoke import ticket_revoked
 from ux_channel.protocol.errors import ChannelError
 
 # Topics: start alphanumeric; then alnum, dot, underscore, colon, hyphen
@@ -22,15 +23,6 @@ _PUSH_SALT = "ux-channel-push-ticket"
 
 class PushAuthError(ChannelError):
     """Subscribe denied or ticket invalid."""
-
-
-def _ticket_not_revoked(ticket: str | None) -> tuple[bool, str]:
-    if not ticket:
-        return True, "ok"
-    from ux_channel.devtools.ticket_revoke import get_revocation_list
-    if get_revocation_list().is_revoked(ticket):
-        return False, "push ticket revoked"
-    return True, "ok"
 
 
 def _emit_push_deny(topic: str, reason: str) -> None:
@@ -209,11 +201,13 @@ def authorize_push_subscribe(
     ticket: Optional[str] = None,
     bearer: Optional[str] = None,
     expected_sub: Optional[str] = None,
+    revocations: Any = None,
 ) -> Tuple[bool, str]:
     """
     Decide whether a client may open SSE for ``topic``.
 
-    Returns ``(True, "ok"|"public"|…)`` or ``(False, reason)``.
+    Returns ``(True, "ok"|"public"|…)`` or ``(False, reason)``. A ``ticket`` needs
+    the Channel's ``revocations`` (``ch.registry.revocations``).
 
     Policy order
     ------------
@@ -225,10 +219,9 @@ def authorize_push_subscribe(
     6. If not ``push_require_auth`` — allow (development default)
     7. Deny
     """
-    ok_r, reason_r = _ticket_not_revoked(ticket)
-    if not ok_r:
-        _emit_push_deny(topic, reason_r)
-        return False, reason_r
+    if ticket and ticket_revoked(revocations, ticket):
+        _emit_push_deny(topic, "push ticket revoked")
+        return False, "push ticket revoked"
     try:
         max_len = int(getattr(config, "push_topic_max_len", 128) or 128) if config else 128
         t = validate_topic(topic, max_len=max_len)
