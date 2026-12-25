@@ -1617,7 +1617,7 @@ class ActionRegistry:
 
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
-            verified_token = _verified.set(ctx.verified)
+            verified_token = _verified.set((_client_ops.get(), ctx.verified))
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -1802,7 +1802,7 @@ class ActionRegistry:
 
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
-            verified_token = _verified.set(ctx.verified)
+            verified_token = _verified.set((_client_ops.get(), ctx.verified))
 
             try:
                 bound = self._bind_args(handler, args, ctx)

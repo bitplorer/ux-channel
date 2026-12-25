@@ -111,7 +111,8 @@ class VerifiedContext:
         )
 
 
-_verified: ContextVar[Optional[VerifiedContext]] = ContextVar(
+# The Cap, and the ClientOps of the dispatch that verified it.
+_verified: ContextVar[Optional[tuple["ClientOps", Optional[VerifiedContext]]]] = ContextVar(
     "ux_channel_verified", default=None
 )
 
@@ -139,9 +140,14 @@ def current_verified() -> Optional[VerifiedContext]:
 
     ``None`` outside a dispatch (a page paint, a push render) and for an
     Intent that carried no Cap. The registry binds it around the handler and
-    the Result encode, so a region repainted for the action sees it too.
+    the Result encode, so a region repainted for the action sees it too. A task
+    the action started has a copy of the context; it sees ``None`` once that
+    dispatch has ended, and so does another dispatch it makes.
     """
-    return _verified.get()
+    held = _verified.get()
+    if held is None or held[0].closed or held[0] is not _client_ops.get():
+        return None
+    return held[1]
 
 
 @dataclass
