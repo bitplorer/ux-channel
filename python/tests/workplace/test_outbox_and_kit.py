@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import time
 import uuid
+from types import SimpleNamespace
 
 import fakeredis
 import pytest
@@ -11,6 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig
+from ux_channel.transport import outbox as outbox_module
 from ux_channel.transport.outbox import (
     MemoryIntentOutbox,
     OutboxError,
@@ -78,8 +81,7 @@ def test_idempotency_key_replays_the_same_args(box):
     first = box.enqueue(args={"sku": "A", "tags": ("x", "y")}, **CALL)
     again = box.enqueue(args={"tags": ["x", "y"], "sku": "A"}, **CALL)
     assert again.id == first.id
-    box.claim_batch()
-    box.mark_done(first.id)
+    box.mark_done(*box.claim_batch())
     done = box.enqueue(args={"sku": "A", "tags": ["x", "y"]}, **CALL)
     assert (done.id, done.status) == (first.id, OutboxStatus.DONE)
 
@@ -148,6 +150,147 @@ def test_redis_slot_without_its_item_does_not_swallow_the_request():
     box.r.delete(box._item_key(lost.id))
     again = box.enqueue(args={"sku": "A"}, **CALL)
     assert [i.id for i in box.claim_batch()] == [again.id]
+
+
+LEASE = 300  # the default lease_s
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    now = [time.time()]
+    monkeypatch.setattr(outbox_module, "time", SimpleNamespace(time=lambda: now[0]))
+    return now
+
+
+def _once_between_read_and_write(monkeypatch, step):
+    """Run ``step`` when the outbox reads the clock: after its read, before its write."""
+
+    def now():
+        monkeypatch.setattr(outbox_module, "time", time)
+        step()
+        return time.time()
+
+    monkeypatch.setattr(outbox_module, "time", SimpleNamespace(time=now))
+
+
+def test_redis_two_workers_draining_at_once_run_an_item_once(monkeypatch):
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    rival = RedisIntentOutbox(box.r)
+    items = [box.enqueue("pay", {"n": n}) for n in range(2)]
+    ran = []
+
+    def dispatch(worker):
+        return lambda action, args, item: ran.append((worker, item.id))
+
+    _once_between_read_and_write(
+        monkeypatch, lambda: drain_outbox(rival, dispatch("rival"), batch=1)
+    )
+    drain_outbox(box, dispatch("mine"), batch=1)
+    assert ran == [("rival", items[0].id), ("mine", items[1].id)]
+
+
+def test_live_claims_do_not_hide_the_rest_of_the_queue(box):
+    ids = [box.enqueue("x", {"n": n}).id for n in range(5)]
+    seen = [i.id for _ in range(6) for i in box.claim_batch(1)]
+    assert sorted(seen) == sorted(ids)
+
+
+def test_a_dead_workers_item_is_claimed_again_after_the_lease(box, clock):
+    item = box.enqueue("x")
+    assert [i.id for i in box.claim_batch()] == [item.id]
+    clock[0] += LEASE - 1
+    assert box.claim_batch() == []
+    clock[0] += 1
+    again = box.claim_batch()
+    assert [(i.id, i.attempts) for i in again] == [(item.id, 2)]
+    assert box.claim_batch() == []
+
+
+def test_a_worker_dying_on_the_last_attempt_leaves_a_dead_item(box, clock):
+    item = box.enqueue("x", max_attempts=1)
+    box.claim_batch()
+    clock[0] += LEASE
+    assert box.claim_batch() == []
+    dead = box.get(item.id)
+    assert dead.status is OutboxStatus.DEAD
+    assert "claim expired" in dead.last_error
+    assert box.pending_count() == 0
+
+
+@pytest.mark.parametrize("mark", ["done", "failed"])
+@pytest.mark.parametrize("owner", ["running", "done", "failed"])
+def test_a_late_worker_cannot_finish_the_new_owners_item(box, clock, mark, owner):
+    item = box.enqueue("x")
+    (late,) = box.claim_batch()
+    clock[0] += LEASE
+    (current,) = box.claim_batch()
+    if owner == "done":
+        assert box.mark_done(current)
+    elif owner == "failed":
+        assert box.mark_failed(current, "boom")
+    before = box.get(item.id).to_dict()
+    assert not (box.mark_done(late) if mark == "done" else box.mark_failed(late, "late"))
+    assert box.get(item.id).to_dict() == before
+    if owner == "running":
+        assert box.mark_done(current)
+
+
+def test_redis_claim_taken_during_a_late_mark_wins(monkeypatch):
+    box = RedisIntentOutbox(fakeredis.FakeRedis(), lease_s=0)  # expired at once
+    rival = RedisIntentOutbox(box.r, lease_s=0)
+    item = box.enqueue("x")
+    (late,) = box.claim_batch()
+    current = []
+    _once_between_read_and_write(
+        monkeypatch, lambda: current.extend(rival.claim_batch())
+    )
+    assert not box.mark_done(late)
+    assert box.get(item.id).status is OutboxStatus.DRAINING
+    assert rival.mark_done(*current)
+
+
+def _lose_next_exec_reply(monkeypatch):
+    """Redis runs the next EXEC, then the connection breaks before the reply."""
+    real = redis.client.Pipeline.parse_response
+
+    def lost(self, connection, name, **options):
+        if name != "_":  # redis-py reads a transaction's replies under this name
+            return real(self, connection, name, **options)
+        monkeypatch.setattr(redis.client.Pipeline, "parse_response", real)
+        raise redis.ConnectionError("reply lost")
+
+    monkeypatch.setattr(redis.client.Pipeline, "parse_response", lost)
+
+
+def test_redis_claim_whose_reply_is_lost_is_still_this_workers(monkeypatch):
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    ids = [box.enqueue("x", {"n": n}).id for n in range(2)]
+    _lose_next_exec_reply(monkeypatch)
+    (mine,) = box.claim_batch(1)
+    assert (mine.id, mine.attempts) == (ids[0], 1)
+    assert [i.id for i in box.claim_batch()] == [ids[1]]
+    assert box.mark_done(mine)
+
+
+@pytest.mark.parametrize("mark", ["done", "failed"])
+def test_redis_mark_whose_reply_is_lost_still_holds(monkeypatch, mark):
+    box = RedisIntentOutbox(fakeredis.FakeRedis())
+    item = box.enqueue("x")
+    (mine,) = box.claim_batch()
+    _lose_next_exec_reply(monkeypatch)
+    assert box.mark_done(mine) if mark == "done" else box.mark_failed(mine, "boom")
+    assert box.get(item.id).status.value == mark
+
+
+def test_drain_does_not_count_a_claim_it_lost(box, clock):
+    item = box.enqueue("x")
+
+    def slow(action, args, claimed):
+        clock[0] += LEASE
+        box.claim_batch()
+
+    assert drain_outbox(box, slow) == {"claimed": 1, "done": 0, "failed": 0}
+    assert box.get(item.id).status is OutboxStatus.DRAINING
 
 
 def test_outbox_retry_then_dead():

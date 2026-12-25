@@ -46,6 +46,26 @@ their keys.
 
 `pending` → `draining` → `done` | `failed` → (retry) | `dead` (max attempts)
 
+## Delivery: at least once
+
+One worker holds an item at a time, but an item can **run more than once**. A
+claim is a lease (`lease_s`, 300 seconds by default). When a worker dies, or
+takes longer than the lease, the item goes to another worker, and nobody can know
+how much of the first run already happened. A claim that runs out on the last
+attempt leaves the item `dead`; it may have run.
+
+What the app must do:
+
+- Make the action safe to repeat. `item.id` is the same on every run, so use it as
+  the key of the payment, the row or the message. `idempotency_key` on `enqueue`
+  only stops the item from being queued twice.
+- Set `lease_s` longer than a whole `batch` takes: all items of a batch are
+  claimed at its start. Give every worker the same value, and keep their clocks in
+  step to well within it.
+
+`mark_done(item)` and `mark_failed(item, error)` take the item that `claim_batch`
+returned. They return `False` and change nothing once another worker has claimed it.
+
 ## Kit demo
 
 `examples/workplace_kit` — **Queue add** then **Drain outbox**.
