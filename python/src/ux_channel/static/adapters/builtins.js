@@ -159,6 +159,7 @@
           if (raf) cancelAnimationFrame(raf);
           raf = 0;
           window.removeEventListener("resize", size);
+          canvas.remove();
         },
         update: function (p) {
           handle.props = p || handle.props;
@@ -297,6 +298,7 @@
           cancelAnimationFrame(raf);
           el.removeEventListener("pointermove", onMove);
           window.removeEventListener("resize", seed);
+          canvas.remove();
         },
       };
     },
@@ -398,6 +400,7 @@
         destroy: function () {
           cancelAnimationFrame(raf);
           window.removeEventListener("resize", resize);
+          canvas.remove();
         },
       };
     },
@@ -482,6 +485,7 @@
         },
         destroy: function () {
           if (state.raf) cancelAnimationFrame(state.raf);
+          el.textContent = "";
         },
       };
     },

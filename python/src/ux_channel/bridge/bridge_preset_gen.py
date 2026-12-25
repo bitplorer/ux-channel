@@ -15,11 +15,14 @@ Scaffold::
 from __future__ import annotations
 
 import json
+import keyword
+import ntpath
 import re
 from pathlib import Path
 from typing import Any, Sequence
 
 from ux_channel.bridge.bridge_scaffold import (
+    check_adapter_names,
     create_bridge_package,
     default_methods,
     slugify,
@@ -42,20 +45,13 @@ KNOWN_PRESETS: dict[str, dict[str, Any]] = {
     "chartjs": {
         "package": "chart.js",
         "npm": "chart.js",
-        "import": "chart.js",
         "global": "Chart",
-        "methods": ("update", "destroy", "setType", "setData"),
+        "methods": ("update", "destroy", "reset", "resize"),
         "method_specs": {
             "update": {"args": [], "description": "Chart.update()"},
             "destroy": {"args": [], "description": "Chart.destroy()"},
-            "setType": {
-                "args": [{"name": "type", "type": "string", "required": True}],
-                "description": "Change chart type",
-            },
-            "setData": {
-                "args": [{"name": "data", "type": "object", "required": True}],
-                "description": "Replace chart data",
-            },
+            "reset": {"args": [], "description": "Chart.reset()"},
+            "resize": {"args": [], "description": "Chart.resize()"},
         },
         "kind": "chart",
         "description": "Chart.js 4",
@@ -86,9 +82,8 @@ KNOWN_PRESETS: dict[str, dict[str, Any]] = {
     "chart.js": {
         "package": "chart.js",
         "npm": "chart.js",
-        "import": "chart.js",
         "global": "Chart",
-        "methods": ("update", "destroy", "setType", "setData"),
+        "methods": ("update", "destroy", "reset", "resize"),
         "kind": "chart",
         "description": "Chart.js 4",
         "use_builtin": "ux_channel.bridges.ChartBridge",
@@ -138,8 +133,6 @@ KNOWN_PRESETS: dict[str, dict[str, Any]] = {
     "lottie": {
         "package": "lottie-web",
         "npm": "lottie-web",
-        "import": "lottie-web",
-        "global": "lottie",
         "methods": ("update", "destroy", "play", "pause", "stop", "setSpeed", "goToAndPlay"),
         "kind": "fx",
         "description": "Lottie animations",
@@ -197,8 +190,6 @@ KNOWN_PRESETS: dict[str, dict[str, Any]] = {
     "leaflet": {
         "package": "leaflet",
         "npm": "leaflet",
-        "import": "leaflet",
-        "global": "L",
         "methods": ("setView", "flyTo", "invalidateSize", "destroy"),
         "method_specs": {
             "setView": {
@@ -233,8 +224,6 @@ KNOWN_PRESETS: dict[str, dict[str, Any]] = {
     "codemirror": {
         "package": "codemirror",
         "npm": "codemirror",
-        "import": "codemirror",
-        "global": "CodeMirror",
         "methods": ("setValue", "getValue", "destroy"),
         "method_specs": {
             "setValue": {
@@ -304,15 +293,23 @@ def resolve_preset_spec(
             code="bridge.builtin_reserved",
             hint="uxchannel bridge preset confetti  (catalog key, no prefix)",
         )
-    if low in KNOWN_PRESETS:
-        meta = KNOWN_PRESETS[low]
-        pkg = str(meta["package"])
+    meta = KNOWN_PRESETS.get(low, {})
+    pkg = str(meta.get("package") or key)
+    if meta:
         if npm and not meta.get("npm"):
             raise DxUsageError(
                 f"{low!r} is a builtin shipped inside ux-channel; it has no npm dependency",
                 code="bridge.builtin_npm",
                 hint=f"uxchannel bridge preset {low}  (without --npm)",
             )
+    check_adapter_names(
+        pkg,
+        methods=methods or (),
+        npm_dep=npm,
+        npm_import=npm_import,
+        global_name=global_name,
+    )
+    if meta:
         mp = meta.get("mount_props")
         if mp is None and low == "chart.js":
             mp = KNOWN_PRESETS["chartjs"].get("mount_props")
@@ -357,6 +354,8 @@ def class_name_for(package: str) -> str:
     if not parts:
         return "GeneratedBridge"
     name = "".join(p[:1].upper() + p[1:] for p in parts)
+    if name[0].isdigit():
+        name = "Pkg" + name
     if not name.endswith("Bridge"):
         name += "Bridge"
     return name
@@ -400,7 +399,7 @@ def _py_method_name(js_name: str) -> str:
         "create",
         "describe",
     }
-    if s in reserved:
+    if s in reserved or keyword.iskeyword(s):
         s = f"invoke_{s}"
     return s
 
@@ -472,6 +471,7 @@ def render_preset_py(spec: dict[str, Any]) -> str:
     """Codegen: factory façade + props **from contract mount_props only**."""
     pkg = spec["package"]
     methods = list(spec["methods"])
+    check_adapter_names(pkg, methods=methods)
     cls = class_name_for(pkg)
     methods_t = ", ".join(f'"{m}"' for m in methods)
     builtin = spec.get("use_builtin") or ""
@@ -678,7 +678,8 @@ def module_name_for(package: str, catalog_key: str = "") -> str:
     else:
         base = slugify(package).replace("-", "_")
     base = re.sub(r"[^0-9a-zA-Z_]", "_", base)
-    if base and base[0].isdigit():
+    # A digit or keyword is not importable; Windows cannot create a folder named nul or con.
+    if base[:1].isdigit() or keyword.iskeyword(base) or ntpath.isreserved(base):
         base = "pkg_" + base
     return base or "bridge_pkg"
 
@@ -757,7 +758,6 @@ def create_bridge_preset(
             hint="pass --force to overwrite",
             details={"path": str(root)},
         )
-    root.mkdir(parents=True, exist_ok=True)
 
     create_bridge_package(
         root,
@@ -770,7 +770,6 @@ def create_bridge_preset(
         flat=True,
         mount_props=spec.get("mount_props") or None,
         method_specs=spec.get("method_specs") or None,
-        builtin=bool(spec["catalog_key"]) and not spec["npm"],
     )
     cls = class_name_for(pkg)
     (root / "preset.py").write_text(render_preset_py(spec), encoding="utf-8")

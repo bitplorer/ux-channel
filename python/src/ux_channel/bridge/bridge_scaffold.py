@@ -11,11 +11,13 @@ from __future__ import annotations
 
 import json
 import re
+import shlex
 from pathlib import Path
 
 from ux_channel.devtools.errors import (
     DxConflictError,
     DxNotFoundError,
+    DxUsageError,
     DxValidationError,
 )
 from ux_channel.devtools.log import get_log
@@ -23,6 +25,83 @@ from typing import Any, Sequence
 
 CONTRACT_SCHEMA_VERSION = 1
 LIFECYCLE_OPS = ("mount", "update", "call", "destroy")
+
+# Keys widgets.js registers, which are also the npm names of the libraries it drives, with the
+# versions it works with: from the one mounted in a real browser, up to the next major.
+# tests/bridges/test_generated_adapters.py compares both with widgets.js.
+_WIDGETS_JS_PACKAGES = {
+    "leaflet": "^1.9.4",
+    "codemirror": "^5.65.16",
+    "tom-select": "^2.3.1",
+    "flatpickr": "^4.6.13",
+    "sortablejs": "^1.15.2",
+    "swiper": "^11.2.10",
+    "mermaid": "^10.9.8",
+    "quill": "^2.0.2",
+    "lottie-web": "^5.12.2",
+}
+_CHART_JS = "^4.6.4"
+
+# npm names, paths and URLs: nothing that ends a JS or Python string or comment.
+_SAFE_NAME = re.compile(r"[\w@.~/:?&=%+,#-]+")
+_GLOBAL_NAME = re.compile(r"(?!\d)[\w$]+(?:\.(?!\d)[\w$]+)*")
+# name, then an optional subpath, then an optional version or range: @scope/pkg/sub@^1.2.0
+_NPM_DEP = re.compile(
+    r"(?P<name>(?:@[a-z0-9~][\w.~-]*/)?[a-z0-9~][\w.~-]*)"
+    r"(?P<subpath>(?:/[\w~-][\w.~-]*)*)"
+    r"(?:@(?P<version>(?:[\^~=]|[<>]=?)?[a-z0-9][\w.+-]*|\*))?",
+    re.ASCII | re.IGNORECASE,
+)
+
+# Chart.js needs a canvas, and takes new data through its config rather than update(props).
+_CHART_CONFIG_JS = """
+// labels, datasets and title are shortcuts into the Chart.js data and options.
+function chartConfig(props) {
+  const data = Object.assign({}, props.data);
+  if (props.labels) data.labels = props.labels;
+  if (props.datasets) data.datasets = props.datasets;
+  const options = Object.assign({}, props.options);
+  if (props.title) {
+    options.plugins = Object.assign({}, options.plugins, {
+      title: { display: true, text: props.title },
+    });
+  }
+  return { type: props.type || "bar", data, options };
+}
+"""
+_CHART_CONSTRUCT_JS = """\
+      root.style.cssText = "position:relative;height:100%"; // Chart.js sizes the canvas to this box
+      const canvas = document.createElement("canvas");
+      root.appendChild(canvas);
+      const handle = new Lib(canvas, chartConfig(props || {}));
+      handle.props = props || {};
+      const destroy = handle.destroy;
+      handle.destroy = function () {
+        destroy.call(handle);
+        root.remove();
+      };
+      return handle;"""
+_CHART_UPDATE_JS = """\
+      handle.props = replace ? props || {} : Object.assign({}, handle.props, props);
+      const next = chartConfig(handle.props);
+      handle.config.type = next.type;
+      handle.data = next.data;
+      handle.options = next.options;
+      handle.update();"""
+_GENERIC_CONSTRUCT_JS = """\
+      // --- customize: construct your library instance ---
+      const handle =
+        typeof Lib === "function"
+          ? new Lib(root, props || {})
+          : Lib.create
+            ? Lib.create(root, props || {})
+            : { el: root, props: props || {}, lib: Lib };
+      return handle;"""
+_GENERIC_UPDATE_JS = """\
+      if (handle && typeof handle.update === "function") {
+        return handle.update(props, replace);
+      }
+      if (handle) handle.props = replace ? props : Object.assign({}, handle.props || {}, props || {});"""
 
 __all__ = [
     "slugify",
@@ -61,6 +140,51 @@ def default_methods(extra: Sequence[str] | None = None) -> tuple[str, ...]:
     return tuple(base)
 
 
+def check_adapter_names(
+    package: str,
+    *,
+    methods: Sequence[str] = (),
+    npm_dep: str = "",
+    npm_import: str = "",
+    global_name: str = "",
+) -> None:
+    """Refuse a name that could inject code, or an option a shipped adapter would ignore."""
+    bad = [n for n in (package, npm_import) if n and not _SAFE_NAME.fullmatch(n)]
+    bad += [m for m in methods if not m.isidentifier()]
+    if global_name and not _GLOBAL_NAME.fullmatch(global_name):
+        bad.append(global_name)
+    npm = _NPM_DEP.fullmatch(npm_dep)
+    if npm_dep and not npm:
+        bad.append(npm_dep)
+    if bad:
+        raise DxValidationError(
+            f"refusing to generate code from the name {bad[0]!r}",
+            code="bridge.unsafe_name",
+            hint=(
+                "package/import: an npm name, path or URL; npm: name[/subpath][@version]; "
+                "method: an identifier; global: Name or Name.sub"
+            ),
+        )
+    other_library = npm and (package not in _WIDGETS_JS_PACKAGES or npm["name"] != package)
+    if _shipped_script(package) and (other_library or npm_import or global_name):
+        raise DxUsageError(
+            f"{package!r} uses the adapter shipped with ux-channel, which ignores these options",
+            code="bridge.shipped_options",
+            hint=f"for your own adapter use another name: uxchannel bridge preset my-{slugify(package)} --npm <package>",
+        )
+
+
+def _shipped_script(package: str) -> str:
+    """The script that already registers *package*, or "" when none does."""
+    from ux_channel.bridges import BUILTINS_SCRIPT, WIDGETS_SCRIPT
+
+    if package.startswith("builtin/"):
+        return BUILTINS_SCRIPT
+    if package == "sparkline":
+        return "/ux-channel/static/adapters/sparkline.js"
+    return WIDGETS_SCRIPT if package in _WIDGETS_JS_PACKAGES else ""
+
+
 def render_adapter_js(
     package: str,
     *,
@@ -75,6 +199,9 @@ def render_adapter_js(
     * Or UMD ``global_name`` when loading from CDN.
     * Methods are string-dispatched in ``call``.
     """
+    check_adapter_names(
+        package, methods=methods, npm_import=npm_import, global_name=global_name
+    )
     pkg = package
     methods = list(methods) or ["update", "destroy"]
     method_cases = "\n".join(
@@ -91,6 +218,10 @@ def render_adapter_js(
         factory = "Lib"
     elif global_name:
         factory = f'(typeof globalThis !== "undefined" && globalThis.{global_name})'
+    chart = npm_import == "chart.js/auto"
+    helpers = _CHART_CONFIG_JS if chart else ""
+    construct = _CHART_CONSTRUCT_JS if chart else _GENERIC_CONSTRUCT_JS
+    apply_update = _CHART_UPDATE_JS if chart else _GENERIC_UPDATE_JS
 
     return f'''/**
  * uxchannel bridge adapter: {pkg}
@@ -104,17 +235,17 @@ def render_adapter_js(
  *   ch.bridge.mount_ops("id", "{pkg}", props={{...}})
  *   ch.bridge.call("id", "METHOD", package="{pkg}")
  *
- * Not FFI — string ops only. See docs/BRIDGE_CONTRACT.md
+ * Not FFI — string ops only. See python/docs/bridges/BRIDGE_CONTRACT.md
  */
 {import_block}
 function resolveLib() {{
-  const Lib = {factory};
-  if (!Lib) {{
+  const lib = {factory};
+  if (!lib) {{
     console.warn("[ux-bridge:{pkg}] library not found — set npm_import or load UMD");
   }}
-  return Lib;
+  return lib;
 }}
-
+{helpers}
 function createAdapter() {{
   return {{
     /**
@@ -125,7 +256,6 @@ function createAdapter() {{
     mount(el, props) {{
       const Lib = resolveLib();
       el.innerHTML = "";
-      // Generic shell: canvas/root for the library
       const root = document.createElement("div");
       root.className = "ux-bridge-root";
       el.appendChild(root);
@@ -133,21 +263,11 @@ function createAdapter() {{
         root.textContent = "[{pkg}] load library then remount";
         return {{ destroy() {{ el.innerHTML = ""; }} }};
       }}
-      // --- customize: construct your library instance ---
-      const handle =
-        typeof Lib === "function"
-          ? new Lib(root, props || {{}})
-          : Lib.create
-            ? Lib.create(root, props || {{}})
-            : {{ el: root, props: props || {{}}, lib: Lib }};
-      return handle;
+{construct}
     }},
 
     update(handle, props, replace) {{
-      if (handle && typeof handle.update === "function") {{
-        return handle.update(props, replace);
-      }}
-      if (handle) handle.props = replace ? props : Object.assign({{}}, handle.props || {{}}, props || {{}});
+{apply_update}
     }},
 
     call(handle, method, args) {{
@@ -197,29 +317,27 @@ if (typeof globalThis !== "undefined" && globalThis.uxBridge) {{
 '''
 
 
+def _peer_range(package: str, npm: re.Match) -> str:
+    """The version asked for, else what the adapter works with, else any (your own adapter)."""
+    if npm["version"]:
+        return npm["version"]
+    return _CHART_JS if npm["name"] == "chart.js" else _WIDGETS_JS_PACKAGES.get(package, "*")
+
+
 def render_package_json(package: str, *, npm_dep: str = "") -> str:
     name = f"@ux-channel/adapter-{slugify(package)}"
-    deps = {}
-    if npm_dep:
-        deps[npm_dep.split("@")[0] if not npm_dep.startswith("@") else npm_dep] = "*"
-        # better: npm_dep is "chart.js" or "chart.js@4"
-        if "@" in npm_dep and not npm_dep.startswith("@"):
-            n, _, ver = npm_dep.partition("@")
-            deps = {n: ver or "*"}
-        elif npm_dep.startswith("@") and npm_dep.count("@") >= 2:
-            # @scope/pkg@ver
-            parts = npm_dep.rsplit("@", 1)
-            deps = {parts[0]: parts[1]}
-        else:
-            deps = {npm_dep: "*"}
+    npm = _NPM_DEP.fullmatch(npm_dep)
+    adapter = f"ux-bridge-{slugify(package)}.js"
+    entry = {"main": adapter, "files": [adapter, "README.md"]}
+    if _shipped_script(package):
+        entry = {"files": ["README.md"]}
     body = {
         "name": name,
         "version": "0.1.0",
         "description": f"uxchannel bridge adapter for {package}",
         "type": "module",
-        "main": f"ux-bridge-{slugify(package)}.js",
-        "files": [f"ux-bridge-{slugify(package)}.js", "README.md"],
-        "peerDependencies": deps or {},
+        **entry,
+        "peerDependencies": {npm["name"]: _peer_range(package, npm)} if npm else {},
         "keywords": ["ux-channel", "bridge", package],
         "license": "MIT",
     }
@@ -230,6 +348,7 @@ def render_python_snippet(package: str, methods: Sequence[str]) -> str:
     """register.py — factory façade + local METHODS (synced by add/remove-method)."""
     from ux_channel.bridge.bridge_preset_gen import class_name_for
 
+    check_adapter_names(package, methods=methods)
     cls = class_name_for(package)
     methods_t = ", ".join(f'"{m}"' for m in sorted(methods))
     methods_tuple = f"({methods_t},)" if methods_t else "()"
@@ -308,25 +427,37 @@ def render_contract_json(
     return json.dumps(body, indent=2, sort_keys=False) + "\n"
 
 
-def render_readme(
-    package: str, methods: Sequence[str], npm_dep: str = "", *, builtin: bool = False
-) -> str:
+def render_readme(package: str, methods: Sequence[str], npm_dep: str = "") -> str:
     from ux_channel.bridge.bridge_preset_gen import class_name_for
-    from ux_channel.bridges import BUILTINS_SCRIPT
 
     cls = class_name_for(package)
     methods_list = "\n".join(f"- `{m}`" for m in methods)
-    install = f"## Install npm dep\n\n```bash\nnpm i {npm_dep}\n```\n\n" if npm_dep else ""
-    if builtin:
+    install = ""
+    script = _shipped_script(package)
+    if script:
         browser = (
             "Ships inside ux-channel; nothing to import. Load it after ux-bridge.js:\n\n"
-            f'```html\n<script src="{BUILTINS_SCRIPT}" defer></script>\n```'
+            f'```html\n<script src="{script}" defer></script>\n```'
         )
+        if npm_dep:
+            browser += (
+                f"\n\nIt uses the `{package}` library already on the page (its browser global),"
+                " or loads a copy from a CDN on first mount."
+            )
     else:
         browser = (
             "```js\n// load ux-bridge.js from channel, then:\n"
             f'import "./ux-bridge-{slugify(package)}.js";\n```'
         )
+        npm = _NPM_DEP.fullmatch(npm_dep)
+        if npm:
+            browser += (
+                "\n\nThe adapter imports the library by its npm name, so load it through a bundler"
+                " (or an import map)."
+            )
+            version = _peer_range(package, npm)
+            spec = npm["name"] + ("" if version == "*" else f"@{version}")
+            install = f"## Install npm dep\n\n```bash\nnpm i {shlex.quote(spec)}\n```\n\n"
     return f"""# Bridge preset: `{package}`
 
 Callable **factory façade** (default codegen).
@@ -351,7 +482,7 @@ return w.commit(...)              # Result + bridge ops
 {methods_list}
 
 Power escape: raw ``ch.bridge.*`` still works.
-See uxchannel docs/BRIDGE_PRESETS.md and docs/BRIDGES_VS_UI_DOM.md.
+See python/docs/bridges/BRIDGE_PRESETS.md and python/docs/bridges/BRIDGES_VS_UX_DOM.md in ux-channel.
 """
 
 
@@ -368,13 +499,12 @@ def create_bridge_package(
     flat: bool = False,
     mount_props: dict | None = None,
     method_specs: dict | None = None,
-    builtin: bool = False,
 ) -> Path:
     """
     Write adapter package tree under *dest*.
 
-    A *builtin* is already registered by ``builtins.js``, so no adapter JS is
-    written: a generic one would overwrite the real registration.
+    No adapter JS is written for a package ``builtins.js`` or ``widgets.js``
+    already registers: a generic one would overwrite the real registration.
 
     Returns the package directory path.
     """
@@ -383,6 +513,14 @@ def create_bridge_package(
     if not pkg:
         raise ValueError("package name required")
     methods = default_methods(methods)
+    check_adapter_names(
+        pkg, methods=methods, npm_dep=npm_dep, npm_import=npm_import, global_name=global_name
+    )
+    npm = _NPM_DEP.fullmatch(npm_dep)
+    if npm and not npm_import:
+        npm_import = npm["name"] + npm["subpath"]
+    if npm_import == "chart.js":
+        npm_import = "chart.js/auto"  # the root entry has no default export
     if flat:
         root = dest
     else:
@@ -401,12 +539,12 @@ def create_bridge_package(
             )
     root.mkdir(parents=True, exist_ok=True)
 
-    if not builtin:
+    if not _shipped_script(pkg):
         (root / f"ux-bridge-{slugify(pkg)}.js").write_text(
             render_adapter_js(
                 pkg,
                 methods=methods,
-                npm_import=npm_import or (npm_dep.split("@")[0] if npm_dep and not npm_dep.startswith("@") else npm_import),
+                npm_import=npm_import,
                 global_name=global_name,
             ),
             encoding="utf-8",
@@ -416,7 +554,7 @@ def create_bridge_package(
         encoding="utf-8",
     )
     (root / "README.md").write_text(
-        render_readme(pkg, methods, npm_dep=npm_dep, builtin=builtin),
+        render_readme(pkg, methods, npm_dep=npm_dep),
         encoding="utf-8",
     )
     (root / "register.py").write_text(
@@ -435,7 +573,7 @@ def create_bridge_package(
     )
     log = get_log()
     log.ok("wrote bridge adapter package", path=str(root), package=pkg)
-    log.info("files", files="contract.json,register.py,package.json,adapter.js,README.md")
+    log.info("files", files=",".join(sorted(p.name for p in root.iterdir())))
     return root
 
 
@@ -619,8 +757,10 @@ def normalize_contract(data: dict) -> dict[str, Any]:
 
 def load_contract_file(path: Path | str) -> dict:
     path = Path(path)
-    data = json.loads(path.read_text(encoding="utf-8"))
-    return normalize_contract(data)
+    data = normalize_contract(json.loads(path.read_text(encoding="utf-8")))
+    # add-method / remove-method copy these into register.py and preset.py.
+    check_adapter_names(data["package"], methods=tuple(data["methods"]))
+    return data
 
 
 def save_contract_file(path: Path | str, data: dict) -> Path:
@@ -882,6 +1022,7 @@ def sync_register_py_methods(adapter_dir: Path | str, methods: Sequence[str]) ->
     import re as _re
 
     root = Path(adapter_dir)
+    check_adapter_names("", methods=[str(m) for m in methods if m])
     methods_sorted = tuple(sorted(str(m) for m in methods if m))
     methods_t = ", ".join(f'"{m}"' for m in methods_sorted)
     methods_tuple_src = f"({methods_t},)" if methods_t else "()"
@@ -941,5 +1082,5 @@ Scaffold with presets:
 
 Catalog: chartjs, leaflet, codemirror — or any npm package via --npm <package>.
 
-Docs: docs/BRIDGE_CONTRACT.md  docs/BRIDGES_VS_UI_DOM.md
+Docs: python/docs/bridges/BRIDGE_CONTRACT.md  python/docs/bridges/BRIDGES_VS_UX_DOM.md
 """
