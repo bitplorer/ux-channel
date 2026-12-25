@@ -226,14 +226,19 @@ before-hooks), also when its once-Cap is spent. The key counts per caller and ac
 - Put only stable, plain claims in `claims`. A copied token holds values that change when it is refreshed, such as
   `at_hash`, `uti` or `aio`, and a retry after the refresh is then refused with `conflict`.
 - Guests who share one principal id, such as `Principal(id="guest")`, are one caller: one guest can get another
-  guest's Result, and his own action does not run. Return `None` for guests, or give each one an id.
+  guest's Result, and his own action does not run. Return `None` for guests. An id for each guest, such as one from
+  a visitor cookie, also keeps them apart, but each new id gets its own share of the store (below): limit how fast
+  one client can get new ids, or a guest can fill the store for everybody.
+- Leave `session_id` and other ids that are new at each sign-in out of `claims`: each sign-in would be a new caller
+  with its own share.
 - Without a principal the caller is whoever holds the same Cap. With `require_cap=False` and no principal
   nothing tells callers apart, and one page cached for many visitors gives them one Cap. Use a key there that is
   random for each visitor, not one rendered into the page.
 - A visitor without a principal who gets a new Cap, for example by reloading the page, is a new caller: the same key
   runs the action again. A payment by such a visitor needs its own duplicate check.
 - One caller may hold a tenth of the store: 5,000 keys within an hour by default. More keyed calls get
-  `unavailable` and do not run. All callers without a principal share half of the store. For a caller that needs more,
+  `unavailable` and do not run. All callers without a principal share half of the store, so one guest who uses it up
+  blocks the keyed calls of the other guests for up to an hour; a rate limit prevents that. For a caller that needs more,
   such as a batch service, give the store `max_keys=` or `max_per_caller=`.
 - The same key with other args, form, target, roles, scopes, Cap scopes or signed Cap `extra` is refused with
   `conflict`.

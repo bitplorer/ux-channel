@@ -65,18 +65,25 @@ class MemoryIdempotencyStore:
         self.max_keys = max_keys
         self.max_per_caller = max_per_caller
 
-    def _check_room(self, key: str) -> None:
+    def _check_room(self, key: str, held: int) -> None:
         if len(self._data) >= self.max_keys:
             raise IdempotencyCapacityError(self.max_keys)
         limit = caller_limit(key, self.max_keys, self.max_per_caller)
-        caller = key.partition(":")[0] + ":"
-        if sum(k.startswith(caller) for k in self._data) >= limit:
+        if held >= limit:
             raise IdempotencyCapacityError(limit, one_caller=True)
 
-    def _evict_expired(self, now: float) -> None:
-        dead = [k for k, item in self._data.items() if item[0] <= now]
+    def _evict_expired(self, now: float, key: str) -> int:
+        """Drop expired entries; return how many the caller of ``key`` still holds."""
+        caller = key.partition(":")[0] + ":"
+        dead, held = [], 0
+        for k, item in self._data.items():
+            if item[0] <= now:
+                dead.append(k)
+            elif k.startswith(caller):
+                held += 1
         for k in dead:
-            self._data.pop(k, None)
+            del self._data[k]
+        return held
 
     def _live(self, key: str, now: float) -> Optional[dict[str, Any]]:
         item = self._data.get(key)
@@ -110,13 +117,13 @@ class MemoryIdempotencyStore:
         """
         now = time.monotonic()
         with self._lock:
-            self._evict_expired(now)
+            held = self._evict_expired(now, key)
             body = self._live(key, now)
             if body is _PENDING:
                 return "pending", None, None
             if body is not None:
                 return "hit", body, None
-            self._check_room(key)
+            self._check_room(key, held)
             token = uuid.uuid4().hex
             self._data[key] = (now + ttl_s, _PENDING, token)
             return "reserved", None, token
@@ -156,7 +163,7 @@ class MemoryIdempotencyStore:
         """
         now = time.monotonic()
         with self._lock:
-            self._evict_expired(now)
+            held = self._evict_expired(now, key)
             item = self._data.get(key)
             if item is not None and item[1] is _PENDING:
                 owner = item[2] if len(item) > 2 else ""
@@ -172,5 +179,5 @@ class MemoryIdempotencyStore:
             if item is not None:
                 self._data[key] = (now + ttl_s, result, "")
                 return
-            self._check_room(key)
+            self._check_room(key, held)
             self._data[key] = (now + ttl_s, result, "")
