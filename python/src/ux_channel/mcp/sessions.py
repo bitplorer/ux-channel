@@ -276,7 +276,7 @@ def build_session_store(
     sessions, another Channel on the same Redis does not see them.
     """
     if redis_url:
-        name = _serde.dumps(["mcp-sessions", path, agent_token or ""]).encode("utf-8")
+        name = f"mcp-sessions:{len(path)}:{path}{agent_token or ''}".encode("utf-8")
         channel = hmac.new(str(secret).encode("utf-8"), name, hashlib.sha256).hexdigest()[:32]
         try:
             return RedisMcpSessionStore(redis_url, prefix=f"uidch:mcp:sess:{channel}:")
