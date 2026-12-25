@@ -36,7 +36,7 @@ __all__ = [
 ]
 
 CHART_PACKAGE = "chart.js"
-CHART_METHODS = ("update", "destroy", "setType", "setData")
+CHART_METHODS = ("update", "destroy", "reset", "resize")
 
 THEMES: dict[str, dict[str, str]] = {
     "indigo": {
@@ -275,16 +275,7 @@ class ChartBridge:
 
     def set_kind(self, kind: str) -> list:
         self.configure(kind=kind)
-        ops = self.update_ops()
-        ops.extend(
-            self.ch.bridge.call(
-                self.id,
-                "setType",
-                self._chart_js_type(),
-                package=CHART_PACKAGE,
-            )
-        )
-        return ops
+        return self.update_ops()  # the props carry the type
 
     def set_theme(self, theme: str) -> list:
         self.configure(theme=theme)
