@@ -74,3 +74,32 @@ def test_state_change_returns_the_new_value_and_leaves_other_keys(box):
     box.state_set("other", "kept")
     assert box.state_change("n", lambda n: n + 1, default=4) == 5
     assert (box.state_get("n"), box.state_get("other")) == (5, "kept")
+
+
+def test_each_run_gets_a_fresh_default(box):
+    """Redis runs the function again when another worker wrote first."""
+    store, runs = box.ch.state, []
+
+    def add(items):
+        runs.append(1)
+        if len(runs) == 1 and isinstance(store, RedisStateStore):
+            store.set(box.state_key, {"other": "kept"})
+        items.append("x")
+        return items
+
+    assert box.state_change("items", add, default=[]) == ["x"]
+    assert len(runs) == (2 if isinstance(store, RedisStateStore) else 1)
+
+
+@pytest.mark.parametrize("write", ["state_set", "state_change"])
+def test_a_function_that_writes_state_itself_is_refused(box, write):
+    box.state_set("n", 1)
+
+    def bad(n):
+        getattr(box, write)("inner", lambda _old: 5)
+        return n + 1
+
+    with pytest.raises(RuntimeError, match="only return the new value"):
+        box.state_change("n", bad)
+    assert (box.state_get("n"), box.state_get("inner")) == (1, None)
+    assert box.state_change("n", lambda n: n + 1) == 2
