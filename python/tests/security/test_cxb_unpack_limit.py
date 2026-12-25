@@ -97,13 +97,14 @@ def test_a_body_that_unpacks_past_the_request_limit_is_a_400(build, path):
 
     # Decoded: there is no action "x", and no SDP. Also loads what the first request loads.
     assert post(LIMIT) == (200 if "batch" in path else 400 if "whip" in path else 404)
-    body = packed(frame_of(20 * MB))
-    assert len(body) < LIMIT
-    response, used = peak(lambda: client.post(path, content=body, headers=headers))
-    assert response.status_code == 400
-    error = response.json()["error"]
-    assert (error == "invalid json") if "whip" in path else (error["code"] == "bad_request")
-    assert used < 2 * MB
+    for size in (LIMIT + 1, 20 * MB):
+        body = packed(frame_of(size))
+        assert len(body) < LIMIT
+        response, used = peak(lambda: client.post(path, content=body, headers=headers))
+        assert response.status_code == 400
+        error = response.json()["error"]
+        assert (error == "invalid json") if "whip" in path else (error["code"] == "bad_request")
+        assert used < 2 * MB
 
 
 def test_the_limit_is_the_size_that_fits_uncompressed():
