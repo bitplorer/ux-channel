@@ -106,6 +106,63 @@ def test_edit_refuses_a_rival_write_during_commit(store, rival, edit):
     assert store.get(KEY) == 10
 
 
+WRITES = {
+    "incr": lambda s: s.incr(KEY),
+    "change": lambda s: s.change(KEY, lambda n: n + 1),
+    "edit": lambda s: _edit(s, lambda: None),
+}
+
+
+@pytest.fixture
+def lose_reply(monkeypatch):
+    """``lose_reply(match)``: Redis answers, and the connection breaks before the reply arrives."""
+    real = redis.client.Pipeline.parse_response
+
+    def arm(match):
+        left = [match]
+
+        def parse_response(self, connection, command_name, **options):
+            reply = real(self, connection, command_name, **options)
+            if left and left[0](command_name, reply):
+                left.clear()
+                raise redis.ConnectionError("connection lost")
+            return reply
+
+        monkeypatch.setattr(redis.client.Pipeline, "parse_response", parse_response)
+
+    return arm
+
+
+@pytest.mark.parametrize("write", WRITES.values(), ids=WRITES)
+def test_a_lost_exec_reply_is_not_written_twice(store, lose_reply, write):
+    store.set(KEY, 0)
+    lose_reply(lambda _command, reply: isinstance(reply, list))  # only EXEC answers with a list
+    with pytest.raises(redis.ConnectionError):
+        write(store)
+    assert store.get(KEY) == 1
+
+
+@pytest.mark.parametrize("write", WRITES.values(), ids=WRITES)
+def test_a_connection_lost_before_the_write_is_a_connection_error(store, lose_reply, write):
+    store.set(KEY, 0)
+    if write is WRITES["edit"]:
+        write = lambda s: _edit(s, lambda: lose_reply(lambda command, _reply: command == "GET"))
+    else:
+        lose_reply(lambda command, _reply: command == "GET")
+    with pytest.raises(redis.ConnectionError):
+        write(store)
+    assert store.get(KEY) == 0
+
+
+def test_a_lost_race_is_retried_while_the_caller_handles_an_error(store, rival):
+    store.set(KEY, 0)
+    rival("10")
+    try:
+        raise redis.ConnectionError("from an earlier call")
+    except redis.ConnectionError:
+        assert store.incr(KEY) == 11
+
+
 def test_a_failing_mutator_writes_nothing(store):
     store.set(KEY, 1)
     with pytest.raises(ZeroDivisionError):

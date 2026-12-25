@@ -618,8 +618,13 @@ class RedisStateStore:
         return copy.deepcopy(self._write_from(key, step))
 
     def _write_from(self, key: str, step: Any) -> Any:
-        """Write ``step(raw value)`` only if *key* did not change since the read."""
+        """Write ``step(raw value)`` only if *key* did not change since the read.
+
+        A connection that breaks raises redis's own error and is never retried:
+        the write may already be done.
+        """
         import random
+        import sys
         import time
 
         from redis.exceptions import WatchError
@@ -627,22 +632,26 @@ class RedisStateStore:
         from ux_channel.host.stores import StateConflict
 
         k = self._k(key)
+        handling = sys.exception()  # an error the caller is handling, usually None
         # WATCH holds for one connection, so the read and the write share the
         # pipeline's. ``Redis.watch()`` on the client watches nothing.
         with self.r.pipeline(True) as pipe:
             for attempt in range(_WRITE_TRIES):
-                pipe.watch(k)
-                new = step(pipe.get(k))
-                pipe.multi()
-                pipe.set(
-                    k,
-                    _serde.dumps(new, default=str),
-                    ex=self.default_ttl_s if self.default_ttl_s > 0 else None,
-                )
                 try:
+                    pipe.watch(k)
+                    new = step(pipe.get(k))
+                    pipe.multi()
+                    pipe.set(
+                        k,
+                        _serde.dumps(new, default=str),
+                        ex=self.default_ttl_s if self.default_ttl_s > 0 else None,
+                    )
                     pipe.execute()
                     return new
-                except WatchError:
+                except WatchError as exc:
+                    # redis-py also raises WatchError while handling a broken connection.
+                    if exc.__context__ is not handling:
+                        raise exc.__context__
                     time.sleep(random.uniform(0, 0.001 * (attempt + 1)))
         raise StateConflict(
             f"redis state key {key!r} kept changing: {_WRITE_TRIES} tries, nothing written"
