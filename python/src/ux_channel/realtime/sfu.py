@@ -239,7 +239,7 @@ def handle_sfu_token(
         identity = identity or "anon"
 
     # Reuse RTC origin/ticket gate (media join is as sensitive as mesh)
-    from ux_channel.realtime.webrtc import authorize_rtc, allow_rtc_traffic, _sanitize_id
+    from ux_channel.realtime.webrtc import authorize_rtc, allow_rtc_traffic
 
     require_ticket = bool(
         getattr(config, "sfu_require_ticket", None)
@@ -273,10 +273,7 @@ def handle_sfu_token(
         if not ok_t:
             return 403, {"ok": False, "error": reason_t or "invalid ticket"}
 
-    peer_key = _sanitize_id(identity) or "anon"
-    allowed, why = allow_rtc_traffic(
-        config, peer=peer_key, room=room, cost=3.0, client_key=client_key
-    )
+    allowed, why = allow_rtc_traffic(config, ticket=tok, cost=3.0, client_key=client_key)
     if not allowed:
         return 429, {"ok": False, "error": why or "rate limited"}
 

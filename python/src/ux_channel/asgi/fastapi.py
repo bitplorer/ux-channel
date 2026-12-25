@@ -26,6 +26,7 @@ from ux_channel.transport.push import (
     registry_push_bus,
     stream_filter_args,
 )
+from ux_channel.security.ratelimit import client_ip_from_scope
 from ux_channel.security.security import (
     channel_header_ok,
     content_length_ok,
@@ -146,11 +147,7 @@ def mount_channel(
     async def uid_action(request: Request) -> Response:
         from ux_channel.asgi.pipeline import headers_from_starlette, preflight_action
 
-        ip = request.client.host if request.client else "unknown"
-        if trusted_proxy:
-            from ux_channel.security.ratelimit import client_ip_from_scope
-
-            ip = client_ip_from_scope(request.headers, trusted_proxy=True) or ip
+        ip = client_ip_from_scope(request.scope, trusted_proxy)
 
         live_config = getattr(registry, "config", None) or config
         fail = preflight_action(
@@ -1281,11 +1278,6 @@ def mount_channel(
                 ttl_s = int(ttl) if ttl else None
             except ValueError:
                 ttl_s = None
-            try:
-                from ux_channel.security.ratelimit import client_ip_from_scope
-                _ck = client_ip_from_scope(request.scope) or ""
-            except Exception:
-                _ck = ""
             status, body = handle_rtc_ice(
                 live_config,
                 room=room,
@@ -1297,7 +1289,7 @@ def mount_channel(
                 host=request.headers.get("host"),
                 sub=sub,
                 ttl_s=ttl_s,
-                client_key=_ck,
+                client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
             )
             return JSONResponse(
@@ -1320,11 +1312,6 @@ def mount_channel(
                 since = int(request.query_params.get("since") or 0)
             except ValueError:
                 since = 0
-            try:
-                from ux_channel.security.ratelimit import client_ip_from_scope
-                _ck = client_ip_from_scope(request.scope) or ""
-            except Exception:
-                _ck = ""
             status, body = handle_rtc_poll(
                 live_config,
                 room=room,
@@ -1337,7 +1324,7 @@ def mount_channel(
                 ),
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
-                client_key=_ck,
+                client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
             )
             return JSONResponse(
@@ -1361,11 +1348,6 @@ def mount_channel(
                 return JSONResponse({"ok": False, "error": "invalid json"}, status_code=400)
             if not isinstance(body, dict):
                 return JSONResponse({"ok": False, "error": "object required"}, status_code=400)
-            try:
-                from ux_channel.security.ratelimit import client_ip_from_scope
-                _ck = client_ip_from_scope(request.scope) or ""
-            except Exception:
-                _ck = ""
             status, out = handle_rtc_post(
                 live_config,
                 body,
@@ -1376,7 +1358,7 @@ def mount_channel(
                 ),
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
-                client_key=_ck,
+                client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
             )
             return JSONResponse(
@@ -1409,11 +1391,6 @@ def mount_channel(
             peer = q.get("peer") or ""
             name = q.get("name") or ""
             ticket = extract_rtc_ticket(query=q, headers=dict(websocket.headers))
-            try:
-                from ux_channel.security.ratelimit import client_ip_from_scope
-                _ck = client_ip_from_scope(websocket.scope) or ""
-            except Exception:
-                _ck = ""
             err = _gate(
                 live_config,
                 room=room,
@@ -1421,7 +1398,7 @@ def mount_channel(
                 ticket=ticket,
                 origin=websocket.headers.get("origin"),
                 host=websocket.headers.get("host"),
-                client_key=_ck,
+                client_key=client_ip_from_scope(websocket.scope, trusted_proxy),
                 revocations=registry.revocations,
             )
             if err is not None:
@@ -1635,6 +1612,7 @@ def mount_channel(
                 ),
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
+                client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
             )
 
@@ -1756,14 +1734,13 @@ def mount_channel(
         ticket = request.query_params.get("ticket") or request.headers.get("x-channel-rtc-ticket")
         origin = request.headers.get("origin")
         host = request.headers.get("host")
-        client = request.client.host if request.client else ""
         status, payload = handle_sfu_token(
             live_config,
             body if isinstance(body, dict) else {},
             ticket=ticket or (body.get("ticket") if isinstance(body, dict) else None),
             origin=origin,
             host=host,
-            client_key=client or "",
+            client_key=client_ip_from_scope(request.scope, trusted_proxy),
             revocations=registry.revocations,
         )
         return JSONResponse(payload, status_code=status)

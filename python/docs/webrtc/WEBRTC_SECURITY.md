@@ -12,7 +12,7 @@ Practical checklist + answers to **DTLS certificate pinning**, **simulcast**, an
 |----------|-------------|
 | Authenticate room join | `webrtc_require_ticket` + `ch.webrtc.sign_ticket(room, sub=…)` |
 | CSRF / cross-site | `webrtc_require_origin=True` (`production()` default) |
-| Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429. `/rtc` counts per room and peer id, and the client picks the peer id, so also limit by IP at your proxy |
+| Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429. One budget per ticket for all routes below. Without required tickets, one per client address; behind a proxy, set `mount_channel(..., trusted_proxy=True)` or your server's own option (uvicorn `--proxy-headers`), or all clients share the proxy's |
 | Cap room size / payload | `webrtc_max_peers`, 32 KiB signal cap |
 | Sanitize ids | room/peer `[A-Za-z0-9._-]{1,64}` |
 | No secrets in HTML | `ice.html()` only in data-*; TURN only via `ice.live` / `ice.url` |
@@ -34,10 +34,11 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 
 | Route | Origin | Ticket for the room, not revoked | Rate limit |
 |-------|--------|----------------------------------|------------|
-| `GET` / `POST /rtc`, `WS /rtc/ws` | yes | yes | per room + peer id |
-| `GET /rtc/ice` | yes | yes | per ticket |
-| `POST /whip/{room}`, `POST /whep/{room}` (`whip_enabled`) | yes | yes | per ticket subject |
-| `POST /sfu/token` | yes | yes | per identity |
+| `GET` / `POST /rtc` | yes | yes | yes |
+| `WS /rtc/ws` | yes | yes | connecting only, not messages on the open socket |
+| `GET /rtc/ice` | yes | yes | yes |
+| `POST /whip/{room}`, `POST /whep/{room}` (`whip_enabled`) | yes | yes | yes |
+| `POST /sfu/token` | yes | yes | yes |
 | `GET /rtc/metrics` | no | no: public, totals only, never a room name | no |
 
 The origin and ticket checks run only with `webrtc_require_origin` and

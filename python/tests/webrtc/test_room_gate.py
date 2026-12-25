@@ -10,6 +10,7 @@ from fastapi.testclient import TestClient
 from starlette.websockets import WebSocketDisconnect
 
 from ux_channel import Channel, ChannelConfig
+from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.realtime.webrtc import reset_rtc_store
 from ux_channel.realtime.webrtc_metrics import rtc_metrics
 
@@ -65,14 +66,15 @@ def _fresh_store():
     reset_rtc_store()
 
 
-def _boot(**extra):
+def _boot(client="testclient", trusted_proxy=False, **extra):
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.production(
+    ch = Channel.boot(config=ChannelConfig.production(
         secret="prod-secret-key-at-least-32-chars!!", allow_memory_stores=True,
         whip_enabled=True, sfu_provider="livekit", sfu_url="wss://sfu.example",
         sfu_api_key="key", sfu_api_secret="secret-secret-secret-secret-1234", **extra,
     ))
-    return ch, TestClient(app, base_url="https://app.example.com")
+    mount_channel(app, ch.registry, config=ch.config, trusted_proxy=trusted_proxy)
+    return ch, TestClient(app, base_url="https://app.example.com", client=(client, 1))
 
 
 @pytest.fixture(params=ROUTES)
@@ -113,14 +115,57 @@ def test_every_room_route_is_rate_limited(route):
     assert 429 in [route(client, "lobby", ticket, OWN) for _ in range(4)]
 
 
-def test_the_ice_limit_counts_the_ticket_not_the_name_asked_for():
-    ch, client = _boot(webrtc_rate_per_minute=1, webrtc_rate_burst=3)
-    params = {"room": "lobby", "ticket": ch.webrtc.sign_ticket("lobby", sub="ann")}
-    seen = [
-        client.get(f"{BASE}/rtc/ice", params={**params, "sub": f"name{i}"}).status_code
-        for i in range(4)
-    ]
-    assert seen == [200, 200, 200, 429]
+LIMIT = {"webrtc_rate_per_minute": 1, "webrtc_rate_burst": 3}
+
+
+def _names(client, ticket, headers=None):
+    """Four requests to each route that takes a name, always under a new name."""
+    def get(path, **params):
+        return client.get(BASE + path, params={"room": "lobby", **ticket, **params}, headers=headers)
+
+    def sfu(i):
+        return client.post(f"{BASE}/sfu/token", params=ticket, headers=headers,
+                           json={"room": "lobby", "identity": f"name{i}"})
+
+    return {
+        "/rtc": lambda i: get("/rtc", peer=f"name{i}"),
+        "/rtc/ice": lambda i: get("/rtc/ice", sub=f"name{i}"),
+        "/sfu/token": sfu,
+    }
+
+
+@pytest.mark.parametrize("path", ["/rtc", "/rtc/ice", "/sfu/token"])
+def test_the_limit_counts_the_ticket_not_the_name_asked_for(path):
+    ch, client = _boot(**LIMIT)
+    ask = _names(client, {"ticket": ch.webrtc.sign_ticket("lobby")})[path]
+    assert 429 in [ask(i).status_code for i in range(4)]
+
+
+def test_one_member_cannot_use_up_the_limit_of_another():
+    ch, client = _boot(**LIMIT)
+    ann, bob = ({"ticket": ch.webrtc.sign_ticket("lobby", sub=s)} for s in ("ann", "bob"))
+    assert 429 in [_names(client, ann)["/rtc"](i).status_code for i in range(4)]
+    assert _names(client, bob)["/rtc"](0).status_code == 200
+
+
+OPEN = {**LIMIT, "webrtc_require_ticket": False}
+SPOOFED = [{"x-real-ip": f"10.0.0.{i}", "x-forwarded-for": f"10.0.0.{i}"} for i in range(4)]
+
+
+def test_without_tickets_the_limit_counts_the_client_address():
+    _, client = _boot(client="192.0.2.1", **OPEN)
+    other = TestClient(client.app, base_url=str(client.base_url), client=("192.0.2.2", 1))
+    # No proxy is trusted, so a client cannot pick its address.
+    codes = [_names(client, {}, h)["/rtc"](i).status_code for i, h in enumerate(SPOOFED)]
+    assert codes == [200, 200, 200, 429]
+    assert _names(other, {})["/rtc"](0).status_code == 200
+
+
+def test_a_trusted_proxy_names_the_client():
+    _, client = _boot(trusted_proxy=True, **OPEN)
+    codes = [_names(client, {}, h)["/rtc"](i).status_code for i, h in enumerate(SPOOFED)]
+    assert codes == [200] * 4
+    assert 429 in [_names(client, {}, SPOOFED[0])["/rtc"](i).status_code for i in range(4)]
 
 
 def _post(client, path, ticket, content=""):

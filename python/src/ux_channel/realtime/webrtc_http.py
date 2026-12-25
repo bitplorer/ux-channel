@@ -85,8 +85,7 @@ def _gate(
         return 403, {"ok": False, "error": "peer id reserved for WHIP/WHEP"}
     allowed, why = allow_rtc_traffic(
         config,
-        peer=peer_s,
-        room=room,
+        ticket=ticket if getattr(config, "webrtc_require_ticket", False) else None,
         cost=cost,
         client_key=client_key,
     )
@@ -229,9 +228,10 @@ def handle_rtc_ice(
     if not ok:
         note_auth_fail()
         return 403, {"ok": False, "error": reason or "unauthorized"}
-    # Per ticket: the caller picks ``sub``, so counting by it would be no limit.
     allowed, why = allow_rtc_traffic(
-        config, peer=f"ice-{_token_id(ticket or '')}", room=room, client_key=client_key
+        config,
+        ticket=ticket if getattr(config, "webrtc_require_ticket", False) else None,
+        client_key=client_key,
     )
     if not allowed:
         return 429, {"ok": False, "error": why or "rate limited"}

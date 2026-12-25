@@ -526,19 +526,21 @@ def _rtc_limiter(config: Any = None):
 def allow_rtc_traffic(
     config: Any,
     *,
-    peer: str,
-    room: str = "",
+    ticket: str | None = None,
     cost: float = 1.0,
     client_key: str = "",
 ) -> tuple[bool, str]:
-    """Return (True, "") if within per-peer signaling budget."""
+    """Return (True, "") if within the signaling budget of this ticket.
+
+    Pass ``ticket`` only when it was verified. Without one the client address
+    counts, never a room or peer id: the client picks those.
+    """
     lim = _rtc_limiter(config)
     if lim is None:
         return True, ""
-    peer_s = _sanitize_id(peer) or "unknown"
-    room_s = _sanitize_id(room) or DEFAULT_ROOM
-    ck = _sanitize_id(client_key) if client_key else ""
-    key = f"rtc:{(ck + ':') if ck else ''}{room_s}:{peer_s}"
+    from ux_channel.devtools.ticket_revoke import _token_id
+
+    key = f"rtc:ticket:{_token_id(ticket)}" if ticket else f"rtc:ip:{client_key or 'unknown'}"
     if lim.allow(key, cost=cost):
         return True, ""
     try:
