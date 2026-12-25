@@ -271,6 +271,8 @@ class ActionRegistry:
         self.require_principal = require_principal
         # /ws connect and message limits; create_channel(config=...) sets it.
         self.ws_limiter: Optional["WsRateLimiter"] = None
+        # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
+        self.mcp_sessions: Any = None
         from ux_channel.devtools.ticket_revoke import revocations_from_config
 
         # Revoked tickets, in this process until create_channel (Redis) or
