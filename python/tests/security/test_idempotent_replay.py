@@ -100,6 +100,7 @@ def test_a_key_without_a_valid_cap_gets_nothing(ch, cap):
     assert ch.ran == ["ann"]
 
 
+@pytest.mark.parametrize("ch", ["require", "off", "adapt"], indirect=True)
 @pytest.mark.parametrize(
     "other",
     [None, BOB, Principal.of("ann", scopes=("orders:read",), claims={"tenant_id": "t2"})],
@@ -162,6 +163,26 @@ def test_a_role_change_is_a_conflict(ch):
     assert refusal(send(ch, clerk))[0] == "conflict"
 
 
+def _signed_in(**claims):
+    return Principal(id="ann", claims={"groups": {"a", "b"}, **claims})
+
+
+def test_any_other_claim_that_differs_is_a_conflict(ch):
+    """The tenant may be in a claim that is not named ``*_id``."""
+    first = said(send(ch, _signed_in(tenant="t1")))
+    assert refusal(send(ch, _signed_in(tenant="t2")))[0] == "conflict"
+    assert refusal(send(ch, _signed_in()))[0] == "conflict"
+    assert said(send(ch, _signed_in(tenant="t1"))) == first
+    assert ch.ran == ["ann"]
+
+
+def test_a_renewed_token_gets_the_stored_result(ch):
+    old, new = ({"iat": n, "nbf": n, "exp": n + 60, "jti": f"token-{n}"} for n in (1, 2))
+    first = said(send(ch, _signed_in(tenant="t1", **old)))
+    assert said(send(ch, _signed_in(tenant="t1", **new))) == first
+    assert ch.ran == ["ann"]
+
+
 # --- a changed request is a conflict
 
 
@@ -181,6 +202,23 @@ def test_another_signed_extra_is_a_conflict(ch):
     assert refusal(send(ch, ANN, cap=narrow))[0] == "conflict"
 
 
+def test_other_cap_scopes_are_a_conflict(ch):
+    assert send(ch, ANN, cap=ch.mint("Order.show", ARGS, scopes=["*"])).ok
+    narrow = ch.mint("Order.show", ARGS, scopes=["Order.show"])
+    assert refusal(send(ch, ANN, cap=narrow))[0] == "conflict"
+    assert ch.ran == ["ann"]
+
+
+@pytest.mark.parametrize("field", ["args", "form"])
+def test_keys_of_mixed_types_do_not_raise(ch, field):
+    ch.registry.require_cap = False
+    ch.registry.register("Order.any", lambda: ch.notice("ok"))
+    mixed = {1: "x", "b": "y"}
+    call = {"action": "Order.any", "cap": "", "args": {}, field: mixed}
+    assert said(send(ch, ANN, **call)) == said(send(ch, ANN, **call)) == "ok"
+    assert refusal(send(ch, ANN, **{**call, field: {**mixed, 1: "z"}}))[0] == "conflict"
+
+
 # --- a spent once-Cap
 
 
@@ -192,6 +230,7 @@ def test_a_retry_with_a_spent_once_cap_gets_the_stored_result(ch, who):
     assert len(ch.ran) == 1
 
 
+@pytest.mark.parametrize("ch", ["require", "off", "adapt"], indirect=True)
 def test_a_spent_once_cap_never_runs_the_action_again(ch):
     cap = ch.mint("Order.show", ARGS, once=True)
     assert send(ch, ANN, cap=cap).ok

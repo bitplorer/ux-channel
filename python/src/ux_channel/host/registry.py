@@ -156,8 +156,18 @@ class _IdemSlot(NamedTuple):
     token: str
 
 
+# Claims that change with every token of one signed-in user.
+_PER_TOKEN_CLAIMS = frozenset({"iat", "exp", "nbf", "jti"})
+
+
 def _digest(value: Any) -> str:
-    raw = json.dumps(value, sort_keys=True, separators=(",", ":"), default=str)
+    def plain(v: Any) -> Any:  # a set's order differs between workers
+        return sorted(v, key=str) if isinstance(v, (set, frozenset)) else str(v)
+
+    try:
+        raw = json.dumps(value, sort_keys=True, separators=(",", ":"), default=plain)
+    except TypeError:  # keys of mixed types; only a Python caller sends them
+        raw = ascii(value)
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -1389,7 +1399,8 @@ class ActionRegistry:
         The slot belongs to one caller and one action, so nobody else can
         read it or learn that it exists. The caller is the principal, by its
         id and ``*_id`` claims (its tenant). Without one it is whoever holds
-        this very Cap. A stored Result is replayed only to the same request.
+        this very Cap. A stored Result is replayed only to the same request
+        with the same claims, so a tenant claim of another name is a conflict.
         """
         store = self.idempotency_store
         if not intent.idempotency_key or store is None:
@@ -1400,6 +1411,8 @@ class ActionRegistry:
         caller = _principal_scope(principal)
         caller.pop("roles", None)  # in the fingerprint: a role change is no new caller
         key = _digest([caller or intent.cap, intent.action, intent.idempotency_key])
+        claims = getattr(principal, "claims", None) or {}
+        cap = cap_data or {}
         fingerprint = _digest(
             [
                 intent.args,
@@ -1407,7 +1420,10 @@ class ActionRegistry:
                 intent.target,
                 sorted(roles_of(principal)),
                 sorted(map(str, getattr(principal, "scopes", ()))),
-                (cap_data or {}).get("extra"),
+                # roles_of already has the roles, in a fixed order
+                {k: v for k, v in claims.items() if k != "roles" and k not in _PER_TOKEN_CLAIMS},
+                cap.get("extra"),
+                sorted(map(str, cap.get("scopes") or ())),
             ]
         )
         meta = {
