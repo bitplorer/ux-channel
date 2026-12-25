@@ -43,8 +43,19 @@ again. With other `args` it raises `OutboxError`; `1` and `1.0` are different. P
 key the client made for the request, and pass `peer_id`: calls without one share
 their keys.
 
+A `done` or `dead` item is kept for `keep_s` (7 days by default, on both stores) and is
+then deleted; `box.get(item.id)` returns `None` from then on. Its key is remembered for
+four times as long (28 days). A client that was away and repeats its request in that time
+gets `OutboxExpired`, a kind of `OutboxError`: the work finished, but the result is no
+longer known. Tell the user that, and don't queue it again under a new key by yourself.
+After that time nothing is left, and the same key queues the work again. Set `keep_s` so
+that a client never repeats a request that is older than four times `keep_s`, and give
+every worker the same value.
+
 ### Limits
 
+- Items that are not finished never expire, however long nothing drains them. Limit how
+  much a peer may enqueue in the action that calls `enqueue`.
 - With a key, the memory store refuses args that the JSON engine can't store, such as
   integers above 64 bits. The Redis store always did, with or without a key.
 

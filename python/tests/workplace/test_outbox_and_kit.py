@@ -16,6 +16,7 @@ from ux_channel.transport import outbox as outbox_module
 from ux_channel.transport.outbox import (
     MemoryIntentOutbox,
     OutboxError,
+    OutboxExpired,
     OutboxStatus,
     RedisIntentOutbox,
     attach_outbox,
@@ -402,6 +403,90 @@ def test_drain_does_not_count_a_claim_it_lost(box, clock):
 
     assert drain_outbox(box, slow) == {"claimed": 1, "done": 0, "failed": 0}
     assert box.get(item.id).status is OutboxStatus.DRAINING
+
+
+KEEP = 7 * 86400  # the default keep_s
+
+
+@pytest.fixture
+def later(box, clock):
+    """Let time pass for the outbox and for the fake Redis."""
+
+    def later(seconds):
+        clock[0] += seconds
+        if isinstance(box, MemoryIntentOutbox):
+            return
+        for key in box.r.keys("*"):
+            left = box.r.pttl(key)
+            if left >= 0:
+                box.r.pexpire(key, max(0, left - int(seconds * 1000)))
+
+    return later
+
+
+def _finish(box, how, **call):
+    item = box.enqueue(args={"sku": "A"}, max_attempts=1, **call)
+    (mine,) = list(box.claim())
+    assert box.mark_done(mine) if how == "done" else box.mark_failed(mine, "boom")
+    return item
+
+
+def _is_empty(box):
+    if isinstance(box, MemoryIntentOutbox):
+        box.list()
+        return not (box._items or box._idem or box._finished or box._spent)
+    return box.r.keys("*") == []
+
+
+@pytest.mark.parametrize("how", ["done", "dead"])
+def test_a_finished_item_is_kept_for_a_week(box, later, how):
+    item = _finish(box, how, **CALL)
+    later(KEEP - 1)
+    again = box.enqueue(args={"sku": "A"}, **CALL)
+    assert (again.id, again.status.value) == (item.id, how)
+    later(1)
+    assert box.get(item.id) is None
+    assert box.list(status=OutboxStatus.DEAD) == []
+
+
+@pytest.mark.parametrize("how", ["done", "dead"])
+def test_a_client_that_repeats_its_key_after_that_is_told(box, later, how):
+    _finish(box, how, **CALL)
+    later(KEEP * 4 - 1)
+    with pytest.raises(OutboxExpired, match="already used.*expired"):
+        box.enqueue(args={"sku": "A"}, **CALL)
+    with pytest.raises(OutboxError, match="other args"):
+        box.enqueue(args={"sku": "B"}, **CALL)
+    assert list(box.claim()) == []
+
+
+@pytest.mark.parametrize("how", ["done", "dead"])
+def test_finished_items_leave_nothing_behind(box, later, how):
+    for call in (CALL, {**CALL, "peer_id": "bo"}, {"action": "x"}):
+        _finish(box, how, **call)
+    later(KEEP * 4)
+    assert _is_empty(box)
+
+
+def test_an_unfinished_item_never_expires(box, later):
+    waiting = box.enqueue(args={"sku": "A"}, **CALL)
+    failed = box.enqueue("x")
+    for item in list(box.claim()):
+        if item.id == failed.id:
+            box.mark_failed(item, "boom")
+    later(KEEP * 100)
+    assert box.enqueue(args={"sku": "A"}, **CALL).id == waiting.id
+    assert {i.id for i in list(box.claim())} == {waiting.id, failed.id}
+
+
+def test_expired_dead_items_do_not_hide_new_ones(box, later):
+    for _ in range(4):
+        _finish(box, "dead", action="x")
+    later(KEEP)
+    new = _finish(box, "dead", action="x")
+    assert [i.id for i in box.list(status=OutboxStatus.DEAD, limit=1)] == [new.id]
+    if isinstance(box, RedisIntentOutbox):
+        assert box.r.zcard(f"{box.prefix}dead") == 1
 
 
 def test_outbox_retry_then_dead():
