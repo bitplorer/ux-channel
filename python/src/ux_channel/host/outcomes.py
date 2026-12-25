@@ -390,8 +390,8 @@ def _principal_from_call(*args: Any, **kwargs: Any) -> Any:
         principal = getattr(ctx, "principal", None)
     if principal is None:
         try:
-            from ux_channel.host.registry import _principal_override
-            principal = _principal_override.get()
+            from ux_channel.host.context import _identity, _principal_override
+            principal = _identity(_principal_override)
         except Exception:
             principal = None
     return principal
