@@ -7,6 +7,8 @@
  * Public surface: register / apply / scan / instances / version.
  * Scan passes the host element as op._el so mount does not re-query.
  *
+ * Mount: one at a time per id. It ends when adapter.mount and, if the handle has
+ * one, handle.ready resolve; until then scan skips the id and other ops wait.
  * Update: adapter.update(handle, props) → handle.update(props) → remount.
  * Call:   adapter.call(handle, method, args) → handle[method](...args).
  * Adapters put methods on the handle; they should not re-wrap these verbs.
@@ -23,6 +25,7 @@
 
   var adapters = Object.create(null);
   var instances = Object.create(null);
+  var loading = Object.create(null); // id -> promise, until that mount has settled
 
   function register(name, adapter) {
     if (!name || !adapter || typeof adapter.mount !== "function") {
@@ -47,6 +50,13 @@
   function apply(op) {
     if (!op || !op.op) return Promise.resolve();
     var id = op.id;
+    if (loading[id]) {
+      var queued = loading[id].then(function () {
+        return apply(op);
+      });
+      // A click must not stay busy until a slow library has loaded.
+      return op.op === "bridge.mount" ? queued : Promise.resolve();
+    }
     if (op.op === "bridge.mount") {
       var adapter = adapters[op.package];
       if (!adapter) {
@@ -58,11 +68,12 @@
         console.warn("[ux-bridge] host not found for", id);
         return Promise.resolve();
       }
-      return Promise.resolve()
+      var attached = el.isConnected;
+      var mounting = Promise.resolve()
         .then(function () {
-          if (instances[id] && instances[id].dispose) {
-            return instances[id].dispose();
-          }
+          var old = instances[id];
+          delete instances[id];
+          return old && old.dispose();
         })
         .then(function () {
           return adapter.mount(el, op.props || {});
@@ -76,14 +87,31 @@
                     return handle.destroy();
                   }
                 : function () {};
-          instances[id] = {
-            package: op.package,
-            handle: handle,
-            el: el,
-            dispose: dispose,
-            adapter: adapter,
-          };
+          return Promise.resolve(handle && handle.ready).then(
+            function () {
+              if (attached && !el.isConnected) return dispose();
+              instances[id] = {
+                package: op.package,
+                handle: handle,
+                el: el,
+                dispose: dispose,
+                adapter: adapter,
+              };
+            },
+            function (error) {
+              dispose();
+              throw error;
+            }
+          );
         });
+      var settled = function () {
+        delete loading[id];
+        // The host went away meanwhile; a new one with this id may be waiting.
+        if (attached && !el.isConnected) setTimeout(scan, 0);
+      };
+      loading[id] = mounting.then(settled, settled);
+      // A new promise, so a failure that no caller handles is still reported.
+      return mounting.then(function () {});
     }
     if (op.op === "bridge.update") {
       var inst = instances[id];
@@ -142,7 +170,7 @@
     Array.prototype.forEach.call(nodes, function (el) {
       var id = el.getAttribute("data-channel-bridge-id");
       var pkg = el.getAttribute("data-channel-bridge-package");
-      if (!id || !pkg || instances[id]) return;
+      if (!id || !pkg || instances[id] || loading[id]) return;
       var props = {};
       var raw = el.getAttribute("data-channel-bridge-props");
       if (raw) {

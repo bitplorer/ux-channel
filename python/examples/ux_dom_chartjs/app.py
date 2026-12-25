@@ -292,29 +292,7 @@ def _head_scripts() -> str:
     """Placement → script tags (demo helper). Adapter after channel scripts."""
     return (
         script_tags(ch.runtime(bridge=True))
-        + '\n<script src="/demo-static/chartjs-adapter.js" defer></script>\n'
-        + """
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-  function mountChart() {
-    if (!window.uxBridge) return setTimeout(mountChart, 30);
-    var host = document.querySelector('[data-channel-bridge-id="rev-chart"]');
-    if (!host) return;
-    var raw = host.getAttribute('data-channel-bridge-props');
-    var props = {};
-    try { props = raw ? JSON.parse(raw) : {}; } catch (e) {}
-    uxBridge.apply({
-      op: 'bridge.mount',
-      id: 'rev-chart',
-      package: 'chart.js',
-      props: props,
-      target: '[data-channel-bridge-id="rev-chart"]'
-    });
-  }
-  mountChart();
-});
-</script>
-"""
+        + '\n<script src="/demo-static/chartjs-adapter.js" defer></script>'
     )
 
 
