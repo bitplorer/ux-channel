@@ -45,6 +45,7 @@ WS   /ux-channel/rtc/ws?room&peer&name[&ticket]      → push signals + roster
 ```python
 cfg = ChannelConfig.production(secret, webrtc_require_ticket=True, webrtc_require_origin=True)
 ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
+# one ticket per page or tab: the rate budget belongs to the ticket
 # pass ?ticket=, X-Channel-Rtc-Ticket or Authorization: Bearer / data-channel-webrtc-ticket
 ```
 
@@ -76,7 +77,7 @@ See also [NEXT_STEPS.md](../production/NEXT_STEPS.md).
 | Ticket | `webrtc_require_ticket` (on in `production()`) |
 | Origin | `webrtc_require_origin` (on in `production()`) |
 | Rate | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP **429** |
-| Room, peer id | 1 to 64 letters, digits, `.` `_` `-`, others are refused; optional `webrtc_min_peer_len` |
+| Room, peer id | 1 to 64 letters, digits, `.` `_` `-`, others are refused, also combining marks (accents, vowel signs): use an id, not a display name; optional `webrtc_min_peer_len` |
 | Payload | max 32 KiB per signal |
 | Room size | `webrtc_max_peers` |
 | ICE in HTML | **STUN only** via `public_ice_servers()` — never embed TURN passwords |
