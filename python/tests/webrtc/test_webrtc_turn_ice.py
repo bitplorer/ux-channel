@@ -27,7 +27,7 @@ def test_mint_turn_credential_shape():
     assert c == base64.b64encode(digest).decode("ascii")
 
 
-@pytest.mark.parametrize("one, two", [("x" * 64 + "ann", "x" * 64 + "bob"), ("a|b", "ab")])
+@pytest.mark.parametrize("one, two", [("x" * 64 + "ann", "x" * 64 + "bob"), ("a|b", "ab"), ("a\ud800", "a")])
 def test_two_people_never_share_a_turn_user_name(one, two):
     def name(user):
         return mint_turn_credential(secret="s3cret", username=user, now=1_700_000_000)[0]

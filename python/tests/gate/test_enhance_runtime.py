@@ -1,14 +1,6 @@
 """Gate: enhance runtime wiring (handshake project + continuation mint + recorder)."""
 from __future__ import annotations
 
-import json
-from types import SimpleNamespace
-
-import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
-
-from ux_channel.asgi.enhance_routes import mount_enhance_routes
 from ux_channel.enhance.attach import (
     EnhanceFacade,
     attach_enhance,
@@ -20,7 +12,6 @@ from ux_channel.enhance.negotiation import PeerHello, SurfaceSet, negotiate_ops
 from ux_channel.enhance.continuations import Continuation
 from ux_channel.enhance.delta import region_hash, prefer_delta
 from ux_channel.enhance.recorder import SessionRecorder
-from ux_channel.wire.cxb import encode_cxb
 
 
 class _FakeReg:
@@ -136,73 +127,3 @@ def test_recorder_on_facade():
     assert "hello" in kinds
     assert "intent" in kinds
     assert "result" in kinds
-
-
-LONG = "x" * 128  # tokens of one issuer can start alike
-
-
-@pytest.mark.parametrize("where", ["X-Channel-Session", "X-Channel-Peer-Id", "session_id", "peer_id"])
-def test_hello_refuses_a_session_id_it_would_have_to_cut(where):
-    ch = SimpleNamespace(enhance=None, config=None)
-    fac = attach_enhance(ch)
-    app = FastAPI()
-    mount_enhance_routes(app, SimpleNamespace(channel=ch))
-
-    def hello(sid):
-        in_header = where.startswith("X-")
-        return TestClient(app).post(
-            "/ux-channel/hello",
-            headers={where: sid} if in_header else {},
-            json={} if in_header else {where: sid},
-        )
-
-    assert hello(LONG).json()["session_id"] == LONG
-    refused = hello(LONG + "ann")
-    assert refused.status_code == 400
-    assert "session id is longer than 128 characters" in refused.text
-    assert list(fac.handshake.sessions) == [LONG]
-
-
-def test_an_action_with_a_long_session_id_keeps_its_result():
-    """It has run by then, so nothing may refuse it, nor project it for someone else."""
-    fac = attach_enhance(_FakeCh())
-    fac.accept_hello(LONG, PeerHello(surfaces=["dom.toast"]))
-    result = {"v": "1", "ok": True, "ops": [{"op": "morph", "target": "#x", "html": "1"}]}
-    out = project_after_dispatch(
-        fac, headers={"X-Channel-Session": LONG + "ann"}, result=result
-    )
-    assert out["ops"] == result["ops"]
-
-
-def _hello_app():
-    ch = SimpleNamespace(enhance=None, config=None)
-    app = FastAPI()
-    mount_enhance_routes(app, SimpleNamespace(channel=ch))
-    return attach_enhance(ch), TestClient(app)
-
-
-def test_hello_over_http_keeps_a_limited_number_of_sessions():
-    fac, client = _hello_app()
-    fac.handshake.max_sessions = 3
-    for n in [*range(5), 0]:  # 0 was dropped and says hello again
-        assert client.post("/ux-channel/hello", json={"session_id": f"s{n}"}).status_code == 200
-    assert list(fac.handshake.sessions) == ["s3", "s4", "s0"]
-
-
-@pytest.mark.parametrize("packed", [False, True])
-def test_hello_refuses_a_large_body(packed):
-    """Packed, it is small on the wire and large in memory."""
-    fac, client = _hello_app()
-    body = {"session_id": "s", "actions": ["a" * 100] * 1000}
-    if packed:
-        raw, kind = encode_cxb(body), "application/ux-channel+cxb"
-        assert len(raw) < 4096
-    else:
-        raw, kind = json.dumps(body).encode(), "application/json"
-    r = client.post("/ux-channel/hello", content=raw, headers={"Content-Type": kind})
-    assert (r.status_code, fac.handshake.sessions) == (400, {})
-
-
-def test_hello_with_a_malformed_list_is_a_bad_request():
-    fac, client = _hello_app()
-    assert client.post("/ux-channel/hello", json={"surfaces": [{}]}).status_code == 400

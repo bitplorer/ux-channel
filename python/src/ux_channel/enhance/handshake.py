@@ -5,7 +5,6 @@ surfaces the peer actually advertised.
 """
 from __future__ import annotations
 
-import threading
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -64,18 +63,12 @@ class PeerSession:
 class HandshakeRegistry:
     """Map session_id \u2192 PeerSession."""
 
-    sessions: dict[str, PeerSession] = field(default_factory=dict)  # longest unused first
-    max_sessions: int = 2_000
-    _lock: Any = field(default_factory=threading.Lock, repr=False, compare=False)
+    sessions: dict[str, PeerSession] = field(default_factory=dict)
 
     def session(self, session_id: str) -> PeerSession:
-        """The session, created if new. The longest unused one goes when there are too many."""
-        with self._lock:
-            sess = self.sessions.pop(session_id, None) or PeerSession()
-            self.sessions[session_id] = sess
-            while len(self.sessions) > self.max_sessions:
-                del self.sessions[next(iter(self.sessions))]
-            return sess
+        if session_id not in self.sessions:
+            self.sessions[session_id] = PeerSession()
+        return self.sessions[session_id]
 
     def accept_hello(self, session_id: str, data: Mapping[str, Any] | PeerHello) -> PeerHello:
         return self.session(session_id).accept_hello(data)
@@ -87,11 +80,7 @@ class HandshakeRegistry:
         *,
         drop_unknown: bool = True,
     ) -> dict[str, Any]:
-        # Only a hello makes an entry: a client without one gets the classic surfaces.
-        with self._lock:
-            known = session_id in self.sessions
-        sess = self.session(session_id) if known else PeerSession()
-        return sess.project_result(result, drop_unknown=drop_unknown)
+        return self.session(session_id).project_result(result, drop_unknown=drop_unknown)
 
     def drop(self, session_id: str) -> None:
         self.sessions.pop(session_id, None)

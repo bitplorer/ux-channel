@@ -7,7 +7,8 @@ Usage (after mount_channel)::
 
 Or rely on Channel.boot + the hooks below when using the patched fastapi host.
 """
-# No `from __future__ import annotations`: FastAPI cannot resolve the local `Request`.
+from __future__ import annotations
+
 from typing import Any
 
 
@@ -31,8 +32,7 @@ def mount_enhance_routes(
     from ux_channel.protocol.types import Result
     from ux_channel.wire.core import MEDIA_TYPES
     from ux_channel.wire.negotiate import decode_http_body
-    from ux_channel.asgi.core import read_body
-    from ux_channel.enhance.asgi_wire import MAX_HELLO_BYTES, handle_hello, resolve_enhance
+    from ux_channel.enhance.asgi_wire import resolve_enhance, handle_hello
     from ux_channel.enhance.attach import attach_enhance
     from ux_channel.asgi.pipeline import headers_from_starlette
 
@@ -43,7 +43,7 @@ def mount_enhance_routes(
     @router.post("/hello")
     async def peer_hello(request: Request) -> Response:
         try:
-            raw = await read_body(request.receive, MAX_HELLO_BYTES)
+            raw = await request.body()
             body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
         except Exception as exc:
             return JSONResponse(
@@ -69,19 +69,12 @@ def mount_enhance_routes(
                 media_type=CHANNEL_JSON,
             )
         ip = request.client.host if request.client else "unknown"
-        try:
-            ack = handle_hello(
-                enh,
-                headers=headers_from_starlette(request.headers),
-                body=body,
-                client_ip=ip,
-            )
-        except (TypeError, ValueError) as exc:
-            return JSONResponse(
-                Result.failure("bad_request", f"invalid hello: {exc}").to_dict(),
-                status_code=400,
-                media_type=CHANNEL_JSON,
-            )
+        ack = handle_hello(
+            enh,
+            headers=headers_from_starlette(request.headers),
+            body=body,
+            client_ip=ip,
+        )
         return JSONResponse(ack, status_code=200, media_type=CHANNEL_JSON)
 
     app.include_router(router)

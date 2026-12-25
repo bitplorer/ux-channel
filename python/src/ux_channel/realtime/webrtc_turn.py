@@ -80,7 +80,8 @@ def mint_turn_credential(
     name = str(username or "uid")
     readable = "".join(c for c in name if c.isalnum() or c in "-_.@")[:47]
     # The hash keeps two names apart that read the same after cleaning and cutting.
-    user = f"{readable}-{hashlib.sha256(name.encode()).hexdigest()[:16]}"
+    name_hash = hashlib.sha256(name.encode("utf-8", "surrogatepass")).hexdigest()
+    user = f"{readable}-{name_hash[:16]}"
     turn_user = f"{exp}:{user}"
     digest = hmac.new(
         secret.encode("utf-8"),

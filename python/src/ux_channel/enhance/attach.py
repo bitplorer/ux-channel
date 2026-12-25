@@ -39,7 +39,7 @@ def session_id_from_headers(
     h = {str(k).lower(): str(v) for k, v in headers.items()}
     sid = h.get("x-channel-session") or h.get("x-channel-peer-id") or peer_id
     if sid:
-        return str(sid)
+        return str(sid)[:128]
     raw = f"{client_ip or 'unknown'}|{h.get('user-agent', '')}"
     return "s:" + hashlib.sha256(raw.encode()).hexdigest()[:16]
 
