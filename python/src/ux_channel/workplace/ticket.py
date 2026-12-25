@@ -12,6 +12,7 @@ Ticket payload (v1)::
 
 from __future__ import annotations
 
+import secrets
 import time
 from typing import Any, Mapping, Optional, Sequence
 
@@ -69,10 +70,14 @@ def sign_workplace_ticket(
     """
     ser = _serializer(config)
     age = _ticket_max_age(config, max_age)
+    sub_s = str(sub or "")
+    if len(sub_s) > 128:  # cutting it would make one member of two people
+        raise ValueError("sub is longer than 128 characters")
     payload = {
         "v": 1,
         "room": str(room).strip() or "default",
-        "sub": str(sub or "")[:128],
+        "sub": sub_s,
+        "jti": secrets.token_urlsafe(16),  # else two of the same second are one ticket
         "scopes": [str(s) for s in scopes],
         "trust": {str(k): str(v) for k, v in dict(trust or {}).items()},
         "iat": int(time.time()),
@@ -108,7 +113,7 @@ def verify_workplace_ticket_payload(
         raise WorkplaceTicketError("workplace ticket expired") from exc
     except BadSignature as exc:
         raise WorkplaceTicketError("invalid workplace ticket") from exc
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or not data.get("jti"):
         raise WorkplaceTicketError("malformed workplace ticket")
     got_room = str(data.get("room") or "")
     if room is not None and got_room != str(room).strip():

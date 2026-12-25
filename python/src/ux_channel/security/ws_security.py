@@ -12,6 +12,7 @@ from typing import Any, List, Optional, Sequence, Tuple
 from ux_channel.devtools.ticket_revoke import ticket_revoked
 from ux_channel.security.push_security import (
     authorize_push_subscribe,
+    read_push_ticket,
     validate_topic,
     PushAuthError,
 )
@@ -112,29 +113,11 @@ def authorize_ws_connect(
     # topic checked again on subscribe)
     if ticket:
         # ticket must be well-formed; topic checked on subscribe
-        from itsdangerous import BadSignature, SignatureExpired
-        from ux_channel.security.push_security import _serializer
-
-        secret = getattr(config, "secret", None)
-        if not secret:
-            return False, "push tickets not configured"
-        age = int(getattr(config, "push_ticket_max_age", 300) or 300)
         try:
-            _serializer(str(secret)).loads(ticket, max_age=age)
-            return True, "ticket"
-        except SignatureExpired:
-            return False, "push ticket expired"
-        except BadSignature:
-            # try previous secrets
-            for prev in getattr(config, "previous_secrets", ()) or ():
-                if not prev or len(str(prev)) < 16:
-                    continue
-                try:
-                    _serializer(str(prev)).loads(ticket, max_age=age)
-                    return True, "ticket"
-                except Exception:
-                    continue
-            return False, "push ticket invalid"
+            read_push_ticket(config, ticket)
+        except PushAuthError as exc:
+            return False, str(exc)
+        return True, "ticket"
 
     if token or bearer:
         import hmac
