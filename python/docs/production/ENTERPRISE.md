@@ -4,6 +4,8 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 # Enterprise notes — uxchannel 0.1
 
 - Always derive **tenant / user** from server session / `Principal`, never from client-only args without membership checks.
+- Give each guest its own principal id, or no principal. Guests who share one id are one caller to the registry:
+  a Result stored under an `idempotency_key` goes to any of them who sends the same request with that key.
 - Prefer `trust_*` for sealed resource ids on controls.
 - Multi-worker: shared Redis for once-caps, idempotency, rate limits, draft if shared.
 - Audit: `@ch.on(..., audit=True)` records each call whose handler returned in `ch.audit_log` (assign your own
@@ -14,8 +16,12 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
     `audit_failed` (error, with traceback) and shown in `ch.security_events(kind="audit_failed")`. If the
     record must exist whenever the action happened, write it in the handler's own database transaction.
   - `emit` runs last: after the handler, and after its Result is stored for a retry. `action_timeout_s` does not
-    cover it, and the caller waits for it, so hand slow work to a queue. It must be a plain function; an
-    `async def emit` raises `TypeError` when you assign the log.
+    cover it, and the caller waits for it. Give a remote sink its own timeout: one that never returns holds a
+    thread of the pool that runs sync handlers, and enough of them stall every sync action.
+  - `emit` is called from several threads and with no running event loop. It must be a plain function; if it
+    returns an awaitable, the record is lost and logged as `audit_failed`. To hand work on, use a thread-safe
+    queue such as `queue.Queue`, not `asyncio.Queue`.
+  - A record that still waits for a thread when the process shuts down is lost.
 - Permissions: `ch.policies.set("Order.refund", ActionPolicy(scopes=("orders:write",)))`, from
   `ux_channel.devtools.enterprise`. The registry checks the policy at dispatch, for every Cap and transport:
   - `scopes`: the authenticated `Principal` holds all of them (or `"*"`). They are not Cap `scopes`, which

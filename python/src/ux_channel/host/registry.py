@@ -1254,16 +1254,6 @@ class ActionRegistry:
         return None
 
 
-    @property
-    def audit_log(self) -> Any:
-        return self._audit_log
-
-    @audit_log.setter
-    def audit_log(self, log: Any) -> None:
-        if inspect.iscoroutinefunction(log.emit):
-            raise TypeError("the audit log needs a plain emit(): an async one is never awaited")
-        self._audit_log = log
-
     def _audited(self, action: str) -> bool:
         return any(p.audit for p in self.policies.get(action))
 
@@ -1278,9 +1268,13 @@ class ActionRegistry:
         actor = getattr(principal, "id", None)
         try:
             scope = _principal_scope(principal)
-            self.audit_log.emit(
+            out = self.audit_log.emit(
                 action, actor=actor, tenant_id=scope.get("tenant_id"), roles=scope.get("roles")
             )
+            if inspect.isawaitable(out):
+                if inspect.iscoroutine(out):
+                    out.close()
+                raise TypeError("emit() returned an awaitable, which nothing awaits")
         except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001
             # The action ran, so its Result stands. A cancel of the caller is
             # delivered at an await, never here, so this one is the sink's own.
@@ -1563,6 +1557,7 @@ class ActionRegistry:
             early = self._run_before_hooks_sync(intent, args, principal, _cap)
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
+            audited = self._audited(intent.action)
             if handler is None and early is None:
                 return self._finalize(intent, self._unknown_action(intent), t0)
             stop, claim_token = self._admit_after_hooks(
@@ -1664,7 +1659,7 @@ class ActionRegistry:
                 # A task the action spawned keeps this list; closed, it drops.
                 _client_ops.get().close()
                 _client_ops.reset(client_token)
-            if ran and self._audited(meta["action"]):
+            if ran and audited:
                 self._audit(meta["action"], principal)
 
     async def _join_through_cancel(self, work: "asyncio.Future[Any]") -> Any:
@@ -1752,6 +1747,7 @@ class ActionRegistry:
             early = await self._run_before_hooks_async(intent, args, principal, _cap)
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
+            audited = self._audited(intent.action)
             if handler is None and early is None:
                 return await self._finalize_async(intent, self._unknown_action(intent), t0)
             stop, claim_token = self._admit_after_hooks(
@@ -1893,7 +1889,7 @@ class ActionRegistry:
                 # A task the action spawned keeps this list; closed, it drops.
                 _client_ops.get().close()
                 _client_ops.reset(client_token)
-            if ran and self._audited(meta["action"]):
+            if ran and audited:
                 # In a thread: a slow sink does not hold the event loop. Shielded:
                 # a cancel of the caller does not drop the record.
                 await asyncio.shield(
