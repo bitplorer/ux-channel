@@ -66,6 +66,7 @@ Python **never** holds a Chart.js instance. It only holds **ids + JSON**.
 | Wire shape | **Protocol version** `uid: "1"` + op names | Additive ops only without major bump |
 | Idempotent **actions** | **Python** `@ch.on(idempotent=True)` + idempotency keys | Protects *server* re-POST; does **not** auto-dedupe client `bridge.call` |
 | Idempotent **mount** | **JS** | Remount destroys previous instance for same `id` |
+| One **mount** at a time per `id` | **JS** | It lasts until `adapter.mount` and `handle.ready` (if any) resolve. Other ops for the `id` wait; a host removed meanwhile is destroyed then; after a failure the next scan retries |
 | npm API drift | **You** (adapter + tests) | Pin `chart.js@x` in app; adapter is the anti-corruption layer |
 
 ### What is NOT enforced today
