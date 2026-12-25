@@ -37,8 +37,6 @@ from ux_channel.mcp.resources import list_resources, read_resource
 from ux_channel.mcp.sessions import (
     MemoryMcpSessionStore,
     build_session_store,
-    get_session_store,
-    set_session_store,
 )
 from ux_channel.mcp.verticals import clear_verticals, get_vertical
 from ux_channel.transport.outbox import MemoryIntentOutbox, attach_outbox, get_outbox
@@ -210,14 +208,12 @@ def test_confirm_token_docs_contract():
 
 
 def test_session_store_and_subscribe_info():
-    set_session_store(None)
     store = build_session_store(None)
     assert isinstance(store, MemoryMcpSessionStore)
-    set_session_store(store)
-    s = get_session_store().create(
+    s = store.create(
         agent_id="a", room="r", sub="u", scopes=["x"], verticals=["pos"], ttl_s=60
     )
-    assert get_session_store().get_by_ticket(s.ticket).room == "r"
+    assert store.get_by_ticket(s.ticket).room == "r"
     info = subscribe_info(room="r", session_id=s.session_id)
     assert any("mcp.resource.r" in t for t in info["topics"])
     assert info["sse"]
@@ -260,11 +256,13 @@ def test_outbox_attach_get():
 
 
 def test_resolve_mcp_auth_shapes():
+    store = MemoryMcpSessionStore()
+
     class Req:
         def __init__(self, headers):
             self.headers = headers
 
-    ok, sess, mode = resolve_mcp_auth(Req({"authorization": "Bearer secret"}), agent_token="secret")
+    ok, sess, mode = resolve_mcp_auth(Req({"authorization": "Bearer secret"}), agent_token="secret", sessions=store)
     assert ok and mode == "token" and sess is None
-    ok, sess, mode = resolve_mcp_auth(Req({}), agent_token="secret")
+    ok, sess, mode = resolve_mcp_auth(Req({}), agent_token="secret", sessions=store)
     assert not ok and mode == "none"

@@ -18,7 +18,6 @@ from starlette.websockets import WebSocketDisconnect
 from ux_channel import Channel, ChannelConfig
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
 from ux_channel.host.stores import FileStateStore
-from ux_channel.mcp.sessions import get_session_store, set_session_store
 from ux_channel.realtime.webrtc import reset_rtc_store
 from ux_channel.workplace import (
     WorkplaceTicketError,
@@ -42,11 +41,9 @@ def server(monkeypatch):
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
     reset_rtc_store()
-    set_session_store(None)
     yield server
     server.connected = True
     reset_rtc_store()
-    set_session_store(None)
 
 
 def _boot(redis_url=None, path="/ux-channel", secret=SECRET, **extra):
@@ -442,7 +439,7 @@ def test_mcp_session_revoke_stores_only_tickets_this_channel_signed(mcp, monkeyp
     stranger = ChannelConfig.development(secret="another-secret-key-32chars-minimum!")
     for junk in ("x", "a.b.c", "é", sign_workplace_ticket(stranger, "desk")):
         assert post(junk) is False
-    assert stored == [] and not get_session_store()._revoked
+    assert stored == [] and not ch.registry.mcp_sessions._revoked
     for ticket in (
         ch.sign_push("orders"),
         ch.webrtc.sign_ticket("lobby"),

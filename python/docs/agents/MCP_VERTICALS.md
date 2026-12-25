@@ -131,7 +131,10 @@ Kinds: `read` · `command` · `outbox.queue` · `io.read` · `io.command`.
 ## P7 — Redis MCP sessions
 
 When `ChannelConfig.redis_url` is set, MCP sessions use `RedisMcpSessionStore`
-(multi-worker mint/get/revoke). Otherwise memory store.
+(multi-worker mint/get/revoke). Otherwise memory store. Each Channel has its own,
+`ch.registry.mcp_sessions`; a ticket works only at the Channel that minted it. On a shared Redis the
+Channel is named by its `secret` and `agent_token`: workers with the same pair share sessions, and
+changing either one ends them.
 
 ```python
 ChannelConfig.development(...).with_redis("redis://…")
