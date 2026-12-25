@@ -730,6 +730,7 @@ Process: bump docs + golden tests in the same PR; sync `op_tags.rs` with `_OP_KE
 | Zip bomb | Unpacking stops at the request limit (HTTP) or `MAX_BLOB` |
 | Deep recursion | `MAX_NEST_DEPTH` |
 | Huge arrays | `MAX_ARRAY_LEN` |
+| Nested map keys | a `W_MAP` key must be a string |
 | Table bomb | table ceilings, entry length on decode + intern encode budgets |
 | Confused deputy | Caps verified at IR layer **before** trusting action (not part of CXB bytes) |
 | Native memory bugs | Exception → Python fallback; keep oracle in CI |

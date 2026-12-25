@@ -606,13 +606,11 @@ fn read_value(d: &mut Dec<'_>) -> Result<Value, CxbError> {
             }
             let mut obj = Map::new();
             for _ in 0..n {
-                let k = read_value(d)?;
-                let v = read_value(d)?;
-                let ks = match k {
-                    Value::String(s) => s,
-                    other => other.to_string(),
+                // The text of a map key would double at every level.
+                let Value::String(k) = read_value(d)? else {
+                    return Err(CxbError::msg("CXB map key is not a string"));
                 };
-                obj.insert(ks, v);
+                obj.insert(k, read_value(d)?);
             }
             Ok(Value::Object(obj))
         }
@@ -832,6 +830,15 @@ mod tests {
         let mut value = vec![W_OPMAP, 1, OP_FREE_KEY];
         write_varint(&mut value, u64::MAX);
         assert!(decode_cxb(&sealed(&[0], &value)).is_err());
+    }
+
+    #[test]
+    fn a_map_key_is_a_string() {
+        let ok = [W_MAP, 1, W_UTF8, 1, b'k', W_TRUE];
+        let doc = decode_cxb(&sealed(&[0], &ok)).unwrap();
+        assert_eq!(doc["a"], json!({"k": true}));
+        let nested = [W_MAP, 1, W_MAP, 0, W_NULL];
+        assert!(decode_cxb(&sealed(&[0], &nested)).is_err());
     }
 
     #[test]

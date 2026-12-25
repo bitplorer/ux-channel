@@ -879,8 +879,9 @@ class _Dec:
             out: dict[str, Any] = {}
             for _ in range(n):
                 k = self.value()
-                v = self.value()
-                out[str(k)] = v
+                if not isinstance(k, str):  # str() of a map key doubles at every level
+                    raise ValueError("CXB map key is not a string")
+                out[k] = self.value()
             return out
         if w == _W_FREE:
             ln = self.varint()

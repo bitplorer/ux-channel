@@ -355,6 +355,8 @@ def mount_channel(
             body = decode_http_body(
                 raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
             )
+            if not isinstance(body, dict):
+                raise ValueError("body must be an object")
         except Exception as exc:
             return JSONResponse(
                 Result.failure("bad_request", f"invalid batch: {exc}").to_dict(),
@@ -1664,7 +1666,11 @@ def mount_channel(
             ctype = (request.headers.get("content-type") or "").lower()
             if "json" in ctype:
                 try:
-                    body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
+                    body = decode_http_body(
+                        raw or b"{}",
+                        content_type=request.headers.get("content-type"),
+                        max_bytes=max_request,
+                    )
                     sdp = str(body.get("sdp") or "")
                 except Exception:
                     return JSONResponse({"error": "invalid json"}, status_code=400)

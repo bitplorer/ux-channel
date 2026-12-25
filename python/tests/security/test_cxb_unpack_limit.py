@@ -86,21 +86,23 @@ def on(app_class, host):
     (on(FastAPI, "fastapi"), "/ux-channel/batch"),
     (on(Starlette, "starlette"), "/ux-channel/action"),
     (asgi_only, "/"),
-], ids=["fastapi action", "fastapi batch", "starlette action", "asgi action"])
+    (on(FastAPI, "fastapi"), "/ux-channel/whip/lobby"),
+], ids=["fastapi action", "fastapi batch", "starlette action", "asgi action", "whip"])
 def test_a_body_that_unpacks_past_the_request_limit_is_a_400(build, path):
-    client = TestClient(build(ChannelConfig.development(SECRET, max_request_bytes=LIMIT)))
+    client = TestClient(build(ChannelConfig.development(SECRET, max_request_bytes=LIMIT, whip_enabled=True)))
     headers = {"content-type": "application/json", "x-uid-channel": "1"}
 
     def post(size):
         return client.post(path, content=packed(frame_of(size)), headers=headers).status_code
 
-    # Decoded: there is no action "x". Also loads what the first request loads.
-    assert post(LIMIT) == (200 if path.endswith("batch") else 404)
+    # Decoded: there is no action "x", and no SDP. Also loads what the first request loads.
+    assert post(LIMIT) == (200 if "batch" in path else 400 if "whip" in path else 404)
     body = packed(frame_of(20 * MB))
     assert len(body) < LIMIT
     response, used = peak(lambda: client.post(path, content=body, headers=headers))
     assert response.status_code == 400
-    assert response.json()["error"]["code"] == "bad_request"
+    error = response.json()["error"]
+    assert (error == "invalid json") if "whip" in path else (error["code"] == "bad_request")
     assert used < 2 * MB
 
 
@@ -136,6 +138,26 @@ def test_an_unsigned_ticket_is_not_unpacked():
     known, used = peak(lambda: signed_ticket(config, f".{payload}.time.signature"))
     assert known is False
     assert used < MB
+
+
+def test_a_map_key_is_a_string():
+    """``str()`` of a map inside a map key doubles at every level."""
+    assert cxb.decode_cxb(sealed(b"\x08\x01\x05\x01k\x01")) == {"a": {"k": False}}
+    nested = sealed(b"\x08\x01" * 18 + b"\x00" * 19)
+
+    def refused():
+        with pytest.raises(ValueError, match="map key is not a string"):
+            cxb.decode_cxb(nested)
+
+    assert len(nested) < 100
+    assert peak(refused)[1] < 100_000
+
+
+@pytest.mark.parametrize("body", [b"[]", b"5", b"null"])
+def test_a_batch_body_that_is_not_an_object_is_a_400(body):
+    client = TestClient(on(FastAPI, "fastapi")(ChannelConfig.development(SECRET)))
+    headers = {"content-type": "application/json", "x-uid-channel": "1"}
+    assert client.post("/ux-channel/batch", content=body, headers=headers).status_code == 400
 
 
 def test_a_table_entry_is_at_most_as_long_as_an_encoder_writes():
