@@ -116,10 +116,11 @@ button_attrs = wp.control(add_line, trust_sku="SKU-100").as_dict()
 
 The Cap also names `claim.peer_id`: only that person may use it. Set
 `ch.registry.auth_resolver` so that it returns `Principal.of(<that id>)` for the
-person who is logged in. Without it every button answers 401.
+person who is logged in. Without it every button answers 401. The `workplace_*`
+examples have no login: they make every visitor the member, in development only.
 
 Ops checklist: [WORKPLACE_OPS.md](WORKPLACE_OPS.md).  
-Hardened demo: `examples/workplace_pos/`.
+Demo without a login: `examples/workplace_pos/`.
 
 ## Mesh membership (WebRTC + Workplace)
 

@@ -11,7 +11,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | **Import** | `ux_channel` |
 | **CLI** | `uxchannel` |
 
-Use with a real workplace app ([workplace_pos](../../examples/workplace_pos/), [workplace_lab](../../examples/workplace_lab/)).
+Use with your own workplace app, with a login (the demos have none: [workplace_pos](../../examples/workplace_pos/), [workplace_lab](../../examples/workplace_lab/)).
 
 ## Secret & env
 

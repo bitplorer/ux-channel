@@ -184,7 +184,7 @@ def index() -> HTMLResponse:
 <h1>MCP Verticals</h1>
 <p>POS + Lab tools on Workplace + outbox.</p>
 <ul>
-<li><code>GET /ux-channel/mcp/tools</code> Authorization: Bearer {AGENT_TOKEN}</li>
+<li><code>GET /ux-channel/mcp/tools</code> Authorization: Bearer $UX_CHANNEL_AGENT_TOKEN</li>
 <li><code>GET /api/verticals</code></li>
 </ul>
 <p>See docs/agents/MCP_VERTICALS.md</p>

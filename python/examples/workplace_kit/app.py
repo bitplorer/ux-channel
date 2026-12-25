@@ -1,5 +1,5 @@
 """
-Workplace starter kit — copy this app for a real deploy.
+Workplace starter kit — copy this app and put your login in.
 
 Includes:
   * Channel boot (prod-shaped knobs via env)
@@ -10,9 +10,11 @@ Includes:
   * Audit export
 
 A demo without a login: whoever opens the page is the clerk, and logout only
-revokes the tickets. In your app, `auth_resolver` returns the person who is logged in.
+revokes the tickets. With UX_CHANNEL_ENV=production nobody is: every button and /api
+route answers 401 until `auth_resolver` returns the person who is logged in and the
+/api routes check that person.
 
-  PYTHONPATH=src uvicorn examples.workplace_kit.app:app --host 0.0.0.0 --port 8080
+  PYTHONPATH=src uvicorn examples.workplace_kit.app:app --port 8080
 """
 
 from __future__ import annotations
@@ -49,7 +51,8 @@ ORIGIN = os.environ.get("UX_CHANNEL_ORIGIN", "http://127.0.0.1:8080")
 
 app = FastAPI(title="Workplace Kit")
 
-if ENV == "production":
+if ENV == "production":  # the values above are public
+    SECRET, AGENT_TOKEN = os.environ["UX_CHANNEL_SECRET"], os.environ["UX_CHANNEL_AGENT_TOKEN"]
     cfg = ChannelConfig.production(
         SECRET,
         allow_memory_stores=not bool(REDIS_URL),
@@ -120,8 +123,9 @@ def _join(sub: str = "clerk-1") -> None:
 _join()
 
 
-# wp.control signs each Cap for the member, so the caller must be that member.
-ch.registry.auth_resolver = lambda _request: Principal.of(RUNTIME["mem"].sub)
+# Development only: this makes every visitor the member that wp.control signs for.
+if ENV != "production":
+    ch.registry.auth_resolver = lambda _request: Principal.of(RUNTIME["mem"].sub)
 
 
 def wp():
@@ -131,6 +135,8 @@ def wp():
 
 
 def _hdr(h: Optional[str]) -> None:
+    if ENV == "production":  # these routes hand out tickets and rename the member
+        raise HTTPException(401, "the demo has no login")
     if cfg.require_channel_header and h != "1":
         raise HTTPException(403, "X-Channel required")
 
@@ -304,9 +310,9 @@ def index() -> HTMLResponse:
 {desk_region(None)}
 {cart_region(None)}
 <div class="card"><h3>Kit controls</h3><div>{row}</div>
-<p class="muted">MCP: <code>GET /ux-channel/mcp/tools</code> Bearer {AGENT_TOKEN} ·
+<p class="muted">MCP: <code>GET /ux-channel/mcp/tools</code> Bearer $UX_CHANNEL_AGENT_TOKEN ·
 <a href="/api/outbox">outbox</a> · <a href="/api/audit">audit</a></p>
-<p class="muted">Copy this example for deploy. See docs/workplace/WORKPLACE_KIT.md</p>
+<p class="muted">Put your login in before you deploy a copy. See docs/workplace/WORKPLACE_KIT.md</p>
 </div>
 </main></body></html>"""
     )

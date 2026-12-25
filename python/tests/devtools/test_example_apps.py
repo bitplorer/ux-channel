@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
+from ux_channel import Principal
 from ux_channel.devtools import otel
 from ux_channel.devtools.trace import TraceConfig, get_tracer
 
@@ -25,6 +26,9 @@ APPS = [n for n in FOLDERS if (EXAMPLES / n / "app.py").exists()]
 NEEDS_UX_DOM = {"live_actions", "pulse_ux_dom", "ux_dom_dashboard", "ux_dom_shop", "ws_live_board"}
 # Their page only tells how to call them, or drives a call from script.
 NO_CONTROLS = {"agent_mcp", "mcp_verticals", "media_bridge", "webrtc_mesh", "webrtc_ready"}
+# Two empty forms and a button that shows what an error looks like; all others work.
+REFUSES = {"Contact.submit", "Login.save", "Counter.boom"}
+DESKS = ["workplace_kit", "workplace_lab", "workplace_pos"]
 
 DOC_APPS = [
     pytest.param(block, id=f"{path.name}:{text[: m.start()].count(chr(10)) + 1}")
@@ -68,8 +72,23 @@ class _Page(HTMLParser):
             self.controls.append(attrs)
 
 
+def _press(client, page, ctrl):
+    """Post a control as ux-channel.js does; returns the status and the error code."""
+    res = client.post(
+        page.body.get("data-channel-endpoint", "/ux-channel/action"),  # the client's default
+        json={
+            "action": ctrl["data-channel-action"],
+            "args": json.loads(ctrl.get("data-channel-args") or "{}"),
+            "cap": ctrl.get("data-channel-cap"),
+            "target": ctrl.get("data-channel-target"),
+        },
+        headers={"X-Channel": "1", "Origin": str(client.base_url)},
+    )
+    return res.status_code, (res.json().get("error") or {}).get("code")
+
+
 def _press_every_control(app):
-    """Open the first page and post each control as ux-channel.js does."""
+    """Open the first page and press each control."""
     with TestClient(app) as client:
         res = client.get("/")
         assert res.status_code == 200
@@ -78,19 +97,8 @@ def _press_every_control(app):
             assert "/ux-channel/static/ux-channel.js" in res.text
         for ctrl in page.controls:
             action = ctrl["data-channel-action"]
-            res = client.post(
-                page.body.get("data-channel-endpoint", "/ux-channel/action"),  # the client's default
-                json={
-                    "action": action,
-                    "args": json.loads(ctrl.get("data-channel-args") or "{}"),
-                    "cap": ctrl.get("data-channel-cap"),
-                    "target": ctrl.get("data-channel-target"),
-                },
-                headers={"X-Channel": "1"},
-            )
-            error = res.json().get("error")
-            # An empty form is refused with its message; every other button works.
-            assert res.status_code == 200 or error["code"] == "validation", (action, error)
+            expected = (422, "validation") if action in REFUSES else (200, None)
+            assert (action, *_press(client, page, ctrl)) == (action, *expected)
     return page
 
 
@@ -114,7 +122,61 @@ def test_app_in_the_docs_opens_and_its_buttons_work(block):
     assert _press_every_control(ns["app"]).controls
 
 
-@pytest.mark.parametrize("name", ["workplace_kit", "workplace_lab", "workplace_pos"])
+def _start_desk(name, env, monkeypatch, secret="a-secret-only-for-this-test-32-bytes!"):
+    """A second copy of the app, as ``UX_CHANNEL_ENV=env`` starts it."""
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    monkeypatch.setenv("UX_CHANNEL_ENV", env)
+    monkeypatch.delenv("UX_CHANNEL_SECRET", raising=False)
+    if secret:
+        monkeypatch.setenv("UX_CHANNEL_SECRET", secret)
+    monkeypatch.setenv("UX_CHANNEL_AGENT_TOKEN", "token-of-this-test")
+    monkeypatch.setenv("UX_CHANNEL_ORIGIN", "http://desk.test")
+    path = EXAMPLES / name / "app.py"
+    app = {"__name__": f"{name}_{env}"}
+    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), app)
+    client = TestClient(app["app"], base_url="http://desk.test")
+    return app, client, _Page(client.get("/").text)
+
+
+@pytest.mark.parametrize("name", DESKS)
+def test_a_desk_in_production_has_no_demo_identity(name, monkeypatch):
+    app, client, page = _start_desk(name, "production", monkeypatch)
+    assert len(page.controls) > 1
+    for ctrl in page.controls:
+        assert _press(client, page, ctrl) == (401, "unauthorized"), ctrl["data-channel-action"]
+    # It is the login that is missing: with one, the same button works.
+    app["ch"].registry.auth_resolver = lambda _request: Principal.of(app["wp"]().claim.peer_id)
+    assert _press(client, page, page.controls[0]) == (200, None)
+
+
+@pytest.mark.parametrize("env, status", [("production", 401), ("development", 200)])
+@pytest.mark.parametrize("name", DESKS)
+def test_the_desk_api_is_for_development(name, env, status, monkeypatch):
+    app, client, _ = _start_desk(name, env, monkeypatch)
+    peer = app["wp"]().claim.peer_id
+    paths = app["app"].openapi()["paths"]
+    routes = [(p, m.upper()) for p in paths if p.startswith("/api/") for m in paths[p]]
+    assert ("/api/membership", "POST") in routes and ("/api/audit", "GET") in routes
+    for path, method in routes:
+        sent = {"json": {"sub": "manager"}} if method == "POST" else {}
+        res = client.request(method, path, headers={"X-Channel": "1"}, **sent)
+        assert (path, res.status_code) == (path, status)
+    assert app["wp"]().claim.peer_id == (peer if env == "production" else "manager")
+
+
+@pytest.mark.parametrize("name", ["mcp_verticals", "workplace_kit"])
+def test_the_page_does_not_show_the_agent_token(name, monkeypatch):
+    _, client, _ = _start_desk(name, "development", monkeypatch)
+    assert "token-of-this-test" not in client.get("/").text
+
+
+@pytest.mark.parametrize("name", ["workplace_kit", "workplace_pos"])
+def test_a_desk_in_production_needs_its_own_secret(name, monkeypatch):
+    with pytest.raises(KeyError, match="UX_CHANNEL_SECRET"):
+        _start_desk(name, "production", monkeypatch, secret=None)
+
+
+@pytest.mark.parametrize("name", DESKS)
 def test_desk_still_opens_after_its_claim_expired(name):
     app = _load(name)
     desk = app.wp()

@@ -2,9 +2,11 @@
 Lab cell workplace vertical — budgeted DUT flash + mesh membership.
 
 A demo without a login: whoever opens the page is the technician, and logout only
-revokes the tickets. In your app, `auth_resolver` returns the person who is logged in.
+revokes the tickets. With UX_CHANNEL_ENV=production nobody is: every button and /api
+route answers 401 until `auth_resolver` returns the person who is logged in and the
+/api routes check that person.
 
-  PYTHONPATH=src uvicorn examples.workplace_lab.app:app --host 0.0.0.0 --port 8080
+  PYTHONPATH=src uvicorn examples.workplace_lab.app:app --port 8080
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from ux_channel.workplace import (
 )
 
 SECRET = os.environ.get("UX_CHANNEL_SECRET", "workplace-lab-secret-key-32bytes-min!!")
+ENV = os.environ.get("UX_CHANNEL_ENV", "development").lower()
 app = FastAPI(title="Workplace Lab")
 ch = Channel.boot(
     app,
@@ -59,8 +62,9 @@ def _join(sub: str) -> None:
 _join(os.environ.get("UID_LAB_TECH", "tech-1"))
 
 
-# wp.control signs each Cap for the member, so the caller must be that member.
-ch.registry.auth_resolver = lambda _request: Principal.of(RUNTIME["membership"].sub)
+# Development only: this makes every visitor the member that wp.control signs for.
+if ENV != "production":
+    ch.registry.auth_resolver = lambda _request: Principal.of(RUNTIME["membership"].sub)
 
 
 def wp():
@@ -70,6 +74,8 @@ def wp():
 
 
 def _hdr(x: Optional[str]) -> None:
+    if ENV == "production":  # these routes hand out tickets and rename the member
+        raise HTTPException(401, "the demo has no login")
     if x != "1":
         raise HTTPException(403, "X-Channel required")
 

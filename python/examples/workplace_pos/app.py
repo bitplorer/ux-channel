@@ -9,10 +9,11 @@ Hardened POS workplace — production-shaped vertical.
 * Optional REDIS_URL for durable stores
 
 A demo without a login: whoever opens the page is the clerk, and logout only
-revokes the tickets. In your app, `auth_resolver` returns the person who is logged in.
+revokes the tickets. With UX_CHANNEL_ENV=production nobody is: every button and /api
+route answers 401 until `auth_resolver` returns the person who is logged in and the
+/api routes check that person.
 
-  PYTHONPATH=src uvicorn examples.workplace_pos.app:app --host 0.0.0.0 --port 8080
-  REDIS_URL=redis://… UX_CHANNEL_ENV=production …
+  PYTHONPATH=src uvicorn examples.workplace_pos.app:app --port 8080
 """
 
 from __future__ import annotations
@@ -44,6 +45,7 @@ ORIGIN = os.environ.get("UX_CHANNEL_ORIGIN", "http://127.0.0.1:8080")
 app = FastAPI(title="Workplace POS (prod-shaped)")
 
 if ENV == "production":
+    SECRET = os.environ["UX_CHANNEL_SECRET"]  # the one above is public
     cfg = ChannelConfig.production(
         SECRET,
         allow_memory_stores=not bool(REDIS_URL),
@@ -103,8 +105,9 @@ def _join(sub: str) -> None:
 _join(os.environ.get("UID_POS_CLERK", "clerk-1"))
 
 
-# wp.control signs each Cap for the member, so the caller must be that member.
-ch.registry.auth_resolver = lambda _request: Principal.of(RUNTIME["membership"].sub)
+# Development only: this makes every visitor the member that wp.control signs for.
+if ENV != "production":
+    ch.registry.auth_resolver = lambda _request: Principal.of(RUNTIME["membership"].sub)
 
 
 def wp():
@@ -125,6 +128,8 @@ def load_price(sku: str) -> Quantity:
 
 
 def _check_channel_header(x_ux_channel: Optional[str]) -> None:
+    if ENV == "production":  # these routes hand out tickets and rename the member
+        raise HTTPException(401, "the demo has no login")
     if cfg.require_channel_header and x_ux_channel != "1":
         raise HTTPException(status_code=403, detail="X-Channel required")
 
