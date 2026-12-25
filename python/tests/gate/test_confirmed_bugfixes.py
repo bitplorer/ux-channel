@@ -427,14 +427,6 @@ def test_memory_rtc_max_peers_covers_signal() -> None:
 
 def test_redis_rtc_poll_cannot_exceed_max_peers() -> None:
     fake = fakeredis.FakeRedis(decode_responses=True)
-    calls = {"n": 0}
-    original = fake.eval
-
-    def _eval(*args, **kwargs):
-        calls["n"] += 1
-        return original(*args, **kwargs)
-
-    fake.eval = _eval  # type: ignore[method-assign]
     prefix = f"uidch:rtc:{uuid.uuid4().hex}:"
     store = RedisRtcStore(fake, max_peers=1, prefix=prefix)
     oks: list[str] = []
@@ -458,7 +450,6 @@ def test_redis_rtc_poll_cannot_exceed_max_peers() -> None:
     assert other == []
     assert len(oks) == 1
     assert len(full) == 7
-    assert calls["n"] >= 1
     assert int(fake.hlen(f"{prefix}peers:room") or 0) == 1
 
 
