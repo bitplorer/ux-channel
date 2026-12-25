@@ -27,6 +27,8 @@ See: docs/HOW_TO.md, docs/ERRORS.md.
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
@@ -206,6 +208,14 @@ class DraftBag:
         """Counter sugar → ``change(key, lambda n: n + delta)``."""
         return self._ch.state.incr(key, delta, default=default)
 
+def _runner() -> Any:
+    """The asyncio task running now, else the thread."""
+    try:
+        return asyncio.current_task() or threading.current_thread()
+    except RuntimeError:  # no event loop in this thread
+        return threading.current_thread()
+
+
 class Outcomes:
     def __init__(self, channel: Any):
         self.ch = channel
@@ -218,14 +228,14 @@ class Outcomes:
         self, uids: Sequence[str], principal: Any, scope: Mapping[str, Any]
     ) -> Iterator[None]:
         """What ``done()`` refreshes, and for whom, while one ``@ch.on`` handler runs."""
-        # _client_ops identifies the dispatch: an action dispatched by the handler
-        # inherits this context, and its done() must not paint for this caller.
-        held = {"now": (_client_ops.get(), uids, principal, scope)}
+        # Every task and action started in here copies the context. done() paints for
+        # this caller only in this dispatch and in the task or thread of the handler.
+        held = {"now": (_client_ops.get(), _runner(), uids, principal, scope)}
         token = self._auto.set(held)
         try:
             yield
         finally:
-            held.clear()  # a task the handler started has a copy of the context
+            held.clear()  # a job left behind may run later on this same thread
             self._auto.reset(token)
 
     def done(
@@ -243,8 +253,8 @@ class Outcomes:
         """
         Success Result: optional region reload, notice (→ toast op), go (→ navigate).
 
-        * ``refresh=None`` — the running handler's ``@ch.on(refresh=[...])`` list; nothing
-          once that handler has ended (pass ``refresh=``, ``principal=`` and ``scope=``)
+        * ``refresh=None`` — the ``@ch.on(refresh=[...])`` list, in the handler itself. In
+          any other task or thread nothing: pass ``refresh=``, ``principal=``, ``scope=``
         * ``refresh=[]`` — force no reload
         * ``refresh=[uids…]`` — reload exactly these regions
         * ``meta`` — Result.meta (diagnostics only; never secrets)
@@ -252,11 +262,11 @@ class Outcomes:
         Product kwargs only: notice / notice_level / refresh / scope / principal / go / etags / meta.
         """
         auto = (self._auto.get() or {}).get("now")
-        if auto is None or auto[0] is not _client_ops.get():
-            auto = (None, (), None, {})
-        uids = resolve_uids(refresh) if refresh is not None else auto[1]
-        princ = principal if principal is not None else auto[2]
-        sc = dict(auto[3])
+        if auto is None or auto[0] is not _client_ops.get() or auto[1] is not _runner():
+            auto = (None, None, (), None, {})
+        uids = resolve_uids(refresh) if refresh is not None else auto[2]
+        princ = principal if principal is not None else auto[3]
+        sc = dict(auto[4])
         if scope:
             sc.update(scope)
 

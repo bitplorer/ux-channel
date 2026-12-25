@@ -143,23 +143,26 @@ def test_region_actions(first):
 
 @both_orders
 @pytest.mark.parametrize("child", ["task", "to_thread"])
-def test_done_in_a_task_or_thread_the_handler_waits_for(first, child):
-    ch, gate = _boot(), Gate()
+def test_a_handler_that_waits_for_a_task_or_thread(first, child):
+    """``ch.done()`` refreshes in the handler, not in the work it waits for."""
+    ch, gate, inner = _boot(), Gate(), []
 
     @ch.on(refresh=["balance"])
     async def show(who: str):
-        if child == "to_thread":
-            return await asyncio.to_thread(lambda: (gate.wait(who), ch.done())[1])
-
         async def work():
             await gate.await_(who)
             return ch.done()
 
-        return await asyncio.create_task(work())
+        if child == "to_thread":
+            inner.append(await asyncio.to_thread(lambda: (gate.wait(who), ch.done())[1]))
+        else:
+            inner.append(await asyncio.create_task(work()))
+        return ch.done()
 
     _each_gets_its_own(
         asyncio.run(_overlap(gate, first, lambda who: _call(ch, "show", who, who=who)))
     )
+    assert [_pages(result.ops) for result in inner] == [[], []]
 
 
 @both_orders
@@ -277,12 +280,14 @@ def test_a_nested_dispatch_gives_the_outer_values_back(inner):
     assert _pages(seen["inner"].ops) == ([_page("bob")] if inner == "on" else [])
 
 
-def test_a_worker_that_outlives_its_handler_does_not_answer_as_that_caller():
+@pytest.mark.parametrize("starter", ["ended", "running"])
+def test_a_worker_does_not_answer_as_the_caller_that_started_it(starter):
     """The first call starts the worker, so the worker has a copy of that call's context."""
     ch = _boot()
 
     async def main():
         jobs, workers = asyncio.Queue(), []
+        started, go = asyncio.Event(), asyncio.Event()
 
         async def work():
             while True:
@@ -292,6 +297,8 @@ def test_a_worker_that_outlives_its_handler_does_not_answer_as_that_caller():
         @ch.on(refresh=["balance"])
         async def start():
             workers.append(asyncio.create_task(work()))
+            started.set()
+            await go.wait()
 
         @ch.on(refresh=["balance"])
         async def save():
@@ -299,14 +306,73 @@ def test_a_worker_that_outlives_its_handler_does_not_answer_as_that_caller():
             await jobs.put(answer)
             return await answer
 
-        first = await _call(ch, "start", "alice")
+        first = asyncio.create_task(_call(ch, "start", "alice"))
+        await started.wait()
+        if starter == "ended":
+            go.set()
+            await first
         second = await _call(ch, "save", "bob")
+        go.set()
         workers[0].cancel()
-        return first, second
+        return await first, second
 
     first, second = asyncio.run(main())
     assert _pages(first.ops) == [_page("alice")]
     assert second.ok and _pages(second.ops) == []
+
+
+def test_a_job_left_for_the_same_thread_does_not_answer_as_the_caller():
+    """The pool has one thread, so the job runs where the handler ran."""
+    ch, jobs = _boot(), []
+
+    @ch.on(refresh=["balance"])
+    def show():
+        context = contextvars.copy_context()
+        jobs.append(pool.submit(context.run, ch.done))
+        return ch.done()
+
+    cap = ch.registry.mint("show", {}, sub="alice")
+    intent = Intent(action="show", args={}, cap=cap)
+    with ThreadPoolExecutor(1) as pool:
+        result = pool.submit(ch.registry.dispatch, intent, principal=Principal(id="alice")).result()
+        late = jobs[0].result()
+    assert _pages(result.ops) == [_page("alice")]
+    assert _pages(late.ops) == []
+
+
+def test_a_worker_started_as_the_docs_say_paints_for_each_caller():
+    """REGIONS.md: an empty context, and refresh= and principal= for each job."""
+    ch = _boot()
+    st = state(ch)
+
+    @ch.region("note")
+    def note(ctx):
+        return f"{ctx.principal.id}:{st.session('note', default='none').get()}"
+
+    async def main():
+        jobs, workers = asyncio.Queue(), []
+
+        async def work():
+            while True:
+                who, answer = await jobs.get()
+                answer.set_result(ch.done(refresh=["note"], principal=who))
+
+        @ch.on("save")
+        async def save(ctx):
+            if not workers:
+                st.session("note").set("of alice")
+                workers.append(asyncio.create_task(work(), context=contextvars.Context()))
+            answer = asyncio.get_running_loop().create_future()
+            await jobs.put((ctx.principal, answer))
+            return await answer
+
+        results = [await _call(ch, "save", who) for who in ("alice", "bob")]
+        workers[0].cancel()
+        return results
+
+    alice, bob = asyncio.run(main())
+    assert _pages(alice.ops) == ["alice:none"]
+    assert _pages(bob.ops) == ["bob:none"]
 
 
 def test_done_after_a_handler_called_without_a_dispatch_refreshes_nothing():

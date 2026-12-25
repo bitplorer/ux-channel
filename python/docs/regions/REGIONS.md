@@ -40,8 +40,18 @@ badge = ch.use(CartBadge)
 ## Refresh behavior
 
 - `ch.done(refresh=[…])` / decorator `refresh=` re-runs loaders and emits morph ops.
-- After the `@ch.on` handler has ended (in a task it left running, or a shared
-  worker), `ch.done()` refreshes nothing: pass `refresh=`, `principal=` and `scope=`.
+- A bare `ch.done()` uses the decorator's `refresh=` only in the handler itself. In
+  another task or thread (`gather`, `create_task`, `to_thread`) it refreshes nothing:
+  wait for the work, then `return ch.done()` in the handler.
+- A worker that serves several callers must start with an empty context. Otherwise it
+  keeps the Cap of the call that started it, and `st.session` shows that caller's values:
+
+  ```python
+  asyncio.create_task(work(), context=contextvars.Context())
+  # in work(), for each job:
+  ch.done(refresh=[cart_badge], principal=job.principal, scope=job.scope)
+  ```
+
 - **Unknown** region uids are skipped (warning).
 - **Paint exceptions** on one region are skipped so other regions still update.
 
