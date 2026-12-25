@@ -13,6 +13,7 @@ from hypothesis import given, settings, strategies as st
 
 from ux_channel import Channel, ChannelConfig, agents
 from ux_channel.io_adapters import LabDutAdapter, LightsAdapter, ScannerAdapter
+from ux_channel.foundations import io_channel
 from ux_channel.foundations.io_channel import (
     IoAuditLog,
     IoChannelError,
@@ -243,3 +244,53 @@ def test_a_full_audit_log_keeps_a_record_added_while_it_trims():
     log.record(3)
     rival.join(10)
     assert log.since() == [2, 3, "rival"]
+
+
+def test_two_threads_that_attach_an_audit_log_get_the_same_one(monkeypatch):
+    """The rival attaches between the check and the assignment (#166)."""
+    got, moved = [], threading.Event()
+
+    def attach_rival():
+        got.append(attach_io_audit(ch))
+        moved.set()  # without a lock it is through at once
+
+    class Lock:
+        real = threading.Lock()
+
+        def __enter__(self):
+            if threading.current_thread() is rival:
+                moved.set()  # with one it waits for the assignment
+            self.real.acquire()
+
+        def __exit__(self, *exc):
+            self.real.release()
+
+    class Chan:
+        def __getattr__(self, name):  # nothing attached yet
+            if rival.ident is None:
+                rival.start()
+                assert moved.wait(10)
+            raise AttributeError(name)
+
+    ch, rival = Chan(), threading.Thread(target=attach_rival)
+    monkeypatch.setattr(io_channel, "_ATTACH", Lock(), raising=False)
+    got.append(attach_io_audit(ch))
+    rival.join(10)
+    assert got[0] is got[1] is ch._io_audit
+
+
+def test_since_goes_on_when_the_audit_log_is_full():
+    log, seen = IoAuditLog(maxlen=3), 0
+    for n in range(7):
+        log.record(n)
+        new = log.since(seen)
+        assert new == [n]
+        seen += len(new)
+    assert log.since() == log.since(1) == [4, 5, 6]
+    assert log.since(7) == []
+
+
+def test_an_audit_log_with_maxlen_zero_keeps_nothing():
+    log = IoAuditLog(maxlen=0)
+    log.record(1)
+    assert log.since() == []

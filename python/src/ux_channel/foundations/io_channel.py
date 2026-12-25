@@ -550,32 +550,39 @@ class IoAuditLog:
 
     def __init__(self, *, maxlen: int = 2000) -> None:
         self._rows: list[IoAuditRecord] = []
+        self._dropped = 0
         self._lock = threading.Lock()
         self.maxlen = int(maxlen)
 
     def record(self, row: IoAuditRecord) -> None:
         with self._lock:
             self._rows.append(row)
-            if len(self._rows) > self.maxlen:
-                self._rows = self._rows[-self.maxlen :]
+            extra = len(self._rows) - self.maxlen
+            if extra > 0:
+                self._rows = self._rows[extra:]
+                self._dropped += extra
 
     def since(self, n: int = 0) -> list[IoAuditRecord]:
-        if n <= 0:
-            return list(self._rows)
-        return list(self._rows[n:])
+        """What came after the first ``n`` records ever made, as far as it is still kept."""
+        with self._lock:
+            return self._rows[max(0, n - self._dropped) :]
 
     def export(self) -> list[dict[str, Any]]:
         return [r.to_dict() for r in self._rows]
 
 
+_ATTACH = threading.Lock()  # two threads must not each attach a log
+
+
 def attach_io_audit(channel: Any, log: Optional[IoAuditLog] = None) -> IoAuditLog:
     """Attach (or reuse) an IoAuditLog on ``channel``."""
-    existing = getattr(channel, "_io_audit", None)
-    if isinstance(existing, IoAuditLog) and log is None:
-        return existing
-    lg = log or IoAuditLog()
-    channel._io_audit = lg
-    return lg
+    with _ATTACH:
+        existing = getattr(channel, "_io_audit", None)
+        if isinstance(existing, IoAuditLog) and log is None:
+            return existing
+        lg = log or IoAuditLog()
+        channel._io_audit = lg
+        return lg
 
 
 def get_io_audit(channel: Any) -> Optional[IoAuditLog]:
