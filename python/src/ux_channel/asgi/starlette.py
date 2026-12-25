@@ -61,6 +61,8 @@ def channel_routes(
     trusted_proxy: bool = False,
 ) -> list[Any]:
     path = mount_path(path, config)
+    if getattr(config, "mount_agent_mcp", False):
+        raise TypeError("mount_agent_mcp: only the FastAPI host has the agent MCP routes")
     if trusted_proxy:
         warn_trusted_proxy(True)
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)

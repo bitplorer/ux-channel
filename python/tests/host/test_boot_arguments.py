@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import dataclasses
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -190,10 +192,28 @@ BAD_ENVIRONMENTS = ["Production", "prod", "staging", ""]
 def test_an_unknown_environment_raises(boot, name):
     with pytest.raises(ValueError, match="environment must be"):
         boot(None, secret=SECRET, environment=name)
+
+
+@pytest.mark.parametrize("name", BAD_ENVIRONMENTS)
+def test_no_config_has_an_unknown_environment(name):
     with pytest.raises(ValueError, match="environment must be"):
-        boot(None, config=ChannelConfig(secret=SECRET, environment=name))
+        ChannelConfig(secret=SECRET, environment=name)
     with pytest.raises(ValueError, match="environment must be"):
-        ChannelConfig(secret=SECRET, environment=name).validate()
+        dataclasses.replace(_cfg(), environment=name)
+
+
+@pytest.mark.parametrize("environment", ["development", "production"])
+def test_trace_is_another_name_for_flow(environment):
+    more = {"allow_memory_stores": True} if environment == "production" else {}
+    Channel.boot(secret=SECRET, environment=environment, trace="off", **more)
+    with pytest.raises(ValueError, match="trace"):
+        Channel.boot(secret=SECRET, environment=environment, trace="loud", **more)
+
+
+@both
+def test_starlette_refuses_a_config_with_mcp_routes(boot):
+    with pytest.raises(TypeError, match="mount_agent_mcp"):
+        boot(Starlette(), config=_cfg(mount_agent_mcp=True), host="starlette")
 
 
 @pytest.mark.parametrize("name", ["prod", "staging", "dev"])

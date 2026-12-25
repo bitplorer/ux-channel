@@ -68,11 +68,10 @@ def mount_path(path: Optional[str], config: object) -> str:
     return clean(path)
 
 
-def check_environment(name: str) -> str:
-    """``name``, or ``ValueError``: a misspelt "prod" must not run as development."""
+def check_environment(name: str) -> None:
+    """``ValueError`` for an unknown name: a misspelt "prod" must not run as development."""
     if name not in ("development", "production"):
         raise ValueError(f'environment must be "development" or "production", not {name!r}')
-    return name
 
 
 @dataclass(frozen=True)
@@ -237,9 +236,11 @@ class ChannelConfig:
         """CEK **trace** correlation mode (VOCAB). ``flow`` / env ``FLOW`` are aliases."""
         return self.flow
 
+    def __post_init__(self) -> None:
+        check_environment(self.environment)
+
     def validate(self) -> "ChannelConfig":
         """Raise ValueError if config is unsafe for declared environment."""
-        check_environment(self.environment)
         obs = (self.observe or "off").lower()
         if obs not in ("off", "dev", "otel"):
             raise ValueError("observe must be off|dev|otel")
@@ -454,7 +455,8 @@ class ChannelConfig:
             prefix = "UX_CHANNEL_"
         if not prefix.endswith("_"):
             prefix = prefix + "_"
-        env = check_environment((os.environ.get(f"{prefix}ENV") or "production").lower())
+        env = (os.environ.get(f"{prefix}ENV") or "production").lower()
+        check_environment(env)
         secret = os.environ.get(f"{prefix}SECRET", "")
         if not secret and env == "development":
             return cls.development()

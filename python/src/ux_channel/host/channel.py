@@ -410,7 +410,8 @@ class Channel:
         One that cannot be used, or that contradicts ``config=``, raises.
         """
         if config is None and environment in (None, "development"):
-            fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
+            # trace: development() takes it as another name for flow
+            fields = {*ChannelConfig.__dataclass_fields__, "trace"} - set(_MOUNT_OPTIONS)
             given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
             given.update(secret=secret, path=path, require_cap=require_cap)
             config = ChannelConfig.development(

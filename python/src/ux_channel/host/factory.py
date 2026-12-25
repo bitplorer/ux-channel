@@ -106,7 +106,6 @@ def create_channel(
         check_environment(environment)
     path = resolve_path(path, config)
     if config is not None:
-        check_environment(getattr(config, "environment", "production"))
         given = {
             "secret": secret,
             "environment": environment,
