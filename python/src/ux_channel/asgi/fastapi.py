@@ -23,6 +23,7 @@ from typing import Any, Optional, Union
 from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
+    close_push_bus_at_shutdown,
     ensure_registry_push_bus,
     registry_push_bus,
     stream_filter_args,
@@ -143,6 +144,7 @@ def mount_channel(
         ip_limiter = MemoryRateLimiter(rate_per_minute=ip_rpm, burst=ip_burst)
 
     ensure_registry_push_bus(registry)
+    close_push_bus_at_shutdown(app, registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
 
     @router.post("/action")

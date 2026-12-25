@@ -12,6 +12,7 @@ import gc
 import threading
 import weakref
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from typing import Any, DefaultDict, Optional, Protocol
 
 from ux_channel.protocol.types import Result
@@ -158,6 +159,12 @@ class PushBus:
             return b.topics()  # type: ignore[attr-defined]
         return []
 
+    def close(self) -> None:
+        """Let the backend send what waits and end its threads, if it has any."""
+        close = getattr(self.backend, "close", None)
+        if callable(close):
+            close()
+
 
 _bus: Optional[PushBus] = None
 _owners: list[weakref.ReferenceType[Any]] = []
@@ -283,6 +290,23 @@ def ensure_registry_push_bus(registry: Any) -> PushBus:
             )
     attach_push_bus(registry, bus)
     return bus
+
+
+def close_push_bus_at_shutdown(app: Any, registry: Any) -> None:
+    """Close the registry's bus when *app* shuts down, after the app's own lifespan."""
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app: Any):
+        try:
+            async with inner(app) as state:
+                yield state
+        finally:
+            bus = getattr(registry, "push_bus", None)  # boot may replace it after the mount
+            if isinstance(bus, PushBus):
+                await asyncio.to_thread(bus.close)
+
+    app.router.lifespan_context = lifespan
 
 
 def attach_push_bus(owner: Any, bus: PushBus) -> None:
