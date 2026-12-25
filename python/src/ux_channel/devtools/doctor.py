@@ -23,7 +23,6 @@ CHECKLIST = (
     "agent_token",
     "push_open",
     "trace_payloads",
-    "trusted_proxy",
     "cek_extra",
 )
 
@@ -60,7 +59,6 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
     push_open = bool(getattr(config, "push_open", False))
     trace_on = bool(getattr(config, "trace_enabled", False))
     trace_payloads = bool(getattr(config, "trace_capture_payloads", False))
-    trusted_proxy = bool(getattr(config, "trusted_proxy", False))
     cek = str(getattr(config, "cek", "off") or "off")
 
     if env == "production":
@@ -124,12 +122,6 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
             "trace_capture_payloads=True in production may record PII",
             fatal=False,
         )
-        row(
-            "trusted_proxy",
-            not trusted_proxy,
-            "trusted_proxy=True without edge XFF rewrite is spoofable",
-            fatal=False,
-        )
         if cek in ("adapt", "require"):
             from ux_channel.cek.config import cek_available
 
@@ -152,7 +144,6 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
         row("agent_token", True, "development", fatal=False)
         row("push_open", True, "development", fatal=False)
         row("trace_payloads", True, "development", fatal=False)
-        row("trusted_proxy", True, "development", fatal=False)
         row("cek_extra", True, f"cek={cek}", fatal=False)
         hints.append("development defaults: fine for local; use production() for deploy")
 
