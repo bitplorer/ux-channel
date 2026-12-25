@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Intent
 from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, agent_tool
-from ux_channel.host.nonce import MemoryNonceStore
+from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
 from ux_channel.host.stores import FileStateStore
 from ux_channel.mcp import confirm
 from ux_channel.redis_extra import RedisStateStore
@@ -135,16 +135,13 @@ def test_no_working_store_means_no_confirmed_call(store):
     assert ran == []
 
 
-def test_a_state_store_that_cannot_write_refuses(tmp_path, monkeypatch):
+def test_a_failing_nonce_store_refuses(tmp_path):
     ran, state = [], FileStateStore(tmp_path / "state.sqlite")
-    ch = boot(ran, state=state)
+    ch = boot(ran)
+    ch.registry.nonce_store = StateNonceStore(state)
     session = mcp_session(ch)
     token = asked(call(ch, session))
-
-    def disk_full(*_, **__):
-        raise OSError("disk full")
-
-    monkeypatch.setattr(state, "set_if_absent", disk_full)
+    state.close()
     asked(call(ch, session, token))
     assert ran == []
 
