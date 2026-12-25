@@ -6,6 +6,7 @@ Protocol + memory implementation; Redis in ux_channel.redis_extra.
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from typing import Any, Protocol
@@ -73,13 +74,21 @@ def require_shared_stores(config: Any, nonce_store: Any, idempotency_store: Any)
     """``ValueError`` in production unless both stores are shared by all workers.
 
     Otherwise another worker, or this one after a restart, accepts a used
-    once-Cap and runs an idempotency key again.
+    once-Cap and runs an idempotency key again. ``allow_memory_stores`` accepts
+    that for a single worker and logs it.
     """
-    if config.environment != "production" or config.allow_memory_stores:
+    if getattr(config, "environment", None) != "production":
         return
     stores = {"nonce_store": nonce_store, "idempotency_store": idempotency_store}
     missing = [name for name, store in stores.items() if not is_shared(store)]
-    if missing:
+    if missing and config.allow_memory_stores:
+        logging.getLogger("ux_channel.host.nonce").warning(
+            "allow_memory_stores=True: this process alone keeps its %s. A second worker "
+            "or a restart runs an idempotency_key again and, without a shared ch.state, "
+            "accepts a used once-Cap again",
+            " and ".join(missing),
+        )
+    elif missing:
         redis = {"nonce_store": "RedisNonceStore", "idempotency_store": "RedisIdempotencyStore"}
         raise ValueError(
             "production needs durable stores that every worker shares; "

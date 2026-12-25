@@ -9,8 +9,10 @@ import fakeredis
 import pytest
 import redis
 from fastapi import FastAPI
+from starlette.applications import Starlette
 
 from ux_channel import Channel, ChannelConfig, Intent, Result
+from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.factory import create_channel
 from ux_channel.host.idempotency import MemoryIdempotencyStore
@@ -130,10 +132,26 @@ def test_production_refuses_to_start_without_both(cfg, missing, setup):
         assert name in str(err.value)
 
 
-def test_one_worker_may_opt_in_to_memory(cfg):
-    single = ChannelConfig.production(SECRET, cek=cfg.cek, allow_memory_stores=True)
-    for setup in (_boot, _create, _from_config):
-        assert setup(single) is not None
+@pytest.mark.parametrize("mount, app", [
+    (mount_channel, FastAPI), (starlette_host.mount_channel, Starlette),
+])
+def test_mounting_a_registry_without_a_config_is_checked_too(cfg, mount, app):
+    with pytest.raises(ValueError, match=f"missing: {both}"):
+        mount(app(), ActionRegistry(SECRET), config=cfg)
+    mount(app(), ActionRegistry(SECRET, **_nonce(), **_idem()), config=cfg)
+
+
+@pytest.mark.parametrize("setup", [
+    lambda cfg: _boot(cfg, app=FastAPI()),
+    lambda cfg: _create(cfg, app=FastAPI()),
+    _from_config,
+    lambda cfg: mount_channel(FastAPI(), ActionRegistry(SECRET), config=cfg),
+], ids=["boot", "create_channel", "from_config", "mount only"])
+def test_one_worker_may_opt_in_to_memory_and_the_log_says_so_once(cfg, setup, caplog):
+    setup(ChannelConfig.production(SECRET, cek=cfg.cek, allow_memory_stores=True))
+    (record,) = [r for r in caplog.records if "allow_memory_stores" in r.getMessage()]
+    for words in ("nonce_store and idempotency_store", "once-Cap again", "second worker or a restart"):
+        assert words in record.getMessage()
 
 
 def test_a_shared_nonce_store_wins_over_a_file_on_one_machine(tmp_path):

@@ -64,7 +64,7 @@ With a Redis URL it builds the nonce and the idempotency store you do not pass.
 ### Production needs shared stores
 
 A used once-Cap and a used `idempotency_key` must be known to every worker and
-after a restart. In production `Channel.boot`, `create_channel` and
+after a restart. In production `Channel.boot`, `create_channel`, `mount_channel` and
 `ActionRegistry.from_config` raise `ValueError` when the nonce store or the
 idempotency store is missing or lives in one process. The message names the
 store. `allow_memory_stores=True` accepts that for a single worker.

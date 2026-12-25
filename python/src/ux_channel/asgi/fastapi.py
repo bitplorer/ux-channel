@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any, Optional, Union
 
 from ux_channel.host.config import mount_path
+from ux_channel.host.nonce import require_shared_stores
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     ensure_registry_push_bus,
@@ -121,6 +122,8 @@ def mount_channel(
         ``config.mount_agent_mcp``; True or False here wins over it.
     """
     path = mount_path(path, config)
+    if config is not registry.config:  # else the registry has checked it
+        require_shared_stores(config, registry.nonce_store, registry.idempotency_store)
     if mount_agent_mcp is None:
         mount_agent_mcp = bool(getattr(config, "mount_agent_mcp", False))
     static_path = static_path or f"{path}/static"

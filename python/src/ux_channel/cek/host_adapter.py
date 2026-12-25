@@ -7,7 +7,8 @@ require — registry._caps is this façade. One Cap machine (default).
 The Cap machine is **cek-runtime Host** (ADR 0008 / 0010 / 0011). Mint / verify
 / once-consume owner is the documented port Host (``cek_host.Host``) — one
 machine on ``registry._caps``. On require the Host records once-use in the
-Channel ``nonce_store`` when workers share it, else in its own memory. ``CEK_BIN`` / rust_wrap is kernel reachability only
+Channel ``nonce_store`` when workers share it, else in its own memory.
+``CEK_BIN`` / rust_wrap is kernel reachability only
 (host-json is a fresh Host per call). ``cek_surface`` is compose only.
 
 Channel ops stay classic IR 0.1. Declared-catalog pairs only go through cek.project.

@@ -242,8 +242,7 @@ class ActionRegistry:
     ):
         from ux_channel.devtools.enterprise import AuditLog, PolicyRegistry
 
-        if config is not None:
-            require_shared_stores(config, nonce_store, idempotency_store)
+        require_shared_stores(config, nonce_store, idempotency_store)
         self._actions: dict[str, ActionHandler] = {}
         self._action_meta: dict[str, dict[str, Any]] = {}
         self.policies = PolicyRegistry(self)

@@ -28,7 +28,9 @@ def test_production_config_ok():
 
 def test_from_config_installs_hooks():
     sec = secrets.token_urlsafe(48)
-    cfg = ChannelConfig.production(sec, rate_limit_per_minute=1000, rate_limit_burst=100)
+    cfg = ChannelConfig.production(
+        sec, rate_limit_per_minute=1000, rate_limit_burst=100, allow_memory_stores=True
+    )
     reg = ActionRegistry.from_config(cfg)
 
     @reg.action("ping")
@@ -124,6 +126,7 @@ def test_fastapi_production_mount():
     sec = secrets.token_urlsafe(48)
     cfg = ChannelConfig.production(
         sec,
+        allow_memory_stores=True,
         health_list_actions=False,
         rate_limit_per_minute=600,
         rate_limit_burst=100,
