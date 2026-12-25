@@ -22,6 +22,9 @@ rr.execute(lambda r: r.ping(), default=False)
 | Push publish | local queues still receive |
 | Push subscribe | joins other workers' pushes when Redis is back |
 
+Redis pub/sub keeps nothing: pushes of other workers during the outage are lost, and
+no reader is told. Load the page's state again if it must be exact.
+
 ## Health
 
 ```python

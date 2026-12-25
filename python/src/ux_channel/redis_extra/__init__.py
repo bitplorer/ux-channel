@@ -5,6 +5,7 @@ import logging
 import threading
 import time
 import uuid
+from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Optional
 
 from ux_channel.host.idempotency import IdempotencyCapacityError
@@ -380,6 +381,8 @@ class RedisPushBackend:
         self._redis_topics: set[str] = set()
         self._unjoined: set[str] = set()  # wanted here, not subscribed on Redis yet
         self._wake_ch = self._ch(f"wake:{uuid.uuid4().hex}")
+        # One thread: while Redis hangs, more would only hang too, each with its own connection.
+        self._joiner = ThreadPoolExecutor(max_workers=1, thread_name_prefix="ux-redis-join")
         self._outbound_filter = None
 
     def bind_outbound_filter(self, fn) -> None:
@@ -413,24 +416,46 @@ class RedisPushBackend:
         return int(n) if n else len(subs)
 
     def subscribe_local(self, topic: str, queue):
+        """Register *queue*, and wait until Redis sends *topic* to this process.
+
+        On an event loop this does not wait: it returns a future to await
+        before the client is told that it is subscribed.
+        """
+        loop = subscriber_loop()
         with self._lock:
-            self._local.setdefault(topic, {})[queue] = subscriber_loop()
+            self._local.setdefault(topic, {})[queue] = loop
             if topic in self._redis_topics:
-                return
+                return None
             self._unjoined.add(topic)
             if self._thread is None:
                 thread = threading.Thread(target=self._listen, name="ux-redis-push", daemon=True)
                 thread.start()
                 self._thread = thread
-        try:
-            # Ends the listener's wait, so it joins the topic now.
-            woken = self._rr.execute(lambda r: r.publish(self._wake_ch, "null"), default=None)
-        except Exception:
-            self.unsubscribe_local(topic, queue)
-            raise
+        if loop is None:
+            try:
+                self._join(topic)
+            except Exception:
+                self.unsubscribe_local(topic, queue)
+                raise
+            return None
+
+        def drop_if_unjoined(done) -> None:
+            if done.cancelled() or done.exception():
+                self.unsubscribe_local(topic, queue)
+
+        joined = loop.run_in_executor(self._joiner, self._join, topic)
+        joined.add_done_callback(drop_if_unjoined)
+        return joined
+
+    def _join(self, topic: str) -> None:
+        if topic in self._redis_topics:
+            return
+        # Ends the listener's wait, so it joins the topic now.
+        woken = self._rr.execute(lambda r: r.publish(self._wake_ch, "null"), default=None)
         if woken is not None:  # None: Redis is down, and the listener joins when it is back
             with self._joined:
-                self._joined.wait_for(lambda: topic in self._redis_topics, timeout=1.0)
+                # Longer than the listener's 1 s pause before it reconnects.
+                self._joined.wait_for(lambda: topic in self._redis_topics, timeout=5.0)
 
     def unsubscribe_local(self, topic: str, queue):
         with self._lock:
