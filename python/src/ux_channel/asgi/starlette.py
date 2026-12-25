@@ -8,9 +8,11 @@ from ux_channel.wire.negotiate import decode_http_body, encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
+from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
+from ux_channel.security.security import warn_trusted_proxy
 from ux_channel.transport.push import stream_filter_args
 from ux_channel.transport.stream import ResultStream, format_sse
 from ux_channel.devtools.trace import FrameKind, get_tracer
@@ -43,7 +45,7 @@ class StarletteHostAdapter:
         app: Any,
         registry: ActionRegistry,
         *,
-        path: str = "/ux-channel",
+        path: Optional[str] = None,
         config: Any = None,
         **kwargs: Any,
     ) -> Any:
@@ -54,11 +56,15 @@ class StarletteHostAdapter:
 def channel_routes(
     registry: ActionRegistry,
     *,
-    path: str = "/ux-channel",
+    path: Optional[str] = None,
     config: Any = None,
     trusted_proxy: bool = False,
 ) -> list[Any]:
-    path = path.rstrip("/") or "/ux-channel"
+    path = mount_path(path, config)
+    if getattr(config, "mount_agent_mcp", False):
+        raise TypeError("mount_agent_mcp: only the FastAPI host has the agent MCP routes")
+    if trusted_proxy:
+        warn_trusted_proxy(True)
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
     health_list = bool(getattr(config, "health_list_actions", False))
     ip_rpm = int(getattr(config, "rate_limit_per_minute", 0) or 0)
@@ -195,12 +201,10 @@ def mount_channel_starlette(
     app: Starlette,
     registry: ActionRegistry,
     *,
-    path: str = "/ux-channel",
+    path: Optional[str] = None,
     config: Any = None,
     trusted_proxy: bool = False,
 ) -> None:
-    if config is not None and getattr(config, "path", None):
-        path = str(config.path)
     app.routes.extend(
         channel_routes(registry, path=path, config=config, trusted_proxy=trusted_proxy)
     )
@@ -213,7 +217,7 @@ def mount_channel(
     app: Starlette,
     registry: ActionRegistry,
     *,
-    path: str = "/ux-channel",
+    path: Optional[str] = None,
     config: Any = None,
     trusted_proxy: bool = False,
     **kwargs: Any,
