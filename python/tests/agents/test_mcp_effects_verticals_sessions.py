@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel.host.context import Principal
+from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel import ActionRegistry, Result, toast
 from ux_channel.agent_runtime import (
     AgentPolicy,
@@ -33,7 +34,7 @@ SECRET = "test-secret-key-32chars-minimum!!"
 
 
 def _reg():
-    reg = ActionRegistry(secret=SECRET, require_cap=True)
+    reg = ActionRegistry(secret=SECRET, require_cap=True, nonce_store=MemoryNonceStore())
 
     @reg.action("Search.query")
     @agent_tool("Search", read_only=True, tags=("search", "vertical:pos"))
@@ -106,7 +107,7 @@ def test_confirm_token_roundtrip_and_replay():
         ttl_s=60,
     )
     assert exp > 0
-    store: set = set()
+    store = MemoryNonceStore()
     ok, reason = verify_confirm_token(
         SECRET,
         tok,
@@ -131,7 +132,7 @@ def test_confirm_token_roundtrip_and_replay():
     tok2, _ = mint_confirm_token(
         SECRET, action="Orders.cancel", arguments=args, session_id="s1", agent_id="bot"
     )
-    store2: set = set()
+    store2 = MemoryNonceStore()
     bad, _ = verify_confirm_token(
         SECRET,
         tok2,

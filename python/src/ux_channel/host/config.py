@@ -57,6 +57,26 @@ _WEAK_SECRETS = frozenset(
 )
 
 
+def mount_path(path: Optional[str], config: object) -> str:
+    """Where to mount: ``path``, else the config's. ``ValueError`` when they differ."""
+
+    def clean(value: str) -> str:
+        return str(value).rstrip("/") or "/ux-channel"
+
+    configured = getattr(config, "path", None)
+    if path is None or not configured:
+        return clean(path or configured or "")
+    if clean(path) != clean(configured):
+        raise ValueError("path: config= says otherwise; set it on the ChannelConfig")
+    return clean(path)
+
+
+def check_environment(name: str) -> None:
+    """``ValueError`` for an unknown name: a misspelt "prod" must not run as development."""
+    if name not in ("development", "production"):
+        raise ValueError(f'environment must be "development" or "production", not {name!r}')
+
+
 @dataclass(frozen=True)
 class ChannelConfig:
     """
@@ -223,6 +243,9 @@ class ChannelConfig:
     def trace(self) -> str:
         """CEK **trace** correlation mode (VOCAB). ``flow`` / env ``FLOW`` are aliases."""
         return self.flow
+
+    def __post_init__(self) -> None:
+        check_environment(self.environment)
 
     def validate(self) -> "ChannelConfig":
         """Raise ValueError if config is unsafe for declared environment."""
@@ -447,7 +470,8 @@ class ChannelConfig:
             prefix = "UX_CHANNEL_"
         if not prefix.endswith("_"):
             prefix = prefix + "_"
-        env = os.environ.get(f"{prefix}ENV", "production").lower()
+        env = (os.environ.get(f"{prefix}ENV") or "production").lower()
+        check_environment(env)
         secret = os.environ.get(f"{prefix}SECRET", "")
         if not secret and env == "development":
             return cls.development()
@@ -488,7 +512,7 @@ class ChannelConfig:
             "rate_limit_burst": _int("RATE_LIMIT_BURST", 30),
             "health_list_actions": os.environ.get(f"{prefix}HEALTH_LIST_ACTIONS", "0")
             in ("1", "true"),
-            "environment": env if env in ("production", "development") else "production",
+            "environment": env,
             "trace_enabled": os.environ.get(f"{prefix}TRACE", "0") in ("1", "true"),
             "trace_http": os.environ.get(f"{prefix}TRACE_HTTP", "0") in ("1", "true"),
             "trace_capture_payloads": os.environ.get(f"{prefix}TRACE_PAYLOADS", "1")

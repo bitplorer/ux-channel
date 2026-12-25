@@ -5,6 +5,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel.host.context import Principal
+from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel import ActionRegistry, Result, toast
 from ux_channel.agent_runtime import (
     AgentPolicy,
@@ -21,7 +22,9 @@ from ux_channel.protocol.types import Intent
 
 
 def _reg():
-    reg = ActionRegistry(secret="test-secret-key-32chars-minimum!!", require_cap=True)
+    reg = ActionRegistry(
+        secret="test-secret-key-32chars-minimum!!", require_cap=True, nonce_store=MemoryNonceStore()
+    )
 
     @reg.action("Search.query")
     @agent_tool("Search knowledge base", read_only=True, tags=("search",))

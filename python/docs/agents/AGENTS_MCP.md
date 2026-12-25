@@ -72,7 +72,8 @@ Normalized from `Result`: `ok`, `ops`, `regions`, `toasts`, `needs_confirmation`
 * Browser **X-Channel** is for browser Intents; MCP uses bearer tickets.
 * Resource ≠ Quantity (read context vs effect authority).
 * Final tool allow = marked ∩ policy ∩ pack ∩ claim.
-* Confirm tokens bind action + args_hash + session + agent; one-time jti.
+* Confirm tokens bind action + args_hash + session + agent; one-time jti, recorded in `registry.nonce_store`
+  (several workers need a shared one: Redis or `FileStateStore`).
 * Tool list carries ``annotations.ux_channel`` (vertical, kind, outbox, confirm).
 
 Related: [AGENTS.md](AGENTS.md) · [MCP_VERTICALS.md](MCP_VERTICALS.md) · [WORKPLACE.md](../workplace/WORKPLACE.md)

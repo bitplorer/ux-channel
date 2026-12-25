@@ -16,7 +16,6 @@ from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.agent_runtime.runner import AgentRunner, ToolCall
 from ux_channel.mcp.effects import effects_from_result
-from ux_channel.mcp.verticals import filter_tools_by_verticals
 from ux_channel.mcp.annotations import enrich_tools
 from ux_channel.mcp.subscribe import publish_effects_invalidation, subscribe_info
 from ux_channel.protocol.types import Result
@@ -55,8 +54,9 @@ class McpToolAdapter:
         self.session_id = session_id  # empty: the caller has no session to watch
 
     def list_tools(self) -> dict[str, Any]:
-        tools = self.runner.list_tools(only_marked=self.only_marked)
-        tools = filter_tools_by_verticals(tools, self.verticals)
+        tools = self.runner.list_tools(
+            only_marked=self.only_marked, verticals=self.verticals
+        )
         tools = enrich_tools(tools, verticals=self.verticals)
         return {"tools": tools}
 
@@ -76,7 +76,9 @@ class McpToolAdapter:
                 confirmation=confirmation,
                 dry_run=dry_run,
                 call_id=call_id,
-            )
+            ),
+            only_marked=self.only_marked,
+            verticals=self.verticals,
         )
         return self._format_result(result)
 
@@ -84,7 +86,9 @@ class McpToolAdapter:
         self, name: str, arguments: Optional[Mapping[str, Any]] = None, **kw
     ) -> dict[str, Any]:
         result = self.runner.call_tool(
-            ToolCall(name=name, arguments=dict(arguments or {}), **kw)
+            ToolCall(name=name, arguments=dict(arguments or {}), **kw),
+            only_marked=self.only_marked,
+            verticals=self.verticals,
         )
         return self._format_result(result)
 
