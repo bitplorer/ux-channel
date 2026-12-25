@@ -12,7 +12,7 @@ from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, age
 from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
 from ux_channel.host.stores import FileStateStore
 from ux_channel.mcp import confirm
-from ux_channel.redis_extra import RedisStateStore
+from ux_channel.redis_extra import RedisIdempotencyStore, RedisStateStore
 
 SECRET = "confirm-once-secret-key-32-bytes!!!"
 NAME = "pay"
@@ -168,4 +168,67 @@ def test_two_runners_of_one_registry_share_used_tokens():
     token = first.call_tool({"name": NAME}).meta["confirm_token"]
     assert first.call_tool({"name": NAME, "confirmation": token}).ok
     assert second.call_tool({"name": NAME, "confirmation": token}).error.code == "confirmation_required"
+    assert ran == [1]
+
+
+class Logged(MemoryNonceStore):
+    """An app's own store that extends the memory one."""
+
+
+def test_boot_keeps_the_nonce_store_of_the_app(tmp_path):
+    """Also one that extends the memory store, which a shared state store replaces."""
+
+    def store_after_boot(nonce_store):
+        state = FileStateStore(tmp_path / "state.sqlite")
+        config = ChannelConfig.development(secret=SECRET, allow_memory_stores=True)
+        return Channel.boot(config=config, state=state, nonce_store=nonce_store).registry.nonce_store
+
+    mine = Logged()
+    assert store_after_boot(mine) is mine
+    assert isinstance(store_after_boot(MemoryNonceStore()), StateNonceStore)
+
+
+@pytest.mark.parametrize(
+    "store, single_worker, outcome",
+    [
+        (lambda state: None, False, "refused"),
+        (lambda state: MemoryNonceStore(), False, "refused"),
+        (lambda state: Logged(), False, "refused"),
+        (StateNonceStore, False, "once"),
+        (lambda state: None, True, "once"),
+        (lambda state: MemoryNonceStore(), True, "once"),
+        (lambda state: Logged(), True, "warned"),
+    ],
+)
+def test_production_workers_never_accept_a_token_twice_in_silence(
+    tmp_path, caplog, store, single_worker, outcome
+):
+    ran, redis = [], fakeredis.FakeRedis(decode_responses=True)
+
+    def worker():
+        state = FileStateStore(tmp_path / "state.sqlite")
+        config = ChannelConfig.production(SECRET, allow_memory_stores=single_worker)
+        ch = Channel.boot(
+            config=config, state=state, nonce_store=store(state),
+            idempotency_store=RedisIdempotencyStore(redis),
+        )
+
+        @ch.registry.action(NAME)
+        @agent_tool("Pay", dangerous=True)
+        def pay():
+            ran.append(1)
+
+        return AgentRunner(ch.registry, AgentSession("bot", AgentPolicy.production(allow=[NAME])))
+
+    if outcome == "refused":
+        with pytest.raises(ValueError, match="missing: nonce_store"):
+            worker()
+        return
+    one, two = worker(), worker()
+    if outcome == "warned":
+        assert "this process alone keeps its nonce_store" in caplog.text
+        return
+    token = one.call_tool({"name": NAME}).meta["confirm_token"]
+    assert one.call_tool({"name": NAME, "confirmation": token}).ok
+    assert not two.call_tool({"name": NAME, "confirmation": token}).ok
     assert ran == [1]

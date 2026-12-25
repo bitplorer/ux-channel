@@ -458,11 +458,15 @@ class Channel:
         # records once-Cap use, so a once-Cap is not replayable per worker or
         # after a restart (ADR 0006). Memory has no set_if_absent: the Host
         # keeps its memory once set.
-        from ux_channel.host.nonce import StateNonceStore, is_shared
+        from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore, is_shared
         from ux_channel.host.stores import MemoryStateStore
 
         host_shares = is_shared(reg.nonce_store)  # create_channel gave the Host this store
-        if not host_shares and hasattr(ch.state, "set_if_absent"):
+        # By type: a subclass is the app's own store.
+        if hasattr(ch.state, "set_if_absent") and type(reg.nonce_store) in (
+            MemoryNonceStore,
+            type(None),
+        ):
             reg.nonce_store = StateNonceStore(ch.state)
         use_once_store = getattr(reg._caps, "use_once_store", None)
         if host_shares:

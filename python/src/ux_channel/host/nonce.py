@@ -105,8 +105,8 @@ def require_shared_stores(config: Any, nonce_store: Any, idempotency_store: Any)
     if missing and config.allow_memory_stores:
         logging.getLogger("ux_channel.host.nonce").warning(
             "allow_memory_stores=True: this process alone keeps its %s. A second worker "
-            "or a restart runs an idempotency_key again and, without a shared ch.state, "
-            "accepts a used once-Cap again",
+            "or a restart runs an idempotency_key again, and accepts a used once-Cap or "
+            "confirmation again unless a shared ch.state records it",
             " and ".join(missing),
         )
     elif missing:
