@@ -541,6 +541,8 @@ def read_rtc_ticket(
         return None, "ticket expired"
     except BadSignature:
         return None, "invalid ticket"
+    if not (data or {}).get("jti"):  # without it, two of the same second are one ticket
+        return None, "invalid ticket"
     if room is not None and (data or {}).get("room") != (room or DEFAULT_ROOM):
         return None, "ticket room mismatch"
     return data or {}, ""
