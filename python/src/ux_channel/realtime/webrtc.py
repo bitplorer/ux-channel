@@ -38,6 +38,8 @@ def validate_signal_payload(kind: str, payload: Any) -> Any:
     kind = (kind or "").lower().strip()
     if kind not in SIGNAL_KINDS:
         raise ValueError(f"kind must be one of {sorted(SIGNAL_KINDS)}")
+    if _json_size(payload) > MAX_PAYLOAD_BYTES:
+        raise ValueError(f"{kind} payload too large (max {MAX_PAYLOAD_BYTES} bytes of JSON)")
     if kind == "ice-done":
         if payload is not None and payload != "" and payload != {}:
             # allow explicit null-like
@@ -360,8 +362,6 @@ class MemoryRtcStore:
         if kind not in SIGNAL_KINDS:
             raise ValueError(f"kind must be one of {sorted(SIGNAL_KINDS)}")
         payload = validate_signal_payload(kind, payload)
-        if kind != "ice-done" and _json_size(payload) > MAX_PAYLOAD_BYTES:
-            raise ValueError("payload too large")
         with self._lock:
             self._gc()
             self._admit_peer(room, from_peer)
