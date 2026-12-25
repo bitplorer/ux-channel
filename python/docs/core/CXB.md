@@ -163,7 +163,7 @@ See ``cxb_native/README.md``.
 
 Decode path:
 
-1. If magic is `CXBZ`, `zlib.decompress(body)` (max expand §10).  
+1. If magic is `CXBZ`, unpack the zlib stream, but never more than the limit (§12). A stream that is cut off, or has bytes after its end, is refused.  
 2. Result **must** start with `CXB1`.  
 3. Continue as plain frame (including CRC check).
 
@@ -445,7 +445,9 @@ If not smaller enough → **keep CXB1** (never emit a larger “compressed” fr
 | Array length | 1_000_000 | `MAX_ARRAY_LEN` |
 | Known field count | 100_000 | `MAX_FIELDS` |
 | String table entries | 100_000 | `MAX_STRING_TABLE` |
-| Single blob / freeform / zlib expand | 32 MiB | `MAX_BLOB` |
+| String table entry | 128 characters | `INTERN_MAX_LEN` |
+| Single blob / freeform / unpacked `CXBZ` frame | 32 MiB | `MAX_BLOB` |
+| Unpacked `CXBZ` frame in an HTTP body | the request limit | `max_request_bytes` |
 
 Exceeding a ceiling → hard error. Protects against zip-bombs and hostile frames.
 
@@ -725,10 +727,11 @@ Process: bump docs + golden tests in the same PR; sync `op_tags.rs` with `_OP_KE
 | Threat | Mitigation |
 |--------|------------|
 | Bit-flip / corruption | CRC footer |
-| Zip bomb | `MAX_BLOB` on inflate |
+| Zip bomb | Unpacking stops at the request limit (HTTP) or `MAX_BLOB` |
 | Deep recursion | `MAX_NEST_DEPTH` |
 | Huge arrays | `MAX_ARRAY_LEN` |
-| Table bomb | table ceilings + intern encode budgets |
+| Nested map keys | a `W_MAP` key must be a string |
+| Table bomb | table ceilings, entry length on decode + intern encode budgets |
 | Confused deputy | Caps verified at IR layer **before** trusting action (not part of CXB bytes) |
 | Native memory bugs | Exception → Python fallback; keep oracle in CI |
 
