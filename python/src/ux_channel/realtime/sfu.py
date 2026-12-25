@@ -69,10 +69,7 @@ class NullSfu:
 
 class LiveKitSfu:
     """
-    LiveKit token helper (optional dependency ``livekit-api`` or JWT via PyJWT).
-
-    If ``livekit`` package is missing, falls back to a documented JWT shape when
-    ``PyJWT`` is installed; otherwise raises ImportError with install hint.
+    LiveKit join tokens: an HS256 JWT with LiveKit's video grant. No LiveKit package needed.
     """
 
     def __init__(self, config: SfuConfig) -> None:
@@ -95,48 +92,6 @@ class LiveKitSfu:
         ttl_s: int = 3600,
     ) -> str:
         room = f"{self.config.room_prefix}{room}"
-        try:
-            from livekit import api  # type: ignore
-
-            grants = api.VideoGrants(
-                room_join=True,
-                room=room,
-                can_publish=can_publish,
-                can_subscribe=can_subscribe,
-            )
-            token = (
-                api.AccessToken(self.config.api_key, self.config.api_secret)
-                .with_identity(identity)
-                .with_name(name or identity)
-                .with_grants(grants)
-                .with_ttl(ttl_s)
-            )
-            return token.to_jwt()
-        except ImportError:
-            pass
-        # Minimal JWT fallback (HS256) — LiveKit-compatible claims subset
-        try:
-            import jwt  # type: ignore
-            import time
-
-            now = int(time.time())
-            payload = {
-                "iss": self.config.api_key,
-                "sub": identity,
-                "nbf": now,
-                "exp": now + int(ttl_s),
-                "name": name or identity,
-                "video": {
-                    "roomJoin": True,
-                    "room": room,
-                    "canPublish": can_publish,
-                    "canSubscribe": can_subscribe,
-                },
-            }
-            return jwt.encode(payload, self.config.api_secret, algorithm="HS256")
-        except ImportError:
-            pass
-        # Stdlib HS256 JWT (no extra deps) — LiveKit video grant claims
         import base64
         import hashlib
         import hmac
@@ -146,6 +101,7 @@ class LiveKitSfu:
             return base64.urlsafe_b64encode(data).rstrip(b"=").decode("ascii")
 
         now = int(_time.time())
+        # A grant that is absent is off: metadata changes, room admin, recorder, hidden.
         header = {"alg": "HS256", "typ": "JWT"}
         payload = {
             "iss": self.config.api_key,
@@ -157,6 +113,7 @@ class LiveKitSfu:
                 "roomJoin": True,
                 "room": room,
                 "canPublish": can_publish,
+                "canPublishData": can_publish,
                 "canSubscribe": can_subscribe,
             },
         }
@@ -219,7 +176,9 @@ def handle_sfu_token(
     * origin when ``webrtc_require_origin``
     * room ticket when ``webrtc_require_ticket`` (or ``sfu_require_ticket``)
     * rate limit via RTC limiter
-    * rejects empty/anon identity in production
+
+    The ticket alone says who joins (its ``sub``, else a guest) and whether they
+    may publish. The body can only ask for less.
     """
     body = body or {}
     if not isinstance(body, dict):
@@ -236,49 +195,26 @@ def handle_sfu_token(
         return 400, {"ok": False, "error": "ttl_s must be a number of seconds"}
     # The room ticket may expire at any moment; its token does at most one ticket age later.
     ttl_s = max(1, min(ttl_s, int(getattr(config, "webrtc_ticket_max_age", 300) or 300)))
-    identity = str(body.get("identity") or "").strip()
-    name = str(body.get("name") or identity)
-    env = str(getattr(config, "environment", "development") or "development")
-
-    if not identity or identity.lower() in ("anon", "anonymous", "null", "undefined"):
-        if env == "production":
-            return 400, {"ok": False, "error": "identity required"}
-        identity = identity or "anon"
 
     # Reuse RTC origin/ticket gate (media join is as sensitive as mesh)
-    from ux_channel.realtime.webrtc import authorize_rtc, allow_rtc_traffic
+    from ux_channel.realtime.webrtc import allow_rtc_traffic, authorize_rtc, read_rtc_ticket
+    from ux_channel.realtime.webrtc_http import ticket_identity
 
-    require_ticket = bool(
-        getattr(config, "sfu_require_ticket", None)
-        if getattr(config, "sfu_require_ticket", None) is not None
-        else getattr(config, "webrtc_require_ticket", False)
-    )
-    # Temporary shadow config-like: authorize_rtc reads webrtc_require_*
-    # If only sfu_require_ticket is set, force ticket check manually.
     tok = ticket or (str(body.get("ticket")) if body.get("ticket") else None)
     ok, reason = authorize_rtc(
         config, room, ticket=tok, origin=origin, host=host, revocations=revocations
     )
     if not ok:
         return 403, {"ok": False, "error": reason or "unauthorized"}
+    claims: dict[str, Any] | None = {}
     if tok:
-        from ux_channel.realtime.webrtc import verify_rtc_ticket
-
-        ok_t, sub_or_reason = verify_rtc_ticket(config, tok, room, revocations=revocations)
-        if not ok_t:
-            return 403, {"ok": False, "error": sub_or_reason or "invalid ticket"}
-        # Ticket subject bind: non-empty sub must match identity
-        if sub_or_reason and identity and sub_or_reason != identity:
-            return 403, {"ok": False, "error": "ticket subject mismatch"}
-    # When sfu_require_ticket=True but webrtc tickets are off, enforce here.
-    if require_ticket and not getattr(config, "webrtc_require_ticket", False):
-        if not tok:
-            return 403, {"ok": False, "error": "ticket required"}
-        from ux_channel.realtime.webrtc import verify_rtc_ticket
-
-        ok_t, reason_t = verify_rtc_ticket(config, tok, room, revocations=revocations)
-        if not ok_t:
-            return 403, {"ok": False, "error": reason_t or "invalid ticket"}
+        claims, reason = read_rtc_ticket(config, tok, room, revocations=revocations)
+        if claims is None:
+            return 403, {"ok": False, "error": reason}
+    elif getattr(config, "sfu_require_ticket", None):
+        return 403, {"ok": False, "error": "ticket required"}
+    identity = ticket_identity(config, room, tok, str(claims.get("sub") or ""))
+    can_publish = bool(claims.get("publish")) and bool(body.get("can_publish", True))
 
     allowed, why = allow_rtc_traffic(limiter, ticket=tok, cost=3.0, client_key=client_key)
     if not allowed:
@@ -289,8 +225,7 @@ def handle_sfu_token(
         token = sfu.create_token(
             room=room,
             identity=identity,
-            name=name,
-            can_publish=bool(body.get("can_publish", True)),
+            can_publish=can_publish,
             can_subscribe=bool(body.get("can_subscribe", True)),
             ttl_s=ttl_s,
         )
@@ -300,6 +235,7 @@ def handle_sfu_token(
             "url": sfu.room_url(room),
             "room": room,
             "identity": identity,
+            "canPublish": can_publish,
             "provider": provider,
         }
     except RuntimeError as exc:

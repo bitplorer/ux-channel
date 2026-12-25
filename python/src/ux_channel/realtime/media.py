@@ -26,6 +26,7 @@ from __future__ import annotations
 
 from ux_channel.protocol import serde as _serde
 
+import secrets
 from dataclasses import dataclass
 from html import escape
 from typing import Any, Literal, Mapping, Optional
@@ -210,7 +211,8 @@ class SfuBridge:
             { provider, url, token, room, identity, canPublish, canSubscribe }
         """
         room = (room or "default").strip() or "default"
-        identity = (sub or name or "user").strip() or "user"
+        # Never the display name: it could be another person's id.
+        identity = (sub or "").strip() or f"guest.{secrets.token_hex(12)}"
         if not self.configured():
             raise RuntimeError(
                 "SFU not configured (sfu_not_configured). "

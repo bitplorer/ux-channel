@@ -43,7 +43,7 @@ def test_handle_rtc_ice_requires_ticket_in_prod():
     assert st == 403
     tok = sign_rtc_ticket(cfg, "lobby", sub="u1")
     st, body = handle_rtc_ice(
-        cfg, room="lobby", ticket=tok, sub="u1", revocations=TicketRevocationList()
+        cfg, room="lobby", ticket=tok, revocations=TicketRevocationList()
     )
     assert st == 200
     assert body["ok"] is True
@@ -69,7 +69,7 @@ def test_http_ice_route_and_plugin_ice_url(monkeypatch):
     assert "client_json" in p.as_dict()
     assert "data-channel-webrtc-ice-url" in ch.webrtc.body_attrs(room="lobby")
     c = TestClient(app)
-    r = c.get("/ux-channel/rtc/ice", params={"room": "lobby", "sub": "x"})
+    r = c.get("/ux-channel/rtc/ice", params={"room": "lobby"})
     assert r.status_code == 200
     data = r.json()
     assert data["ok"] and any(

@@ -38,7 +38,7 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 | `WS /rtc/ws` | yes | yes | yes; messages on the open socket count against `ws_messages_per_minute`, one budget per ticket |
 | `GET /rtc/ice` | yes | yes | yes |
 | `POST /whip/{room}`, `POST /whep/{room}` (`whip_enabled`) | yes | yes; `/whip` also needs `publish=True` | yes |
-| `POST /sfu/token` | yes | yes | yes |
+| `POST /sfu/token` | yes | yes; media and data only with `publish=True` | yes |
 | `GET /rtc/metrics` | no | no: public, totals only, never a room name | no |
 
 The origin and ticket checks run only with `webrtc_require_origin` and
@@ -90,6 +90,10 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id, publish=True)
 A room has one publisher at a time. Another owner gets 409 until the publisher has been
 silent for the peer TTL or its ticket is revoked, and `/whep` stops serving its offer at
 the same moment. Any member may play. `/rtc` refuses peer ids that start with `whip-`.
+
+Credentials for other servers name the same owner. `/sfu/token` and `/rtc/ice` take the user from the
+ticket's `sub`, never from the request. A ticket without a `sub` is a guest, `guest.` and a part only
+the server can make. An SFU token may send media and data only for a ticket with `publish=True`.
 
 Members still see everything signalled to them and the room's list of peers, so give
 tickets only to people who may be in the room.
