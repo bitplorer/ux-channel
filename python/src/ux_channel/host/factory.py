@@ -130,6 +130,7 @@ def create_channel(
     redis_url = resolve_redis_url(redis_url, config, auto_redis=auto_redis)
     nonce_store = options.pop("nonce_store", None)
     idempotency_store = options.pop("idempotency_store", None)
+    auth_resolver = options.pop("auth_resolver", None)
     redis_limiter = None
     env = getattr(config, "environment", environment) if config is not None else environment
     if auto_redis and redis_url and nonce_store is None:
@@ -150,7 +151,6 @@ def create_channel(
         nonce_store = MemoryNonceStore()
 
     if config is not None:
-        auth_resolver = options.pop("auth_resolver", None)
         if options:
             raise TypeError(
                 f"{', '.join(options)}: not usable with config=; "
@@ -184,7 +184,6 @@ def create_channel(
         if environment == "production":
             from ux_channel.host.config import ChannelConfig
 
-            auth_resolver = options.pop("auth_resolver", None)
             cfg = ChannelConfig.production(
                 secret,
                 require_cap=require_cap,
@@ -218,6 +217,7 @@ def create_channel(
                 expose_internal_errors=bool(expose_internal_errors),
                 nonce_store=nonce_store,
                 idempotency_store=idempotency_store,
+                auth_resolver=auth_resolver,
                 **options,
             )
             mount_path = path
