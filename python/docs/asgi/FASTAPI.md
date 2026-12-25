@@ -67,7 +67,14 @@ CXB is a library codec, not an HTTP format.
 | **GET** | `/ux-channel/push/{topic}` | SSE push |
 | **GET/POST** | `/ux-channel/trace*` | Inspector (token in production) |
 
-Change prefix with `ChannelConfig(path="/ux-channel")` or `Channel.boot(..., path=...)`.
+Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel.boot(app, path=...)` when you pass no config.
+
+Behind a reverse proxy that overwrites `X-Forwarded-For`, pass
+`Channel.boot(app, config=cfg, trusted_proxy=True)`. `static_path=` and
+`mount_agent_mcp=` go to the mount the same way.
+
+`Channel.boot` and `create_channel` drop no argument. One that contradicts
+`config=` raises `ValueError`; one that cannot be used raises `TypeError`.
 
 **Action URL is always** `{path}/action` — e.g. `/ux-channel/action`, not bare `/ux-channel`.
 

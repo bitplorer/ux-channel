@@ -60,31 +60,60 @@ def _maybe_redis_stores(redis_url: str | None, *, production: bool = False):
         return None, None, None
 
 
+# Options of the host mount, not of the registry.
+_MOUNT_OPTIONS = ("trusted_proxy", "static_path", "mount_agent_mcp")
+
+
 def create_channel(
     secret: str | None = None,
     *,
     config: Any = None,
     app: Any = None,
     host: Optional[str] = "fastapi",
-    path: str = "/ux-channel",
+    path: str | None = None,
     hub: Any = None,
     renderer: Any = None,
-    require_cap: bool = True,
+    require_cap: bool | None = None,
     load_entry_points: bool = False,
-    expose_internal_errors: bool = False,
-    environment: str = "development",
+    expose_internal_errors: bool | None = None,
+    environment: str | None = None,
     install_production_hooks: bool = True,
     redis_url: str | None = None,
     auto_redis: bool = True,
     max_in_flight: int | None = None,
-    **registry_kwargs: Any,
+    **options: Any,
 ) -> Tuple[ActionRegistry, Any]:
     """
     Create ActionRegistry + PluginHub and optionally mount a host.
 
     Prefer ``config=ChannelConfig.from_env()`` in production.
     Set ``REDIS_URL`` or ``redis_url=`` for multi-worker stores (optional).
+
+    With ``config=``, an argument that says something else than the config
+    raises ``ValueError``. ``trusted_proxy``, ``static_path`` and
+    ``mount_agent_mcp`` go to the host mount. Any other option that cannot be
+    used raises ``TypeError``.
     """
+    if config is not None:
+        given = {
+            "secret": secret,
+            "path": path,
+            "environment": environment,
+            "require_cap": require_cap,
+            "expose_internal_errors": expose_internal_errors,
+        }
+        clash = [k for k, v in given.items() if v is not None and v != getattr(config, k, v)]
+        if clash:
+            raise ValueError(
+                f"{', '.join(clash)}: config= says otherwise; set it on the ChannelConfig"
+            )
+    path = path or "/ux-channel"
+    environment = environment or "development"
+    require_cap = True if require_cap is None else require_cap
+    mount_options = {k: options.pop(k) for k in _MOUNT_OPTIONS if k in options}
+    if mount_options and (app is None or not host):
+        raise TypeError(f"{', '.join(mount_options)}: needs an app and a host to mount on")
+
     from ux_channel.bridge.plugins import (
         get_hub,
         load_builtin_hosts,
@@ -99,8 +128,8 @@ def create_channel(
         hub.load_entry_points()
 
     redis_url = resolve_redis_url(redis_url, config, auto_redis=auto_redis)
-    nonce_store = registry_kwargs.pop("nonce_store", None)
-    idempotency_store = registry_kwargs.pop("idempotency_store", None)
+    nonce_store = options.pop("nonce_store", None)
+    idempotency_store = options.pop("idempotency_store", None)
     redis_limiter = None
     env = getattr(config, "environment", environment) if config is not None else environment
     if auto_redis and redis_url and nonce_store is None:
@@ -121,6 +150,12 @@ def create_channel(
         nonce_store = MemoryNonceStore()
 
     if config is not None:
+        auth_resolver = options.pop("auth_resolver", None)
+        if options:
+            raise TypeError(
+                f"{', '.join(options)}: not usable with config=; "
+                "if it is a ChannelConfig field, set it there"
+            )
         env = getattr(config, "environment", "production")
         allow_mem = bool(getattr(config, "allow_memory_stores", False))
         has_durable = bool(
@@ -139,7 +174,7 @@ def create_channel(
             install_defaults=install_production_hooks,
             nonce_store=nonce_store,
             idempotency_store=idempotency_store,
-            **{k: v for k, v in registry_kwargs.items() if k in ("auth_resolver",)},
+            auth_resolver=auth_resolver,
         )
         mount_path = getattr(config, "path", path) or path
         mount_config = config
@@ -149,12 +184,13 @@ def create_channel(
         if environment == "production":
             from ux_channel.host.config import ChannelConfig
 
+            auth_resolver = options.pop("auth_resolver", None)
             cfg = ChannelConfig.production(
                 secret,
                 require_cap=require_cap,
-                expose_internal_errors=False,
+                expose_internal_errors=bool(expose_internal_errors),
                 path=path,
-                allow_memory_stores=bool(registry_kwargs.pop("allow_memory_stores", False)),
+                **options,
             )
             # same fail-closed when no redis
             if not cfg.allow_memory_stores and not (
@@ -170,6 +206,7 @@ def create_channel(
                 install_defaults=install_production_hooks,
                 nonce_store=nonce_store,
                 idempotency_store=idempotency_store,
+                auth_resolver=auth_resolver,
             )
             mount_path = path
             mount_config = cfg
@@ -178,10 +215,10 @@ def create_channel(
                 secret,
                 renderer=renderer or hub.chain_renderer(),
                 require_cap=require_cap,
-                expose_internal_errors=expose_internal_errors,
+                expose_internal_errors=bool(expose_internal_errors),
                 nonce_store=nonce_store,
                 idempotency_store=idempotency_store,
-                **registry_kwargs,
+                **options,
             )
             mount_path = path
             mount_config = None
@@ -211,7 +248,7 @@ def create_channel(
         cfg = mount_config
         if cfg is None:
             caps = getattr(reg, "_caps", None)
-            prev = tuple(registry_kwargs.get("previous_secrets") or ())
+            prev = tuple(options.get("previous_secrets") or ())
             if not prev:
                 prev = tuple(
                     s.strip()
@@ -251,9 +288,9 @@ def create_channel(
     if app is not None and host:
         # Always pass config when available (FastAPI + Starlette parity)
         if mount_config is not None:
-            hub.mount(host, app, reg, path=mount_path, config=mount_config)
+            hub.mount(host, app, reg, path=mount_path, config=mount_config, **mount_options)
         else:
-            hub.mount(host, app, reg, path=mount_path)
+            hub.mount(host, app, reg, path=mount_path, **mount_options)
 
     # Process concurrency policy from config / kwargs (opt-in/out, defaults on)
     try:

@@ -391,10 +391,10 @@ class Channel:
         secret: str | None = None,
         config: ChannelConfig | None = None,
         host: str = "fastapi",
-        path: str = "/ux-channel",
-        environment: str = "development",
+        path: str | None = None,
+        environment: str | None = None,
         redis_url: str | None = None,
-        require_cap: bool = True,
+        require_cap: bool | None = None,
         state: Any = None,
         **kwargs: Any,
     ) -> "Channel":
@@ -404,14 +404,15 @@ class Channel:
         ::
 
             ch = Channel.boot(app, secret="dev-secret-key-32chars-minimum!!!!")
+
+        The other keywords are those of ``create_channel``, such as
+        ``trusted_proxy=True`` behind a proxy that rewrites ``X-Forwarded-For``.
+        One that cannot be used, or that contradicts ``config=``, raises.
         """
-        if config is None and secret is None:
-            config = ChannelConfig.development()
-        elif config is None and secret is not None and environment == "development":
+        if config is None and environment in (None, "development"):
+            given = {"secret": secret, "path": path, "require_cap": require_cap}
             config = ChannelConfig.development(
-                secret=secret,
-                path=path,
-                require_cap=require_cap,
+                **{k: v for k, v in given.items() if v is not None}
             )
         # One URL for nonce / idempotency / push / MCP sessions (create_channel)
         # and state. auto_redis=False turns all of that automatic wiring off.
@@ -428,7 +429,7 @@ class Channel:
             require_cap=require_cap,
             **kwargs,
         )
-        mount_path = getattr(config, "path", path) if config else path
+        mount_path = getattr(config, "path", path) if config else path or "/ux-channel"
         ch = cls(reg, config=config, hub=hub, path=mount_path, state=state)
         # Precedence: state= > Redis (redis_url= > config.redis_url > env
         # REDIS_URL; none with auto_redis=False) > File (UXCOMPOSE_STATE_STORE)
