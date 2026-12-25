@@ -60,6 +60,9 @@ def pydantic_action(
         # preserve name for registry
         wrapper.__name__ = fn.__name__
         wrapper.__annotations__ = {"return": Any}
+        # __wrapped__ keeps an @agent_tool mark readable; wrapper still takes any kwargs.
+        wrapper.__signature__ = inspect.signature(wrapper)  # type: ignore[attr-defined]
+        wrapper.__wrapped__ = fn  # type: ignore[attr-defined]
         registry.register(name, wrapper)
         return fn
 
