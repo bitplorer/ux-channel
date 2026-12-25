@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import logging
+import queue as queues
 import threading
 import time
 import uuid
@@ -384,6 +386,8 @@ class RedisPushBackend:
         self._wake_ch = self._ch(f"wake:{uuid.uuid4().hex}")
         # One wake-up at a time: while Redis hangs, each would hang on a connection of its own.
         self._waking = threading.Lock()
+        self._outgoing: queues.Queue = queues.Queue(maxsize=10_000)  # more waits only while Redis hangs
+        self._publisher: threading.Thread | None = None
         self._outbound_filter = None
 
     def bind_outbound_filter(self, fn) -> None:
@@ -394,12 +398,55 @@ class RedisPushBackend:
         return f"{self.prefix}{topic}"
 
     def publish(self, topic: str, payload: dict) -> int:
-        import json
+        """Send to every worker; the pushes of this process keep their order.
 
-        def _pub(r: Any) -> int:
-            return int(r.publish(self._ch(topic), _serde.dumps(payload, default=str)) or 0)
+        On an event loop this does not wait for Redis: it returns the number of
+        readers in this process, and a push that fails is logged.
+        """
+        data = _serde.dumps(payload, default=str)
+        with self._lock:
+            if self._publisher is None:
+                # Daemon, so a Redis that hangs does not keep the process; at exit
+                # the last pushes get 2 s.
+                self._publisher = threading.Thread(target=self._send, name="ux-redis-publish", daemon=True)
+                self._publisher.start()
+                atexit.register(self._flush, 2.0)
+        sent: Future = Future()
+        if subscriber_loop() is None:
+            self._outgoing.put((topic, payload, data, sent))
+            return sent.result()
 
-        n = self._rr.execute(_pub, default=0)
+        def log_failure(sent: Future) -> None:
+            if exc := sent.exception():
+                logger.warning("push publish failed topic=%s: %s", topic, exc)
+
+        sent.add_done_callback(log_failure)
+        try:
+            self._outgoing.put_nowait((topic, payload, data, sent))
+        except queues.Full:
+            sent.set_exception(RuntimeError("too many pushes wait for Redis"))
+            return 0
+        with self._lock:
+            return len(self._local.get(topic, {}))
+
+    def _send(self) -> None:
+        while True:
+            topic, payload, data, sent = self._outgoing.get()
+            try:
+                sent.set_result(0 if topic is None else self._publish(topic, payload, data))
+            except Exception as exc:
+                sent.set_exception(exc)
+
+    def _flush(self, timeout: float) -> None:
+        sent: Future = Future()
+        try:
+            self._outgoing.put_nowait((None, None, None, sent))
+            sent.result(timeout)
+        except (queues.Full, TimeoutError):
+            logger.warning("push: Redis did not take the last pushes before exit")
+
+    def _publish(self, topic: str, payload: dict, data: Any) -> int:
+        n = self._rr.execute(lambda r: int(r.publish(self._ch(topic), data) or 0), default=0)
         with self._lock:
             subs = list(self._local.get(topic, {}).items())
             listener_alive = self._thread is not None and self._thread.is_alive()
