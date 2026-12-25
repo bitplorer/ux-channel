@@ -21,8 +21,9 @@ Enable::
 
 Spans
 -----
-* One **request root** span per ``request_id`` (``ux.channel.request``).
-* Child spans per frame (``ux.channel.<kind>``) under that root when possible.
+* One **request** span per dispatch (``ux.channel.request``). It ends with the
+  dispatch, also when that is cancelled or a hook raises.
+* One span per frame (``ux.channel.<kind>``), inside the request span during a dispatch.
 * Attributes are scrubbed scalars only (``ux.*``).
 
 Dashboard
@@ -34,8 +35,8 @@ observe-only: attach state + recent frame digest, never payloads.
 from __future__ import annotations
 
 import logging
-import threading
 import time
+from contextvars import ContextVar
 from typing import Any, Optional
 
 from ux_channel.devtools.trace import ChannelTracer, TraceFrame, get_tracer
@@ -54,16 +55,10 @@ __all__ = [
 # Process state -------------------------------------------------------------
 _attached = False
 _on_frame = None
-_lock = threading.RLock()
-# request_id → (otel span, token) still open
-_roots: dict[str, Any] = {}
-_ROOT_KINDS = frozenset(
-    {
-        "intent.in",
-        "http",
-    }
-)
-_END_KINDS = frozenset(
+# Request spans still open: one per dispatch, not per request_id, which the client chooses.
+_open: set["_RequestSpan"] = set()
+_request: ContextVar[Optional["_RequestSpan"]] = ContextVar("ux_channel_otel_request", default=None)
+_OUTCOME_KINDS = frozenset(
     {
         "result.out",
         "handler.error",
@@ -72,7 +67,6 @@ _END_KINDS = frozenset(
         "rate_limit",
     }
 )
-_MAX_ROOTS = 256
 
 
 def otel_available() -> bool:
@@ -156,45 +150,38 @@ def _set_attrs(span: Any, frame: TraceFrame) -> None:
             continue
 
 
-def _end_root(request_id: str, *, ok: Optional[bool], summary: str) -> None:
-    from opentelemetry.trace import Status, StatusCode  # type: ignore[import-not-found]
+class _RequestSpan:
+    """The span of one dispatch, current while it runs."""
 
-    with _lock:
-        entry = _roots.pop(request_id, None)
-    if not entry:
-        return
-    span, token = entry
-    try:
-        if ok is False:
-            span.set_status(Status(StatusCode.ERROR, (summary or "error")[:256]))
+    def __init__(self, span: Any) -> None:
+        from opentelemetry import context, trace  # type: ignore[import-not-found]
+
+        self.span = span
+        # What went wrong; None for a call that went well.
+        self.error: Optional[str] = "the call did not finish"
+        self.decided = False
+        self._current = context.attach(trace.set_span_in_context(span))
+        self._bound = _request.set(self)
+        _open.add(self)
+
+    def decide(self, frame: TraceFrame) -> None:
+        """The first outcome counts: a refusal says more than the result after it."""
+        if not self.decided:
+            self.decided = True
+            self.error = (frame.summary or "error") if frame.ok is False else None
+
+    def end(self) -> None:
+        from opentelemetry import context  # type: ignore[import-not-found]
+        from opentelemetry.trace import Status, StatusCode  # type: ignore[import-not-found]
+
+        _open.discard(self)
+        _request.reset(self._bound)
+        context.detach(self._current)
+        if self.error is None:
+            self.span.set_status(Status(StatusCode.OK))
         else:
-            span.set_status(Status(StatusCode.OK))
-        span.end()
-    except Exception:
-        pass
-    try:
-        from opentelemetry import context as otel_context  # type: ignore[import-not-found]
-
-        if token is not None:
-            otel_context.detach(token)
-    except Exception:
-        pass
-
-
-def _prune_roots() -> None:
-    with _lock:
-        if len(_roots) <= _MAX_ROOTS:
-            return
-        # drop oldest arbitrary keys
-        for key in list(_roots.keys())[: len(_roots) - _MAX_ROOTS]:
-            entry = _roots.pop(key, None)
-            if not entry:
-                continue
-            span, token = entry
-            try:
-                span.end()
-            except Exception:
-                pass
+            self.span.set_status(Status(StatusCode.ERROR, self.error[:256]))
+        self.span.end()
 
 
 def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
@@ -204,7 +191,6 @@ def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
         return True
 
     try:
-        from opentelemetry import context as otel_context  # type: ignore[import-not-found]
         from opentelemetry import trace as otel_trace  # type: ignore[import-not-found]
         from opentelemetry.trace import Status, StatusCode  # type: ignore[import-not-found]
     except ImportError:
@@ -224,49 +210,34 @@ def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
             pass
         return False
 
+    from ux_channel.host.context import _at_end, at_dispatch_end
+
     tr = tracer or get_tracer()
     otel = otel_trace.get_tracer("ux_channel", schema_url="")
 
     def on_frame(frame: TraceFrame) -> None:
-        rid = frame.request_id or ""
         kind = frame.kind or "custom"
 
-        # Start request root on first protocol ingress for this request_id
-        if rid and kind in _ROOT_KINDS:
-            with _lock:
-                has_root = rid in _roots
-            if not has_root:
-                span = otel.start_span(
-                    "ux.channel.request",
-                    attributes={"ux.request_id": rid},
-                )
-                if frame.action:
-                    span.set_attribute("ux.action", frame.action)
-                token = otel_context.attach(otel_trace.set_span_in_context(span))
-                with _lock:
-                    _roots[rid] = (span, token)
-                _prune_roots()
+        # Only a dispatch opens a request span, because only a dispatch ends it.
+        if kind == "intent.in" and _at_end.get(None) is not None:
+            span = otel.start_span("ux.channel.request")
+            if frame.request_id:
+                span.set_attribute("ux.request_id", frame.request_id)
+            if frame.action:
+                span.set_attribute("ux.action", frame.action)
+            at_dispatch_end(_RequestSpan(span).end)
 
-        # Resolve parent context
-        parent_ctx = None
-        if rid:
-            with _lock:
-                entry = _roots.get(rid)
-            if entry:
-                parent_span, _tok = entry
-                parent_ctx = otel_trace.set_span_in_context(parent_span)
-
-        name = f"ux.channel.{kind}"
-        with otel.start_as_current_span(name, context=parent_ctx) as span:
+        request = _request.get()
+        parent = None if request is None else otel_trace.set_span_in_context(request.span)
+        with otel.start_as_current_span(f"ux.channel.{kind}", context=parent) as span:
             _set_attrs(span, frame)
             if frame.ok is False:
                 span.set_status(Status(StatusCode.ERROR, (frame.summary or "error")[:256]))
             else:
                 span.set_status(Status(StatusCode.OK))
 
-        # Close root on terminal frames
-        if rid and kind in _END_KINDS:
-            _end_root(rid, ok=frame.ok, summary=frame.summary or kind)
+        if request is not None and kind in _OUTCOME_KINDS:
+            request.decide(frame)
 
     tr.subscribe(on_frame)
     _on_frame = on_frame
@@ -282,7 +253,7 @@ def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
 
 
 def detach_otel(tracer: Optional[ChannelTracer] = None) -> None:
-    """Unsubscribe OTel sink (tests)."""
+    """Unsubscribe OTel sink (tests). A running dispatch still ends its own span."""
     global _attached, _on_frame
     if _on_frame is not None:
         tr = tracer or get_tracer()
@@ -292,10 +263,6 @@ def detach_otel(tracer: Optional[ChannelTracer] = None) -> None:
             pass
     _on_frame = None
     _attached = False
-    with _lock:
-        for rid in list(_roots.keys()):
-            _end_root(rid, ok=None, summary="detach")
-        _roots.clear()
 
 
 def status() -> dict[str, Any]:
@@ -308,13 +275,11 @@ def status() -> dict[str, Any]:
             provider_name = type(otel_trace.get_tracer_provider()).__name__
         except Exception:
             provider_name = "unknown"
-    with _lock:
-        open_roots = len(_roots)
     return {
         "available": otel_available(),
         "attached": _attached,
         "provider": provider_name,
-        "open_request_spans": open_roots,
+        "open_request_spans": len(_open),
         "observe_hint": 'ChannelConfig(..., observe="otel")',
         "install": "pip install ux-channel[otel]",
     }
