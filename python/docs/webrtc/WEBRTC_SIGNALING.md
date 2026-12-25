@@ -45,6 +45,10 @@ once and in order; a signal that was not pushed arrives with the next one, or wi
 5 seconds. A socket that opens again gets the whole inbox, so a client of your own must skip ids up to the
 highest it has handled. `ux-webrtc.js` does.
 
+Ids follow the clock of the server, so keep the clocks of your servers in sync: after Redis lost data, a clock
+that is behind gives ids that open pages skip. With Redis an inbox keeps the newest 200 signals and drops
+older ones without telling anyone; an open socket empties it long before that.
+
 **Auth (optional):**
 
 ```python

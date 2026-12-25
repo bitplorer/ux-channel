@@ -208,9 +208,7 @@ class MemoryRtcStore:
         self._lock = threading.RLock()
         self._peers: dict[str, dict[str, PeerRecord]] = {}
         self._signals: list[SignalRecord] = []
-        # From the clock: a page that stays open drops ids it has already seen, so a
-        # restarted server must not give them out again.
-        self._seq = int(_now() * 1000)
+        self._seq = 0
         # room -> peer_id -> list of queue.Queue (WS waiters)
         self._subs: dict[str, dict[str, list[Any]]] = {}
         self._publishers: dict[str, tuple[str, str, float]] = {}  # room -> peer, ticket id, until
@@ -367,7 +365,9 @@ class MemoryRtcStore:
         with self._lock:
             self._gc()
             self._admit_peer(room, from_peer)
-            self._seq += 1
+            # Not below the clock: a page that stays open skips ids up to the last it has
+            # seen, also those of a server that ran before or that started later.
+            self._seq = max(self._seq + 1, int(_now() * 1000))
             rec = SignalRecord(
                 id=self._seq,
                 room=room,

@@ -1494,7 +1494,11 @@ def mount_channel(
                 return store.poll(room, peer, name=name, since=since, conn_id=conn_id)
 
             def read_inbox() -> dict:
-                return {"signals": store.inbox(room, peer, since)}
+                try:
+                    return {"signals": store.inbox(room, peer, since)}
+                except Exception:
+                    _log.warning("rtc inbox read failed; the next poll reads it", exc_info=True)
+                    return {}
 
             revocations = registry.revocations
             # Only a required ticket keeps this socket open, so only that one can end it.
@@ -1562,10 +1566,7 @@ def mount_channel(
 
             async def pump_out() -> None:
                 try:
-                    try:  # what came between the snapshot and the subscription
-                        await send_signals(read_inbox)
-                    except Exception:
-                        _log.warning("rtc inbox read failed; the next poll reads it", exc_info=True)
+                    await send_signals(read_inbox)  # what came between the snapshot and the subscription
                     while True:
                         msg = await await_rtc_inbox(inbox, idle_s=20.0)
                         if revocations.is_revoked(door):
@@ -1584,10 +1585,7 @@ def mount_channel(
                             continue
                         if isinstance(msg, dict) and msg.get("type") == "signal":
                             if msg["id"] > since:
-                                try:
-                                    await send_signals(read_inbox)
-                                except Exception:
-                                    _log.warning("rtc inbox read failed; the next poll reads it", exc_info=True)
+                                await send_signals(read_inbox)
                             continue
                         try:
                             await websocket.send_json(msg)
