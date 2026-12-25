@@ -388,10 +388,9 @@ class Region:
                         )
             return out
 
-        # Register via product @ch.on — replace if remounting same wire name.
-        # Locked: another region must not take the name between check and swap.
+        # Register via product @ch.on — replace if remounting same wire name
         reg = ch.registry
-        with _BIND:
+        with _BIND:  # another region must not take the name between check and swap
             if action_name in getattr(reg, "_actions", {}):
                 prev = reg.action_meta(action_name)
                 prev_uid = prev.get("region_uid")
