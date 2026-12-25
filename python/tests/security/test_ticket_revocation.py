@@ -20,6 +20,7 @@ from ux_channel import Channel, ChannelConfig
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
 from ux_channel.host.stores import FileStateStore
 from ux_channel.realtime.webrtc import reset_rtc_store
+from ux_channel.security import push_security
 from ux_channel.workplace import (
     WorkplaceTicketError,
     issue_mesh_membership,
@@ -27,6 +28,7 @@ from ux_channel.workplace import (
     workplace,
     workplace_from_membership,
 )
+from ux_channel.workplace import ticket as workplace_ticket
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
 REDIS = "redis://cache:6379/0"
@@ -144,6 +146,37 @@ def test_stays_revoked_after_another_channel_boots_with_redis(server, door):
     assert not admitted(ch, app, ticket)
     _boot(REDIS, path="/other")
     assert not admitted(ch, app, ticket)
+
+
+@pytest.mark.parametrize("name", ["push", "workplace"])
+def test_revoking_one_ticket_leaves_its_twin_of_the_same_second(server, name, monkeypatch):
+    sign, admitted = DOORS[name]
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    ch, app = _boot()
+    ann, eve = sign(ch), sign(ch)
+    ch.revoke_ticket(eve)
+    assert not admitted(ch, app, eve)
+    assert admitted(ch, app, ann)
+
+
+@pytest.mark.parametrize("name", ["ws", "ws-without-topic", "push", "workplace"])
+def test_a_ticket_without_its_random_part_is_refused(server, name):
+    sign, admitted = DOORS[name]
+    ch, app = _boot()
+    module = workplace_ticket if name == "workplace" else push_security
+    signer = module._serializer(ch.config if name == "workplace" else SECRET)
+    claims = signer.loads(sign(ch))
+    assert admitted(ch, app, signer.dumps(claims))
+    claims.pop("jti", None)
+    assert not admitted(ch, app, signer.dumps(claims))
+
+
+def test_a_workplace_subject_is_never_cut(server):
+    ch, _ = _boot()
+    assert sign_workplace_ticket(ch.config, "desk", sub="x" * 128)
+    with pytest.raises(ValueError, match="128"):
+        sign_workplace_ticket(ch.config, "desk", sub="x" * 129)
 
 
 def test_another_spelling_of_a_revoked_ticket_is_refused(server, door):
