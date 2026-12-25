@@ -138,8 +138,9 @@ def signed_ticket(config: Any, ticket: str) -> bool:
     from ux_channel.workplace.ticket import WORKPLACE_TICKET_SALT
 
     secrets = [getattr(config, "secret", None), *(getattr(config, "previous_secrets", ()) or ())]
+    # validate() checks the signature only; loads_unsafe() also unpacks an unsigned payload.
     return any(
-        URLSafeTimedSerializer(str(secret), salt=salt).loads_unsafe(ticket)[0]
+        URLSafeTimedSerializer(str(secret), salt=salt).make_signer(salt).validate(ticket)
         for secret in secrets
         if secret
         for salt in (_PUSH_SALT, RTC_TICKET_SALT, WORKPLACE_TICKET_SALT)

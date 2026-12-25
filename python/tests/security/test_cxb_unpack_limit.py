@@ -1,7 +1,8 @@
-"""A compressed CXB body is never unpacked past its limit (#179)."""
+"""Compressed client input is never unpacked past its limit (#179)."""
 
 from __future__ import annotations
 
+import base64
 import struct
 import tracemalloc
 import zlib
@@ -13,6 +14,7 @@ from starlette.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.asgi.core import handle_action_asgi
+from ux_channel.devtools.ticket_revoke import signed_ticket
 from ux_channel.wire import cxb
 from ux_channel.wire.negotiate import decode_http_body
 
@@ -125,6 +127,15 @@ def test_another_backend_gets_the_unpacked_frame(monkeypatch):
     monkeypatch.delenv("UX_CHANNEL_CXB_IMPL", raising=False)
     cxb.decode_cxb(packed(frame_of(1000)))
     assert seen == [b"CXB1"]
+
+
+def test_an_unsigned_ticket_is_not_unpacked():
+    payload = base64.urlsafe_b64encode(zlib.compress(b" " * 20 * MB)).decode().rstrip("=")
+    config = ChannelConfig.development(SECRET)
+    signed_ticket(config, "a.b.c")  # loads what the first call loads
+    known, used = peak(lambda: signed_ticket(config, f".{payload}.time.signature"))
+    assert known is False
+    assert used < MB
 
 
 def test_a_table_entry_is_at_most_as_long_as_an_encoder_writes():
