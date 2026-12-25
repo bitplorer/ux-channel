@@ -61,9 +61,12 @@ def _gate(
     host: str | None,
     client_key: str = "",
     cost: float = 1.0,
+    revocations: Any = None,
 ) -> tuple[int, dict[str, Any]] | None:
     """Shared auth + peer + rate gate. Returns error response or None if OK."""
-    ok, reason = authorize_rtc(config, room, ticket=ticket, origin=origin, host=host)
+    ok, reason = authorize_rtc(
+        config, room, ticket=ticket, origin=origin, host=host, revocations=revocations
+    )
     if not ok:
         note_auth_fail()
         return 403, {"ok": False, "error": reason or "unauthorized"}
@@ -93,6 +96,7 @@ def handle_rtc_poll(
     origin: str | None = None,
     host: str | None = None,
     client_key: str = "",
+    revocations: Any = None,
 ) -> tuple[int, dict[str, Any]]:
     """Authorize + rate-limit + poll. Returns ``(http_status, body_dict)``."""
     err = _gate(
@@ -104,6 +108,7 @@ def handle_rtc_poll(
         host=host,
         client_key=client_key,
         cost=1.0,
+        revocations=revocations,
     )
     if err is not None:
         return err
@@ -125,6 +130,7 @@ def handle_rtc_post(
     origin: str | None = None,
     host: str | None = None,
     client_key: str = "",
+    revocations: Any = None,
 ) -> tuple[int, dict[str, Any]]:
     """Authorize + rate-limit + signal|leave."""
     if not isinstance(body, Mapping):
@@ -144,6 +150,7 @@ def handle_rtc_post(
         host=host,
         client_key=client_key,
         cost=cost,
+        revocations=revocations,
     )
     if err is not None:
         return err
@@ -178,13 +185,16 @@ def handle_rtc_ice(
     host: str | None = None,
     sub: str = "uid",
     ttl_s: int | None = None,
+    revocations: Any = None,
 ) -> tuple[int, dict[str, Any]]:
     """
     Authenticated ICE list (STUN + short-lived TURN).
 
     Same gate as poll (origin + ticket). Never for anonymous HTML embeds.
     """
-    ok, reason = authorize_rtc(config, room, ticket=ticket, origin=origin, host=host)
+    ok, reason = authorize_rtc(
+        config, room, ticket=ticket, origin=origin, host=host, revocations=revocations
+    )
     if not ok:
         note_auth_fail()
         return 403, {"ok": False, "error": reason or "unauthorized"}

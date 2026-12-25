@@ -18,7 +18,16 @@ class IdempotencyCapacityError(RuntimeError):
 
 
 class IdempotencyStore(Protocol):
-    def get(self, key: str) -> Optional[dict[str, Any]]: ...
+    """See ``MemoryIdempotencyStore`` for what each method must do.
+
+    The registry hashes the client's key together with the caller and the
+    action, so a store never sees the raw key.
+    """
+
+    def claim(
+        self, key: str, *, ttl_s: float = 3600
+    ) -> tuple[str, Optional[dict[str, Any]], Optional[str]]: ...
+    def release(self, key: str, token: str | None = None) -> None: ...
     def set(
         self,
         key: str,
