@@ -7,8 +7,7 @@ Usage (after mount_channel)::
 
 Or rely on Channel.boot + the hooks below when using the patched fastapi host.
 """
-from __future__ import annotations
-
+# No `from __future__ import annotations`: FastAPI cannot resolve the local `Request`.
 from typing import Any
 
 
@@ -32,7 +31,8 @@ def mount_enhance_routes(
     from ux_channel.protocol.types import Result
     from ux_channel.wire.core import MEDIA_TYPES
     from ux_channel.wire.negotiate import decode_http_body
-    from ux_channel.enhance.asgi_wire import resolve_enhance, handle_hello
+    from ux_channel.asgi.core import read_body
+    from ux_channel.enhance.asgi_wire import MAX_HELLO_BYTES, handle_hello, resolve_enhance
     from ux_channel.enhance.attach import attach_enhance
     from ux_channel.asgi.pipeline import headers_from_starlette
 
@@ -43,7 +43,7 @@ def mount_enhance_routes(
     @router.post("/hello")
     async def peer_hello(request: Request) -> Response:
         try:
-            raw = await request.body()
+            raw = await read_body(request.receive, MAX_HELLO_BYTES)
             body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
         except Exception as exc:
             return JSONResponse(
@@ -68,13 +68,18 @@ def mount_enhance_routes(
                 status_code=503,
                 media_type=CHANNEL_JSON,
             )
-        ip = request.client.host if request.client else "unknown"
-        ack = handle_hello(
-            enh,
-            headers=headers_from_starlette(request.headers),
-            body=body,
-            client_ip=ip,
-        )
+        try:
+            ack = handle_hello(
+                enh,
+                headers=headers_from_starlette(request.headers),
+                body=body,
+            )
+        except (TypeError, ValueError) as exc:
+            return JSONResponse(
+                Result.failure("bad_request", f"invalid hello: {exc}").to_dict(),
+                status_code=400,
+                media_type=CHANNEL_JSON,
+            )
         return JSONResponse(ack, status_code=200, media_type=CHANNEL_JSON)
 
     app.include_router(router)
@@ -87,7 +92,6 @@ def project_result_for_request(
     request: Any,
     result: Any,
     intent: Any = None,
-    client_ip: str | None = None,
 ) -> Any:
     """Helper for hosts that want post-dispatch projection without patching fastapi."""
     from ux_channel.protocol.types import Result
@@ -103,6 +107,5 @@ def project_result_for_request(
         headers=headers,
         result=result,
         intent=intent,
-        client_ip=client_ip,
     )
     return Result.from_dict(projected)

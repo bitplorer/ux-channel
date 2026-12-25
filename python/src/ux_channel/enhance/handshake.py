@@ -5,6 +5,7 @@ surfaces the peer actually advertised.
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -63,24 +64,34 @@ class PeerSession:
 class HandshakeRegistry:
     """Map session_id \u2192 PeerSession."""
 
-    sessions: dict[str, PeerSession] = field(default_factory=dict)
-
-    def session(self, session_id: str) -> PeerSession:
-        if session_id not in self.sessions:
-            self.sessions[session_id] = PeerSession()
-        return self.sessions[session_id]
+    sessions: dict[str, PeerSession] = field(default_factory=dict)  # longest unused first
+    max_sessions: int = 2_000
+    _lock: Any = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def accept_hello(self, session_id: str, data: Mapping[str, Any] | PeerHello) -> PeerHello:
-        return self.session(session_id).accept_hello(data)
+        """Keep the session. The longest unused one goes when there are too many."""
+        sess = PeerSession()
+        hello = sess.accept_hello(data)  # raises before anything is kept
+        with self._lock:
+            self.sessions.pop(session_id, None)
+            self.sessions[session_id] = sess
+            while len(self.sessions) > self.max_sessions:
+                del self.sessions[next(iter(self.sessions))]
+        return hello
 
     def project_result(
         self,
-        session_id: str,
+        session_id: str | None,
         result: Mapping[str, Any],
         *,
         drop_unknown: bool = True,
     ) -> dict[str, Any]:
-        return self.session(session_id).project_result(result, drop_unknown=drop_unknown)
+        """Project for the session's hello; the classic surfaces if there is none."""
+        with self._lock:
+            sess = self.sessions.pop(session_id, None)
+            if sess is not None:
+                self.sessions[session_id] = sess  # used last
+        return (sess or PeerSession()).project_result(result, drop_unknown=drop_unknown)
 
     def drop(self, session_id: str) -> None:
         self.sessions.pop(session_id, None)
