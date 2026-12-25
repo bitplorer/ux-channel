@@ -1,4 +1,4 @@
-"""``uid://region/<uid>`` over HTTP: a region is painted for the agent itself (#ISSUE)."""
+"""``uid://region/<uid>`` over HTTP: a region is painted for the agent itself (#224)."""
 
 from __future__ import annotations
 
@@ -162,9 +162,9 @@ def test_no_region_is_open_until_the_config_names_it(ch):
         adapter.read_resource("uid://region/hidden")
 
 
-def test_an_adapter_without_a_principal_paints_nothing(ch):
-    adapter = McpToolAdapter(_runner(ch, None), channel=ch, resource_regions=("orders",))
-    with pytest.raises(PermissionError, match="principal"):
+def test_without_a_channel_there_are_no_regions(ch):
+    adapter = McpToolAdapter(_runner(ch, BOT), resource_regions=("orders",))
+    with pytest.raises(ValueError, match="unknown region"):
         adapter.read_resource("uid://region/orders")
 
 

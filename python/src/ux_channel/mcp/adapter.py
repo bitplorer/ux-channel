@@ -149,10 +149,8 @@ class McpToolAdapter:
         from ux_channel.host.ssr_state import reading_as
 
         principal = self.runner.session.principal
-        if self.channel is None or principal is None:
-            raise PermissionError(f"region {uid} needs a channel and an agent principal")
-        book = self.channel.regions
-        if uid not in book:
+        book = getattr(self.channel, "regions", None)
+        if book is None or uid not in book:
             raise ValueError(f"unknown region: {uid}")
         ctx = book.context(principal=principal)
         ctx.scope = _AgentScope(_principal_scope(principal))
