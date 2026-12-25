@@ -105,7 +105,11 @@ def rtc_name(value: Any) -> str:
     """
     name = str(value or "")
     if not name or _sanitize_id(name) != name:
-        raise ValueError("room and peer ids use only letters, digits and . _ - (1 to 64)")
+        raise ValueError(
+            "room and peer ids use only letters, digits and . _ - (1 to 64), no '..', no dot "
+            "at either end and no combining marks (separate accents, or the vowel signs of "
+            "Hindi, Thai, Tamil or Bengali): use an id, not a display name"
+        )
     return name
 
 
@@ -465,7 +469,7 @@ def sign_rtc_ticket(
     sub: str = "",
     max_age: int | None = None,
 ) -> str:
-    """Mint short-lived ticket bound to room (+ optional subject)."""
+    """Mint short-lived ticket bound to room (+ optional subject). No two are alike."""
     from itsdangerous import URLSafeTimedSerializer
 
     secret = getattr(config, "secret", None) or ""
@@ -477,7 +481,7 @@ def sign_rtc_ticket(
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
     ser = URLSafeTimedSerializer(str(secret), salt=RTC_TICKET_SALT)
     sub_s = str(sub or "")[:128]
-    return ser.dumps({"room": room_s, "sub": sub_s, "v": 1})
+    return ser.dumps({"room": room_s, "sub": sub_s, "jti": secrets.token_urlsafe(16), "v": 1})
 
 
 def verify_rtc_ticket(

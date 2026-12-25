@@ -1264,12 +1264,16 @@ def mount_channel(
 
 
     async def _rtc_body(request: Request) -> tuple[bytes, Optional[Response]]:
-        """Body of a room POST, or the refusal. A ticket outside the body is checked first."""
+        """Body of a room POST, or the refusal. Checks a ticket in the query or its own header first.
+
+        A bearer token may be the app's login next to a ticket in the body: the handler decides.
+        """
         from ux_channel.realtime.webrtc import authorize_rtc
         from ux_channel.realtime.webrtc_http import extract_rtc_ticket
 
         ticket = extract_rtc_ticket(
-            query=dict(request.query_params), headers=dict(request.headers)
+            query=dict(request.query_params),
+            headers={k: v for k, v in request.headers.items() if k != "authorization"},
         )
         if ticket:
             ok, why = authorize_rtc(
