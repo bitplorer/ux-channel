@@ -195,6 +195,7 @@ p = ch.media.plugin(room_id, sub=user_id, mode="sfu", cdn=False)
 # place p.scripts_html (or bundle livekit-client yourself)
 # p.client = { url, token, room, identity, provider }
 # Prefer server-side plugin after YOUR auth — not open HTTP mint.
+# For someone who only listens: can_publish=False
 ''',
     "ux-dom-control": '''\
 # ux-dom (or any Python HTML DSL)

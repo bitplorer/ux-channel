@@ -668,6 +668,16 @@ def test_an_sfu_token_names_the_owner_of_the_ticket():
     assert guests[0]["sub"] == guests[1]["sub"] != guests[2]["sub"]
 
 
+@pytest.mark.parametrize("sign", [lambda ch, sub: ch.webrtc.sign_ticket("lobby", sub=sub),
+                                  lambda ch, sub: ch.media.plugin("lobby", sub=sub)])
+def test_nobody_can_take_the_name_of_a_guest(sign):
+    ch, client = _boot()
+    guest = _sfu_claims(_sfu(client, ch.webrtc.sign_ticket("lobby")))["sub"]
+    with pytest.raises(ValueError, match="starts with 'guest.'"):
+        sign(ch, guest)
+    assert sign(ch, "guest-7")
+
+
 @pytest.mark.parametrize("publish", [False, True])
 def test_an_sfu_token_grants_what_the_ticket_allows(publish):
     ch, client = _boot()

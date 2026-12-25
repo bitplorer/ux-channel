@@ -93,7 +93,14 @@ the same moment. Any member may play. `/rtc` refuses peer ids that start with `w
 
 Credentials for other servers name the same owner. `/sfu/token` and `/rtc/ice` take the user from the
 ticket's `sub`, never from the request. A ticket without a `sub` is a guest, `guest.` and a part only
-the server can make. An SFU token may send media and data only for a ticket with `publish=True`.
+the server can make; `sign_ticket` refuses a `sub` that starts with `guest.`. An SFU token may send media
+and data only for a ticket with `publish=True`.
+
+**Revoking a ticket does not remove anyone who has already joined the SFU.** It stops new tokens; LiveKit
+checks a token's expiry only when someone first connects. To put someone out, revoke the ticket and then
+call `RemoveParticipant` of LiveKit's server API. A LiveKit server of your own still accepts the
+person's last token until it expires. LiveKit renews the token of everyone connected for at least ten
+minutes, so the person can come back for about that long.
 
 Members still see everything signalled to them and the room's list of peers, so give
 tickets only to people who may be in the room.

@@ -21,6 +21,7 @@ from typing import Any, Mapping
 
 from ux_channel.devtools.ticket_revoke import _token_id
 from ux_channel.realtime.webrtc import (
+    GUEST,
     _peer_id_ok,
     _sanitize_id,
     allow_rtc_traffic,
@@ -83,7 +84,7 @@ def ticket_identity(config: Any, room: str, ticket: str | None, sub: str) -> str
     A guest keeps the name as long as the ticket. Only the server can make the
     part, so no guest can ask for a user's name or for another guest's.
     """
-    return sub or _own_peer_id(config, room, "guest", ticket or secrets.token_urlsafe(16), "")
+    return sub or _own_peer_id(config, room, GUEST[:-1], ticket or secrets.token_urlsafe(16), "")
 
 
 def _gate(

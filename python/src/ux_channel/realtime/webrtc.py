@@ -465,6 +465,16 @@ async def await_rtc_inbox(
 RTC_TICKET_SALT = "ux-channel-rtc-v1"
 
 
+GUEST = "guest."  # SFU and TURN names of people without a ``sub`` start with it
+
+
+def check_sub(sub: str) -> str:
+    """``sub``, unless it could be the name of a guest."""
+    if sub.startswith(GUEST):
+        raise ValueError(f"sub starts with {GUEST!r}, which only names people without a sub")
+    return sub
+
+
 def sign_rtc_ticket(
     config: Any,
     room: str,
@@ -488,7 +498,7 @@ def sign_rtc_ticket(
     if age is None:
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
     ser = URLSafeTimedSerializer(str(secret), salt=RTC_TICKET_SALT)
-    sub_s = str(sub or "")
+    sub_s = check_sub(str(sub or ""))
     if len(sub_s) > 128:  # cutting it would make one owner of two people
         raise ValueError("sub is longer than 128 characters")
     claims = {"room": room_s, "sub": sub_s, "jti": secrets.token_urlsafe(16), "v": 1}
