@@ -56,7 +56,7 @@ def test_stores_fail_closed():
         assert "full" in str(exc).lower()
     assert s.get("c") is None
     assert s.get("a") == {"ok": 1}
-    lim = MemoryRateLimiter(rate_per_minute=600, burst=5, max_keys=2)
+    lim = MemoryRateLimiter(rate_per_minute=1, burst=5, max_keys=2)
     assert lim.allow("a") and lim.allow("b") and lim.allow("c") is False
 
 
