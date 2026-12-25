@@ -40,7 +40,8 @@ Cap-bound work on `ctx.verified`.
 A parameter annotated `Principal` (or `Principal | None`) receives the authenticated principal, and one
 annotated `ActionContext` the context, under any name. The client cannot set them. For a guest the `Principal` parameter keeps its default;
 without a default the call is refused. A decorator on the action needs `functools.wraps`; without it these
-parameters are hidden from the server, and it passes on what the client sent.
+parameters are hidden from the server, and it passes on what the client sent. A model or dataclass that the
+client fills cannot have a field of these types; registering such an action raises `TypeError`.
 
 ```python
 @ch.on("Doc.edit")

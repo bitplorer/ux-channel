@@ -14,9 +14,9 @@ import inspect
 import time
 from annotationlib import Format, ForwardRef
 from contextvars import ContextVar, Token
-from dataclasses import dataclass, field
+from dataclasses import InitVar, dataclass, field, fields, is_dataclass
 from types import MappingProxyType
-from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Union, get_args, get_origin, get_type_hints
+from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Union, get_args, get_origin, get_type_hints, is_typeddict
 
 
 @dataclass
@@ -99,12 +99,30 @@ def action_signature(fn: Any) -> inspect.Signature:
     return sig.replace(parameters=params)
 
 
+def _client_fields(cls: type) -> list[Any]:
+    """The types of the fields that data from a client can fill in ``cls``."""
+    if hasattr(cls, "model_fields") and hasattr(cls, "model_rebuild"):  # pydantic, which is optional
+        cls.model_rebuild()  # does nothing, unless a type it names was defined after it
+        # Not a private attribute. ``exclude`` and ``init=False`` do not stop input here.
+        types = [f.annotation for f in cls.model_fields.values()]
+        if cls.model_config.get("extra") == "allow":
+            types.append(get_type_hints(cls).get("__pydantic_extra__"))
+        return types
+    if is_dataclass(cls):
+        hints = get_type_hints(cls)
+        return [hints[f.name] for f in fields(cls) if f.init] + [h.type for h in hints.values() if isinstance(h, InitVar)]
+    if is_typeddict(cls) or (issubclass(cls, tuple) and hasattr(cls, "_fields")):
+        return list(get_type_hints(cls).values())
+    return []
+
+
 def server_params(sig: inspect.Signature) -> dict[str, Any]:
     """The parameters of an ``action_signature`` that only the server fills: name -> type.
 
     By name (``ctx``, ``principal``) or by type, alone or in a union. A request
     field with such a name is client data and is ignored. Raises ``TypeError`` when
-    a server type is anywhere else in the annotation, as in ``list[Principal]``.
+    a server type is anywhere else in the annotation, as in ``list[Principal]``, or
+    in a field of a model, dataclass, ``TypedDict`` or ``NamedTuple`` it names.
     """
     from ux_channel.host.regions import RegionContext
 
@@ -132,6 +150,7 @@ def server_params(sig: inspect.Signature) -> dict[str, Any]:
             if isinstance(ann, type):
                 if server_type(ann):
                     return True
+                todo += _client_fields(ann)
             elif isinstance(ann, (list, tuple)):  # the parameters of a Callable
                 todo += ann
             else:
@@ -147,12 +166,12 @@ def server_params(sig: inspect.Signature) -> dict[str, Any]:
         try:
             kind = kind or server_type(param.annotation)
             unclear = not kind and mentions_server_type(param.annotation)
-        except NameError as exc:  # inside a ``type`` alias, which is read only now
+        except Exception as exc:  # inside a ``type`` alias or a class, which are read only now
             raise TypeError(f"the annotation {param.annotation!r} of {name!r} cannot be resolved ({exc})") from exc
         if unclear:
             raise TypeError(
-                f"the annotation {param.annotation!r} of {name!r} has a type that only the server fills, in a form "
-                "that is not supported; write the type itself, or the type | None"
+                f"the annotation {param.annotation!r} of {name!r} has a type that only the server fills somewhere "
+                "inside it; take that as a parameter of its own, such as principal: Principal | None = None"
             )
         if kind:
             out[name] = kind
