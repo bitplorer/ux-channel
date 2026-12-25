@@ -113,6 +113,21 @@ logger = logging.getLogger("ux_channel.host.registry")
 _request_var: contextvars.ContextVar[Any] = contextvars.ContextVar("ux_channel_request", default=None)
 
 
+def _leave_ended_dispatch() -> None:
+    """Drop the principal and request a late task copied from a dispatch that has ended."""
+    ops = _client_ops.get()
+    if ops is not None and ops.closed:
+        _client_ops.set(None)
+        _principal_override.set(None)
+        _request_var.set(None)
+
+
+def _dispatch_principal() -> Any:
+    """Principal of the dispatch running now, or ``None``."""
+    _leave_ended_dispatch()
+    return _principal_override.get()
+
+
 def _bound_origin_host(request: Any) -> str | None:
     """``Host`` header of the request bound for this dispatch, if any."""
     headers = getattr(request, "headers", None)
@@ -544,6 +559,7 @@ class ActionRegistry:
 
         Uses a ContextVar so concurrent ASGI tasks do not clobber each other.
         """
+        _leave_ended_dispatch()
         _request_var.set(request)
 
     def dispatch(
@@ -552,6 +568,7 @@ class ActionRegistry:
         *,
         principal: Optional[Principal] = None,
     ) -> Result:
+        _leave_ended_dispatch()
         token = None
         if principal is not None:
             token = _principal_override.set(principal)
@@ -580,6 +597,7 @@ class ActionRegistry:
         principal: Optional[Principal] = None,
     ) -> Result:
         """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
+        _leave_ended_dispatch()
         token = None
         if principal is not None:
             token = _principal_override.set(principal)

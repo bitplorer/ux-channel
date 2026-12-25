@@ -1,4 +1,4 @@
-"""A verified Cap counts only inside the dispatch that verified it (#155)."""
+"""Once a dispatch has ended, nothing copied from it carries identity (#155)."""
 from __future__ import annotations
 
 import asyncio
@@ -158,3 +158,113 @@ def test_the_hooks_of_an_inner_call_do_not_see_the_outer_cap(ch, hook):
 
     assert asyncio.run(_call(ch, "outer", "alice")).ok
     assert seen == [None]
+
+
+@pytest.fixture
+def who(ch):
+    """``whoami`` answers with its principal; the resolver reads it from the request."""
+    ch.registry.auth_resolver = lambda request: Principal(id=request) if request else None
+
+    @ch.on("whoami")
+    def whoami(ctx):
+        principal = getattr(ctx, "principal", None)
+        return ch.done(meta={"who": getattr(principal, "id", None)})
+
+    @ch.on("private", auth=True)
+    def private():
+        return ch.done()
+
+    return ch
+
+
+def _start(ch, body, *, wait):
+    """Run ``body`` in a task that alice's action starts, during or after that action."""
+    out = []
+
+    async def main():
+        go, tasks = asyncio.Event(), []
+
+        async def job():
+            await go.wait()
+            out.append(await body())
+
+        @ch.on("start")
+        async def start():
+            tasks.append(asyncio.create_task(job()))
+            if wait:
+                go.set()
+                await tasks[0]
+
+        ch.registry.bind_request("alice")
+        cap = ch.registry.mint("start", {}, sub="alice")
+        result = await ch.registry.async_dispatch(Intent(action="start", args={}, cap=cap))
+        go.set()
+        await tasks[0]
+        return result
+
+    assert asyncio.run(main()).ok
+    return out[0]
+
+
+def _unnamed(ch, action):
+    return Intent(action=action, args={}, cap=ch.registry.mint(action, {}))
+
+
+def _who(result):
+    assert result.ok, result
+    return result.meta["who"]
+
+
+@pytest.mark.parametrize("wait", [True, False], ids=["awaited", "late"])
+def test_a_dispatch_from_a_task_has_the_callers_identity_only_until_it_ends(who, wait):
+    result = _start(who, lambda: who.registry.async_dispatch(_unnamed(who, "whoami")), wait=wait)
+    assert _who(result) == ("alice" if wait else None)
+
+
+@pytest.mark.parametrize("wait", [True, False], ids=["awaited", "late"])
+def test_an_auth_action_refuses_a_late_task_without_a_principal(who, wait):
+    result = _start(who, lambda: who.registry.async_dispatch(_unnamed(who, "private")), wait=wait)
+    assert result.ok is wait
+    assert wait or result.error.code == "unauthorized"
+
+
+def test_a_late_task_names_the_principal_itself(who):
+    async def body():
+        return await who.registry.async_dispatch(
+            _unnamed(who, "whoami"), principal=Principal(id="alice")
+        )
+
+    assert _who(_start(who, body, wait=False)) == "alice"
+
+
+def test_a_request_bound_by_the_late_task_counts(who):
+    async def body():
+        who.registry.bind_request("bob")
+        return await who.registry.async_dispatch(_unnamed(who, "whoami"))
+
+    assert _who(_start(who, body, wait=False)) == "bob"
+
+
+def test_a_late_job_on_the_same_thread_dispatches_as_nobody(who):
+    jobs = []
+
+    @who.on("save")
+    def save():
+        call = contextvars.copy_context().run
+        jobs.append(pool.submit(call, who.registry.dispatch, _unnamed(who, "whoami")))
+
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(
+            who.registry.dispatch, _intent(who, "save", "alice"), principal=Principal(id="alice")
+        ).result()
+        late = jobs[0].result()
+    assert first.ok, first
+    assert _who(late) is None
+
+
+def test_the_next_dispatch_of_the_same_request_keeps_its_identity(who):
+    async def main():
+        who.registry.bind_request("alice")
+        return [await who.registry.async_dispatch(_unnamed(who, "whoami")) for _ in range(2)]
+
+    assert [_who(result) for result in asyncio.run(main())] == ["alice", "alice"]
