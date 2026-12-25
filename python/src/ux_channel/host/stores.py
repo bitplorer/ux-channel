@@ -22,9 +22,11 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import sqlite3
 import threading
 import time
+import weakref
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -343,12 +345,45 @@ class FileStateStore:
     ``change`` uses ``BEGIN IMMEDIATE`` so two processes cannot lose
     increments. CAS (``edit``) checks and writes in one such transaction.
     Versions come from the ``kv_seq`` row, shared by every key.
+
+    The file is closed while the process forks. A forked copy of a connection holds
+    no file lock, so whoever closes the file next deletes the log that the copy still
+    writes to. A new connection in the child does not help: SQLite's list of the
+    locks this process holds is copied too.
     """
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.RLock()
+        self._reopen = False
+        self._open()
+        if hasattr(os, "register_at_fork"):
+            ref = weakref.ref(self)  # the hooks stay for ever, the store must not
+            os.register_at_fork(
+                before=lambda: (store := ref()) and store._before_fork(),
+                after_in_parent=lambda: (store := ref()) and store._after_fork(),
+                after_in_child=lambda: (store := ref()) and store._after_fork(child=True),
+            )
+
+    def _before_fork(self) -> None:
+        self._lock.acquire()  # waits for a write of another thread
+        # A fork inside a ``change`` of this very thread cannot close its transaction.
+        self._reopen = self._conn is not None and not self._conn.in_transaction
+        if self._reopen:
+            self.close()
+
+    def _after_fork(self, *, child: bool = False) -> None:
+        try:
+            if self._reopen:
+                self._open()
+        finally:
+            if child:
+                self._lock = threading.RLock()  # the copy may have waiters that do not exist here
+            else:
+                self._lock.release()
+
+    def _open(self) -> None:
         self._conn = sqlite3.connect(
             str(self.path),
             timeout=8.0,
