@@ -76,7 +76,8 @@ batch, one entry that is not an Intent refuses the whole batch.
 Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel.boot(app, path=...)` when you pass no config.
 
 Behind a reverse proxy that **overwrites** `X-Forwarded-For`, pass
-`Channel.boot(app, config=cfg, trusted_proxy=True)`. A proxy that only appends to the
+`Channel.boot(app, config=cfg, trusted_proxy=True)`. Without it all visitors who are not
+signed in have the address of the proxy and share one limit. A proxy that only appends to the
 header is not enough: the first address counts, and the client can write that one. It
 would then get a new rate limit with every request. The option covers every limit that
 counts by address: `POST /action` and `/batch`, `/ws` and the WebRTC routes.
