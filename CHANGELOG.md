@@ -89,6 +89,7 @@
   longer enter or override it; they are in the new deeply read-only
   `RegionContext.args`, as untrusted client data. `ActionContext.meta` no
   longer copies args, so `ActionContext.key()` reads principal claims only.
+- Three small counter races (#142). The WebSocket limiter counts a Redis key and sets its expiry in one transaction, so a connection lost between the two leaves no key behind forever. `PrometheusMetrics` and `InMemoryMetrics` no longer lose an increment when two threads count at once. `edit_retry` of `MemoryStateStore` and `FileStateStore` returns the value it stored, not a newer one from another writer.
 - `mount_channel(..., mount_agent_mcp=True)` mounts the agent MCP routes; before, only `config.mount_agent_mcp` did and the argument was ignored. `include_bridge_js` is removed, and an unknown keyword (including through `FastAPIHostAdapter.mount`) raises `TypeError` instead of being dropped.
 - **Security:** an MCP confirmation token works once over HTTP too (#111). Used tokens were kept on the `AgentRunner`, which is built anew for each request, so one confirmation allowed any number of calls until the token expired. They are now kept in `registry.nonce_store` until the token has expired, and a store that fails refuses the call.
 - `Channel.boot` with a shared state store and no Redis (`FileStateStore`) uses it as `registry.nonce_store` as well, so confirmation tokens, and once-Caps under `cek=off`, are single-use across workers and restarts.
