@@ -117,7 +117,8 @@ The confirmation secret itself is not accepted as a `confirmation`.
 
 ```bash
 # mint
-curl -s -H "Authorization: Bearer $TOKEN" -d '{"room":"pos","scopes":["pos"],"verticals":["pos"]}' \
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"room":"pos","scopes":["pos"],"verticals":["pos"]}' \
   http://127.0.0.1:8080/ux-channel/mcp/session
 
 # tools with session ticket
