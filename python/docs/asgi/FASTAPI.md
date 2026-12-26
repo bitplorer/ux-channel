@@ -21,7 +21,7 @@ ch = Channel.boot(
     app,
     config=ChannelConfig.development(secret="…", allow_memory_stores=True),
 )
-# production:
+# production, with REDIS_URL set:
 # ch = Channel.boot(app, config=ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]))
 ```
 
@@ -34,9 +34,22 @@ from ux_channel import ActionRegistry
 from ux_channel.host.config import ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
 
-cfg = ChannelConfig.from_env()
+cfg = ChannelConfig.development(secret="…")
 reg = ActionRegistry.from_config(cfg)  # applies cek adapter when cfg.cek != "off"
 mount_channel(app, reg, config=cfg)
+```
+
+This way builds no Redis store. In production `from_config` needs both stores,
+and ticket revokes stay in this process, so prefer `create_channel` there:
+
+```python
+from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
+
+reg = ActionRegistry.from_config(
+    ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]),
+    nonce_store=RedisNonceStore(os.environ["REDIS_URL"]),
+    idempotency_store=RedisIdempotencyStore(os.environ["REDIS_URL"]),
+)
 ```
 
 ### Factory
@@ -45,6 +58,18 @@ mount_channel(app, reg, config=cfg)
 from ux_channel.host.factory import create_channel
 reg, hub = create_channel(config=cfg, app=app, host="fastapi")
 ```
+
+With a Redis URL it builds the nonce and the idempotency store you do not pass.
+
+### Production needs shared stores
+
+A used once-Cap and a used `idempotency_key` must be known to every worker and
+after a restart. In production `Channel.boot`, `create_channel`, `mount_channel` and
+`ActionRegistry.from_config` raise `ValueError` when the nonce store or the
+idempotency store is missing or lives in one process. The message names the
+store. `allow_memory_stores=True` accepts that for a single worker. With a nonce store of
+your own that keeps its keys in memory, an agent's confirmation is then one-time
+per worker only.
 
 ## HTTP surface (default path `/ux-channel`)
 
@@ -112,8 +137,9 @@ the others. To protect a slow action, use `max_in_flight`, or a `@ch.before` hoo
 
 In a batch each entry counts, and so does each automatic retry of one: it is as much work as
 an `/action`. For the address, a batch that does not fit now is a 429 and runs nothing; one
-with more entries than `address_limit_burst` can never fit and is a 413. When its budget runs
-out during the retries, the entry keeps its last error. An address with nothing left is
+with more entries than `address_limit_burst` can never fit and is a 413, as is any batch with
+more than 16. With `stop_on_error` the entries that no longer run count for the address too.
+When its budget runs out during the retries, the entry keeps its last error. An address with nothing left is
 refused before the body is read, so `Retry-After` is then the wait for one call; the next
 answer gives the one for the whole batch. The limit per visitor refuses single entries.
 
@@ -174,6 +200,7 @@ f"""<form method="post" action="/ux-channel/action" {save.attr_string}>
 - **Files** need `enctype="multipart/form-data"` and arrive as Starlette's `UploadFile`. The whole
   form has to fit `max_request_bytes` (256 KB by default); more is a 413. `ux-channel.js` does not
   send files, so leave `{save.attr_string}` out of a form that has one, or use a route of your own.
+  With `verify_form_in_cap=True` a form with a file is refused, since a Cap cannot cover a file.
 - **Origin** is checked as for JSON. The channel header is not needed, since a form cannot send it.
   On a page with `Referrer-Policy: no-referrer` the browser sends `Origin: null` with a form, as a
   sandboxed frame does, and the answer is a 403. Use `same-origin` or

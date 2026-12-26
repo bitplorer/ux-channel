@@ -117,7 +117,7 @@ def create_channel(
             "require_cap": require_cap,
             "expose_internal_errors": expose_internal_errors,
         }
-        clash = [k for k, v in given.items() if v is not None and v != getattr(config, k, v)]
+        clash = [k for k, v in given.items() if v is not None and v != getattr(config, k)]
         if clash:
             raise ValueError(
                 f"{', '.join(clash)}: config= says otherwise; set it on the ChannelConfig"
@@ -147,10 +147,10 @@ def create_channel(
     idempotency_store = options.pop("idempotency_store", None)
     auth_resolver = options.pop("auth_resolver", None)
     env = getattr(config, "environment", environment) if config is not None else environment
-    if auto_redis and redis_url and nonce_store is None:
+    if auto_redis and redis_url and (nonce_store is None or idempotency_store is None):
         ns, ids = _maybe_redis_stores(redis_url, production=env == "production")
-        nonce_store = ns
-        idempotency_store = idempotency_store or ids
+        nonce_store = ns if nonce_store is None else nonce_store
+        idempotency_store = ids if idempotency_store is None else idempotency_store
 
     allow_mem = (
         bool(getattr(config, "allow_memory_stores", False))
@@ -169,18 +169,6 @@ def create_channel(
             if known:
                 raise TypeError(f"{', '.join(known)}: set it on the ChannelConfig")
             raise TypeError(f"{', '.join(options)}: unknown option")
-        env = getattr(config, "environment", "production")
-        allow_mem = bool(getattr(config, "allow_memory_stores", False))
-        has_durable = bool(
-            redis_url or nonce_store is not None or idempotency_store is not None
-        )
-        if env == "production" and not allow_mem and not has_durable:
-            raise ValueError(
-                "production Channel requires durable stores: set REDIS_URL / redis_url=, "
-                "pass nonce_store/idempotency_store, or set "
-                "ChannelConfig(..., allow_memory_stores=True) for single-worker only. "
-                "Run: python -m uxchannel check --secret $SECRET"
-            )
         reg = ActionRegistry.from_config(
             config,
             renderer=renderer or hub.chain_renderer(),
@@ -202,14 +190,6 @@ def create_channel(
                 path=path,
                 **options,
             )
-            # same fail-closed when no redis
-            if not cfg.allow_memory_stores and not (
-                redis_url or nonce_store or idempotency_store
-            ):
-                raise ValueError(
-                    "production create_channel requires REDIS_URL/redis_url= "
-                    "or allow_memory_stores=True"
-                )
             reg = ActionRegistry.from_config(
                 cfg,
                 renderer=renderer or hub.chain_renderer(),

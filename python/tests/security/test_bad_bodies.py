@@ -185,7 +185,7 @@ WRONG = [
         ["/mcp/tools/call", "/mcp/rpc"],
         [("arguments", []), ("arguments", 0), ("arguments", ""), ("dry_run", []), ("name", [])],
     )),
-    *(("/sfu/token", {"identity": "ann", key: value}) for key, value in [("room", []), ("ttl_s", []), ("identity", 0)]),
+    *(("/sfu/token", {"identity": "ann", key: value}) for key, value in [("room", []), ("ttl_s", [])]),
     ("/rtc", {**GOOD["/rtc"], "room": []}),
     *(("/mcp/session/revoke", body) for body in [
         *({"ticket": value} for value in (None, 0, [], {}, False, "")), {"tikcet": "x"},

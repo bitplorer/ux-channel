@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import copy
 import hashlib
@@ -25,6 +26,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, TYPE_CHECKING
 
 from ux_channel.protocol.capability import CapError, CapService
+from ux_channel.host.arguments import fit
 from ux_channel.host.context import (
     NOT_GIVEN,
     ActionContext,
@@ -82,7 +84,7 @@ from ux_channel.security.limits import (
     LimitExceeded,
     enforce_result_limits,
 )
-from ux_channel.host.nonce import NonceStore
+from ux_channel.host.nonce import NonceStore, require_shared_stores
 from ux_channel.security.security import filter_outbound_ops, validate_action_name
 
 
@@ -127,6 +129,7 @@ if TYPE_CHECKING:
 
 ActionHandler = Callable[..., Any]
 logger = logging.getLogger("ux_channel.host.registry")
+SYNC_LOCK_TIMEOUT_S = 30.0
 
 
 def _bound_origin_host(request: Any) -> str | None:
@@ -211,18 +214,13 @@ class ActionRegistry:
         Production True — reject missing/invalid caps.
     nonce_store / idempotency_store:
         Replay protection for once-caps (classic ``CapService`` / ``cek=off``)
-        and client idempotency keys. On ``cek=require``, Host consumes once
-        — Channel ``nonce_store`` is not re-consumed (cut #5A).
+        and client idempotency keys. On ``cek=require`` the Host consumes once
+        and records it in ``nonce_store`` when workers share that store. A
+        production config refuses a missing or in-process store.
     auth_resolver:
         Optional request → Principal.
     action_timeout_s:
         Wall-clock limit per action (0 = none).
-    sync_lock_timeout_s:
-        How long a cross-thread re-dispatch waits for the same action
-        owner's sync lock. Default 30s, or ``config.sync_lock_timeout_s``
-        when that attribute is set. The same thread may re-enter. Different
-        owners do not share a lock. On timeout the Result code is
-        ``timeout``. The waiter can still block until that deadline.
 
     Public methods
     --------------
@@ -249,7 +247,6 @@ class ActionRegistry:
         verify_form_in_cap: bool = False,
         expose_internal_errors: bool = False,
         action_timeout_s: float = 0.0,
-        sync_lock_timeout_s: Optional[float] = None,
         config: Optional["ChannelConfig"] = None,
         nonce_store: Optional[NonceStore] = None,
         idempotency_store: Optional[IdempotencyStore] = None,
@@ -259,6 +256,10 @@ class ActionRegistry:
     ):
         from ux_channel.devtools.enterprise import AuditLog, PolicyRegistry
 
+        self._nonce_store = nonce_store
+        self.idempotency_store = idempotency_store
+        self._stores_checked_for: Any = None
+        self.check_stores(config)
         self._actions: dict[str, ActionHandler] = {}
         self._signatures: dict[str, Any] = {}  # name -> check_signature(handler)
         self._action_meta: dict[str, dict[str, Any]] = {}
@@ -284,8 +285,6 @@ class ActionRegistry:
         self.action_timeout_s = float(action_timeout_s or 0.0)
         self.config = config
         self.hooks = HookList()
-        self._nonce_store = nonce_store
-        self.idempotency_store = idempotency_store
         self.auth_resolver = auth_resolver
         self.require_principal = require_principal
         # The budget of a visitor for an action; from_config or mounting builds it.
@@ -306,18 +305,22 @@ class ActionRegistry:
         # Revoked tickets, in this process until create_channel (Redis) or
         # Channel.boot (shared state store) gives the list a shared store.
         self.revocations = revocations_from_config(config)
-        configured_lock = (
-            getattr(config, "sync_lock_timeout_s", None) if config is not None else None
-        )
-        chosen_lock = (
-            sync_lock_timeout_s if sync_lock_timeout_s is not None else configured_lock
-        )
-        # Per-owner sync lock. Default 30s. Cross-thread re-dispatch to the
-        # same owner waits only this long, then SyncLockTimeout.
-        self.sync_lock_timeout_s = float(30.0 if chosen_lock is None else chosen_lock)
+        # Per-owner sync lock: a re-dispatch from another thread to the same owner
+        # waits only this long, then SyncLockTimeout.
+        self.sync_lock_timeout_s = SYNC_LOCK_TIMEOUT_S
         self._owner_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._owner_locks_guard = threading.Lock()
         # optional request stashed by host for auth_resolver
+
+    def check_stores(self, config: Any) -> None:
+        """``ValueError`` if ``config`` is production and workers would not share the stores.
+
+        ``Channel`` and the mounts ask again, as they can bring another config.
+        """
+        production = getattr(config, "environment", None) == "production"
+        if production and config is not self._stores_checked_for:
+            require_shared_stores(config, self.nonce_store, self.idempotency_store)
+            self._stores_checked_for = config
 
     def _cek_require_owns_once(self) -> bool:
         """True when registry._caps is the cek-runtime Host façade (cut #5A)."""
@@ -330,8 +333,9 @@ class ActionRegistry:
     @nonce_store.setter
     def nonce_store(self, store: Optional[NonceStore]) -> None:
         self._nonce_store = store
-        # Classic CapService only. require Host owns once — do not wire.
-        if not self._cek_require_owns_once():
+        if self._cek_require_owns_once():
+            self._caps.use_nonce_store(store)
+        else:
             self._caps.nonce_store = store
 
     @property
@@ -823,6 +827,16 @@ class ActionRegistry:
                 )
             verify_args = args if self.verify_form_in_cap else dict(intent.args)
             try:
+                if self.verify_form_in_cap and any(
+                    hasattr(v, "filename")  # an UploadFile; a repeated name is a list
+                    for value in args.values()
+                    for v in (value if isinstance(value, list) else [value])
+                ):
+                    raise CapError(
+                        "a Cap cannot cover an uploaded file (verify_form_in_cap=True): send the "
+                        "file to a route of its own, or set verify_form_in_cap=False and check "
+                        "the form fields in the handler"
+                    )
                 verify_kw: dict[str, Any] = {
                     "expected_sub": self._cap_expected_sub(principal),
                     # Consume after the rate limit. Burning the nonce here
@@ -1221,33 +1235,18 @@ class ActionRegistry:
             sig.bind_partial(**bound)  # a RegionContext is still missing
         except TypeError as exc:
             raise ActionError("bad_request", f"invalid action arguments: {exc}") from exc
-        hints = {}
-        try:
-            hints = {
-                k: v
-                for k, v in getattr(handler, "__annotations__", {}).items()
-                if k != "return" and k not in server
-            }
-        except Exception:
-            hints = {}
-        for k, v in list(bound.items()):
-            if k == "ctx":
+        unfit: dict[str, list[str]] = {}
+        for name, param in sig.parameters.items():
+            if name in server or name not in bound or param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
                 continue
-            ann = hints.get(k)
-            if ann is int and isinstance(v, str) and v.lstrip("-").isdigit():
-                try:
-                    bound[k] = int(v)
-                except ValueError:
-                    pass
-            elif ann is float and isinstance(v, str):
-                try:
-                    bound[k] = float(v)
-                except ValueError:
-                    pass
-            elif ann is bool and isinstance(v, str):
-                bound[k] = v.lower() in ("1", "true", "yes", "on")
+            ann = param.annotation if param.default is not None else Optional[param.annotation]
+            try:
+                bound[name] = fit(bound[name], ann)
+            except ValueError as exc:
+                unfit[name] = [str(exc)]
+        if unfit:
+            raise ActionError("validation", "Invalid input", fields=unfit)
         return bound
-
 
     def _run_before_hooks_sync(
         self,
@@ -1310,16 +1309,6 @@ class ActionRegistry:
         return None
 
 
-    @property
-    def audit_log(self) -> Any:
-        return self._audit_log
-
-    @audit_log.setter
-    def audit_log(self, log: Any) -> None:
-        if inspect.iscoroutinefunction(log.emit):
-            raise TypeError("the audit log needs a plain emit(): an async one is never awaited")
-        self._audit_log = log
-
     def _audited(self, action: str) -> bool:
         return any(p.audit for p in self.policies.get(action))
 
@@ -1331,17 +1320,28 @@ class ActionRegistry:
         """
         from ux_channel.host.regions import _principal_scope
 
-        actor = getattr(principal, "id", None)
-        try:
+        def detail() -> dict[str, Any]:
             scope = _principal_scope(principal)
-            self.audit_log.emit(
-                action, actor=actor, tenant_id=scope.get("tenant_id"), roles=scope.get("roles")
-            )
+            return {"tenant_id": scope.get("tenant_id"), "roles": scope.get("roles")}
+
+        # The action ran, so its Result stands. A cancel of the caller is
+        # delivered at an await, never here, so this one is the sink's own.
+        with contextlib.suppress(Exception, asyncio.CancelledError):
+            self.emit_audit(action, getattr(principal, "id", None), detail)
+
+    def emit_audit(self, action: str, actor: Any, detail: Callable[[], Mapping[str, Any]]) -> Any:
+        """Write one record to ``audit_log``; report one that is lost, and raise."""
+        try:
+            out = self.audit_log.emit(action, actor=actor, **detail())
+            if inspect.isawaitable(out):
+                if inspect.iscoroutine(out):
+                    out.close()
+                raise TypeError("emit() returned an awaitable, which nothing awaits")
+            return out
         except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001
-            # The action ran, so its Result stands. A cancel of the caller is
-            # delivered at an await, never here, so this one is the sink's own.
             logger.exception("audit_failed action=%s actor=%s", action, actor)
             _sec("audit_failed", action=action, principal=actor, reason=type(exc).__name__)
+            raise
 
     def _call_sync_handler(
         self, handler: ActionHandler, bound: dict[str, Any], ran: list[bool]
@@ -1615,7 +1615,7 @@ class ActionRegistry:
         plain function, the function itself. Different owners do not wait on
         each other. The lock is re-entrant, so the same thread may dispatch
         again. A cross-thread re-dispatch to the same owner waits up to
-        ``sync_lock_timeout_s`` (default 30s) and then raises
+        ``SYNC_LOCK_TIMEOUT_S`` (30s) and then raises
         ``SyncLockTimeout`` instead of waiting forever. It can still wait
         for that timeout. An owner that cannot be weakly referenced (a
         slotted instance with no ``__weakref__``) shares the lock of its
@@ -1656,6 +1656,7 @@ class ActionRegistry:
             )
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
+            audited = self._audited(intent.action)
             if handler is None and early is None:
                 return self._finalize(intent, self._unknown_action(intent), t0)
             stop, slot = self._admit_after_hooks(
@@ -1742,7 +1743,7 @@ class ActionRegistry:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
-            if ran and self._audited(meta["action"]):
+            if ran and audited:
                 self._audit(meta["action"], principal)
 
     async def _join_through_cancel(self, work: "asyncio.Future[Any]") -> Any:
@@ -1831,6 +1832,7 @@ class ActionRegistry:
             )
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
+            audited = self._audited(intent.action)
             if handler is None and early is None:
                 return await self._finalize_async(intent, self._unknown_action(intent), t0)
             stop, slot = self._admit_after_hooks(
@@ -1957,7 +1959,7 @@ class ActionRegistry:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
-            if ran and self._audited(meta["action"]):
+            if ran and audited:
                 # In a thread: a slow sink does not hold the event loop. Shielded:
                 # a cancel of the caller does not drop the record.
                 await asyncio.shield(

@@ -78,11 +78,9 @@ def _esc(s: object) -> str:
 
 @ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
 def pulse(note: str = ""):
-    n = int(ch.draft.get("pulses", 0) or 0) + 1
-    ch.draft.set("pulses", n)
-    feed = list(ch.draft.get("feed") or [])
-    feed.append(f"#{n} · {(note or 'Pulse').strip()[:80]}")
-    ch.draft.set("feed", feed[-20:])
+    n = ch.draft.incr("pulses")
+    line = f"#{n} · {(note or 'Pulse').strip()[:80]}"
+    ch.draft.change("feed", lambda feed: [*feed, line][-20:], default=[])
     return ch.done(notice=f"Pulse #{n}")
 
 

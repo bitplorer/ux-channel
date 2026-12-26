@@ -1551,7 +1551,7 @@
   }
 
   function pump() {
-    while (active < concurrency() && queue.length) {
+    while ((leaving || active < concurrency()) && queue.length) {
       (function (item) {
         active++;
         Promise.resolve()
@@ -1615,6 +1615,7 @@
   var signalCooling = Object.create(null);
   var signalPending = Object.create(null); // control key + signal -> { ctrl, signal, timer }
   var signalThrottleAt = Object.create(null);
+  var leaving = false; // the page goes away now: nothing may wait
   var SIGNAL_SWIPE_THRESHOLD = 48;
   var SIGNAL_AXIS_LOCK = 10;
   var SIGNAL_MIN_VELOCITY = 0.35;
@@ -1820,9 +1821,20 @@
     }
   }
 
-  function fireControl(el, signal) {
+  function liveForm(ctrl) {
+    var formObj = collectForm(ctrl);
+    var tag = (ctrl.tagName || "").toLowerCase();
+    if ((tag === "input" || tag === "textarea" || tag === "select") && ctrl.name) {
+      formObj = Object.assign({}, formObj || {});
+      if (formObj[ctrl.name] == null) formObj[ctrl.name] = ctrl.value;
+    }
+    return formObj;
+  }
+
+  // `form`: values taken earlier, by a blur call that had to wait.
+  function fireControl(el, signal, form) {
     var ctrl = controlFromEl(el);
-    if (!ctrl || isControlDisabled(ctrl)) return Promise.resolve();
+    if (!ctrl || (!form && isControlDisabled(ctrl))) return Promise.resolve();
     var action = ctrl.getAttribute("data-channel-action");
     if (!action) return Promise.resolve();
     var opts = signalOpts(ctrl, signal);
@@ -1832,17 +1844,26 @@
     // Intent (AbortController already on postIntent). Clicks still drop.
     var replace = (signal === "input" || signal === "change");
     var inflight = signalInFlight[key];
-    if (inflight && !replace) return Promise.resolve();
+    if (inflight && !replace && !form && !(inflight.live && inflight.over)) {
+      if (inflight.live) {
+        // Its answer may set the field back, so the values are taken now. Newest wins.
+        dropPending(ctrl);
+        form = liveForm(ctrl) || {};
+        if (!inflight.sent && !inflight.passed) inflight.form = form;
+        else if (inflight.passed || JSON.stringify(form) !== JSON.stringify(inflight.form)) inflight.next = form;
+      }
+      return Promise.resolve();
+    }
     // Not per row: the answer may have moved the next row under the second click.
     var coolKey = groupKey(ctrl) + "|" + action + "|" + signal;
     if (!replace && signalCooling[coolKey]) return Promise.resolve();
-    dropPending(ctrl); // this call has the latest text
-    if (inflight && inflight.abort) {
+    dropPending(ctrl, true); // this call has the latest text
+    if (replace && inflight && inflight.abort) {
       try { inflight.abort(); } catch (eAb) {}
     }
     var holder = {
       ctrl: ctrl,
-      live: replace,
+      live: replace || signal === "blur", // carries text
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -1850,25 +1871,23 @@
     var cap = ctrl.getAttribute("data-channel-cap") || undefined;
     var target = ctrl.getAttribute("data-channel-target") || effectiveTarget(ctrl) || undefined;
     var idem = ctrl.getAttribute("data-channel-idempotency") || undefined;
-    var formObj = collectForm(ctrl);
-    var tag = (ctrl.tagName || "").toLowerCase();
-    if ((tag === "input" || tag === "textarea" || tag === "select") && ctrl.name) {
-      formObj = Object.assign({}, formObj || {});
-      if (formObj[ctrl.name] == null) formObj[ctrl.name] = ctrl.value;
-    }
+    holder.form = form || liveForm(ctrl);
     signalInFlight[key] = holder;
     if (opts.once) signalThrottleAt[key + "|once"] = 1;
     ctrl.setAttribute("aria-busy", "true");
     ctrl.classList.add("ux-busy");
+    // Once: leaving the page starts a call that still waits.
     function run() {
-      return runAction(action, args, cap, target, {
+      if (holder.sent || holder.passed) return holder.sent || Promise.resolve();
+      return holder.sent = runAction(action, args, cap, target, {
         idempotency_key: idem,
-        form: formObj,
+        form: holder.form,
         abortHolder: holder,
       });
     }
+    holder.run = run;
     var answered = new Promise(function (resolve) { holder.answered = resolve; });
-    var done = (replace ? run() : afterLiveFields(ctrl, run))
+    var done = (replace ? run() : afterLiveFields(ctrl, run, holder.live))
       .catch(function (err) {
         console.error("[ux-channel] signal", signal, err);
         if (!err || !err.handled) safeToast(String(err.message || err), "error");
@@ -1878,21 +1897,40 @@
         ctrl.removeAttribute("aria-busy");
         ctrl.classList.remove("ux-busy");
         delete signalInFlight[key];
-        if (replace) return;
+        if (holder.live) return;
         signalCooling[coolKey] = holder;
         setTimeout(function () {
           if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
         }, SIGNAL_COOLDOWN_MS);
       });
-    holder.settled = Promise.race([answered, done]);
+    holder.first = Promise.race([answered, done]);
+    holder.settled = holder.first.then(function () {
+      holder.over = true;
+      sendNext(holder);
+      var now = signalInFlight[key];
+      return now && now !== holder ? now.settled : undefined;
+    });
     return done;
   }
 
-  function dropPending(ctrl) {
+  function sendNext(holder) {
+    var form = holder.next;
+    holder.next = null;
+    if (form) fireControl(holder.ctrl, "blur", form);
+  }
+
+  // `passed`: a later call of the field goes out now, so an older text must not follow it.
+  function dropPending(ctrl, passed) {
     Object.keys(signalPending).forEach(function (key) {
       if (hostKey(signalPending[key].ctrl) !== hostKey(ctrl)) return;
       clearTimeout(signalPending[key].timer);
       delete signalPending[key];
+    });
+    Object.keys(signalInFlight).forEach(function (key) {
+      var holder = signalInFlight[key];
+      if (hostKey(holder.ctrl) !== hostKey(ctrl)) return;
+      holder.next = null;
+      if (passed && holder.live) holder.passed = true;
     });
   }
 
@@ -1907,21 +1945,34 @@
     });
   }
 
+  function onPageHide(ev) {
+    leaving = true;
+    sendPending(ev);
+    Object.keys(signalInFlight).forEach(function (key) {
+      var holder = signalInFlight[key];
+      if (holder.live) holder.run();
+      sendNext(holder);
+    });
+    leaving = false;
+  }
+
   function regionOf(el) {
     return (el.parentElement && el.parentElement.closest("[data-channel-id]")) || document.body;
   }
 
   // An action must not overtake the text typed before it. Up to three calls run at
-  // once, so it waits for the answers of the live fields in its component.
-  function afterLiveFields(el, run) {
+  // once, so it waits for the answers of the live fields in its component. A field's
+  // own blur call, which starts here too, has no `settled` yet.
+  // `live`: a blur call waits for one answer of each only, so two never wait for each other.
+  function afterLiveFields(el, run, live) {
     sendPending();
     var region = regionOf(el);
     var running = Object.keys(signalInFlight).map(function (key) { return signalInFlight[key]; })
       .filter(function (h) {
-        return h.live && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
+        return h.live && h.settled && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
       })
-      .map(function (h) { return h.settled; });
-    return running.length ? Promise.all(running).then(run) : run();
+      .map(function (h) { return live ? h.first : h.settled; });
+    return running.length && !leaving ? Promise.all(running).then(run) : run();
   }
 
   function scheduleSignal(el, signal) {
@@ -2597,7 +2648,7 @@
     document.addEventListener("change", onChange, true);
     document.addEventListener("blur", onBlur, true);
     document.addEventListener("keydown", onKeyDown, true);
-    window.addEventListener("pagehide", sendPending);
+    window.addEventListener("pagehide", onPageHide);
     // Adapters (builtins.js / widgets.js) often load *after* this file (defer order).
     // Scan now + after microtasks/ticks so late register() still mounts hosts.
     scanBridges();

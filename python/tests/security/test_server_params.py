@@ -32,7 +32,7 @@ X = TypeVar("X")
 class Team(Principal, Generic[X]):
     pass
 CLIENT = {"id": "from the client"}
-HEAD = {"x-ux-channel": "1"}
+HEAD = {"x-channel": "1"}
 
 
 class Form(BaseModel):
@@ -293,8 +293,8 @@ def test_other_annotations_stay_the_clients():
     for i, ann in enumerate(fine):
         seen = []
         _registry(ch, seen, ann, f"act{i}")
-        assert post(ch, http, f"act{i}", {"who": "me"}).status_code == 200, ann
-        assert seen == ["me"]
+        assert post(ch, http, f"act{i}", {"who": "Principal"}).status_code == 200, ann
+        assert seen == ["Principal"]
 
 
 def test_a_signature_is_read_at_registration_and_belongs_to_its_handler(monkeypatch):

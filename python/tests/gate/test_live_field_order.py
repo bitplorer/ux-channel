@@ -24,7 +24,9 @@ const win = new JSDOM(`<!doctype html><body>
     <input id="title" name="title" data-channel-action="save" data-channel-on="input">
     <input id="both" name="both" data-channel-action="both" data-channel-on="input change blur">
     <input id="once" name="once" data-channel-action="once" data-channel-on="input blur once">
+    <input id="leave" name="leave" data-channel-action="leave" data-channel-on="input blur">
     <button id="publish" data-channel-action="publish">publish</button>
+    <div data-channel-on="swipe.horizontal"><button id="next" data-channel-action="next" data-channel-on="click swipe.left">next</button></div>
   </div>
   <div data-channel-id="other"><button id="other" data-channel-action="other">other</button></div>
   <div data-channel-id="list">
@@ -39,15 +41,17 @@ const win = new JSDOM(`<!doctype html><body>
   <form id="plain"><input id="note" name="note" data-channel-action="note" data-channel-on="input"></form>
   <input class="row" name="a" data-channel-action="row" data-channel-on="input">
   <input class="row" name="b" data-channel-action="row" data-channel-on="input">
+  <input class="left" name="a" data-channel-action="left" data-channel-on="blur">
+  <input class="left" name="b" data-channel-action="left" data-channel-on="blur">
   <select id="pick" name="pick" data-channel-action="pick" data-channel-on="change"><option>x</option></select>
 </body>`, { url: "https://app.test/", runScripts: "dangerously" }).window;
 
 let now = 0, timers = [], calls = [];
 win.setTimeout = (fn, ms) => { timers.push({ fn, at: now + (ms || 0) }); return timers[timers.length - 1]; };
 win.clearTimeout = (t) => { timers = timers.filter((x) => x !== t); };
-win.fetch = (url, init) => new Promise((resolve) => {
+win.fetch = (url, init) => new Promise((resolve, reject) => {
   const body = JSON.parse(init.body);
-  calls.push({ text: body.action + " " + JSON.stringify(body.form || body.args), at: now, keepalive: init.keepalive, answer: () => resolve({
+  calls.push({ text: body.action + " " + JSON.stringify(body.form || body.args), at: now, keepalive: init.keepalive, fail: () => reject(new Error("down")), answer: () => resolve({
     ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ v: "1", ok: true, ops: win.OPS || [] }),
   }) });
 });
@@ -160,7 +164,8 @@ def test_a_submit_while_two_fields_wait_sends_both_first():
         t.el("mail").focus(); t.el("mail").value = "m"; t.el("mail").blur();
         t.type(t.el("draft"), "abc"); await t.wait(50);
         t.submit("form"); await t.settle();
-        await t.answerAll(); await t.answerAll(); await t.wait(2000);
+        for (const _ of "123") await t.answerAll(); // the blur call follows the draft
+        await t.wait(2000);
         return [t.sent().map((s) => s.split(" ")[0]), t.el("form").getAttribute("aria-busy")];
     """)
     assert sorted(sent) == ["check", "draft", "send"]
@@ -199,6 +204,175 @@ def test_leaving_the_field_sends_at_once_and_once():
     assert now == later == [SAVE]
 
 
+def test_a_click_that_leaves_the_field_follows_its_blur_call():
+    before, after = _run("""
+        t.type(t.el("leave"), "abc"); t.el("leave").blur(); t.el("publish").click(); await t.settle();
+        const before = t.sent();
+        await t.answerAll();
+        return [before, t.sent()];
+    """)
+    assert before == ['leave {"leave":"abc"}']
+    assert after == before + ["publish {}"]
+
+
+def test_a_blur_call_survives_leaving_the_page():
+    assert _run("""
+        t.type(t.el("leave"), "abc"); t.el("leave").blur(); await t.settle();
+        return [t.sent(), t.calls[0].keepalive];
+    """) == [['leave {"leave":"abc"}'], True]
+
+
+BLUR = """
+        const field = t.win.document.querySelector(".left");
+        const leave = (text) => { field.focus(); field.value = text; field.blur(); return t.settle(); };
+"""
+
+
+def test_text_left_while_the_field_saves_goes_out_after_the_answer():
+    during, after, end = _run(BLUR + """
+        await leave("1"); await leave("2"); await leave("3");
+        const during = t.sent();
+        field.value = "1"; // the first answer sets the field back
+        await t.answerAll();
+        const after = t.sent();
+        await t.answerAll(); await t.wait(2000);
+        return [during, after, t.sent()];
+    """)
+    assert during == ['left {"a":"1"}']
+    assert after == end == ['left {"a":"1"}', 'left {"a":"3"}']
+
+
+def test_text_the_running_call_already_has_is_not_sent_again():
+    assert _run(BLUR + """
+        await leave("1"); await leave("2"); await leave("1");
+        await t.answerAll(); await t.wait(2000);
+        return t.sent();
+    """) == ['left {"a":"1"}']
+
+
+def test_the_waiting_text_goes_out_after_an_error_too():
+    assert _run(BLUR + """
+        await leave("1"); await leave("2");
+        t.calls[0].fail(); await t.settle(); await t.settle();
+        return t.sent();
+    """) == ['left {"a":"1"}', 'left {"a":"2"}']
+
+
+def test_text_left_while_the_answer_is_applied_goes_out_at_once():
+    assert _run(BLUR + """
+        t.win.uxBridge = { apply: () => new Promise(() => {}), scan() {} };
+        t.win.OPS = [{ op: "bridge.mount", id: "x", package: "slow" }];
+        await leave("1"); await t.answerAll(); await leave("2");
+        return t.sent();
+    """) == ['left {"a":"1"}', 'left {"a":"2"}']
+
+
+LEAVE = """
+        const field = t.el("leave");
+        const leave = (text) => { field.focus(); field.value = text; field.blur(); return t.settle(); };
+"""
+
+
+def test_an_action_waits_for_the_waiting_text():
+    one, two, three = _run(LEAVE + """
+        await leave("1"); await leave("2"); t.el("publish").click(); await t.settle();
+        const seen = [t.sent()];
+        for (const _ of "12") { await t.answerAll(); seen.push(t.sent()); }
+        return seen;
+    """)
+    first, second = 'leave {"leave":"1"}', 'leave {"leave":"2"}'
+    assert (one, two, three) == ([first], [first, second], [first, second, "publish {}"])
+
+
+def test_leaving_the_page_sends_the_waiting_text_at_once():
+    """Also when three calls run already, as many as run at once."""
+    sent, keepalive = _run(BLUR + """
+        t.el("other").click(); t.el("publish").click();
+        await leave("1"); await leave("2");
+        t.win.dispatchEvent(new t.win.Event("pagehide")); await t.settle();
+        return [t.sent(), t.calls[t.calls.length - 1].keepalive];
+    """)
+    assert sent == ["other {}", "publish {}", 'left {"a":"1"}', 'left {"a":"2"}']
+    assert keepalive is True
+
+
+@pytest.mark.parametrize("answered", ["", "await t.answerAll();"])
+def test_text_changed_back_after_a_later_call_is_sent(answered):
+    """The running call has this text, but the input call after it does not."""
+    assert _run(LEAVE + f"""
+        await leave("1"); t.type(field, "2"); await t.wait(300);
+        t.type(field, "1"); await t.wait(50); {answered} field.blur(); await t.settle();
+        for (const _ of "123") await t.answerAll();
+        return t.sent();
+    """) == [f'leave {{"leave":"{text}"}}' for text in "121"]
+
+
+def test_leaving_the_page_starts_the_calls_that_wait_for_another_answer():
+    other, own = _run(LEAVE + """
+        const out = [], gone = () => t.win.dispatchEvent(new t.win.Event("pagehide"));
+        for (const f of t.win.document.querySelectorAll(".left")) { f.focus(); f.value = "x"; f.blur(); await t.settle(); }
+        gone(); await t.settle(); out.push(t.sent());
+        for (const _ of "12") await t.answerAll(); t.calls.length = 0;
+        t.type(field, "a"); await t.wait(300); t.type(field, "ab"); field.blur(); await t.settle();
+        gone(); await t.settle(); await t.answerAll(); await t.answerAll(); out.push(t.sent());
+        return out;
+    """)
+    assert other == ['left {"a":"x"}', 'left {"b":"x"}']
+    assert own == ['leave {"leave":"a"}', 'leave {"leave":"ab"}']
+
+
+def test_a_call_that_still_waits_does_not_follow_newer_text():
+    assert _run(LEAVE + """
+        t.type(t.el("title"), "abc"); await t.wait(300);
+        await leave("1"); t.type(field, "2"); await t.wait(300);
+        for (const _ of "123") await t.answerAll();
+        return t.sent();
+    """) == [SAVE, 'leave {"leave":"2"}']
+
+
+def test_the_waiting_text_goes_out_although_the_answer_disables_the_field():
+    assert _run(BLUR + """
+        await leave("1"); await leave("2"); field.disabled = true; await t.answerAll();
+        return t.sent();
+    """) == ['left {"a":"1"}', 'left {"a":"2"}']
+
+
+def test_text_typed_later_replaces_the_waiting_text():
+    assert _run(LEAVE + """
+        await leave("1"); await leave("2");
+        t.type(field, "3"); await t.wait(300);
+        await t.answerAll(); await t.answerAll(); await t.wait(2000);
+        return t.sent();
+    """) == ['leave {"leave":"1"}', 'leave {"leave":"3"}']
+
+
+def test_two_fields_that_both_have_waiting_text_do_not_block_each_other():
+    assert _run("""
+        const fields = [...t.win.document.querySelectorAll(".left")];
+        for (const text of "12") for (const f of fields) { f.focus(); f.value = text; f.blur(); await t.settle(); }
+        for (const _ of "1234") await t.answerAll();
+        return t.sent().sort();
+    """) == ['left {"a":"1"}', 'left {"a":"2"}', 'left {"b":"2"}']  # b's first call was not out yet
+
+
+def test_two_blur_fields_that_wait_for_each_other_both_send():
+    assert _run("""
+        t.el("mail").focus(); t.el("mail").value = "m"; t.el("mail").blur();
+        t.type(t.el("leave"), "abc"); t.el("leave").blur(); await t.settle();
+        await t.answerAll(); await t.answerAll(); await t.wait(2000);
+        return t.sent().map((s) => s.split(" ")[0]).sort();
+    """) == ["check", "leave"]
+
+
+def test_two_blur_fields_without_an_id_both_send():
+    assert _run("""
+        for (const field of t.win.document.querySelectorAll(".left")) {
+          field.focus(); field.value = "x"; field.blur(); await t.settle(); await t.answerAll();
+        }
+        return t.sent();
+    """) == ['left {"a":"x"}', 'left {"b":"x"}']
+
+
 def test_a_field_with_input_change_and_blur_sends_its_text_once():
     assert _run("""
         t.type(t.el("both"), "abc"); await t.wait(50);
@@ -220,6 +394,25 @@ def test_text_is_not_lost_when_the_blur_call_cannot_go_out():
     """)
     assert running == ['both {"both":"1"}', 'both {"both":"2"}']
     assert once[-1] == 'once {"once":"2"}'
+
+
+def test_a_click_and_a_swipe_that_wait_for_the_text_both_go_out():
+    assert _run("""
+        const next = t.el("next"), at = (name, x) => next.dispatchEvent(new t.win.MouseEvent(name, { bubbles: true, clientX: x }));
+        t.type(t.el("title"), "abc"); next.click(); await t.settle();
+        at("pointerdown", 200); at("pointerup", 50); await t.settle();
+        for (const _ of "12") await t.answerAll();
+        return t.sent();
+    """) == [SAVE, "next {}", "next {}"]
+
+
+def test_a_second_click_while_the_first_runs_is_dropped():
+    assert _run("""
+        t.el("publish").click(); await t.wait(1000);
+        t.el("publish").click(); await t.settle();
+        await t.answerAll(); await t.wait(2000);
+        return t.sent();
+    """) == ["publish {}"]
 
 
 def test_a_second_click_does_not_hit_the_row_that_moved_up():
