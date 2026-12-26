@@ -332,6 +332,8 @@ class ActionRegistry:
         self.auth_resolver = auth_resolver
         # The budget of a visitor for an action; connect_stores builds it.
         self.action_limiter: Optional[RateLimiter] = None
+        # The calls that may run at once; None without max_in_flight.
+        self._bulkhead: Any = None
         # /ws connect and message limits; mount_channel builds it from the config.
         self.ws_limiter: Optional["WsRateLimiter"] = None
         # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
@@ -1727,10 +1729,15 @@ class ActionRegistry:
         slot: Optional[_IdemSlot] = None
         waiting: Optional[str] = None
         ran: list[bool] = []
+        bulkhead: Any = None  # while this call has a slot in it
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
         try:
-            early = self._over_budget(intent, principal) or self._run_before_hooks_sync(
+            early = self._over_budget(intent, principal)
+            if early is None and self._bulkhead is not None:
+                early = self._bulkhead.refuse(intent)
+                bulkhead = self._bulkhead if early is None else None
+            early = early or self._run_before_hooks_sync(
                 intent, args, principal, _cap
             )
             # Before its policy is checked: a new handler never runs on the old policy.
@@ -1819,6 +1826,8 @@ class ActionRegistry:
                 handler_ran=True,
             )
         finally:
+            if bulkhead is not None:
+                bulkhead.release()
             self._waiting.pop(waiting, None)
             self._idem_release(slot)
             if resolver_token is not None:
@@ -1907,10 +1916,15 @@ class ActionRegistry:
         slot: Optional[_IdemSlot] = None
         waiting: Optional[str] = None
         ran: list[bool] = []
+        bulkhead: Any = None  # while this call has a slot in it
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
         try:
-            early = self._over_budget(intent, principal) or await self._run_before_hooks_async(
+            early = self._over_budget(intent, principal)
+            if early is None and self._bulkhead is not None:
+                early = self._bulkhead.refuse(intent)
+                bulkhead = self._bulkhead if early is None else None
+            early = early or await self._run_before_hooks_async(
                 intent, args, principal, _cap
             )
             # Before its policy is checked: a new handler never runs on the old policy.
@@ -2040,6 +2054,8 @@ class ActionRegistry:
                 intent, _with_client_ops(result), t0, slot
             )
         finally:
+            if bulkhead is not None:
+                bulkhead.release()
             self._waiting.pop(waiting, None)
             self._idem_release(slot)
             if resolver_token is not None:
