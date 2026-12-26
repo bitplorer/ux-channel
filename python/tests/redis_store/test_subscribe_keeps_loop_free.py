@@ -10,7 +10,7 @@ import httpx
 import pytest
 from fastapi import FastAPI
 
-from ux_channel import Channel
+from ux_channel import Channel, Principal
 from ux_channel.host.config import ChannelConfig
 from ux_channel.redis_extra import RedisPushBackend, RedisPushBus
 
@@ -90,7 +90,8 @@ def test_other_requests_are_served_while_a_subscribe_waits(server, kind, path, t
     redis = SilentRedis(server)
     app = FastAPI()
     cfg = ChannelConfig.development(
-        secret=SECRET, allow_memory_stores=True, mount_agent_mcp=True, agent_token="agent-tok", ws_require_origin=False
+        secret=SECRET, allow_memory_stores=True, mount_agent_mcp=True, ws_require_origin=False,
+        agent_token="agent-tok", agent_principal=Principal(id="agent"), agent_rooms=("t",),
     )
     ch = Channel.boot(app, config=cfg, auto_redis=False)
     ch.registry.push_bus = ch.push_bus = RedisPushBus(redis)

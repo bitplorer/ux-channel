@@ -19,7 +19,8 @@ import logging
 import threading
 import time
 import weakref
-from typing import Any, Callable, Mapping, NamedTuple, Optional, Sequence, TYPE_CHECKING
+from dataclasses import dataclass
+from typing import Any, Callable, Mapping, Optional, Sequence, TYPE_CHECKING
 
 from ux_channel.protocol.capability import CapError, CapService
 from ux_channel.host.context import (
@@ -150,12 +151,14 @@ def _with_client_ops(result: Result) -> Result:
     return result
 
 
-class _IdemSlot(NamedTuple):
+@dataclass
+class _IdemSlot:
     """The idempotency reservation one dispatch holds."""
 
     key: str
     fingerprint: str
     token: str
+    done: bool = False  # the handler succeeded: never release it
 
 
 # Claims that change with every token of one signed-in user.
@@ -1002,58 +1005,21 @@ class ActionRegistry:
                 )
             )
 
-        # Store a success. The caller's finally releases the slot on every
-        # path that did not replace the pending reservation, including this
-        # failure. A client must not see ok=True while the slot is still pending.
         # Store only a Result the handler produced. A replay hit is already
         # stored; a refusal or before-hook short-circuit never ran it. The flag
         # is a dispatch local, so an after-hook cannot change it.
         if slot and result.ok and handler_ran:
-            try:
-                self.idempotency_store.set(
-                    slot.key,
-                    {"fingerprint": slot.fingerprint, "result": result.to_dict()},
-                    ttl_s=3600,
-                    token=slot.token,
-                )
-            except IdempotencyCapacityError:
-                from ux_channel.protocol.error_map import ensure_error_meta
-
-                return ensure_error_meta(
-                    Result.failure(
-                        "unavailable",
-                        "idempotency store is full",
-                        retryable=True,
-                        action=intent.action,
-                        request_id=intent.request_id,
+            for _ in range(2):  # once more, for a connection that broke meanwhile
+                try:
+                    self.idempotency_store.set(
+                        slot.key,
+                        {"fingerprint": slot.fingerprint, "result": result.to_dict()},
+                        ttl_s=3600,
+                        token=slot.token,
                     )
-                )
-            except _RedisStoreError:
-                logger.exception("idempotency store failed")
-                from ux_channel.protocol.error_map import ensure_error_meta
-
-                return ensure_error_meta(
-                    Result.failure(
-                        "unavailable",
-                        "idempotency store failed",
-                        retryable=True,
-                        action=intent.action,
-                        request_id=intent.request_id,
-                    )
-                )
-            except Exception:
-                logger.exception("idempotency store failed")
-                from ux_channel.protocol.error_map import ensure_error_meta
-
-                return ensure_error_meta(
-                    Result.failure(
-                        "unavailable",
-                        "idempotency store failed",
-                        retryable=True,
-                        action=intent.action,
-                        request_id=intent.request_id,
-                    )
-                )
+                    break
+                except Exception:
+                    logger.exception("idempotency store failed after action=%s ran", intent.action)
 
         # Href check and strict morph/swap/toast strip. Same function as
         # PushBus.publish, including ops nested in seq / timer.set / invoke.
@@ -1102,13 +1068,24 @@ class ActionRegistry:
 
         return ensure_error_meta(result)
 
-    def _encode(self, value: Any, intent: Intent, meta: dict[str, Any]) -> Result:
-        return _call_encode_result(
+    def _encode(
+        self, value: Any, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot]
+    ) -> Result:
+        """Encode what the handler returned, and keep the claim unless it says that it failed.
+
+        Whatever goes wrong from here on, a repeat must not run the work again.
+        """
+        if slot:
+            slot.done = True
+        result = _call_encode_result(
             value,
             renderer=self._renderer,
             default_target=intent.target,
             meta={k: v for k, v in meta.items() if v is not None},
         )
+        if slot:
+            slot.done = result.ok
+        return result
 
     def _internal_message(self, exc: BaseException) -> str:
         if self.expose_internal_errors:
@@ -1399,7 +1376,7 @@ class ActionRegistry:
 
     def _idem_release(self, slot: Optional[_IdemSlot]) -> None:
         """Release only the reservation this dispatch holds."""
-        if slot is None:
+        if slot is None or slot.done:
             return
         try:
             self.idempotency_store.release(slot.key, slot.token)
@@ -1497,7 +1474,7 @@ class ActionRegistry:
             return (
                 Result.failure(
                     "unavailable",
-                    "idempotency key in progress",
+                    "idempotency key in progress; if this lasts, the action may have run",
                     retryable=True,
                     **meta,
                 ),
@@ -1685,7 +1662,7 @@ class ActionRegistry:
                 )
 
             try:
-                result = self._encode(value, intent, meta)
+                result = self._encode(value, intent, meta, slot)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("encode_error action=%s", intent.action)
                 return self._finalize(
@@ -1741,7 +1718,7 @@ class ActionRegistry:
             if inspect.isawaitable(value):
                 value = await value
                 ran.append(True)
-            result = self._encode(value, intent, meta)
+            result = self._encode(value, intent, meta, slot)
             await self._finalize_committed(intent, result, t0, slot)
         except asyncio.CancelledError:
             raise
@@ -1912,7 +1889,7 @@ class ActionRegistry:
                 )
 
             try:
-                result = self._encode(value, intent, meta)
+                result = self._encode(value, intent, meta, slot)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("encode_error action=%s", intent.action)
                 return await self._finalize_async(
