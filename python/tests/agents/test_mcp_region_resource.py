@@ -291,6 +291,12 @@ def test_a_repeat_with_the_same_key_gives_the_agent_no_cap_either(ch, signed, re
     assert not [cap for cap in signed for a in answers if cap[-27:] in a]
 
 
+def test_a_cap_in_bytes_or_in_a_key_is_taken_out(ch):
+    cap = ch.mint("refund")
+    clean = McpToolAdapter(_runner(ch, BOT), channel=ch)._without_caps
+    assert clean({"raw": b"<" + cap.encode() + b">", cap: (cap, 1)}) == {"raw": "b'<>'", "": ["", 1]}
+
+
 def test_the_confirm_token_still_reaches_the_agent(ch):
     out = json.loads(_ask422(ch, {"name": "refund", "arguments": {}}))
     token = out["_meta"]["effects"]["confirm_token"]
