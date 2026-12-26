@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
+from decimal import Decimal
 from enum import Enum, IntEnum
 from typing import Annotated, Any, Literal, NewType, Optional
 
@@ -206,7 +208,14 @@ Sku = NewType("Sku", str)
         (7, str, "7"),
         ("a", Sku, "a"),
         (["1", 2], list[int], [1, 2]),
+        ("1", list[int], [1]),
         ({"a": "1"}, dict, {"a": "1"}),
+        (["0", "1"], bool, True),
+        (["0"], bool, False),
+        ("", bool | None, None),
+        ("", list[str] | None, None),
+        ("", Any | None, ""),
+        ("", Literal["", "a"] | None, ""),
         ("2026-01-31", bytes, "2026-01-31"),
         ("5", Any, "5"),
     ],
@@ -229,13 +238,14 @@ def test_what_fits(value, ann, given):
         (10**400, float),
         (2, bool),
         ([], bool),
+        (["1", "x"], bool),
         (True, Level),
         ([], Size),
         ("3", Literal[1, 2]),
         ("x", int | None),
         ({}, str),
         (None, str),
-        ("ab", list[str]),
+        (5, list[int]),
         (["x"], list[int]),
         ([], dict[str, int]),
     ],
@@ -245,16 +255,35 @@ def test_what_does_not_fit(value, ann):
         fit(value, ann)
 
 
-def test_null_keeps_a_default_of_none():
-    ch, http = boot("on")
+def test_a_default_of_none_makes_a_parameter_optional():
+    ch, _ = boot("on")
     got = []
 
     @ch.on("find")
-    def find(q: str = None):  # type: ignore[assignment]
-        got.append(q)
+    def find(n: int = None, q: str = None, raw=None):  # type: ignore[assignment]
+        got.append((n, q, raw))
 
-    http.post("/ux-channel/action", json={"action": "find", "args": {"q": None}}, headers={"x-ux-channel": "1"})
-    assert got == [None]
+    for value in (None, ""):
+        assert ch.registry.dispatch(Intent(action="find", args={"n": value, "q": value, "raw": value})).ok
+    assert got == [(None, None, None), (None, "", "")]
+
+
+class Price(Enum):
+    LOW = Decimal("1.50")
+
+
+def test_the_tool_list_is_json():
+    ch, _ = boot("on")
+
+    @ch.on("buy")
+    def buy(price: Price, sizes: list[Size], kind: Literal[b"x", 1, None] = 1): ...
+
+    tools = {tool["name"]: tool for tool in json.loads(json.dumps(tools_from_registry(ch.registry)))}
+    props = tools["buy"]["inputSchema"]["properties"]
+    assert props["price"]["enum"] == ["1.50"]
+    assert props["sizes"]["items"] == {"enum": ["s", "l"]}
+    assert props["kind"]["enum"] == ["b'x'", 1, None]
+    assert fit("1.50", Price) is Price.LOW
 
 
 @pytest.mark.parametrize("way", ["on", "on_plain_types", "registry_action"])

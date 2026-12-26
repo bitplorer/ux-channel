@@ -6,6 +6,7 @@ Forms and links send text, so ``"5"`` fits ``int``. Both read an annotation that
 
 from __future__ import annotations
 
+import inspect
 import math
 import re
 from enum import Enum
@@ -38,8 +39,12 @@ def _choices(ann: Any) -> list[tuple[Any, Any]]:
 def _fit_union(value: Any, members: list[Any]) -> Any:
     if type(value) in members:
         return value
-    if type(None) in members and (value is None or value == "" and str not in members):
-        return None  # a form sends an empty field as ""
+    if type(None) in members:
+        takes_empty = any(
+            ann in (str, Any, inspect.Parameter.empty) or "" in [sent for sent, _ in _choices(ann)] for ann in members
+        )
+        if value is None or value == "" and not takes_empty:
+            return None  # a form sends an empty field as ""
     *others, last = [ann for ann in members if ann is not type(None)]
     for ann in others:
         try:
@@ -62,6 +67,8 @@ def fit(value: Any, ann: Any) -> Any:
                 return given
         raise ValueError(f"must be one of: {', '.join(str(sent) for sent, _ in choices)}")
     if ann is bool:
+        if isinstance(value, list) and value:
+            value = value[-1]  # a hidden field, then the checkbox when it is checked
         known = _BOOLS.get(str(value).lower()) if isinstance(value, (bool, int, str)) else None
         if known is None:
             raise ValueError("must be true or false")
@@ -91,6 +98,8 @@ def fit(value: Any, ann: Any) -> Any:
             raise ValueError("must be text")
     container = get_origin(ann) or ann
     if container is list:
+        if isinstance(value, str):
+            value = [value]  # a form sends a field that occurs once as text
         if not isinstance(value, (list, tuple)):
             raise ValueError("must be a list")
         return [fit(item, *get_args(ann)) for item in value] if get_args(ann) else value
@@ -105,6 +114,9 @@ def json_schema(ann: Any) -> dict[str, Any]:
     if get_origin(ann) is Union:
         return json_schema(next(member for member in get_args(ann) if member is not type(None)))
     if choices := _choices(ann):
-        return {"enum": [sent for sent, _ in choices]}
+        # ``fit`` takes the text of a value that JSON does not have.
+        return {"enum": [v if v is None or isinstance(v, (str, int, float)) else str(v) for v, _ in choices]}
+    if get_origin(ann) is list:
+        return {"type": "array", "items": json_schema(get_args(ann)[0])}
     names = {int: "integer", float: "number", bool: "boolean", dict: "object", list: "array"}
     return {"type": names.get(get_origin(ann) or ann, "string")}

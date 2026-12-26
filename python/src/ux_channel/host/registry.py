@@ -1176,10 +1176,9 @@ class ActionRegistry:
         for name, param in sig.parameters.items():
             if name in server or name not in bound or param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
                 continue
-            if bound[name] is None and param.default is None:
-                continue
+            ann = param.annotation if param.default is not None else Optional[param.annotation]
             try:
-                bound[name] = fit(bound[name], param.annotation)
+                bound[name] = fit(bound[name], ann)
             except ValueError as exc:
                 unfit[name] = [str(exc)]
         if unfit:
