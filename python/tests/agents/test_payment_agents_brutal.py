@@ -224,7 +224,7 @@ def test_money_invariants_client_and_session():
     st, _, _, _, _ = _payment_world(ch)
     with pytest.raises((ClientSafetyError, QuantityError)):
         st.client.set("payment.amount", 99)
-    with pytest.raises(QuantityError):
+    with pytest.raises(TypeError, match="type Quantity"):
         st.shared("amount", 0).set(Quantity.from_store(50, "USD", source="db.order.1.amount"))
     # id chrome ok
     st.shared("order_id", "").set("ord_1")

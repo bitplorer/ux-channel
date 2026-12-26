@@ -33,7 +33,6 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
-from ux_channel.foundations.quantity import refuse_session_quantity
 from ux_channel.host.context import _client_ops, action_signature
 from ux_channel.protocol.types import Result
 
@@ -169,7 +168,6 @@ class DraftBag:
         return self._ch.state.get(key, default=default)
 
     def set(self, key: str, value: Any) -> None:
-        refuse_session_quantity(key, value)
         self._ch.state.set(key, value)
 
     def clear(self, key: str) -> None:
@@ -201,17 +199,10 @@ class DraftBag:
 
     def change(self, key: str, mutator: Any, *, default: Any = None) -> Any:
         """Atomic transform under the store lock."""
-
-        def checked(current: Any) -> Any:
-            new = mutator(current)
-            refuse_session_quantity(key, new)
-            return new
-
-        return self._ch.state.change(key, checked, default=default)
+        return self._ch.state.change(key, mutator, default=default)
 
     def merge(self, key: str, **fields: Any) -> Any:
         """Atomic dict field merge."""
-        refuse_session_quantity(key, fields)
         return self._ch.state.merge(key, fields, default={})
 
 

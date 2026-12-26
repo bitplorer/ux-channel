@@ -12,7 +12,6 @@ Session and draft values may hold **references** (order_id, sku), never a ``Quan
 
 from __future__ import annotations
 
-from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
 from typing import Any, Optional, Union
@@ -24,7 +23,6 @@ __all__ = [
     "QuantityError",
     "QuantityBudget",
     "refuse_client_quantity",
-    "refuse_session_quantity",
     "path_looks_like_quantity",
 ]
 
@@ -103,30 +101,6 @@ def path_looks_like_quantity(path: str) -> bool:
     from ux_channel.host.state_planes import path_is_risky
 
     return path_is_risky(path)
-
-
-_CONTAINERS = (Mapping, list, tuple, set, frozenset)
-_SCALAR_TYPES = frozenset({str, int, float, bool, Decimal, type(None)})
-
-
-def refuse_session_quantity(key: str, value: Any) -> None:
-    """Session and draft values must not hold a ``Quantity``, at any depth."""
-    todo = [value]
-    seen: dict[int, Any] = {}  # holds each container, so that its id is not reused
-    while todo:
-        v = todo.pop()
-        # Exact scalar types first: an ABC isinstance per item is too slow for big lists.
-        if type(v) in _SCALAR_TYPES or id(v) in seen:
-            continue
-        if isinstance(v, Quantity):
-            slot = key.rpartition("/")[2]  # what is before it names the visitor, and this gets logged
-            raise QuantityError(
-                f"a Quantity must not be stored under {slot!r}: keep its id and "
-                "load the Quantity from the durable store when you need it"
-            )
-        if isinstance(v, _CONTAINERS):
-            seen[id(v)] = v
-            todo.extend(v.values() if isinstance(v, Mapping) else v)
 
 
 def refuse_client_quantity(path: str, value: Any = None) -> None:
