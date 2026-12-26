@@ -1148,6 +1148,8 @@ class ActionRegistry:
                 value = {ActionContext: ctx, Principal: ctx and ctx.principal}.get(server[name])
                 if value is not None:
                     bound[name] = value
+                elif server[name] is Principal and param.default is inspect.Parameter.empty:
+                    raise ActionError("unauthorized", "Please sign in")
                 continue
             if name in args:
                 bound[name] = args[name]
@@ -1159,7 +1161,7 @@ class ActionRegistry:
             ):
                 continue
             else:
-                raise TypeError(f"missing required argument: {name}")
+                raise ActionError("bad_request", f"invalid action arguments: missing required argument: {name}")
         if not accepts_var_kw and (unknown := args.keys() - sig.parameters.keys()):
             logger.debug("action %s has no parameter for %a", ctx and ctx.action, list(unknown))
         if accepts_var_kw:
@@ -1169,6 +1171,10 @@ class ActionRegistry:
             # region wrappers expect principal in kwargs
             if ctx is not None and ctx.principal is not None:
                 bound["principal"] = ctx.principal
+        try:
+            sig.bind_partial(**bound)  # a RegionContext is still missing
+        except TypeError as exc:
+            raise ActionError("bad_request", f"invalid action arguments: {exc}") from exc
         hints = {}
         try:
             hints = {
@@ -1635,16 +1641,6 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            except TypeError as exc:
-                return self._finalize(
-                    intent,
-                    Result.failure(
-                        "bad_request",
-                        f"invalid action arguments: {exc}",
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
             except (asyncio.TimeoutError, TimeoutError):
                 logger.error("action_timeout action=%s", intent.action)
                 return self._finalize(
@@ -1858,16 +1854,6 @@ class ActionRegistry:
                         "timeout",
                         str(exc),
                         retryable=True,
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
-            except TypeError as exc:
-                return await self._finalize_async(
-                    intent,
-                    Result.failure(
-                        "bad_request",
-                        f"invalid action arguments: {exc}",
                         **{k: v for k, v in meta.items() if v is not None},
                     ),
                     t0,
