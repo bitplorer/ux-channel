@@ -152,7 +152,8 @@ The visitor is told to reload when there is no new Cap: the page redirects (the 
 ended), it cannot be loaded, it has no such control, or the second call is refused as
 expired too. `channel:error` then has the code `cap_expired`.
 
-- **The page must be safe to `GET` again**, as for a reload.
+- **The page must be safe to `GET` again**, as for a reload. A server or proxy must not
+  cache its HTML: the Caps in it would be the old ones, and the visitor is told to reload.
 - **A control that is not in the page as it first loads** gets no new Cap, for example
   a button in a dialog that an action has opened.
 - **A once-Cap or a control with an idempotency key** is not renewed when an earlier

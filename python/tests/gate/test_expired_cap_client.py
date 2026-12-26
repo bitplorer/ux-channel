@@ -93,6 +93,7 @@ def _run(steps: str, extra: str = ""):
         text=True,
         encoding="utf-8",
         check=False,
+        timeout=60,  # a loop in the client
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     return json.loads(proc.stdout)
@@ -282,6 +283,28 @@ def test_a_waiting_call_follows_more_than_one_renewal():
         "sent": ["row1-1", "row1-2", "row2-2", "row2-3", "order-3"],
         "gets": 2,
         "toasts": [],
+    }
+
+
+def test_a_cached_page_with_the_same_caps_tells_the_visitor_to_reload():
+    out = _run("""
+      await click("add"); await posts[0].expired(); await gets[0].html(page(1));
+      await click("row1");
+      return { sent: sent(), toasts };
+    """)
+    assert out == {"sent": ["add-1", "row1-1"], "toasts": [RELOAD]}
+
+
+def test_a_cached_page_with_caps_from_before_tells_the_visitor_to_reload():
+    out = _run("""
+      await click("add"); await posts[0].expired(); await gets[0].html(page(2)); await posts[1].ok();
+      await click("row1"); await posts[2].expired(); await gets[1].html(page(1)); await posts[3].expired();
+      await click("row2");
+      return { sent: sent(), toasts };
+    """)
+    assert out == {
+        "sent": ["add-1", "add-2", "row1-2", "row1-1", "row2-1"],
+        "toasts": [RELOAD],
     }
 
 

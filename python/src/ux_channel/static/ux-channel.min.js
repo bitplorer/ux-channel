@@ -1461,8 +1461,9 @@
     capControls().forEach(function (el) {
       var old = el.getAttribute("data-channel-cap");
       var next = (fresh[capKey(el)] || []).shift(); // to one control only: it may be a once-Cap
-      if (!next) return;
+      if (!next || next === old) return;
       renewedCaps[old] = next;
+      delete renewedCaps[next]; // from a cached page: it is the newest again, never a circle
       if (!sentCaps[old]) el.setAttribute("data-channel-cap", next);
     });
     renewals++;
