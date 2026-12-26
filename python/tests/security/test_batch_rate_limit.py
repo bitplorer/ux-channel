@@ -112,7 +112,7 @@ def test_the_plain_asgi_host_says_how_long_to_wait_too():
     cfg = ChannelConfig.development("s" * 40, require_cap=False)
 
     async def app(scope, receive, send):
-        await handle_action_asgi(scope, receive, send, site.registry, config=cfg, ip_limiter=limiter)
+        await handle_action_asgi(scope, receive, send, site.registry, ip_limiter=limiter)
 
     client = TestClient(app)
     first, second = (client.post("/", json=RUN, headers={"x-channel": "1"}) for _ in range(2))

@@ -363,6 +363,14 @@ class ChannelConfig:
             raise ValueError("max_request_bytes too small")
         if self.action_timeout_s < 0:
             raise ValueError("action_timeout_s must be >= 0")
+        if min(self.push_ticket_max_age, self.webrtc_ticket_max_age, self.mcp_session_ttl_s) < 0:
+            raise ValueError("push_ticket_max_age, webrtc_ticket_max_age and mcp_session_ttl_s must be >= 0")
+        from ux_channel.security.ratelimit import action_limiter, address_limiter
+
+        action_limiter(self)  # ValueError for a limit that no call can pass
+        address_limiter(self)
+        if (self.webrtc_rate_burst or 40) < 1:
+            raise ValueError("webrtc_rate_burst must be at least 1")
         if self.session_ttl_s < 0:
             raise ValueError("session_ttl_s must be >= 0 (0 keeps session values forever)")
         if parse_cek(self.cek) == "require" and any(

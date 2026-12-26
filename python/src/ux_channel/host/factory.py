@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any, Optional, Tuple
 if TYPE_CHECKING:
     pass
 
+from ux_channel.host.nonce import require_shared_stores
 from ux_channel.host.registry import ActionRegistry
 
 
@@ -30,33 +31,26 @@ def resolve_redis_url(redis_url: str | None, config: Any = None) -> str | None:
     return redis_url or os.environ.get("REDIS_URL") or None
 
 
-def connect_stores(registry: ActionRegistry, config: Any, *, redis_url: str | None = None) -> None:
-    """Give ``registry`` each store the app did not, all on the one Redis if there is a URL.
+def connect_stores(registry: ActionRegistry, config: Any, *, redis_url: str | None = None) -> Any:
+    """Settle the one config of ``registry``, connect its stores, and return that config.
 
     A registry with a config, ``create_channel``, ``Channel`` and both mounts call this, so
-    every way to start has the same stores. The first call settles ``registry.redis_url``;
-    what is built later (rooms, outbox, MCP sessions, state, push, ``/ws`` and room limits)
-    reads it there. A later call that names another URL raises ``ValueError``, and so does
-    a production ``config`` whose workers would not share the stores.
+    every way to start has the same rules and stores. The first call decides: a registry
+    without a config takes ``config``, or stays without one. Later calls only refuse a
+    config that says something else. Each store the app did not give is on the one Redis
+    if there is a URL; what is built later (rooms, outbox, MCP sessions, state, push,
+    ``/ws`` and room limits) reads ``registry.redis_url``.
+
+    ``ValueError`` also for a config that ``validate()`` refuses, and for a production config
+    whose workers would not share the stores.
+    A refused config leaves the registry as it was.
     """
-    named = redis_url or getattr(config, "redis_url", None)
-    place = (
-        "redis_url=" if redis_url
-        else "the registry's config" if config is registry.config
-        else "the config given to Channel or the mount"
-    )
-    if registry._redis_url_from is None:
-        registry.redis_url = resolve_redis_url(redis_url, config)
-        registry._redis_url_from = place if named else "REDIS_URL"
-    elif named and named != registry.redis_url:
-        uses = (
-            f"uses the Redis URL from {registry._redis_url_from}"
-            if registry.redis_url
-            else "was started without a Redis URL"
-        )
-        # Never the URLs: they can hold a password.
-        raise ValueError(f"this registry {uses}, but {place} names another one. Give both the same")
-    url = registry.redis_url
+    if config is not None and config is not registry.config:
+        config.validate()
+    registry.refuse_other_config(config)
+    if registry._stores_connected:
+        return registry.config
+    url = resolve_redis_url(redis_url, config)
 
     from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, RedisRevocationStore
 
@@ -69,19 +63,30 @@ def connect_stores(registry: ActionRegistry, config: Any, *, redis_url: str | No
         from ux_channel.host.idempotency import MemoryIdempotencyStore as Idempotency
         from ux_channel.host.nonce import MemoryNonceStore as Nonce
     where = (url,) if url else ()
-    if registry.nonce_store is None:
-        registry.nonce_store = Nonce(*where)
-    if registry.idempotency_store is None:
-        registry.idempotency_store = Idempotency(*where)
-    if url and isinstance(registry.revocations.store, MemoryRevocationStore):
-        registry.revocations.store = RedisRevocationStore(url)
-    # Each call, as Channel and every mount accept tickets by the config they were given.
-    registry.revocations.cover(config)
-    if registry.action_limiter is None:
+    nonces, keys = registry.nonce_store, registry.idempotency_store
+    nonces = Nonce(*where) if nonces is None else nonces
+    keys = Idempotency(*where) if keys is None else keys
+    revoked = registry.revocations.store
+    if url and isinstance(revoked, MemoryRevocationStore):
+        revoked = RedisRevocationStore(url)
+    limiter = registry.action_limiter
+    if limiter is None:
         from ux_channel.security.ratelimit import action_limiter
 
-        registry.action_limiter = action_limiter(registry.config or config, redis_url=url)
-    registry.check_stores(config)
+        limiter = action_limiter(config, redis_url=url)
+    if config is not None:
+        if config.environment == "production":
+            require_shared_stores(config, nonces, keys)
+        registry._take_config(config)
+
+    # Nothing below can refuse.
+    registry._stores_connected = True
+    registry.redis_url = url
+    registry.nonce_store, registry.idempotency_store = nonces, keys
+    registry.revocations.store = revoked
+    registry.revocations.cover(config)
+    registry.action_limiter = limiter
+    return registry.config
 
 
 # Options of the host mount, not of the registry.
@@ -101,7 +106,6 @@ def create_channel(
     load_entry_points: bool = False,
     expose_internal_errors: bool | None = None,
     environment: str | None = None,
-    install_production_hooks: bool = True,
     redis_url: str | None = None,
     max_in_flight: int | None = None,
     **options: Any,
@@ -178,13 +182,10 @@ def create_channel(
         reg = ActionRegistry.from_config(
             config,
             renderer=renderer or hub.chain_renderer(),
-            install_defaults=install_production_hooks,
             nonce_store=nonce_store,
             idempotency_store=idempotency_store,
             auth_resolver=auth_resolver,
         )
-        mount_path = path
-        mount_config = config
     else:
         if not secret:
             raise ValueError("secret or config is required")
@@ -200,13 +201,10 @@ def create_channel(
             reg = ActionRegistry.from_config(
                 cfg,
                 renderer=renderer or hub.chain_renderer(),
-                install_defaults=install_production_hooks,
                 nonce_store=nonce_store,
                 idempotency_store=idempotency_store,
                 auth_resolver=auth_resolver,
             )
-            mount_path = path
-            mount_config = cfg
         else:
             reg = ActionRegistry(
                 secret,
@@ -219,46 +217,29 @@ def create_channel(
                 **options,
             )
             connect_stores(reg, None, redis_url=redis_url)
-            mount_path = path
-            mount_config = None
+            # A config brings its Cap host; without one the environment says which.
+            from ux_channel.cek.config import parse_cek
 
-    # CEK adapter. Default decide is require (cek-runtime Host, ADR 0010).
-    # off = no import of cek_host / rust_wrap (explicit escape).
-    from ux_channel.cek.config import parse_cek
+            cek_mode = parse_cek(os.environ.get("UX_CHANNEL_CEK", "require"))
+            if cek_mode != "off":
+                from types import SimpleNamespace
 
-    if mount_config is not None:
-        cek_mode = parse_cek(getattr(mount_config, "cek", "require"))
-    else:
-        cek_mode = parse_cek(os.environ.get("UX_CHANNEL_CEK", "require"))
-    if cek_mode != "off":
-        from types import SimpleNamespace
+                from ux_channel.cek.host_adapter import apply_host_adapter
 
-        from ux_channel.cek.host_adapter import apply_host_adapter
-
-        cfg = mount_config
-        if cfg is None:
-            caps = getattr(reg, "_caps", None)
-            prev = tuple(options.get("previous_secrets") or ())
-            if not prev:
-                prev = tuple(
+                prev = tuple(options.get("previous_secrets") or ()) or tuple(
                     s.strip()
                     for s in (os.environ.get("UX_CHANNEL_PREVIOUS_SECRETS") or "").split(",")
                     if s.strip()
                 )
-            cfg = SimpleNamespace(
-                cek=cek_mode,
-                secret=secret or getattr(caps, "secret", None),
-                max_cap_age=getattr(caps, "max_age", 3600) or 3600,
-                previous_secrets=prev,
-            )
-        apply_host_adapter(reg, cfg)
+                apply_host_adapter(reg, SimpleNamespace(
+                    cek=cek_mode,
+                    secret=secret,
+                    max_cap_age=options.get("max_cap_age"),
+                    previous_secrets=prev,
+                ))
 
     if app is not None and host:
-        # Always pass config when available (FastAPI + Starlette parity)
-        if mount_config is not None:
-            hub.mount(host, app, reg, path=mount_path, config=mount_config, **mount_options)
-        else:
-            hub.mount(host, app, reg, path=mount_path, **mount_options)
+        hub.mount(host, app, reg, path=path, **mount_options)
 
     # Process concurrency policy from config / kwargs (opt-in/out, defaults on)
     try:
@@ -301,8 +282,7 @@ def create_channel(
         install_bulkhead(reg, max_in_flight=max_in_flight)
 
     # observe=otel → soft-attach OpenTelemetry if installed
-    cfg_obs = mount_config or config
-    if cfg_obs is not None and str(getattr(cfg_obs, "observe", "") or "").lower() == "otel":
+    if reg.config is not None and str(reg.config.observe or "").lower() == "otel":
         try:
             from ux_channel.devtools.otel import attach_otel, setup_otel
             from ux_channel.devtools.trace import get_tracer
@@ -338,7 +318,7 @@ def create_channel(
         bus = new_registry_bus(reg)
     elif getattr(bus, "_owner", None) not in (None, id(reg)):
         bus = PushBus()
-    cfg_bus = mount_config or config
+    cfg_bus = reg.config
     if cfg_bus is None:
         # A channel with no policy is off. Strict is opt-in.
         bus.morph_html_policy = "off"

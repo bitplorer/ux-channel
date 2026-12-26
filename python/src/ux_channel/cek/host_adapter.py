@@ -362,7 +362,7 @@ def _ensure_after_cek_cut2(registry: Any) -> None:
 def apply_host_adapter(registry: Any, config: Any) -> str:
     """Swap ``registry._caps`` when cek is adapt|require.
 
-    Idempotent: ``from_config`` and ``create_channel`` may both call this.
+    Idempotent.
     """
     mode = parse_cek(getattr(config, "cek", "off") if config is not None else "off")
     if mode == "off":

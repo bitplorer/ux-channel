@@ -66,7 +66,6 @@ async def handle_action_asgi(
     send: Callable,
     registry: ActionRegistry,
     *,
-    config: Any = None,
     ip_limiter: Any = None,
     trusted_proxy: bool = False,
 ) -> None:
@@ -74,6 +73,7 @@ async def handle_action_asgi(
     ASGI HTTP handler for POST /action (and path already matched by router).
     """
     headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
+    config = registry.config
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
     client = client_ip_from_scope(scope, trusted_proxy)
     fail = preflight_action(
@@ -123,7 +123,7 @@ async def handle_action_asgi(
 
     if want_stream:
         stream = ResultStream()
-        policy, hosts = stream_filter_args(registry, config)
+        policy, hosts = stream_filter_args(registry)
         origin = headers.get("host")
         payload = format_sse(
             stream.chunk(

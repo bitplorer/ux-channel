@@ -271,7 +271,7 @@ def test_no_route_passes_for_a_call_of_the_app(route, host, clock):
         if "client" in scope:
             scope["client"] = None
         if host == "asgi":
-            await handle_action_asgi(scope, receive, send, ch.registry, config=ch.config)
+            await handle_action_asgi(scope, receive, send, ch.registry)
         else:
             await app(scope, receive, send)
 

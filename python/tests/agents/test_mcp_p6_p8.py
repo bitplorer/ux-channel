@@ -200,9 +200,9 @@ def test_p8_http_subscribe_and_tool_invalidation():
         require_channel_header=False,
         push_require_auth=False,
         push_allow_public=True,
+        require_cap=False,
     )
     reg = _reg()
-    reg.config = cfg  # type: ignore[attr-defined]
     mount_channel(app, reg, config=cfg)
     app.state.uid_agent_policy = AgentPolicy.production(
         allow=["pos_pay", "pos_queue_add"], confirm=[]

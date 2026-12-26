@@ -229,9 +229,7 @@ def get_push_bus(channel: Any = None) -> PushBus:
     return _bus
 
 
-def stream_filter_args(
-    registry: Any, config: Any = None
-) -> tuple[str, tuple[str, ...]]:
+def stream_filter_args(registry: Any) -> tuple[str, tuple[str, ...]]:
     """Policy and navigate hosts the action stream must use for this channel.
 
     The bus stamp wins. A channel with no bus and no config is off.
@@ -240,7 +238,7 @@ def stream_filter_args(
     if isinstance(bus, PushBus):
         hosts = tuple(getattr(bus, "navigate_allowed_hosts", ()) or ())
         return bus.outbound_policy(), hosts
-    cfg = getattr(registry, "config", None) or config
+    cfg = getattr(registry, "config", None)
     if cfg is None:
         return "off", ()
     raw = getattr(cfg, "morph_html_policy", None)

@@ -35,7 +35,7 @@ class Site:
             ch = Channel.boot(config=cfg)
 
             async def app(scope, receive, send):
-                await handle_action_asgi(scope, receive, send, ch.registry, config=cfg)
+                await handle_action_asgi(scope, receive, send, ch.registry)
         else:
             app = {"fastapi": FastAPI, "starlette": Starlette}[host]()
             ch = Channel.boot(app, host=host, config=cfg)
