@@ -14,7 +14,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | Area | Verdict |
 |------|---------|
 | Capability tokens (action + args hash) | **Strong** when `require_cap=True` + long secret |
-| CSRF (browser JSON POST) | **Strong** in production (`X-UID-Channel` + origin rules) |
+| CSRF (browser JSON POST) | **Strong** in production (`X-Channel` + origin rules) |
 | Dangerous navigate schemes | **Blocked** (`javascript:`, `data:`, `//…`, etc.) |
 | Auth / roles on actions | **Fixed** — `auth=True` honors `dispatch(principal=…)` via ContextVar |
 | Async hooks on sync dispatch | **Fixed** — await when no event loop (no crash / dropped coro) |
@@ -41,7 +41,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | **Action timeout** | `action_timeout_s` | Hung async/sync handlers | Timeout → `timeout` |
 | **Internal error messages** | prod hides detail | Exception leakage | No `password=…` in prod |
 | **`auth=True` / roles** | opt-in | Unauthenticated / wrong-role actions | Principal via ContextVar |
-| **Rate limiting** | config hooks | Flooding (per process) | Memory limiter; Redis for multi-worker |
+| **Rate limiting** | per visitor and action, per address | Flooding, one visitor blocking the others | The limit per address is per process; the other one is shared with Redis |
 | **Agent / MCP token** | required for agent routes | Open agent surface | Config validate fails closed |
 | **Trace HTTP** | off / token in prod | PII leakage via inspector | Token required in production |
 
@@ -100,7 +100,7 @@ ASGI host ── origin + channel header + body limits
     ▼
 Capability verify ── action name + args hash (+ once/nonce) (+ optional sub)
     ▼
-before hooks ── rate limit, custom deny
+rate limit per visitor and action, before hooks ── custom deny
     ▼
 Action handler ── auth/roles, timeout, encode Result
     ▼

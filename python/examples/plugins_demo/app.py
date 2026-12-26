@@ -108,7 +108,7 @@ def page_html(series: list[float], table: TinyTable) -> str:
   {spark}
   <div id="table-slot">{tbl}</div>
   <p>
-    <button type="button" {action_attrs("Dashboard.refresh", args={{}}, cap=cap, target='[data-channel-id="Dashboard:root"]')}>
+    <button type="button" {action_attrs("Dashboard.refresh", cap=cap, target='[data-channel-id="Dashboard:root"]')}>
       Refresh data
     </button>
   </p>

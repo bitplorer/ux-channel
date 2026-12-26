@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 
 import fakeredis
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from helpers.waiting import wait_until
+from ux_channel.host.context import Principal
 from ux_channel import Channel, ChannelConfig, Result, navigate
 from ux_channel.redis_extra import RedisPushBus
 from ux_channel.transport.stream import format_sse
@@ -53,6 +54,8 @@ def _boot(hosts: tuple[str, ...], *, redis: bool = False):
         push_require_auth=False,
         mount_agent_mcp=True,
         agent_token="agent-tok",
+        agent_principal=Principal(id="agent", scopes=()),
+        agent_rooms=("board",),
     )
     ch = Channel.boot(app, config=cfg)
     holder: dict[str, dict] = {"op": {"op": "navigate", "href": "/"}}
@@ -152,14 +155,10 @@ def _deliver(
 
         thread = threading.Thread(target=_read, daemon=True)
         thread.start()
-        assert ready.wait(2), "redis push stream did not open"
-        deadline = time.time() + 1.5
-        while time.time() < deadline and _TOPIC not in bus.backend._redis_topics:
-            time.sleep(0.01)
+        wait_until(ready.is_set, "redis push stream did not open")
+        wait_until(lambda: _TOPIC in bus.backend._redis_topics, "topic not joined on Redis")
         fake.publish(bus.backend._ch(_TOPIC), json.dumps(Result.success(op).to_dict()))
-        deadline = time.time() + 2
-        while time.time() < deadline and "data: " not in "".join(sink):
-            time.sleep(0.02)
+        wait_until(lambda: "data: " in "".join(sink), "no push arrived from Redis")
         thread.join(0.2)
         return _delivered("".join(sink))
 
@@ -220,11 +219,9 @@ def _published(client: TestClient, ch: Channel, topic: str, op: dict, *, mcp: bo
 
     thread = threading.Thread(target=_read, daemon=True)
     thread.start()
-    assert ready.wait(2), topic
+    wait_until(ready.is_set, f"{topic} stream did not open")
     ch.live.publish(topic, result=Result.success(op))
-    deadline = time.time() + 2
-    while time.time() < deadline and "".join(sink).count("data: ") < need:
-        time.sleep(0.01)
+    wait_until(lambda: "".join(sink).count("data: ") >= need, f"no push arrived on {topic}")
     thread.join(0.2)
     return _delivered("".join(sink))
 

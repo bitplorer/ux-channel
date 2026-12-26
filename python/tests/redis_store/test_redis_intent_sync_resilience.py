@@ -2,14 +2,13 @@
 
 from __future__ import annotations
 
-import time
 
 import pytest
 from fastapi import FastAPI
 
+from helpers.waiting import wait_until
 from ux_channel import Channel, ChannelConfig, Intent
 from ux_channel.transport.intent_sync import (
-    IntentSyncMessage,
     MemoryIntentSyncBus,
     attach_intent_sync,
 )
@@ -53,10 +52,8 @@ def test_redis_intent_sync_with_fakeredis():
     bus = RedisIntentSyncBus(r, prefix="t:sync:", worker_id="A")
     remote_seen = []
     bus_b = RedisIntentSyncBus(r, prefix="t:sync:", worker_id="B")
-    bus_b.subscribe(lambda m: remote_seen.append(m))
-
-    time.sleep(0.15)
-
+    bus_b.subscribe(remote_seen.append)
+    wait_until(lambda: dict(r.pubsub_numsub(bus_b.channel))[bus_b.channel] == 1, "not subscribed")
     attach_intent_sync(ch, bus=bus)
 
     @ch.on
@@ -64,10 +61,9 @@ def test_redis_intent_sync_with_fakeredis():
         return ch.done(notice="z")
 
     ch.registry.dispatch(Intent(action="act", args={}, cap=ch.mint("act", {})))
-    deadline = time.time() + 2.0
-    while time.time() < deadline and not remote_seen:
-        time.sleep(0.05)
-    assert bus.publish(IntentSyncMessage(seq=99, action="act", ok=True)) >= 0
+    wait_until(lambda: remote_seen, "no sync message arrived")
+    assert [(m.worker, m.action, m.ok) for m in remote_seen] == [("A", "act", True)]
+    bus_b.close()
 
 
 def test_resilient_redis_soft_fail_bad_url():
