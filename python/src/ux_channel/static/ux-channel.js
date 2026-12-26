@@ -1248,7 +1248,7 @@
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             var r = applyOp(op);
             if (r && typeof r.then === "function") {
-              return Promise.resolve(r).then(function (v) {
+              var done = Promise.resolve(r).then(function (v) {
                 emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
                 return v;
               }).catch(function (e) {
@@ -1261,6 +1261,8 @@
                 });
                 emitChannel("channel:opError", { op: op, index: idx, error: e, result: result });
               });
+              // A library may load slowly or never. Only its own island waits for it.
+              return op.op === "bridge.mount" ? undefined : done;
             }
             emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             if (op.op === "navigate" || op.op === "reload") return new Promise(function () {});
