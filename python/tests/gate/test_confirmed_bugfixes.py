@@ -50,7 +50,7 @@ from ux_channel.redis_extra import (
     RedisRtcStore,
 )
 from ux_channel.security.push_security import sign_push_ticket
-from ux_channel.security.ratelimit import MemoryRateLimiter, rate_limit_hook
+from ux_channel.security.ratelimit import MemoryRateLimiter
 from ux_channel.security.security import safe_href
 from ux_channel.transport.push import get_push_bus
 
@@ -158,7 +158,7 @@ def test_once_cap_survives_rate_limit() -> None:
 
     reg.register("Pay.once", pay)
     lim = MemoryRateLimiter(rate_per_minute=1, burst=1)
-    reg.before(rate_limit_hook(lim))
+    reg.action_limiter = lim
 
     drain = reg.mint("Pay.once", {}, once=False)
     drained = reg.dispatch(_intent("Pay.once", cap=drain))

@@ -75,11 +75,12 @@ async def handle_action_asgi(
     """
     headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
+    client = client_ip_from_scope(scope, trusted_proxy)
     fail = preflight_action(
         headers,
         config=config,
         ip_limiter=ip_limiter,
-        client_ip=client_ip_from_scope(scope, trusted_proxy),
+        client_ip=client,
         forms=False,
     )
     if fail is not None:
@@ -118,7 +119,7 @@ async def handle_action_asgi(
     want_html = "text/html" in accept and CHANNEL_JSON not in accept and not want_stream
 
     request = SimpleNamespace(headers=_ScopeHeaders(headers))
-    result = await registry.async_dispatch(intent, request=request)
+    result = await registry.async_dispatch(intent, request=request, client=client)
 
     if want_stream:
         stream = ResultStream()

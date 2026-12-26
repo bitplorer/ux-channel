@@ -78,17 +78,37 @@ Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel.boot(ap
 Behind a reverse proxy that **overwrites** `X-Forwarded-For`, pass
 `Channel.boot(app, config=cfg, trusted_proxy=True)`. A proxy that only appends to the
 header is not enough: the first address counts, and the client can write that one. It
-would then get a new rate limit with every request. The option covers every per-address
-limit: `POST /action` and `/batch`, `/ws` and the WebRTC routes.
+would then get a new rate limit with every request. The option covers every limit that
+counts by address: `POST /action` and `/batch`, `/ws` and the WebRTC routes.
 
-`rate_limit_per_minute` and `rate_limit_burst` count calls per address. In a batch each entry
-counts, and so does each automatic retry of one: it is as much work as an `/action`. A batch
-that does not fit now is a 429 and runs nothing; one with more entries than
-`rate_limit_burst` can never fit and is a 413. When the budget runs out during the retries,
-the entry keeps its last error. An address with nothing left is refused before the body is
-read, so `Retry-After` is then the wait for one call; the next answer gives the one for the
-whole batch. The count is kept per worker process: four workers
-allow up to four times the limit.
+Two limits hold for calls. `0` per minute turns one off.
+
+| `ChannelConfig` | Counts | Default |
+|---|---|---|
+| `rate_limit_per_minute`, `rate_limit_burst` | the calls of one visitor to one action, on every route (`/action`, `/batch`, `/ws`, MCP); with Redis across all workers | 300, 60 |
+| `address_limit_per_minute`, `address_limit_burst` | the calls of one address to all actions, on `/action` and `/batch`; per worker process, so four workers allow up to four times as much | 3000, 600 |
+
+`ChannelConfig.development` sets the first one far higher and turns the second one off.
+
+A visitor is the principal, or the client address when nobody is signed in. An IPv6 address
+counts as its `/64` network. Your own code that dispatches passes `principal=`, `request=` or
+`client=` (an address); calls without any of them share one budget.
+
+A text field that sends while its visitor types (`data-channel-on="input"`) made 137 to 157
+calls a minute in a measurement, and one field cannot send more than about 333. Raise the
+limit if your fields use a shorter `delay:`. The limit per address is an estimate, not a
+measurement: a whole office or mobile network can be one address.
+
+No setting limits an action over all visitors, because one of them could then use it up for
+the others. To protect a slow action, use `max_in_flight`, or a `@ch.before` hook that counts
+`intent.action` with a `MemoryRateLimiter`.
+
+In a batch each entry counts, and so does each automatic retry of one: it is as much work as
+an `/action`. For the address, a batch that does not fit now is a 429 and runs nothing; one
+with more entries than `address_limit_burst` can never fit and is a 413. When its budget runs
+out during the retries, the entry keeps its last error. An address with nothing left is
+refused before the body is read, so `Retry-After` is then the wait for one call; the next
+answer gives the one for the whole batch. The limit per visitor refuses single entries.
 
 `static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.
 `mount_agent_mcp=False` turns the routes off even if the config turns them on.

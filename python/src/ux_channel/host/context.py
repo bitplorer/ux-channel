@@ -251,6 +251,7 @@ _client_ops: ContextVar[Optional[ClientOps]] = ContextVar(
 # Who a call is for, as ``(dispatch, value)``. Read it with ``_identity`` only.
 _principal_override: ContextVar[Any] = ContextVar("uid_principal", default=None)
 _request_var: ContextVar[Any] = ContextVar("ux_channel_request", default=None)
+_client_var: ContextVar[Any] = ContextVar("ux_channel_client", default=None)  # its address
 # ``reading_as``: a list with its subject, emptied when the block ends.
 _reader: ContextVar[Any] = ContextVar("ux_channel_ssr_state_reader", default=None)
 

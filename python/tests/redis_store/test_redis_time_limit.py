@@ -21,21 +21,21 @@ from ux_channel.redis_extra import (
     _IDEM_CLAIM_LUA,
     _IDEM_RELEASE_LUA,
     _IDEM_SET_LUA,
+    _RATE_LUA,
     _client,
 )
-from ux_channel.security.ratelimit import rate_limit_hook
 
 HANG = 30  # only decides when a hang fails
 
 
 class LosesAnswers(fakeredis.FakeRedis):
-    """Runs every command, but the answer to one in ``lost`` never arrives."""
+    """Runs every command, but the answer to a command or script in ``lost`` never arrives."""
 
     lost: tuple[str, ...] = ()
 
     def execute_command(self, *args, **kwargs):
         answer = super().execute_command(*args, **kwargs)
-        if args[0] in self.lost:
+        if any(name in self.lost for name in args[:2]):
             raise redis.TimeoutError("Timeout reading from socket")
         return answer
 
@@ -77,14 +77,14 @@ def test_a_call_ends_and_is_sent_once(silent_server) -> None:
 
     def call() -> None:
         try:
-            ended.set_result(RedisRateLimiter(url).allow("k"))
+            ended.set_result(RedisRateLimiter(url, rate_per_minute=60, burst=5).allow("k"))
         except Exception as exc:
             ended.set_exception(exc)
 
     threading.Thread(target=call, daemon=True).start()
     with pytest.raises(redis.TimeoutError):
         ended.result(HANG)
-    assert asked.get_nowait() == "INCRBY"
+    assert asked.get_nowait() == "EVAL"
     assert asked.empty()
 
 
@@ -112,7 +112,7 @@ def _registry(r) -> tuple[ActionRegistry, list]:
     reg = ActionRegistry(
         secret="x" * 40, nonce_store=RedisNonceStore(r), idempotency_store=RedisIdempotencyStore(r)
     )
-    reg.hooks.before.append(rate_limit_hook(RedisRateLimiter(r)))
+    reg.action_limiter = RedisRateLimiter(r, rate_per_minute=60, burst=5)
     ran: list = []
 
     @reg.action("pay")
@@ -122,7 +122,7 @@ def _registry(r) -> tuple[ActionRegistry, list]:
     return reg, ran
 
 
-@pytest.mark.parametrize("lost", ["INCRBY", "EVAL"])
+@pytest.mark.parametrize("lost", [_RATE_LUA, _IDEM_CLAIM_LUA], ids=["limit", "claim"])
 def test_a_lost_answer_before_the_handler_can_be_repeated(r, monkeypatch, lost) -> None:
     reg, ran = _registry(r)
     released = threading.Event()
@@ -141,7 +141,7 @@ def test_a_lost_answer_before_the_handler_can_be_repeated(r, monkeypatch, lost) 
     assert (result.error.code, result.error.retryable, ran) == ("unavailable", True, [])
 
     r.lost = ()
-    if lost == "EVAL":  # Redis holds the claim until the store gives it back
+    if lost == _IDEM_CLAIM_LUA:  # Redis holds the claim until the store gives it back
         assert released.wait(HANG)
     result = asyncio.run(reg.async_dispatch(call))
     assert (result.ok, ran) == (True, [1]), result.error

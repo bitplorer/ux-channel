@@ -121,13 +121,16 @@ def channel_routes(
     warn_without_forms()
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
     health_list = bool(getattr(config, "health_list_actions", False))
-    ip_rpm = int(getattr(config, "rate_limit_per_minute", 0) or 0)
-    ip_burst = float(getattr(config, "rate_limit_burst", 30) or 30)
-    ip_limiter = None
-    if ip_rpm > 0:
-        from ux_channel.security.ratelimit import MemoryRateLimiter
+    from ux_channel.host.factory import mount_redis_url
+    from ux_channel.security.ratelimit import action_limiter, address_limiter
 
-        ip_limiter = MemoryRateLimiter(rate_per_minute=ip_rpm, burst=ip_burst)
+    ip_limiter = address_limiter(config)
+    registry.trusted_proxy = trusted_proxy
+    if registry.action_limiter is None:
+        limits = registry.config or config
+        registry.action_limiter = action_limiter(
+            limits, redis_url=mount_redis_url(registry, limits)
+        )
 
     async def uid_action(request: Request) -> Response:
         from ux_channel.asgi.pipeline import headers_from_starlette, preflight_action
