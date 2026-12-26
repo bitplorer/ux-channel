@@ -18,7 +18,7 @@ SECRET = "test-secret-key-32chars-minimum!!"
 
 
 def _cfg(**kw) -> ChannelConfig:
-    kw = {"rate_limit_per_minute": 1, "rate_limit_burst": 1, **kw}
+    kw = {"address_limit_per_minute": 1, "address_limit_burst": 1, **kw}
     return ChannelConfig.development(secret=SECRET, enforce_same_origin=False, **kw)
 
 

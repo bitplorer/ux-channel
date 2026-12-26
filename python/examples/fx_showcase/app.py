@@ -43,8 +43,7 @@ def celebrate():
 
 @ch.on
 def bump_mrr():
-    n = float(ch.draft.get("mrr", 12840) or 12840) + 420
-    ch.draft.set("mrr", n)
+    n = ch.draft.incr("mrr", 420, default=12840)
     return mrr.commit(value=n, notice="MRR up")
 
 

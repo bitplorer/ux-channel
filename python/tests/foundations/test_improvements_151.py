@@ -52,6 +52,7 @@ def test_client_version_gate():
         require_channel_header=True,
         min_client_version="1.5.0",
         health_list_actions=False,
+        allow_memory_stores=True,
     )
     app = FastAPI()
     reg = ActionRegistry.from_config(cfg)

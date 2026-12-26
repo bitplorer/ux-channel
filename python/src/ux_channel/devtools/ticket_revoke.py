@@ -215,13 +215,9 @@ def revocations_from_config(
     config: Any, *, redis_url: Optional[str] = None
 ) -> TicketRevocationList:
     ages = (
-        float(getattr(config, name, None) or 0)
-        for name in (
-            "push_ticket_max_age",
-            "webrtc_ticket_max_age",
-            "workplace_ticket_max_age",
-            "mcp_session_ttl_s",
-        )
+        float(getattr(config, "push_ticket_max_age", None) or 0),
+        float(getattr(config, "webrtc_ticket_max_age", None) or 0),  # workplace tickets too
+        float(getattr(config, "mcp_session_ttl_s", None) or 0),
     )
     return TicketRevocationList(
         RedisRevocationStore(redis_url) if redis_url else None,
