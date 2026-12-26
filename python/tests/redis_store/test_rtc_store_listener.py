@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import queue
 import threading
-from types import SimpleNamespace
+from types import FunctionType, SimpleNamespace
 
 import fakeredis
 import pytest
@@ -42,7 +42,7 @@ class _Broken:
     "step, error",
     [("read", RedisTimeout("quiet")), ("read", RedisDown("gone")), ("subscribe", RedisDown("down"))],
 )
-def test_signals_of_other_workers_arrive_after_the_listener_lost_redis(monkeypatch, step, error):
+def test_signals_of_other_workers_arrive_after_the_listener_lost_redis(step, error):
     server = fakeredis.FakeServer()
     client = fakeredis.FakeRedis(server=server, decode_responses=True)
     real, opened, back = client.pubsub, [], threading.Event()
@@ -63,8 +63,16 @@ def test_signals_of_other_workers_arrive_after_the_listener_lost_redis(monkeypat
 
     client.pubsub = pubsub
     pauses = []
-    monkeypatch.setattr(redis_extra, "time", SimpleNamespace(sleep=pauses.append), raising=False)
-    store, inbox = RedisRtcStore(client), queue.Queue()
+
+    class Store(RedisRtcStore):
+        # Its listener gets a `time` of its own. The module's is also used by the
+        # listeners that other tests left behind (#269).
+        _listen = FunctionType(
+            RedisRtcStore._listen.__code__,
+            {**vars(redis_extra), "time": SimpleNamespace(sleep=pauses.append)},
+        )
+
+    store, inbox = Store(client), queue.Queue()
     store.subscribe("room", "b", inbox)
     assert back.wait(15), "the listener never subscribed again"
     assert pauses == [1.0, 1.0]

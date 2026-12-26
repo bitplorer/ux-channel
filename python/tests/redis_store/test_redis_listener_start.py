@@ -54,7 +54,9 @@ def _gap_at_start_check(cls, rival):
 
 @pytest.fixture
 def server():
-    return fakeredis.FakeServer()
+    server = fakeredis.FakeServer()
+    yield server
+    server.connected = True  # else a push listener retries, and logs it, until the process ends
 
 
 def _client(server):
