@@ -206,6 +206,7 @@
     "host": {
       "action_catalog": "ux_channel.host.action_catalog",
       "actions_file": "ux_channel.host.actions_file",
+      "arguments": "ux_channel.host.arguments",
       "channel": "ux_channel.host.channel",
       "config": "ux_channel.host.config",
       "context": "ux_channel.host.context",

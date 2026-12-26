@@ -32,7 +32,7 @@ X = TypeVar("X")
 class Team(Principal, Generic[X]):
     pass
 CLIENT = {"id": "from the client"}
-HEAD = {"x-ux-channel": "1"}
+HEAD = {"x-channel": "1"}
 
 
 class Form(BaseModel):
@@ -282,7 +282,7 @@ def test_a_guest_gives_none_only_when_that_is_the_default(way):
 )
 def test_a_server_type_in_an_unknown_form_fails_at_registration(way, ann):
     ch, _ = boot()
-    with pytest.raises(TypeError, match="'who' has a type that only the server fills"):
+    with pytest.raises(TypeError, match="'who' is refused: it has .* only the server fills"):
         way(ch, [], ann)
     assert "act" not in ch.registry.names()
 
@@ -293,8 +293,8 @@ def test_other_annotations_stay_the_clients():
     for i, ann in enumerate(fine):
         seen = []
         _registry(ch, seen, ann, f"act{i}")
-        assert post(ch, http, f"act{i}", {"who": "me"}).status_code == 200, ann
-        assert seen == ["me"]
+        assert post(ch, http, f"act{i}", {"who": "Principal"}).status_code == 200, ann
+        assert seen == ["Principal"]
 
 
 def test_a_signature_is_read_at_registration_and_belongs_to_its_handler(monkeypatch):

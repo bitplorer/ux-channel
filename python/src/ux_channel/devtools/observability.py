@@ -16,6 +16,7 @@ from __future__ import annotations
 from ux_channel.protocol import serde as _serde
 
 import logging
+import threading
 from typing import Any, Callable, Optional, Protocol
 
 from ux_channel.protocol.types import Intent, Result
@@ -50,10 +51,12 @@ class InMemoryMetrics:
     def __init__(self) -> None:
         self.counters: dict[str, float] = {}
         self.timings: dict[str, list[float]] = {}
+        self._lock = threading.Lock()
 
     def incr(self, name: str, value: float = 1.0, **tags: str) -> None:
         key = name + _tag_suffix(tags)
-        self.counters[key] = self.counters.get(key, 0.0) + value
+        with self._lock:
+            self.counters[key] = self.counters.get(key, 0.0) + value
 
     def timing(self, name: str, ms: float, **tags: str) -> None:
         key = name + _tag_suffix(tags)

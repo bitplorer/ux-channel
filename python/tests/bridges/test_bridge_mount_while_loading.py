@@ -152,6 +152,8 @@ const text = {};
 document.readyState = "complete";
 document.body = { getAttribute: () => null, hasAttribute: () => false };
 document.addEventListener = document.dispatchEvent = () => {};
+globalThis.window = globalThis;
+window.addEventListener = () => {};
 document.querySelector = (sel) => sel.startsWith("#")
   ? { set textContent(v) { text[sel] = v; } } : host(sel, pkg);
 globalThis.CustomEvent = class {};
