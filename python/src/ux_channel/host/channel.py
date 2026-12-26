@@ -540,14 +540,13 @@ class Channel:
             _blog.exception("inspect helper bind failed")
         # Optional enhancement plane (handshake / continuations / recorder)
         try:
-            if cfg is None or getattr(cfg, "enhance", True) is not False:
-                from ux_channel.enhance.attach import attach_enhance
+            from ux_channel.enhance.attach import attach_enhance
 
-                attach_enhance(ch)
-                try:
-                    ch.registry.channel = ch  # type: ignore[attr-defined]
-                except Exception:
-                    pass
+            attach_enhance(ch)
+            try:
+                ch.registry.channel = ch  # type: ignore[attr-defined]
+            except Exception:
+                pass
         except Exception:
             _blog.exception("enhance plane attach failed (non-fatal)")
         return ch

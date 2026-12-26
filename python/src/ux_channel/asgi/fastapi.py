@@ -336,7 +336,7 @@ def mount_channel(
                 status_code=400,
                 media_type=CHANNEL_JSON,
             )
-        max_items = int(getattr(config, "max_batch_items", DEFAULT_MAX_BATCH) or DEFAULT_MAX_BATCH)
+        max_items = DEFAULT_MAX_BATCH
         if ip_limiter is not None:
             max_items = min(max_items, int(ip_limiter.burst))  # more would never fit: a 413, not a 429
         if 1 < len(intents) <= max_items:
