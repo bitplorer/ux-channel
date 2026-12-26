@@ -163,3 +163,27 @@ def test_checker_sees(src, message, names):
     got = [msg for _, msg in _problems(src, names)]
     assert bool(got) == bool(message), got
     assert not message or got[0].startswith(message)
+
+
+HEADER = r"x-(?:channel|uid|ux)(?:-[a-z]+)*"
+HISTORY = ("CHANGELOG.md", "docs/archive/")  # names what is gone
+
+
+def test_documented_headers_exist_in_the_code():
+    # Quoted literals only: a wrong name in a help text is not a header the code knows.
+    code = {
+        name.lower()
+        for path in (ROOT / "python" / "src").rglob("*.[pj][ys]")
+        for name in re.findall(rf"[\"']({HEADER})[\"']", path.read_text(encoding="utf-8"), re.I)
+    }
+    assert "x-channel" in code
+    code.add("x-channel-agent-id")  # MCP_VERTICALS.md says that it is not read
+    paths = [*ROOT.rglob("*.md"), *(ROOT / "python" / "examples").rglob("*.py")]
+    wrong = set()
+    for path in paths:
+        rel = path.relative_to(ROOT)
+        if SKIP_DIRS.intersection(rel.parts) or rel.as_posix().startswith(HISTORY):
+            continue
+        found = re.findall(rf"(?<![\w-]){HEADER}\b", path.read_text(encoding="utf-8"), re.I)
+        wrong.update(f"{rel.as_posix()}: {name}" for name in found if name.lower() not in code)
+    assert not wrong, "\n" + "\n".join(sorted(wrong))

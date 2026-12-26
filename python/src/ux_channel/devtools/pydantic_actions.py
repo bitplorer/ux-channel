@@ -41,6 +41,8 @@ def pydantic_action(
     def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:
         sig = action_signature(fn)
         server = server_params(sig)
+        # Raises for a model with a field that only the server may fill.
+        server_params(sig.replace(parameters=[inspect.Parameter("data", inspect.Parameter.KEYWORD_ONLY, annotation=model)]))
 
         def validate(client: dict[str, Any]) -> Any:
             try:

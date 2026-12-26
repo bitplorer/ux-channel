@@ -12,6 +12,7 @@ import gc
 import threading
 import weakref
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from typing import Any, DefaultDict, Optional, Protocol
 
 from ux_channel.protocol.types import Result
@@ -158,6 +159,12 @@ class PushBus:
             return b.topics()  # type: ignore[attr-defined]
         return []
 
+    def close(self) -> None:
+        """Let the backend send what waits and end its threads, if it has any."""
+        close = getattr(self.backend, "close", None)
+        if callable(close):
+            close()
+
 
 _bus: Optional[PushBus] = None
 _owners: list[weakref.ReferenceType[Any]] = []
@@ -283,6 +290,32 @@ def ensure_registry_push_bus(registry: Any) -> PushBus:
             )
     attach_push_bus(registry, bus)
     return bus
+
+
+def close_channel_at_shutdown(app: Any, registry: Any) -> None:
+    """Close the registry's bus and RTC store when *app* shuts down, after its own lifespan.
+
+    With more apps on one registry, the last one that runs does it.
+    """
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app: Any):
+        try:
+            async with inner(app) as state:
+                registry.running_apps += 1
+                try:
+                    yield state
+                finally:
+                    registry.running_apps -= 1
+        finally:
+            if not registry.running_apps:
+                # Looked up now: boot may replace the bus, and the store is built on first use.
+                for part in (getattr(registry, "push_bus", None), getattr(registry, "rtc_store", None)):
+                    if hasattr(part, "close"):
+                        await asyncio.to_thread(part.close)
+
+    app.router.lifespan_context = lifespan
 
 
 def attach_push_bus(owner: Any, bus: PushBus) -> None:
