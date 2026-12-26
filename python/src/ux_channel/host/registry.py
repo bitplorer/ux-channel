@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import copy
 import hashlib
@@ -1310,16 +1311,6 @@ class ActionRegistry:
         return None
 
 
-    @property
-    def audit_log(self) -> Any:
-        return self._audit_log
-
-    @audit_log.setter
-    def audit_log(self, log: Any) -> None:
-        if inspect.iscoroutinefunction(log.emit):
-            raise TypeError("the audit log needs a plain emit(): an async one is never awaited")
-        self._audit_log = log
-
     def _audited(self, action: str) -> bool:
         return any(p.audit for p in self.policies.get(action))
 
@@ -1331,17 +1322,28 @@ class ActionRegistry:
         """
         from ux_channel.host.regions import _principal_scope
 
-        actor = getattr(principal, "id", None)
-        try:
+        def detail() -> dict[str, Any]:
             scope = _principal_scope(principal)
-            self.audit_log.emit(
-                action, actor=actor, tenant_id=scope.get("tenant_id"), roles=scope.get("roles")
-            )
+            return {"tenant_id": scope.get("tenant_id"), "roles": scope.get("roles")}
+
+        # The action ran, so its Result stands. A cancel of the caller is
+        # delivered at an await, never here, so this one is the sink's own.
+        with contextlib.suppress(Exception, asyncio.CancelledError):
+            self.emit_audit(action, getattr(principal, "id", None), detail)
+
+    def emit_audit(self, action: str, actor: Any, detail: Callable[[], Mapping[str, Any]]) -> Any:
+        """Write one record to ``audit_log``; report one that is lost, and raise."""
+        try:
+            out = self.audit_log.emit(action, actor=actor, **detail())
+            if inspect.isawaitable(out):
+                if inspect.iscoroutine(out):
+                    out.close()
+                raise TypeError("emit() returned an awaitable, which nothing awaits")
+            return out
         except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001
-            # The action ran, so its Result stands. A cancel of the caller is
-            # delivered at an await, never here, so this one is the sink's own.
             logger.exception("audit_failed action=%s actor=%s", action, actor)
             _sec("audit_failed", action=action, principal=actor, reason=type(exc).__name__)
+            raise
 
     def _call_sync_handler(
         self, handler: ActionHandler, bound: dict[str, Any], ran: list[bool]
@@ -1656,6 +1658,7 @@ class ActionRegistry:
             )
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
+            audited = self._audited(intent.action)
             if handler is None and early is None:
                 return self._finalize(intent, self._unknown_action(intent), t0)
             stop, slot = self._admit_after_hooks(
@@ -1742,7 +1745,7 @@ class ActionRegistry:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
-            if ran and self._audited(meta["action"]):
+            if ran and audited:
                 self._audit(meta["action"], principal)
 
     async def _join_through_cancel(self, work: "asyncio.Future[Any]") -> Any:
@@ -1831,6 +1834,7 @@ class ActionRegistry:
             )
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
+            audited = self._audited(intent.action)
             if handler is None and early is None:
                 return await self._finalize_async(intent, self._unknown_action(intent), t0)
             stop, slot = self._admit_after_hooks(
@@ -1957,7 +1961,7 @@ class ActionRegistry:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
-            if ran and self._audited(meta["action"]):
+            if ran and audited:
                 # In a thread: a slow sink does not hold the event loop. Shielded:
                 # a cancel of the caller does not drop the record.
                 await asyncio.shield(
