@@ -16,10 +16,23 @@ from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.agent_runtime.runner import AgentRunner, ToolCall
 from ux_channel.mcp.effects import effects_from_result
-from ux_channel.mcp.verticals import filter_tools_by_verticals
 from ux_channel.mcp.annotations import enrich_tools
 from ux_channel.mcp.subscribe import publish_effects_invalidation, subscribe_info
-from ux_channel.protocol.types import Result
+from ux_channel.protocol.types import Result, typed
+
+
+def tool_call(body: Mapping[str, Any]) -> dict[str, Any]:
+    """The arguments for ``call_tool`` in a request; ``ValueError`` if one has the wrong type."""
+    name = typed(body, str, "name", "action")
+    if not name:
+        raise ValueError("name required")
+    return {
+        "name": name,
+        "arguments": typed(body, Mapping, "arguments", "args", default={}),
+        "confirmation": typed(body, str, "confirmation"),
+        "dry_run": typed(body, bool, "dry_run"),
+        "call_id": body.get("id") or body.get("call_id"),
+    }
 
 
 class McpToolAdapter:
@@ -36,23 +49,28 @@ class McpToolAdapter:
         only_marked: bool = True,
         verticals: Sequence[str] = (),
         resource_regions: Sequence[str] = (),
+        rooms: Sequence[str] = (),
         room: str = "",
         scopes: Sequence[str] = (),
         sub: str = "",
         channel: Any = None,
+        session_id: str = "",
     ):
         self.runner = runner
         self.only_marked = only_marked
         self.verticals = tuple(verticals or ())
         self.resource_regions = tuple(resource_regions or ())
         self.room = room or ""
+        self.rooms = tuple(rooms)  # may be read; room is the session's own
         self.scopes = tuple(scopes or ())
         self.sub = sub or ""
         self.channel = channel
+        self.session_id = session_id  # empty: the caller has no session to watch
 
     def list_tools(self) -> dict[str, Any]:
-        tools = self.runner.list_tools(only_marked=self.only_marked)
-        tools = filter_tools_by_verticals(tools, self.verticals)
+        tools = self.runner.list_tools(
+            only_marked=self.only_marked, verticals=self.verticals
+        )
         tools = enrich_tools(tools, verticals=self.verticals)
         return {"tools": tools}
 
@@ -72,7 +90,9 @@ class McpToolAdapter:
                 confirmation=confirmation,
                 dry_run=dry_run,
                 call_id=call_id,
-            )
+            ),
+            only_marked=self.only_marked,
+            verticals=self.verticals,
         )
         return self._format_result(result)
 
@@ -80,7 +100,9 @@ class McpToolAdapter:
         self, name: str, arguments: Optional[Mapping[str, Any]] = None, **kw
     ) -> dict[str, Any]:
         result = self.runner.call_tool(
-            ToolCall(name=name, arguments=dict(arguments or {}), **kw)
+            ToolCall(name=name, arguments=dict(arguments or {}), **kw),
+            only_marked=self.only_marked,
+            verticals=self.verticals,
         )
         return self._format_result(result)
 
@@ -89,7 +111,7 @@ class McpToolAdapter:
 
         return {
             "resources": list_resources(
-                room=self.room,
+                rooms=self.rooms,
                 region_uids=self.resource_regions,
                 verticals=self.verticals,
                 has_claim=bool(self.room or self.scopes),
@@ -116,6 +138,7 @@ class McpToolAdapter:
         return read_resource(
             uri,
             channel=ch,
+            rooms=self.rooms,
             room=self.room,
             scopes=self.scopes,
             sub=self.sub,
@@ -169,7 +192,9 @@ class McpToolAdapter:
         """Minimal JSON-RPC 2.0 for tools + resources + initialize."""
         mid = message.get("id")
         method = message.get("method")
-        params = message.get("params") or {}
+        params = message.get("params")
+        if params is None:
+            params = {}
 
         def ok(result: Any) -> dict[str, Any]:
             return {"jsonrpc": "2.0", "id": mid, "result": result}
@@ -181,23 +206,16 @@ class McpToolAdapter:
                 "error": {"code": code, "message": msg},
             }
 
+        if not isinstance(params, Mapping):
+            return err(-32602, "params must be an object")
         if method in ("tools/list", "list_tools"):
             return ok(self.list_tools())
         if method in ("tools/call", "call_tool"):
-            name = params.get("name")
-            if not name:
-                return err(-32602, "name required")
-            arguments = params.get("arguments") or params.get("args") or {}
-            conf = params.get("confirmation")
-            dry = params.get("dry_run")
-            out = await self.call_tool(
-                name,
-                arguments,
-                confirmation=conf,
-                dry_run=dry,
-                call_id=params.get("id"),
-            )
-            return ok(out)
+            try:
+                call = tool_call(params)
+            except ValueError as exc:
+                return err(-32602, str(exc))
+            return ok(await self.call_tool(**call))
         if method in ("resources/list", "list_resources"):
             return ok(self.list_resources())
         if method in ("resources/read", "read_resource"):
@@ -211,14 +229,18 @@ class McpToolAdapter:
             except ValueError as exc:
                 return err(-32602, str(exc))
         if method in ("resources/subscribe", "subscribe_resources"):
-            uris = params.get("uris") or params.get("uri") or []
-            if isinstance(uris, str):
+            uris = params.get("uris", params.get("uri"))
+            if uris is None:
+                uris = []
+            elif isinstance(uris, str):
                 uris = [uris]
+            if not isinstance(uris, list) or not all(isinstance(uri, str) for uri in uris):
+                return err(-32602, "uris must be a list of strings")
             return ok(
                 subscribe_info(
-                    room=self.room,
-                    session_id=self.runner.session.session_id,
-                    uris=list(uris),
+                    rooms=self.rooms,
+                    session_id=self.session_id,
+                    uris=uris,
                 )
             )
         if method in ("initialize", "ping"):
