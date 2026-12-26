@@ -1185,7 +1185,10 @@ class ActionRegistry:
                 continue
             ann = hints.get(k)
             if ann is int and isinstance(v, str) and v.lstrip("-").isdigit():
-                bound[k] = int(v)
+                try:
+                    bound[k] = int(v)
+                except ValueError:
+                    pass
             elif ann is float and isinstance(v, str):
                 try:
                     bound[k] = float(v)
