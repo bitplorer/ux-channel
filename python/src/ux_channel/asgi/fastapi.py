@@ -1381,13 +1381,13 @@ def mount_channel(
                 await websocket.close(code=1008, reason=err[1]["error"][:120])
                 return
 
+            store = get_rtc_store(registry, config)  # one that cannot be built refuses the socket
             await websocket.accept()
             try:
                 from ux_channel.realtime.webrtc_metrics import note_ws
                 note_ws("accept")
             except Exception:
                 pass
-            store = get_rtc_store(registry, config)
             conn_id = secrets.token_hex(16)
             try:
                 snap = store.poll(room, peer, name=name, since=0, conn_id=conn_id)

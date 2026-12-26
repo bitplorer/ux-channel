@@ -12,6 +12,7 @@ import uuid
 import weakref
 from concurrent.futures import Future
 from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
 
 from ux_channel.host.idempotency import IdempotencyCapacityError
 from ux_channel.protocol import serde as _serde
@@ -23,17 +24,34 @@ logger = logging.getLogger("ux_channel.redis")
 
 
 def _client(url: str | Any):
+    """A client for *url*, not connected yet. A setting that cannot work is an error here."""
     if not isinstance(url, str):
         return url
     try:
         import redis  # type: ignore
     except ImportError as exc:  # pragma: no cover
         raise ImportError(
-            "redis package required: pip install 'ux-channel[redis]'"
+            "redis_url= / ChannelConfig.redis_url / REDIS_URL is set, but the redis package "
+            "is missing: pip install 'ux-channel[redis]'"
         ) from exc
-    # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
-    return redis.Redis.from_url(
-        url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+    try:
+        # A raw / ? or # ends the host part, and redis-py takes the password for the host or port.
+        parts = urlsplit(url)
+        if "@" in parts.path + parts.query + parts.fragment:
+            raise ValueError
+        # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
+        client = redis.Redis.from_url(
+            url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+        )
+        # Does not connect. Without it an unknown option looks like an outage later.
+        client.connection_pool.connection_class(**client.connection_pool.connection_kwargs)
+        return client
+    except Exception as exc:
+        kind = type(exc).__name__
+    # Not inside the except: the text of redis-py can quote the password, and a traceback shows it.
+    raise ValueError(
+        f"redis_url= / ChannelConfig.redis_url / REDIS_URL is not a usable Redis URL ({kind}). "
+        "Check scheme, host, port and options; write special characters in the password as %XX"
     )
 
 
@@ -595,8 +613,6 @@ class RedisPushBackend:
         self._count += 1
         message = f'["{self._id}",{self._count},{data}]'
         n = self._rr.execute(lambda r: int(r.publish(self._ch(topic), message) or 0), default=None)
-        if n is None:
-            logger.warning("push publish failed topic=%s: Redis is down, other workers miss it", topic)
         with self._lock:
             subs = list(self._local.get(topic, {}).items())
             listener_alive = self._thread is not None and self._thread.is_alive()
@@ -717,8 +733,10 @@ class RedisPushBackend:
                     with self._lock:
                         self._unjoined.difference_update(topics)
                 msg = pubsub.get_message(timeout=1.0)
+                if msg:  # the first is Redis confirming the subscription
+                    self._rr.works()
             except Exception as exc:
-                logger.warning("push listener reconnect: %s", exc)
+                self._rr.failed(exc)
                 pubsub = None
                 with self._lock:
                     self._unjoined |= asked
@@ -974,9 +992,10 @@ def _rtc_listen(
     store_ref: Callable[[], Any], stopped: threading.Event, client: Any, pattern: str
 ) -> None:
     """Feed a RedisRtcStore from pub/sub until it is closed or nobody holds it any more."""
+    down = False
     while True:
         try:
-            with client.pubsub(ignore_subscribe_messages=True) as pub:
+            with client.pubsub() as pub:
                 # pattern subscribe all fan channels
                 pub.psubscribe(pattern)
                 while True:
@@ -986,13 +1005,18 @@ def _rtc_listen(
                     store = store_ref()
                     if store is None or stopped.is_set():
                         return
+                    if msg and down:  # the first is Redis confirming the subscription
+                        down = False
+                        logger.warning("Redis is back: WebRTC rooms")
                     store._fan_in(msg)
         except Exception as exc:
             store = store_ref()
             if store is None or stopped.is_set():
                 return
             store = None
-            logger.warning("rtc listener reconnect: %s", exc)
+            if not down:
+                down = True
+                logger.warning("Redis is down: WebRTC rooms miss signals of other workers: %s", exc)
             time.sleep(1.0)
 
 
