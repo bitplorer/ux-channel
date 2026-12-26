@@ -34,15 +34,18 @@ Also::
 
 from __future__ import annotations
 
+import copy
 import inspect
 import logging
 import re
+import threading
 from typing import Any, Callable, Optional, Sequence, Union
 
 from ux_channel.host.context import action_signature
 
 Handler = Callable[..., Any]
 log = logging.getLogger("ux_channel.region")
+_mutating = threading.local()
 
 
 def _publish_on_channel(ch: Any, topic: str, result: Any) -> None:
@@ -252,21 +255,30 @@ class Region:
         return blob.get(key, default)
 
     def state_set(self, key: str, value: Any) -> None:
-        if self.ch is None:
-            raise RuntimeError("Region not bound to a Channel")
-        blob = self.ch.draft.get(self.state_key)
-        if not isinstance(blob, dict):
-            blob = {}
-        else:
-            blob = dict(blob)
-        blob[key] = value
-        self.ch.draft.set(self.state_key, blob)
+        self.state_change(key, lambda _old: value)
 
     def state_change(self, key: str, mutator: Any, *, default: Any = None) -> Any:
-        cur = self.state_get(key, default)
-        nxt = mutator(cur)
-        self.state_set(key, nxt)
-        return nxt
+        """Atomic. ``mutator`` must only return the new value.
+
+        Redis runs it again when another worker wrote first, and a state write
+        inside it raises ``RuntimeError``.
+        """
+        if self.ch is None:
+            raise RuntimeError("Region not bound to a Channel")
+        if getattr(_mutating, "on", False):
+            raise RuntimeError(
+                "a function given to state_change must only return the new value, not write state"
+            )
+
+        def write(blob: Any) -> dict:
+            blob = blob if isinstance(blob, dict) else {}
+            _mutating.on = True
+            try:
+                return {**blob, key: mutator(blob.get(key, copy.deepcopy(default)))}
+            finally:
+                _mutating.on = False
+
+        return self.ch.draft.change(self.state_key, write)[key]
 
     def broadcast_on(self, *topics: str) -> "Region":
         """After actions, publish these live topics (multi-tab fan-out)."""
