@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import re
 from pathlib import Path
 
@@ -201,6 +202,13 @@ def test_a_mount_adds_what_an_earlier_channel_without_config_could_not_build():
     Channel(reg)
     mount_channel(FastAPI(), reg, config=ChannelConfig.development(SECRET, rate_limit_per_minute=7))
     assert reg.action_limiter is not None
+
+
+def test_a_collected_registry_does_not_leave_its_redis_bus_to_the_next():
+    push.ensure_registry_push_bus(ActionRegistry.from_config(_config("", redis_url=URL)))
+    gc.collect()
+    bus = push.ensure_registry_push_bus(ActionRegistry.from_config(_config("")))
+    assert isinstance(bus.backend, push.MemoryPushBackend)
 
 
 def test_a_bare_mount_applies_its_push_policy_on_redis_too():
