@@ -34,7 +34,7 @@ from ux_channel.asgi.pipeline import (
 )
 from ux_channel.asgi.starlette import form_body, html_response
 from ux_channel.host.config import mount_path
-from ux_channel.host.factory import mount_redis_url
+from ux_channel.host.factory import connect_stores
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     close_channel_at_shutdown,
@@ -42,7 +42,7 @@ from ux_channel.transport.push import (
     registry_push_bus,
     stream_filter_args,
 )
-from ux_channel.security.ratelimit import action_limiter, address_limiter, client_ip_from_scope
+from ux_channel.security.ratelimit import address_limiter, client_ip_from_scope
 from ux_channel.security.security import warn_trusted_proxy
 from ux_channel.protocol.types import Intent, Result, typed
 from ux_channel.devtools.trace import FrameKind, get_tracer
@@ -132,7 +132,7 @@ def mount_channel(
         ``config.mount_agent_mcp``; True or False here wins over it.
     """
     path = mount_path(path, config)
-    registry.check_stores(config)
+    connect_stores(registry, config)
     if mount_agent_mcp is None:
         mount_agent_mcp = bool(getattr(config, "mount_agent_mcp", False))
     static_path = static_path or f"{path}/static"
@@ -147,18 +147,15 @@ def mount_channel(
     ip_limiter = address_limiter(config)
 
     limits = getattr(registry, "config", None) or config
-    redis_url = mount_redis_url(registry, limits)
-    if registry.action_limiter is None:
-        registry.action_limiter = action_limiter(limits, redis_url=redis_url)
     if registry.ws_limiter is None:
         from ux_channel.transport.ws_limits import ws_limiter_from_config
 
         # One that cannot be built fails the mount; /ws never runs unlimited.
-        registry.ws_limiter = ws_limiter_from_config(limits, redis_url=redis_url)
+        registry.ws_limiter = ws_limiter_from_config(limits, redis_url=registry.redis_url)
     if registry.rtc_limiter is None:
         from ux_channel.realtime.webrtc import rtc_limiter_from_config
 
-        registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=redis_url)
+        registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=registry.redis_url)
 
     ensure_registry_push_bus(registry)
     close_channel_at_shutdown(app, registry)
@@ -970,7 +967,10 @@ def mount_channel(
         # P7: prefer Redis session store when redis_url set
         if registry.mcp_sessions is None:
             registry.mcp_sessions = build_session_store(
-                redis_url, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
+                registry.redis_url,
+                secret=getattr(config, "secret", ""),
+                agent_token=agent_token,
+                path=path,
             )
 
         def _auth(request: Request):

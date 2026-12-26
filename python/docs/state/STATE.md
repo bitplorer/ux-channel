@@ -69,15 +69,19 @@ the same value. Use it only for state that really is global.
 
 1. `state=` passed to `boot`.
 2. `RedisStateStore` on the one Redis URL: `redis_url=` > `config.redis_url` >
-   env `REDIS_URL`. Nonce, idempotency, push, MCP sessions, WebRTC rooms and
-   `attach_outbox` use the same URL (`ux_channel.host.factory.resolve_redis_url`),
-   and `ch.config.redis_url` names it. `boot(..., auto_redis=False)`
-   turns off all of this automatic Redis wiring, the state store included,
-   even when `config.redis_url` is set. Production then starts only if you pass
-   a shared `nonce_store=` and `idempotency_store=` yourself: a URL alone does
-   not count.
+   env `REDIS_URL`.
 3. `FileStateStore` on env `UXCOMPOSE_STATE_STORE` (serve-dev's shared sqlite).
 4. `MemoryStateStore`, one per process.
+
+Every store of a Channel is on that one Redis: used once-Caps, idempotency keys,
+ticket revokes, rate limits, push, MCP sessions, WebRTC rooms and
+`attach_outbox`, however you start it (`Channel.boot`, `create_channel` or
+`mount_channel` with a registry). With several Channels in one process, only the first
+one pushes through Redis (#235). A store you pass yourself is kept. The URL is in
+`ch.registry.redis_url`. A set `REDIS_URL` is always used, also when it is there
+for something else such as a job queue: give the Channel its own URL then. The
+first URL stays: a later `mount_channel` or `Channel` whose config names another
+one for the same registry raises `ValueError`.
 
 Use one Redis server per app. The keys carry no app name, so two apps on one
 server share rooms, state and pushes. Another database number (`/1`) is not
@@ -88,11 +92,10 @@ URL only; pass stores made with a Redis client of your own, such as
 `ChannelConfig.from_env()` fills `config.redis_url` from `REDIS_URL` first,
 then `UX_CHANNEL_REDIS_URL`.
 
-If the Redis store cannot be attached, production boot raises `RuntimeError`.
-It also pings Redis (2 s timeout), so an unreachable server fails at boot
-rather than on the first request. The message carries the error type only,
-never the URL. Development logs an error, warns (`RuntimeWarning`), and falls
-through to step 3, then step 4.
+If the Redis store cannot be built, `Channel.boot` raises `RuntimeError`, also in
+development. In production it pings Redis too (2 s timeout), so an unreachable
+server fails at boot rather than on the first request. The message carries the
+error type only, never the URL.
 
 ### When a write fails
 

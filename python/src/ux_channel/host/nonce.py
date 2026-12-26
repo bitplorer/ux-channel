@@ -111,8 +111,7 @@ def require_shared_stores(config: Any, nonce_store: Any, idempotency_store: Any)
         redis = {"nonce_store": "RedisNonceStore", "idempotency_store": "RedisIdempotencyStore"}
         raise ValueError(
             "production needs durable stores that every worker shares; "
-            f"missing: {', '.join(missing)}. Set REDIS_URL and start with Channel.boot or "
-            "create_channel (without auto_redis=False), or pass "
+            f"missing: {', '.join(missing)}. Set REDIS_URL, or pass "
             + ", ".join(f"{name}={redis[name]}(url)" for name in missing)
             + " from ux_channel.redis_extra. A state store that workers share can replace "
             "RedisNonceStore: nonce_store=StateNonceStore(state) from ux_channel.host.nonce. "
