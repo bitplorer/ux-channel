@@ -21,7 +21,7 @@ from pathlib import Path
 from typing import Any, Optional, Union
 from urllib.parse import quote
 
-from ux_channel.asgi.core import read_body
+from ux_channel.asgi.core import limited_body
 from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
@@ -176,6 +176,14 @@ def mount_channel(
         ctype = (request.headers.get("content-type") or "").lower()
 
         try:
+            raw = await limited_body(request, max_request)
+        except ValueError:
+            return JSONResponse(
+                Result.failure("payload_too_large", "request too large").to_dict(),
+                status_code=413,
+                media_type=CHANNEL_JSON,
+            )
+        try:
             if "application/x-www-form-urlencoded" in ctype or "multipart/form-data" in ctype:
                 form = await request.form()
                 action = form.get("_ux_action") or form.get("action")
@@ -196,14 +204,6 @@ def mount_channel(
                     "target": form.get("_ux_target") or form.get("target"),
                 }
             else:
-                raw = await request.body()
-                if len(raw) > max_request:
-                    return JSONResponse(
-                        Result.failure("payload_too_large", "request too large").to_dict(),
-                        status_code=413,
-                        media_type=CHANNEL_JSON,
-                    )
-
                 body = decode_http_body(
                     raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
                 )
@@ -343,13 +343,14 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         try:
-            raw = await request.body()
-            if len(raw) > max_request:
-                return JSONResponse(
-                    Result.failure("payload_too_large", "request too large").to_dict(),
-                    status_code=413,
-                    media_type=CHANNEL_JSON,
-                )
+            raw = await limited_body(request, max_request)
+        except ValueError:
+            return JSONResponse(
+                Result.failure("payload_too_large", "request too large").to_dict(),
+                status_code=413,
+                media_type=CHANNEL_JSON,
+            )
+        try:
             body = decode_http_body(
                 raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
             )
@@ -958,6 +959,9 @@ def mount_channel(
             tr = get_tracer()
             if not tr.enabled:
                 return JSONResponse({"ok": False, "reason": "trace disabled"}, status_code=403)
+            _, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             try:
                 body = await request.json()
             except Exception:
@@ -1067,6 +1071,9 @@ def mount_channel(
             ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
+            _, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             try:
                 body = await request.json()
             except Exception:
@@ -1092,6 +1099,9 @@ def mount_channel(
             ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
+            _, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             body = await request.json()
             return await _adapter_for(sess).handle_jsonrpc(body)
 
@@ -1126,6 +1136,9 @@ def mount_channel(
                     {"error": "unauthorized", "detail": "agent_token required to mint session"},
                     status_code=401,
                 )
+            _, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             try:
                 # An unreadable body is refused: its sender may have asked for less.
                 # json, not _serde: which numbers are readable must not depend on orjson.
@@ -1146,6 +1159,9 @@ def mount_channel(
             ok, sess, mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
+            _, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             try:
                 body = await request.json()
             except Exception:
@@ -1259,7 +1275,7 @@ def mount_channel(
 
     async def _limited_body(request: Request) -> tuple[bytes, Optional[Response]]:
         try:
-            return await read_body(request.receive, max_request), None
+            return await limited_body(request, max_request), None
         except ValueError:
             return b"", JSONResponse({"ok": False, "error": "request too large"}, status_code=413)
 
@@ -1396,10 +1412,12 @@ def mount_channel(
             import queue as queue_mod
 
             from ux_channel.realtime.webrtc import await_rtc_inbox, get_rtc_store, rtc_budget_key
+            from ux_channel.transport.ws_protocol import parse_client_message
             from ux_channel.realtime.webrtc_http import _gate, extract_rtc_ticket
 
             live_config = getattr(registry, "config", None) or config
             q = {str(k): str(v) for k, v in websocket.query_params.items()}
+            max_msg = int(getattr(live_config, "ws_max_message_bytes", 256_000) or 256_000)
             room = q.get("room") or "default"
             name = q.get("name") or ""
             client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
@@ -1484,7 +1502,7 @@ def mount_channel(
                                 await websocket.send_json({"type": "error", "error": why_m})
                                 continue
                         try:
-                            body = _serde.loads(raw)
+                            body = parse_client_message(raw, max_bytes=max_msg)
                         except Exception:
                             await websocket.send_json(
                                 {"type": "error", "error": "invalid json"}
