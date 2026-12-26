@@ -260,9 +260,6 @@ def test_the_settings_a_plain_mount_ignores_only_get_fewer():
         "audit", "batch_parallel", "batch_parallel_limit", "max_in_flight", "max_parallel_workers",
         "observe", "parallel_enabled", "parallel_min_items", "regions", "regions_auto",
         "regions_strict", "wire_engine",
-        # shown at most, never applied
-        "action_name_policy", "effects", "flow", "inspect_scope", "proof_secret", "proofs",
-        "static_max_age",
     }
 
 

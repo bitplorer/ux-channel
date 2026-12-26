@@ -8,7 +8,7 @@
    and the key. The same key with another payload is `conflict`. The Host answers another caller exactly as if
    the key had never been used.  
 3. Peer applies one Result at a time per session (single-flight).  
-4. revoke → session gen++; peer cancels timers; proofs for old gen invalid.  
+4. revoke → session gen++; peer cancels timers.  
 
 ## Vectors
 
