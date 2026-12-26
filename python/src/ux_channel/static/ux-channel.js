@@ -1930,7 +1930,7 @@
       var holder = signalInFlight[key];
       if (hostKey(holder.ctrl) !== hostKey(ctrl)) return;
       holder.next = null;
-      if (passed) holder.passed = true;
+      if (passed && holder.live) holder.passed = true;
     });
   }
 

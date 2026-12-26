@@ -26,6 +26,7 @@ const win = new JSDOM(`<!doctype html><body>
     <input id="once" name="once" data-channel-action="once" data-channel-on="input blur once">
     <input id="leave" name="leave" data-channel-action="leave" data-channel-on="input blur">
     <button id="publish" data-channel-action="publish">publish</button>
+    <div data-channel-on="swipe.horizontal"><button id="next" data-channel-action="next" data-channel-on="click swipe.left">next</button></div>
   </div>
   <div data-channel-id="other"><button id="other" data-channel-action="other">other</button></div>
   <div data-channel-id="list">
@@ -393,6 +394,16 @@ def test_text_is_not_lost_when_the_blur_call_cannot_go_out():
     """)
     assert running == ['both {"both":"1"}', 'both {"both":"2"}']
     assert once[-1] == 'once {"once":"2"}'
+
+
+def test_a_click_and_a_swipe_that_wait_for_the_text_both_go_out():
+    assert _run("""
+        const next = t.el("next"), at = (name, x) => next.dispatchEvent(new t.win.MouseEvent(name, { bubbles: true, clientX: x }));
+        t.type(t.el("title"), "abc"); next.click(); await t.settle();
+        at("pointerdown", 200); at("pointerup", 50); await t.settle();
+        for (const _ of "12") await t.answerAll();
+        return t.sent();
+    """) == [SAVE, "next {}", "next {}"]
 
 
 def test_a_second_click_while_the_first_runs_is_dropped():
