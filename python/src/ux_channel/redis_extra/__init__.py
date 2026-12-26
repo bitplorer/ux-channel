@@ -4,18 +4,17 @@ from __future__ import annotations
 import asyncio
 import atexit
 import logging
-import os
 import queue as queues
 import sys
 import threading
 import time
 import uuid
-import weakref
 from concurrent.futures import Future
 from typing import Any, Callable, Optional
 
 from ux_channel.host.idempotency import IdempotencyCapacityError
 from ux_channel.protocol import serde as _serde
+from ux_channel.redis_extra.resilience import run_in_forked_child
 from ux_channel.security.ratelimit import RateLimiter
 from ux_channel.transport.push import deliver, subscriber_loop
 
@@ -261,7 +260,12 @@ class RedisIdempotencyStore:
         self.r = _client(redis_url)
         self.prefix = prefix
         self.max_keys = max_keys
-        # token -> (what to do once Redis answers, the bytes it holds until then)
+        self._start_fresh()
+        run_in_forked_child(self._start_fresh)
+
+    def _start_fresh(self) -> None:
+        # token -> (what to do once Redis answers, the bytes it holds until then).
+        # A forked child starts without: the parent repairs its own.
         self._lost: dict[str, tuple[Callable[[], Any], int]] = {}
         self._lost_lock = threading.Lock()
         self._repairer: threading.Thread | None = None
@@ -458,9 +462,7 @@ class RedisPushBackend:
             self.r = self._rr.client()
         except Exception:
             self.r = None
-        if hasattr(os, "register_at_fork"):
-            fresh = weakref.WeakMethod(self._start_fresh)  # the hook stays for ever, the backend must not
-            os.register_at_fork(after_in_child=lambda: (start := fresh()) and start())
+        run_in_forked_child(self._start_fresh)
 
     def _start_fresh(self) -> None:
         """What a process has for itself. A forked child gets its own.
@@ -485,6 +487,7 @@ class RedisPushBackend:
         self._waking = threading.Lock()
         self._outgoing: queues.Queue = queues.Queue(maxsize=10_000)  # more waits only while Redis hangs
         self._publisher: threading.Thread | None = None
+        self._stop = False  # asks the listener to end once there is no reader
 
     def bind_outbound_filter(self, fn) -> None:
         """Filter messages that arrive on Redis before a local queue sees them."""
@@ -500,18 +503,18 @@ class RedisPushBackend:
         readers in this process. A push that fails is logged.
         """
         data = _serde.dumps(payload, default=str)
-        with self._lock:
-            if self._publisher is None:
-                # Daemon, so a Redis that hangs does not keep the process; at exit
-                # the last pushes get 2 s.
-                thread = threading.Thread(target=self._send, name="ux-redis-publish", daemon=True)
-                thread.start()
-                self._publisher = thread  # only once it runs: after an error the next push tries again
-                atexit.register(self._flush, 2.0)
         sent: Future = Future()
         on_loop = subscriber_loop() is not None
         try:
-            self._outgoing.put_nowait((topic, data, sent))
+            with self._lock:
+                if self._publisher is None:
+                    # Daemon, so a Redis that hangs does not keep the process; at exit
+                    # the last pushes get 2 s.
+                    thread = threading.Thread(target=self._send, name="ux-redis-publish", daemon=True)
+                    thread.start()
+                    self._publisher = thread  # only once it runs: after an error the next push tries again
+                    atexit.register(self._flush, 2.0)
+                self._outgoing.put_nowait((topic, data, sent))  # with the lock, or the thread may just end
             if not on_loop:
                 # Ends also for a client of the app that has no time limit.
                 return sent.result(self._wait_s)
@@ -530,21 +533,45 @@ class RedisPushBackend:
             topic, data, sent = self._outgoing.get()
             if not sent.set_running_or_notify_cancel():
                 continue
+            if topic is None:  # from _flush
+                with self._lock:
+                    ends = self._outgoing.empty()
+                    if ends:
+                        self._publisher = None
+                sent.set_result(0)
+                if ends:
+                    return
+                continue
             try:
-                sent.set_result(0 if topic is None else self._publish(topic, data))
+                sent.set_result(self._publish(topic, data))
             except Exception as exc:
                 logger.warning("push publish failed topic=%s: %s", topic, exc)
                 sent.set_exception(exc)
 
     def _flush(self, timeout: float) -> None:
-        if self._publisher is None:  # a forked child that never pushed
-            return
+        """Send what waits, and end the publisher thread."""
         sent: Future = Future()
         try:
-            self._outgoing.put_nowait((None, None, sent))
+            with self._lock:
+                if self._publisher is None:
+                    return
+                self._outgoing.put_nowait((None, None, sent))
             sent.result(timeout)
         except (queues.Full, TimeoutError):
             logger.warning("push: Redis did not take the last pushes before exit")
+
+    def close(self, timeout: float = 2.0) -> None:
+        """Send the waiting pushes, for at most *timeout* seconds, and end the threads.
+
+        The listener ends within about a second, or once the last reader of this
+        process has left. The next push or reader starts the threads again.
+        """
+        with self._lock:
+            self._stop = self._thread is not None
+        self._flush(timeout)
+        with self._lock:
+            if self._publisher is None:  # else it still sends, and needs its time at exit
+                atexit.unregister(self._flush)
 
     def _is_newer(self, topic: str, sender: str, count: int) -> bool:
         """False for a push that a stalled Redis ran late, or that readers here already got.
@@ -597,6 +624,7 @@ class RedisPushBackend:
         loop = subscriber_loop()
         with self._lock:
             self._local.setdefault(topic, {})[queue] = loop
+            self._stop = False
             if topic in self._redis_topics:
                 return None
             self._unjoined.add(topic)
@@ -666,6 +694,16 @@ class RedisPushBackend:
         pubsub = None
         asked: set[str] = set()  # SUBSCRIBE sent; joined once Redis confirms it
         while True:
+            with self._lock:
+                stop = self._stop and not self._local
+                if stop:
+                    self._thread = None
+                    self._redis_topics.clear()
+                    self._unjoined.clear()
+            if stop:
+                if pubsub is not None:
+                    pubsub.close()
+                return
             try:
                 if pubsub is None:
                     pubsub = self._rr.client().pubsub()
@@ -966,7 +1004,11 @@ class RedisRtcStore:
         self.inbox_max = inbox_max
         # local WS queues still process-local; redis pubsub bridges workers
         self._subs: dict[str, dict[str, list]] = {}
-        self._lock = __import__("threading").RLock()
+        self._start_fresh()
+        run_in_forked_child(self._start_fresh)
+
+    def _start_fresh(self) -> None:
+        self._lock = threading.RLock()
         self._pubsub_thread = threading.Thread(
             target=self._listen, name="ux-redis-rtc", daemon=True
         )

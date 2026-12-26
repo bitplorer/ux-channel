@@ -201,10 +201,13 @@ dispatches, name the caller: pass the request, or the principal if you know it.
 
 ```python
 from ux_channel import Principal
+from ux_channel.security.ratelimit import client_ip_from_scope
 
 @app.post("/import")
 async def import_file(request: Request):
-    result = await ch.registry.async_dispatch(intent, request=request)
+    # trusted_proxy: the same value as for the mount. True only behind your own proxy.
+    client = client_ip_from_scope(request.scope, trusted_proxy=True)
+    result = await ch.registry.async_dispatch(intent, request=request, client=client)
 
 # in tests / custom host:
 result = ch.registry.dispatch(intent, principal=Principal.of("user-1", roles=["admin"]))
