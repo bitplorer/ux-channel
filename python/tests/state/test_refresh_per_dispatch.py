@@ -176,10 +176,9 @@ def test_batches(first):
         return ch.done()
 
     async def batch(who):
-        ch.registry.bind_request(who)
         cap = ch.registry.mint("show", {"who": who}, sub=who)
         item = {"action": "show", "args": {"who": who}, "cap": cap}
-        return await dispatch_batch_async(ch.registry, [item, item])
+        return await dispatch_batch_async(ch.registry, [item, item], request=who)
 
     for who, body in asyncio.run(_overlap(gate, first, batch)).items():
         assert body["ok"], body

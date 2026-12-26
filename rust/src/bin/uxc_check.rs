@@ -554,7 +554,17 @@ fn check_http_peer(base: &str) -> Result<usize, String> {
         return Err(format!("HTTP missing cap: {r2}"));
     }
 
-    Ok(3)
+    let resp3 = http_post(
+        &format!("{base}/ux-channel/action"),
+        &vec![b'a'; 300_000],
+        "application/ux-channel+json",
+    )?;
+    let r3: Value = serde_json::from_str(&resp3).map_err(|e| e.to_string())?;
+    if r3["error"]["code"] != "payload_too_large" {
+        return Err(format!("HTTP large body: {r3}"));
+    }
+
+    Ok(4)
 }
 
 fn http_get(url: &str) -> Result<String, String> {

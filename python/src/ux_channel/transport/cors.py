@@ -28,7 +28,6 @@ def apply_cors(
         "Authorization",
         "X-Channel",
         "X-Channel-Agent-Token",
-        "X-Channel-Agent-Id",
         "X-Request-Id",
     ),
 ) -> Any:

@@ -13,6 +13,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from ux_channel import Channel, ChannelConfig
+from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI()
 ch = Channel.boot(
@@ -39,8 +40,8 @@ def index():
     attr_s = " ".join(f'{k}="{v}"' for k, v in attrs.items())
     return f"""<!doctype html>
 <html>
-<head>{ch.scripts()}</head>
-<body {ch.body_attr_string()}>
+<head>{demo_scripts(ch)}</head>
+<body {attr_string(ch.body_attrs())}>
   {ch.html(badge)}
   <button type="button" {attr_s}>Add</button>
 </body>
@@ -52,8 +53,8 @@ def index():
 ```python
 ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 # in page:
-#   {ch.scripts()}  # includes ux-webrtc.js when enabled
-#   <body {ch.body_attr_string(webrtc="lobby")}>
+#   {demo_scripts(ch)}  # includes ux-webrtc.js when enabled
+#   <body {attr_string(ch.body_attrs(webrtc="lobby"))}>
 # client: UxWebRTC.join({ room: "lobby", rtcPath: ch.webrtc.path, ticket })
 ```
 

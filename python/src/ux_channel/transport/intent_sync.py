@@ -140,9 +140,7 @@ class RedisIntentSyncBus:
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
-        self._pubsub = None
         self._seq_key = f"{prefix}seq"
-        self._started = False
 
     def next_seq(self) -> int:
         def _incr(r: Any) -> int:
@@ -178,20 +176,19 @@ class RedisIntentSyncBus:
     def subscribe(self, handler: SyncHandler) -> None:
         with self._lock:
             self._handlers.append(handler)
-        self._ensure_listener()
+            if self._thread is None:
+                thread = threading.Thread(
+                    target=self._listen, name="uid-intent-sync", daemon=True
+                )
+                thread.start()
+                self._thread = thread
 
-    def _ensure_listener(self) -> None:
-        if self._started:
-            return
-        self._started = True
-
-        def loop() -> None:
-            while not self._stop.is_set():
-                try:
-                    r = self._rr.client()
-                    pub = r.pubsub(ignore_subscribe_messages=True)
+    def _listen(self) -> None:
+        while not self._stop.is_set():
+            try:
+                r = self._rr.client()
+                with r.pubsub(ignore_subscribe_messages=True) as pub:
                     pub.subscribe(self.channel)
-                    self._pubsub = pub
                     while not self._stop.is_set():
                         try:
                             msg = pub.get_message(timeout=1.0)
@@ -216,22 +213,12 @@ class RedisIntentSyncBus:
                                 h(parsed)
                             except Exception:
                                 logger.exception("remote intent sync handler failed")
-                except Exception as exc:
-                    logger.warning("intent sync listener reconnect: %s", exc)
-                    time.sleep(1.0)
-
-        self._thread = threading.Thread(
-            target=loop, name="uid-intent-sync", daemon=True
-        )
-        self._thread.start()
+            except Exception as exc:
+                logger.warning("intent sync listener reconnect: %s", exc)
+                time.sleep(1.0)
 
     def close(self) -> None:
-        self._stop.set()
-        try:
-            if self._pubsub is not None:
-                self._pubsub.close()
-        except Exception:
-            pass
+        self._stop.set()  # the listener closes its own subscription
         self._rr.close()
         with self._lock:
             self._handlers.clear()

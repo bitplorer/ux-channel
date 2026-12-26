@@ -89,11 +89,7 @@ def test_live_ws_publish_roundtrip():
     ch.live.bind("public.board", b)
     client = TestClient(app)
     with client.websocket_connect("/ux-channel/ws?topics=public.board") as ws:
-        for _ in range(3):
-            try:
-                ws.receive_json()
-            except Exception:
-                break
+        assert [ws.receive_json()["type"] for _ in range(2)] == ["hello", "subscribed"]
         b.state_set("v", 99)
         ch.live.publish("public.board")
         got = None
