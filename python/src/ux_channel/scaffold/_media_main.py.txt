@@ -28,7 +28,8 @@ def health():
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    p = ch.media.plugin("lobby", sub="demo-user")
+    # No login here, so everyone is a guest. Your app passes its user id: sub=user_id.
+    p = ch.media.plugin("lobby")
     client = p.client_json
     style = (
         "body{margin:0;padding:1.25rem;background:#0b0d12;color:#e8eaef;"

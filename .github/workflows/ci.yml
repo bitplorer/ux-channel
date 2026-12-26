@@ -59,7 +59,7 @@ jobs:
   python-suite:
     name: python suite (all tests outside gate/core)
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - name: Setup Python

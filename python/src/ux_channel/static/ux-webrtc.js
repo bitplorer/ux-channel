@@ -153,7 +153,8 @@
     this.rtcPath = (opts.rtcPath || "/ux-channel/rtc").replace(/\/$/, "");
     this.wsPath = opts.wsPath || (this.rtcPath + "/ws");
     this.room = opts.room || "default";
-    this.peer = opts.peerId || peerId();
+    this._askPeer = opts.peerId || peerId();
+    this.peer = this._askPeer; // the server may add the ticket owner's part: see _applyRoster
     this.name = opts.name || "";
     this.ticket = opts.ticket || "";
     this.since = 0;
@@ -201,7 +202,7 @@
     return (
       this.rtcPath +
       "?room=" + encodeURIComponent(this.room) +
-      "&peer=" + encodeURIComponent(this.peer) +
+      "&peer=" + encodeURIComponent(this._askPeer) +
       "&since=" + encodeURIComponent(String(this.since)) +
       (this.name ? "&name=" + encodeURIComponent(this.name) : "") +
       this._ticketQ()
@@ -239,7 +240,9 @@
     await this._postHttp(body);
   };
 
-  UidRtcRoom.prototype._applyRoster = function (peers) {
+  /** @param {string} [me] our id as the server knows it (hello, poll) */
+  UidRtcRoom.prototype._applyRoster = function (peers, me) {
+    if (me) this.peer = me;
     this.roster = peers || [];
     this.onRoster(this.roster.slice());
     var self = this;
@@ -270,7 +273,7 @@
         return;
       }
       var data = await json(res);
-      this._applyRoster(data.peers || []);
+      this._applyRoster(data.peers || [], data.peer);
       var signals = data.signals || [];
       for (var i = 0; i < signals.length; i++) await this._ingestSignal(signals[i]);
     } catch (e) {
@@ -288,7 +291,7 @@
         var path =
           self.wsPath +
           "?room=" + encodeURIComponent(self.room) +
-          "&peer=" + encodeURIComponent(self.peer) +
+          "&peer=" + encodeURIComponent(self._askPeer) +
           (self.name ? "&name=" + encodeURIComponent(self.name) : "") +
           self._ticketQ();
         var url = path.indexOf("ws") === 0 ? path : proto + "//" + host + path;
@@ -304,7 +307,6 @@
         ws.onopen = function () {
           self._ws = ws;
           self._wsRetries = 0;
-          if (!settled) { settled = true; clearTimeout(timer); resolve(true); }
         };
         ws.onerror = function () {
           if (!settled) { settled = true; clearTimeout(timer); resolve(false); }
@@ -344,7 +346,9 @@
           try { msg = JSON.parse(ev.data); } catch (_) { return; }
           var t = msg.type;
           if (t === "hello") {
-            self._applyRoster(msg.peers || []);
+            self._applyRoster(msg.peers || [], msg.peer);
+            // Joined only now: join() must return with the final room.peer.
+            if (!settled) { settled = true; clearTimeout(timer); resolve(true); }
             (msg.signals || []).forEach(function (s) { self._ingestSignal(s); });
           } else if (t === "roster") {
             self._applyRoster(msg.peers || []);

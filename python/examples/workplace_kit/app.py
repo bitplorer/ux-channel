@@ -1,5 +1,5 @@
 """
-Workplace starter kit — copy this app for a real deploy.
+Workplace starter kit — copy this app and put your login in.
 
 Includes:
   * Channel boot (prod-shaped knobs via env)
@@ -9,7 +9,12 @@ Includes:
   * Optional MCP mount for agent vertical
   * Audit export
 
-  PYTHONPATH=src uvicorn examples.workplace_kit.app:app --host 0.0.0.0 --port 8080
+A demo without a login: whoever opens the page is the clerk, and logout only
+revokes the tickets. With UX_CHANNEL_ENV=production nobody is: every button and /api
+route answers 401 until `auth_resolver` returns the person who is logged in and the
+/api routes check that person.
+
+  PYTHONPATH=src uvicorn examples.workplace_kit.app:app --port 8080
 """
 
 from __future__ import annotations
@@ -21,9 +26,9 @@ from typing import Any, Mapping, Optional
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from ux_channel import Channel, ChannelConfig, attach_audit, state
+from ux_channel import Channel, ChannelConfig, Principal, attach_audit, state
 from ux_channel.agent_runtime import AgentPolicy, agent_tool
-from ux_channel.render.kit import script_tags
+from ux_channel.render.kit import attr_string, demo_scripts
 from ux_channel.io_adapters import ScannerAdapter
 from ux_channel.transport.outbox import (
     MemoryIntentOutbox,
@@ -42,11 +47,13 @@ SECRET = os.environ.get("UX_CHANNEL_SECRET", "workplace-kit-dev-secret-key-32b!!
 ENV = os.environ.get("UX_CHANNEL_ENV", "development").lower()
 REDIS_URL = os.environ.get("REDIS_URL") or None
 AGENT_TOKEN = os.environ.get("UX_CHANNEL_AGENT_TOKEN", "kit-agent-token")
+AGENT = Principal(id="kit-agent", scopes=("pos",))
 ORIGIN = os.environ.get("UX_CHANNEL_ORIGIN", "http://127.0.0.1:8080")
 
 app = FastAPI(title="Workplace Kit")
 
-if ENV == "production":
+if ENV == "production":  # the values above are public
+    SECRET, AGENT_TOKEN = os.environ["UX_CHANNEL_SECRET"], os.environ["UX_CHANNEL_AGENT_TOKEN"]
     cfg = ChannelConfig.production(
         SECRET,
         allow_memory_stores=not bool(REDIS_URL),
@@ -58,9 +65,12 @@ if ENV == "production":
         audit=True,
         mount_agent_mcp=True,
         agent_token=AGENT_TOKEN,
+        agent_principal=AGENT,
+        agent_rooms=("kit-desk",),
     )
 else:
     cfg = ChannelConfig.development(
+        environment=ENV,  # any other name raises
         secret=SECRET,
         allow_memory_stores=True,
         require_cap=True,
@@ -69,6 +79,8 @@ else:
         redis_url=REDIS_URL,
         mount_agent_mcp=True,
         agent_token=AGENT_TOKEN,
+        agent_principal=AGENT,
+        agent_rooms=("kit-desk",),
         rate_limit_per_minute=0,
         enforce_same_origin=False,
     )
@@ -88,6 +100,7 @@ KIT_SCOPES = [
     "pos",
     "add",
     "scan",
+    "scanner_scan",
     "pay",
     "clear",
     "cart",
@@ -107,15 +120,28 @@ def _membership(sub: str = "clerk-1"):
     )
 
 
-RUNTIME["mem"] = _membership()
-RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["mem"]).allow(scanner)
+def _join(sub: str = "clerk-1") -> None:
+    RUNTIME["mem"] = _membership(sub)
+    RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["mem"]).allow(scanner)
+
+
+_join()
+
+
+# Development only: this makes every visitor the member that wp.control signs for.
+if ENV != "production":
+    ch.registry.auth_resolver = lambda _request: Principal.of(RUNTIME["mem"].sub)
 
 
 def wp():
+    if not RUNTIME["wp"].claim.alive():  # no login here: the server renews its own desk
+        _join(RUNTIME["mem"].sub)
     return RUNTIME["wp"]
 
 
 def _hdr(h: Optional[str]) -> None:
+    if ENV == "production":  # these routes hand out tickets and rename the member
+        raise HTTPException(401, "the demo has no login")
     if cfg.require_channel_header and h != "1":
         raise HTTPException(403, "X-Channel required")
 
@@ -131,7 +157,7 @@ def load_price(sku: str) -> Quantity:
 def add_line(sku: str = "") -> Any:
     code = (sku or "").strip()
     if code not in PRICES:
-        return ch.fail.validation(f"unknown {code}")
+        return ch.fail.code("validation", f"unknown {code}")
     CART[code] = CART.get(code, 0) + 1
     return ch.done(notice=f"added {code}", refresh=["cart", "desk"])
 
@@ -140,7 +166,7 @@ def add_line(sku: str = "") -> Any:
 @agent_tool("Pay cart totals from store prices", dangerous=True, tags=("pos", "pay"))
 def pay_cart() -> Any:
     if not CART:
-        return ch.fail.validation("empty")
+        return ch.fail.code("validation", "empty")
     total = sum(load_price(s).magnitude * n for s, n in CART.items())
     q = Quantity.from_store(total, "USD", source="db.cart.total", revision=1)
     CART.clear()
@@ -220,8 +246,7 @@ async def api_membership(
     except Exception:
         body = {}
     sub = str((body or {}).get("sub") or "clerk-1")[:64]
-    RUNTIME["mem"] = _membership(sub)
-    RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["mem"]).allow(scanner)
+    _join(sub)
     return JSONResponse(RUNTIME["mem"].to_dict())
 
 
@@ -284,15 +309,15 @@ def index() -> HTMLResponse:
     return HTMLResponse(
         f"""<!doctype html><html><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Workplace Kit</title>{script_tags(ch)}<style>{css}</style>
-</head><body {ch.body_attr_string()}>
+<title>Workplace Kit</title>{demo_scripts(ch)}<style>{css}</style>
+</head><body {attr_string(ch.body_attrs())}>
 <main>
 {desk_region(None)}
 {cart_region(None)}
 <div class="card"><h3>Kit controls</h3><div>{row}</div>
-<p class="muted">MCP: <code>GET /ux-channel/mcp/tools</code> Bearer {AGENT_TOKEN} ·
+<p class="muted">MCP: <code>GET /ux-channel/mcp/tools</code> Bearer $UX_CHANNEL_AGENT_TOKEN ·
 <a href="/api/outbox">outbox</a> · <a href="/api/audit">audit</a></p>
-<p class="muted">Copy this example for deploy. See docs/workplace/WORKPLACE_KIT.md</p>
+<p class="muted">Put your login in before you deploy a copy. See docs/workplace/WORKPLACE_KIT.md</p>
 </div>
 </main></body></html>"""
     )

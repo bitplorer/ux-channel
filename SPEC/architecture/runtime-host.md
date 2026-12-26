@@ -8,8 +8,9 @@ façade `CekHostCapService`. There is no live `HostRuntime` module.
 
 - Load config; **MUST** refuse oracle/demo secret unless `demo_mode: true`
 - Dispatch Intent → Cap gate → handler → Result
-- Once consume on require: **Host only** (`cek_host.Host` /
-  `MemoryOnceBackend`). Channel `nonce_store` is not re-consumed.
+- Once consume on require: **Host only** (`cek_host.Host`). It records once-use
+  in the Channel `nonce_store` when workers share it, else in a shared
+  `ch.state`, else in `MemoryOnceBackend`.
 - Classic `CapService` + Channel `nonce_store` remain for `cek=off`
 - Health / diagnose: `once_jti_enforced` is true when Host owns once
   (require) or when a Channel nonce store is present (classic)
@@ -26,7 +27,7 @@ cek: require               # Cap machine = cek-runtime Host (ADR 0010)
 effects: "auto"            # or "classic" — EffectGraph is L7 after Cap
 trace: "auto"              # CEK correlation (VOCAB); never authority
 flow: "auto"               # alias of trace (env FLOW; wire meta.flow_id)
-nonce_store: Channel store for cek=off once-caps; unused for require consume
+nonce_store: used once-Caps; production needs one that workers share
 ```
 
 ## Code

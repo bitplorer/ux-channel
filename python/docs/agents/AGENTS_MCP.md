@@ -23,7 +23,9 @@ ag.effects(result)
 ```python
 ChannelConfig.development(
     mount_agent_mcp=True,
-    agent_token="…",                 # bootstrap only
+    agent_token="…",
+    agent_principal=Principal(id="support-bot", scopes=("pos",)),  # who that token is
+    agent_rooms=("pos",),            # rooms it may read; none by default
     agent_confirmation_secret=…,     # optional; falls back to secret
     mcp_verticals=("pos", "lab"),
     mcp_resource_regions=("cart",),
@@ -43,7 +45,7 @@ app.state.uid_agent_policy = AgentPolicy.production(allow=[…], confirm=[…])
 | GET | `/ux-channel/mcp/resources` | list |
 | GET | `/ux-channel/mcp/resources/read?uri=` | read |
 | GET | `/ux-channel/mcp/resources/subscribe?topic=` | SSE invalidation |
-| POST | `/ux-channel/mcp/session` | **agent_token only** (mint) |
+| POST | `/ux-channel/mcp/session` | **agent_token only** (same identity, same rights or fewer) |
 | POST | `/ux-channel/mcp/session/revoke` | token or session |
 
 ### Effects (`_meta.effects`)
@@ -70,7 +72,8 @@ Normalized from `Result`: `ok`, `ops`, `regions`, `toasts`, `needs_confirmation`
 * Browser **X-Channel** is for browser Intents; MCP uses bearer tickets.
 * Resource ≠ Quantity (read context vs effect authority).
 * Final tool allow = marked ∩ policy ∩ pack ∩ claim.
-* Confirm tokens bind action + args_hash + session + agent; one-time jti.
+* Confirm tokens bind action + args_hash + session + agent; one-time jti, recorded in `registry.nonce_store`
+  (several workers need a shared one: Redis or `FileStateStore`).
 * Tool list carries ``annotations.ux_channel`` (vertical, kind, outbox, confirm).
 
 Related: [AGENTS.md](AGENTS.md) · [MCP_VERTICALS.md](MCP_VERTICALS.md) · [WORKPLACE.md](../workplace/WORKPLACE.md)

@@ -135,7 +135,7 @@ def ensure_error_meta(result: Result) -> Result:
     meta = dict(result.meta or {})
     meta.setdefault("error_kind", kind_for_code(code))
     meta.setdefault("http_status", http_status_for(result))
-    # Note: do NOT invent meta.retry_after here — only producers (rate_limit_hook,
+    # Note: do NOT invent meta.retry_after here — only producers (the rate limit,
     # app code) should set it. HTTP adapters default Retry-After header for 429
     # without mutating the body, so batch backoff is not forced to 5s.
     result.meta = meta

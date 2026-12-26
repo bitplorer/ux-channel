@@ -11,9 +11,11 @@ from ux_channel.protocol import serde as _serde
 import hashlib
 import time
 import uuid
-from typing import Any, Mapping
+from typing import Any, Mapping, Optional
 
 from itsdangerous import BadSignature, URLSafeTimedSerializer
+
+from ux_channel.host.nonce import NonceStore
 
 __all__ = [
     "mint_confirm_token",
@@ -23,6 +25,8 @@ __all__ = [
 ]
 
 CONFIRM_SALT = "ux-channel-mcp-confirm-v1"
+# Workers' clocks may disagree, so a used token is remembered this much longer.
+_SKEW_S = 300
 
 
 def args_hash(arguments: Mapping[str, Any] | None) -> str:
@@ -70,12 +74,12 @@ def verify_confirm_token(
     session_id: str,
     agent_id: str,
     max_age_s: float = 180,
-    nonce_store: Any = None,
+    nonce_store: Optional[NonceStore] = None,
 ) -> tuple[bool, str]:
     """
     Verify confirmation token.
 
-    Returns (ok, reason). If nonce_store given, burns jti (once).
+    Returns (ok, reason). With a ``nonce_store`` the token is accepted once.
     """
     if not token or not secret:
         return False, "missing"
@@ -99,20 +103,8 @@ def verify_confirm_token(
     exp = float(data.get("exp") or 0)
     if exp and time.time() > exp:
         return False, "expired"
-    jti = data.get("jti")
-    if nonce_store is not None and jti:
-        # MemoryNonceStore-like: use once
-        key = f"mcp_confirm:{jti}"
-        if hasattr(nonce_store, "seen"):
-            if nonce_store.seen(key):
-                return False, "replay"
-            nonce_store.mark(key)
-        elif hasattr(nonce_store, "check_and_use"):
-            if not nonce_store.check_and_use(key):
-                return False, "replay"
-        else:
-            # set-like
-            if jti in nonce_store:
-                return False, "replay"
-            nonce_store.add(jti)
+    if nonce_store is not None and not nonce_store.use_once(
+        f"mcp_confirm:{data.get('jti')}", ttl_s=max(0.0, exp - time.time()) + _SKEW_S
+    ):
+        return False, "replay"
     return True, "ok"

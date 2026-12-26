@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import secrets
 from dataclasses import replace
 
 from fastapi import FastAPI
@@ -43,7 +44,8 @@ def health():
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    p = ch.media.plugin("lobby", sub="demo-user")
+    # No login here. Your app passes its user id: a shared sub lets people act as each other.
+    p = ch.media.plugin("lobby", sub=f"demo-{secrets.token_hex(8)}")
     # Host-owned minimal shell — not library UI chrome
     return HTMLResponse(
         f"""<!doctype html>

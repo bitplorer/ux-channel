@@ -73,15 +73,12 @@ Do **not** put app `node_modules` into the Python package.
 
 ```python
 # Widgets (islands) — existing ops, clearer home
-ch.bridge.host(id, package="chartjs", props={...})   # HTML shell
+ch.bridge.mount_spec(id, package="chartjs", props={...})  # host attrs (Placement)
 ch.bridge.mount_ops(...)                             # Result ops
-ch.bridge.manifests                                  # optional validation
+ch.bridge.register(...)                              # optional validation
 
 # Media — never under bridge.mount lifecycle
 ch.media.plugin(room, sub=user)                      # mesh | sfu bag
-
-# Explicit non-alias (teaching)
-# ch.bridge.media  →  NOT a widget; redirects mentally to ch.media
 ```
 
 If you expose `ch.bridge.media` for discoverability, it must be a **thin alias** to `ch.media` with docs saying “not an island”, **not** a `bridge.mount` package.

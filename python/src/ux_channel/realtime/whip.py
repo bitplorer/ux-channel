@@ -10,7 +10,7 @@ First principles
 uxchannel does **not** implement a media SFU. These helpers:
 
 1. Validate SDP-ish bodies
-2. Park offers in the shared :func:`get_rtc_store` so a second party can answer
+2. Park offers in the Channel's :func:`get_rtc_store` so a second party can answer
 3. Power optional routes when ``ChannelConfig.whip_enabled=True``
 
 For real broadcast at scale, use :mod:`ux_channel.sfu` (e.g. LiveKit).

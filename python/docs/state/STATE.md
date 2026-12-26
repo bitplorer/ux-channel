@@ -37,13 +37,21 @@ st.db.require(amount=float(q.magnitude))
 `st.session` is per visitor. Its key carries the subject of the verified
 Cap of the running action (`ctx.verified.subject`), so mint each visitor's
 Caps with `sub=` and resolve that visitor as the caller (`auth_resolver`).
-ux-compose does both with its visitor cookie.
+ux-compose does both with its visitor cookie. Mark a visitor who is not signed in
+with `Principal(id=..., guest=True)`: see the limits in [HOW_TO](../start/HOW_TO.md).
 
 | Where | Read | Write |
 |-------|------|-------|
 | Action whose Cap has `sub=` | that subject's value | that subject's value |
 | Page GET inside `reading_as(subject)` | that subject's value | `NoSessionSubject` |
 | No subject (Cap without `sub=` and no `reading_as`; a topic push) | the default | `NoSessionSubject` |
+| A task an action started, after that action's dispatch has ended | the default | `NoSessionSubject` |
+| A task started inside `reading_as(subject)`, after that block has ended | the default | `NoSessionSubject` |
+
+End the `reading_as` block before the answer is sent, if you can. A block that
+stays open for a streamed body or a background task can reach the next request
+of the same connection, because uvicorn may start that one from inside the task
+of the first. Run uvicorn with `reset_contextvars=True` to rule that out.
 
 A topic push paints for no visitor when the framework renders it:
 `ch.live.publish(topic, *uids)`, `@Region.action(broadcast=...)`,
@@ -61,12 +69,21 @@ the same value. Use it only for state that really is global.
 
 1. `state=` passed to `boot`.
 2. `RedisStateStore` on the one Redis URL: `redis_url=` > `config.redis_url` >
-   env `REDIS_URL`. Nonce, idempotency, push and MCP sessions use the same URL
-   (`ux_channel.host.factory.resolve_redis_url`). `boot(..., auto_redis=False)`
+   env `REDIS_URL`. Nonce, idempotency, push, MCP sessions, WebRTC rooms and
+   `attach_outbox` use the same URL (`ux_channel.host.factory.resolve_redis_url`),
+   and `ch.config.redis_url` names it. `boot(..., auto_redis=False)`
    turns off all of this automatic Redis wiring, the state store included,
-   even when `config.redis_url` is set.
+   even when `config.redis_url` is set. Production then starts only if you pass
+   a shared `nonce_store=` and `idempotency_store=` yourself: a URL alone does
+   not count.
 3. `FileStateStore` on env `UXCOMPOSE_STATE_STORE` (serve-dev's shared sqlite).
 4. `MemoryStateStore`, one per process.
+
+Use one Redis server per app. The keys carry no app name, so two apps on one
+server share rooms, state and pushes. Another database number (`/1`) is not
+enough: Redis sends pub/sub messages across all of them. `redis_url=` takes a
+URL only; pass stores made with a Redis client of your own, such as
+`nonce_store=RedisNonceStore(client)`.
 
 `ChannelConfig.from_env()` fills `config.redis_url` from `REDIS_URL` first,
 then `UX_CHANNEL_REDIS_URL`.
@@ -76,6 +93,16 @@ It also pings Redis (2 s timeout), so an unreachable server fails at boot
 rather than on the first request. The message carries the error type only,
 never the URL. Development logs an error, warns (`RuntimeWarning`), and falls
 through to step 3, then step 4.
+
+### When a write fails
+
+`change`, `merge`, `incr` and `edit` on `RedisStateStore` raise:
+
+- `StateConflict`: another writer kept winning, or changed the key during
+  `edit`. Nothing was written, so trying again is safe.
+- a redis `ConnectionError` or `TimeoutError`: the connection broke. The write
+  may or may not have happened, and nobody can tell from the error. Read the
+  value before you repeat an `incr`.
 
 ## Rules
 
