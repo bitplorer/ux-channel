@@ -282,7 +282,7 @@ def create_channel(
             if env == "production":
                 raise
             logging.getLogger("ux_channel.host.factory").warning(
-                "the redis extra is missing: ticket revokes and rate limits stay per-process"
+                "the redis extra is missing: ticket revokes stay per-process, like the rate limit"
             )
 
     if app is not None and host:
