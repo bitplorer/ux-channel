@@ -21,6 +21,7 @@ from ux_channel import Channel, ChannelConfig
 from ux_channel.render.kit import (
     attr_string,
     demo_button,
+    demo_form,
     demo_page,
     demo_scripts,
     script_tags,
@@ -301,7 +302,7 @@ def desk():
     * reset stays a signed button control
     * no nested data-channel-id fighting morph targets
     """
-    form_open = ch.form(pulse, class_name="pulse-form")
+    form_open = demo_form(ch, pulse, class_name="pulse-form")
     reset_attrs = ch.control(reset_desk).as_dict()
     attr_s = " ".join(f'{k}="{_esc(str(v))}"' for k, v in reset_attrs.items())
 

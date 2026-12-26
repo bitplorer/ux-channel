@@ -29,7 +29,7 @@ Day-1 apps often stringify those attrs onto a `<button>`. Production apps often 
 
 ### Scripts / body attrs
 
-`ch.scripts()` / body helpers inject the client runtime needed to POST Intents and apply ops. Without them, buttons have caps but nothing speaks the wire.
+`ch.runtime().scripts` and `ch.body_attrs()` are the script URLs and body attributes of the client runtime needed to POST Intents and apply ops. Without them, buttons have caps but nothing speaks the wire.
 
 ---
 

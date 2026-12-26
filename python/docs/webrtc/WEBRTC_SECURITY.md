@@ -15,7 +15,7 @@ Practical checklist + answers to **DTLS certificate pinning**, **simulcast**, an
 | Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429. One budget per ticket for all routes below, per Channel (with Redis, shared by its workers). Without required tickets, one per client address; behind a proxy, set `mount_channel(..., trusted_proxy=True)` or your server's own option (uvicorn `--proxy-headers`), or all clients share the proxy's. With `trusted_proxy=True` the proxy must **overwrite** `X-Forwarded-For`: the first address in it is believed, so a proxy that only appends lets every client pick its own |
 | Cap room size / payload | `webrtc_max_peers`, 32 KiB signal cap |
 | Room and peer ids | 1 to 64 letters, digits, `.` `_` `-`. Any other id is refused, not cleaned: `sign_ticket("team:42")` raises `ValueError`. Cleaning would let `org1:23` and `org12:3` share a room. Combining marks are refused too: accents written as a separate character, and the vowel signs of Hindi, Thai, Tamil or Bengali. Use an id, not a display name |
-| No secrets in HTML | `ice.html()` only in data-*; TURN only via `ice.live` / `ice.url` |
+| No secrets in HTML | `ice.servers()` only in data-*; TURN only via `ice.live` / `ice.url` |
 | HTTPS | required for `getUserMedia` / secure WebSocket |
 | Multi-worker store | Redis RTC when `redis_url` set |
 | Treat DC peers as hostile | validate JSON; size-limit; no secrets on data channel |
@@ -25,7 +25,7 @@ Practical checklist + answers to **DTLS certificate pinning**, **simulcast**, an
 cfg = ChannelConfig.production(os.environ["UX_CHANNEL_SECRET"])
 ch = Channel.boot(app, config=cfg)
 ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
-# body: ch.body_attr_string(webrtc="lobby") + ticket attr
+# body: ch.body_attrs(webrtc="lobby", webrtc_ticket=ticket)
 ```
 
 `ch.webrtc.diagnose()` returns a **security posture** summary (no secrets).
@@ -182,7 +182,7 @@ ch.webrtc.store()                # tests / hosts
 
 ```python
 from ux_channel.realtime.sfu import LiveKitSfu
-from ux_channel.realtime.whip import ...
+from ux_channel.realtime import whip
 ```
 
 Never put free `sign_rtc_ticket` on `uxchannel` root for product apps — use `ch.webrtc`.
@@ -217,7 +217,7 @@ export UX_CHANNEL_TURN_TTL=300
 ## ICE rule (DX)
 
 ```text
-ch.webrtc.ice.html()  →  embed anywhere
-ch.webrtc.ice.live()  →  server / GET ice.url only
-ch.webrtc.plugin()    →  wires both automatically
+ch.webrtc.ice.servers()  →  embed anywhere
+ch.webrtc.ice.live()     →  server / GET ice.url only
+ch.webrtc.plugin()       →  wires both automatically
 ```
