@@ -50,10 +50,10 @@ Not claimed: SIP (RFC 3261), Jingle, full WHIP media ingestion.
 
 | Spec / practice | Role |
 |-----------------|------|
-| STUN | Default public servers in `ice.html()` |
+| STUN | Default public servers in `ice.servers()` |
 | TURN (RFC 8656) | Relay via **your** coturn; we mint credentials only |
 | coturn static-auth-secret / REST | `UX_CHANNEL_TURN_SECRET` → time-bound username/credential |
-| HTML embedding | **Forbidden** for credentials — `ice.html()` only |
+| HTML embedding | **Forbidden** for credentials — `ice.servers()` only |
 
 ---
 

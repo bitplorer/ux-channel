@@ -31,7 +31,7 @@ How to add features **without bloating** core. Policy: [LONGEVITY.md](../../../L
 @reg.before
 def deny_unless_admin(intent, args=None, principal=None, **kw):
     if intent.action.startswith("Admin.") and "admin" not in (principal.roles if principal else ()):
-        return ch.fail("forbidden")
+        return ch.fail.forbidden()
     return None
 ```
 
@@ -39,7 +39,7 @@ def deny_unless_admin(intent, args=None, principal=None, **kw):
 
 ```python
 from ux_channel.wire.plugins import register_wire_format
-register_wire_format(MyFormat())
+register_wire_format("myformat", media_type="application/x-myformat", factory=MyCodec)
 ```
 
 ## Check before PR

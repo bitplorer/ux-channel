@@ -83,6 +83,7 @@ def scenario_rtc_mesh(client: Any, slo: SloConfig, **kw: Any) -> ScenarioResult:
         )
         if r1.status_code != 200 or r2.status_code != 200:
             return False, (time.perf_counter() - t0) * 1000
+        a, b = r1.json()["peer"], r2.json()["peer"]  # the server adds the ticket owner's part
         for kind, payload, frm, to in (
             ("offer", {"type": "offer", "sdp": "v=0"}, a, b),
             ("answer", {"type": "answer", "sdp": "v=0"}, b, a),
