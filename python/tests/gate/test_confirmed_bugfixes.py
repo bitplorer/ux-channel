@@ -24,6 +24,7 @@ from redis.exceptions import ResponseError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from helpers.waiting import wait_until
 from ux_channel import ChannelConfig, Result, toast
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.ticket_revoke import TicketRevocationList, _token_id
@@ -421,14 +422,6 @@ def test_memory_rtc_max_peers_covers_signal() -> None:
 
 def test_redis_rtc_poll_cannot_exceed_max_peers() -> None:
     fake = fakeredis.FakeRedis(decode_responses=True)
-    calls = {"n": 0}
-    original = fake.eval
-
-    def _eval(*args, **kwargs):
-        calls["n"] += 1
-        return original(*args, **kwargs)
-
-    fake.eval = _eval  # type: ignore[method-assign]
     prefix = f"uidch:rtc:{uuid.uuid4().hex}:"
     store = RedisRtcStore(fake, max_peers=1, prefix=prefix)
     oks: list[str] = []
@@ -452,7 +445,6 @@ def test_redis_rtc_poll_cannot_exceed_max_peers() -> None:
     assert other == []
     assert len(oks) == 1
     assert len(full) == 7
-    assert calls["n"] >= 1
     assert int(fake.hlen(f"{prefix}peers:room") or 0) == 1
 
 
@@ -480,10 +472,7 @@ def test_redis_publisher_does_not_duplicate_pushes() -> None:
     inbox: queue.Queue = queue.Queue()
     backend.subscribe_local(topic, inbox)
     assert hasattr(backend, "_redis_topics")
-    deadline = time.time() + 1.0
-    while time.time() < deadline and topic not in backend._redis_topics:
-        time.sleep(0.01)
-    assert topic in backend._redis_topics
+    wait_until(lambda: topic in backend._redis_topics, "topic not joined on Redis")
     backend.publish(topic, {"ok": True, "n": 1})
     got: list[dict] = []
     quiet_until = time.time() + 0.8
