@@ -68,7 +68,8 @@ with ui.changes():
 1. Page chrome → `ui.session` (per visitor); app-wide → `ui.shared`  
 2. N widgets / rows → `ui.namespace`  
 3. Prefer `add` / `map` / `toggle` / `merge`  
-4. Auto-track on paint; namespace locals auto-feed their `uid`
+4. Auto-track on paint; namespace locals auto-feed their `uid`  
+5. A session value is fine for showing. The amount to charge is computed on the server from the product data at the moment of paying, or comes signed (`trust_`)
 
 ## Example
 
