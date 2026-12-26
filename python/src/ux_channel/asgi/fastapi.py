@@ -592,7 +592,7 @@ def mount_channel(
 
         # Wave 1: connect rate limit (client host / IP key). A limiter that
         # raises (Redis down) refuses the socket, like the HTTP limiters.
-        client_key = (websocket.client.host if websocket.client else None) or "unknown"
+        client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
         lim = registry.ws_limiter
         if lim is not None:
             try:
@@ -1262,6 +1262,12 @@ def mount_channel(
         except ValueError:
             return b"", JSONResponse({"ok": False, "error": "request too large"}, status_code=413)
 
+    if registry.rtc_limiter is None:
+        from ux_channel.realtime.webrtc import rtc_limiter_from_config
+
+        shared = getattr(registry, "redis_url", None)  # only create_channel sets it
+        registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=shared)
+
 # WebRTC signaling (HTTP poll + WebSocket trickle)
     if config is None or getattr(config, "webrtc_enabled", True):
 
@@ -1291,6 +1297,7 @@ def mount_channel(
                 ttl_s=ttl_s,
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
+                limiter=registry.rtc_limiter,
             )
             return JSONResponse(
                 body,
@@ -1326,6 +1333,7 @@ def mount_channel(
                 host=request.headers.get("host"),
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
+                limiter=registry.rtc_limiter,
             )
             return JSONResponse(
                 body,
@@ -1363,6 +1371,7 @@ def mount_channel(
                 host=request.headers.get("host"),
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
+                limiter=registry.rtc_limiter,
             )
             return JSONResponse(
                 out,
@@ -1385,24 +1394,25 @@ def mount_channel(
             import asyncio
             import queue as queue_mod
 
-            from ux_channel.realtime.webrtc import await_rtc_inbox, get_rtc_store
+            from ux_channel.realtime.webrtc import await_rtc_inbox, get_rtc_store, rtc_budget_key
             from ux_channel.realtime.webrtc_http import _gate, extract_rtc_ticket
 
             live_config = getattr(registry, "config", None) or config
             q = {str(k): str(v) for k, v in websocket.query_params.items()}
             room = q.get("room") or "default"
-            peer = q.get("peer") or ""
             name = q.get("name") or ""
+            client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
             ticket = extract_rtc_ticket(query=q, headers=dict(websocket.headers))
-            err = _gate(
+            err, peer = _gate(
                 live_config,
                 room=room,
-                peer=peer,
+                peer=q.get("peer") or "",
                 ticket=ticket,
                 origin=websocket.headers.get("origin"),
                 host=websocket.headers.get("host"),
-                client_key=client_ip_from_scope(websocket.scope, trusted_proxy),
+                client_key=client_key,
                 revocations=registry.revocations,
+                limiter=registry.rtc_limiter,
             )
             if err is not None:
                 try:
@@ -1452,6 +1462,8 @@ def mount_channel(
             revocations = registry.revocations
             # Only a required ticket keeps this socket open, so only that one can end it.
             door = ticket if getattr(live_config, "webrtc_require_ticket", False) else ""
+            lim = registry.ws_limiter
+            budget = rtc_budget_key(door, client_key)  # one for all sockets of a ticket
 
             async def pump_in() -> None:
                 nonlocal since
@@ -1460,6 +1472,16 @@ def mount_channel(
                         raw = await websocket.receive_text()
                         if revocations.is_revoked(door):
                             return
+                        if lim is not None:
+                            try:
+                                ok_m, why_m = lim.allow_message(budget)
+                            except Exception:
+                                _log.exception("rtc message rate limiter failed; closing socket")
+                                await websocket.close(code=1013, reason=_LIMITER_DOWN)
+                                return
+                            if not ok_m:
+                                await websocket.send_json({"type": "error", "error": why_m})
+                                continue
                         try:
                             body = _serde.loads(raw)
                         except Exception:
@@ -1617,6 +1639,7 @@ def mount_channel(
                 host=request.headers.get("host"),
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
+                limiter=registry.rtc_limiter,
             )
 
         @router.post("/whip/{room}")
@@ -1766,6 +1789,7 @@ def mount_channel(
             host=host,
             client_key=client_ip_from_scope(request.scope, trusted_proxy),
             revocations=registry.revocations,
+            limiter=registry.rtc_limiter,
         )
         return JSONResponse(payload, status_code=status)
 
