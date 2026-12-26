@@ -126,8 +126,8 @@ def test_rate_limit_emits_security_event():
     reg = ActionRegistry(secret="test-secret-key-32chars-minimum!!!!", require_cap=False)
     reg.action_limiter = MemoryRateLimiter(rate_per_minute=60, burst=1)
     reg.register("Flood.x", lambda: None)
-    assert reg.dispatch(Intent(action="Flood.x")).ok
-    assert not reg.dispatch(Intent(action="Flood.x")).ok
+    assert reg.dispatch(Intent(action="Flood.x"), client="192.0.2.1").ok
+    assert not reg.dispatch(Intent(action="Flood.x"), client="192.0.2.1").ok
     assert any(e["kind"] == "rate_limited" for e in bus.recent(20))
 
 

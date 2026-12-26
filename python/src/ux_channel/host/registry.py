@@ -585,8 +585,10 @@ class ActionRegistry:
             if client is None:
                 scope = getattr(request, "scope", None) or {}
                 client = client_ip_from_scope(scope, self.trusted_proxy)
-        if client is not None:
-            bound.append((_client_var, _bind_identity(_client_var, client)))
+        elif client is None and principal is not None:
+            client = "unknown"
+        # Never inherited. None: a call the app makes itself, which has no limit.
+        bound.append((_client_var, _bind_identity(_client_var, client)))
         try:
             yield
         finally:
@@ -606,7 +608,9 @@ class ActionRegistry:
         """Run an Intent. ``request`` is what ``auth_resolver`` reads, if there is no ``principal``.
 
         The rate limit counts per principal, else per client address: ``client``,
-        else the one of ``request``. Calls with none of them share one budget.
+        else the one of ``request``. A call given none of the three is the app's own
+        and has no limit, also when an action or a hook makes it. So a route of
+        your own passes ``request``.
         """
         with self._dispatching(principal, request, client):
             try:
@@ -634,9 +638,10 @@ class ActionRegistry:
 
     def _over_budget(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]:
         """Count the call for its visitor; the refusal if it is one too many."""
-        if self.action_limiter is None:
+        client = _identity(_client_var)
+        if self.action_limiter is None or client is None:
             return None
-        visitor = visitor_key(principal, _identity(_client_var))
+        visitor = visitor_key(principal, client)
         try:
             wait = self.action_limiter.wait(f"{visitor}:{intent.action}")
         except Exception:

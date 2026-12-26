@@ -92,8 +92,9 @@ Two limits hold for calls. `0` per minute turns one off.
 `ChannelConfig.development` sets the first one far higher and turns the second one off.
 
 A visitor is the principal, or the client address when nobody is signed in. An IPv6 address
-counts as its `/64` network. Your own code that dispatches passes `principal=`, `request=` or
-`client=` (an address); calls without any of them share one budget.
+counts as its `/64` network. A route of your own that dispatches must pass `request=`,
+`client=` (an address) or `principal=`. A dispatch without any of them is a call of the app
+itself, such as a job, an action or a hook that runs another action, and has no limit.
 
 A text field that sends while its visitor types (`data-channel-on="input"`) waits 300 ms after
 each key, so it makes at most 200 calls a minute. With 180 ms, typing made 137 to 157 in a

@@ -16,6 +16,7 @@ from ux_channel import ActionRegistry, Channel, ChannelConfig
 from ux_channel.agent_runtime.policy import AgentPolicy
 from ux_channel.agent_runtime.runner import AgentRunner
 from ux_channel.agent_runtime.session import AgentSession
+from ux_channel.asgi.core import handle_action_asgi
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.asgi.starlette import mount_channel_starlette
 from ux_channel.host.context import Principal
@@ -175,17 +176,54 @@ def test_an_agent_counts_as_its_principal(clock):
     assert results[2].error.code == "rate_limited"
 
 
-def test_a_call_an_action_makes_counts_for_its_visitor(clock):
-    ch, app = _boot()
+def test_the_apps_own_calls_have_no_limit(store):
+    ch, app = _boot(auth_resolver=lambda r: Principal(id="cy"), **store)
+    inner = []
 
-    @ch.registry.action("outer")
-    async def outer():
-        return await ch.registry.async_dispatch({"action": "save"})
+    async def save_five_times():
+        inner.extend([(await ch.registry.async_dispatch({"action": "save"})).ok for _ in range(5)])
 
-    assert [_by_action(app, ANN)["ok"] for _ in range(2)] == [True, True]
-    assert _by_action(app, ANN, "outer")["error"]["code"] == "rate_limited"
-    assert _by_action(app, BOB, "outer")["ok"]
-    assert ch.registry.dispatch({"action": "save"}).ok  # the server's own code: a budget apart
+    ch.registry.register("outer", save_five_times)
+
+    @ch.after
+    async def hook(intent, result):
+        if intent.action == "load":
+            await save_five_times()
+
+    assert _by_action(app, ANN, "outer")["ok"] and _by_action(app, ANN, "load")["ok"]
+    asyncio.run(save_five_times())  # a job
+    assert inner == [True] * 15
+    assert [_by_action(app, ANN)["ok"] for _ in range(3)] == [True, True, False]
+
+
+def _by_mcp(app, address, action="save"):
+    response = TestClient(app).post(
+        "/ux-channel/mcp/tools/call", json={"name": action}, headers={"authorization": "Bearer " + SECRET}
+    )
+    return {"ok": not response.json()["isError"]}
+
+
+@pytest.mark.parametrize("route, host", [
+    (_by_action, "fastapi"), (_by_batch, "fastapi"), (_by_ws, "fastapi"), (_by_mcp, "fastapi"),
+    (_by_action, "starlette"), (_by_action, "asgi"),
+])
+def test_no_route_passes_for_a_call_of_the_app(route, host, clock):
+    """Also without an address, as behind a unix socket: those visitors share one budget."""
+    app = Starlette() if host == "starlette" else FastAPI()
+    agent = {"agent_token": SECRET, "agent_principal": Principal(id="bot"), "mount_agent_mcp": host == "fastapi"}
+    ch = Channel.boot(app, host=host if host != "asgi" else "fastapi", config=_config(**agent))
+    ch.registry.register("save", lambda: None, agent=True)
+    app.state.uid_agent_policy = AgentPolicy(allow_actions=frozenset({"save"}))
+
+    async def without_address(scope, receive, send):
+        if "client" in scope:
+            scope["client"] = None
+        if host == "asgi":
+            await handle_action_asgi(scope, receive, send, ch.registry, config=ch.config)
+        else:
+            await app(scope, receive, send)
+
+    assert [route(without_address, ANN)["ok"] for _ in range(3)] == [True, True, False]
 
 
 # --- the limit itself ---
@@ -208,7 +246,7 @@ def test_the_wait_is_the_one_of_the_limiter_and_a_refused_call_costs_nothing(sto
 def test_workers_share_the_budget_in_redis_and_another_channel_does_not(redis, clock, own):
     def worker(path="/ux-channel"):
         ch, _ = _boot(config=_config(path=path), redis_url="redis://cache", **own)
-        return ch.registry.dispatch({"action": "save"}).ok
+        return ch.registry.dispatch({"action": "save"}, client=ANN).ok
 
     assert [worker(), worker(), worker()] == [True, True, False]
     assert worker("/other")

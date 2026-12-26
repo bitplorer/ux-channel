@@ -137,13 +137,13 @@ def test_a_lost_answer_before_the_handler_can_be_repeated(r, monkeypatch, lost) 
     call = {"action": "pay", "args": {}, "idempotency_key": "k", "cap": reg.mint("pay", {}, once=True)}
 
     r.lost = (lost,)
-    result = asyncio.run(reg.async_dispatch(call))
+    result = asyncio.run(reg.async_dispatch(call, client="192.0.2.1"))
     assert (result.error.code, result.error.retryable, ran) == ("unavailable", True, [])
 
     r.lost = ()
     if lost == _IDEM_CLAIM_LUA:  # Redis holds the claim until the store gives it back
         assert released.wait(HANG)
-    result = asyncio.run(reg.async_dispatch(call))
+    result = asyncio.run(reg.async_dispatch(call, client="192.0.2.1"))
     assert (result.ok, ran) == (True, [1]), result.error
 
 

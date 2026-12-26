@@ -161,11 +161,11 @@ def test_once_cap_survives_rate_limit() -> None:
     reg.action_limiter = lim
 
     drain = reg.mint("Pay.once", {}, once=False)
-    drained = reg.dispatch(_intent("Pay.once", cap=drain))
+    drained = reg.dispatch(_intent("Pay.once", cap=drain), client="192.0.2.1")
     assert drained.ok, drained.error
 
     once = reg.mint("Pay.once", {}, once=True)
-    limited = reg.dispatch(_intent("Pay.once", cap=once))
+    limited = reg.dispatch(_intent("Pay.once", cap=once), client="192.0.2.1")
     assert limited.ok is False
     assert limited.error is not None
     assert limited.error.code == "rate_limited"
