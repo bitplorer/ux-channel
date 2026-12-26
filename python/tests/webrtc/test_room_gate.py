@@ -438,7 +438,7 @@ def test_two_channels_keep_their_own_room_limits():
 
 def test_sockets_of_one_ticket_share_one_message_limit():
     ch, client = _boot(ws_messages_per_minute=3)
-    ch.registry.ws_limiter._msgs.rate_per_sec = 0  # no refill while the test runs
+    ch.registry.ws_limiter._msgs.rate_per_sec = 1e-9  # no refill while the test runs
     ann, bob = (ch.webrtc.sign_ticket("lobby", sub=s) for s in ("ann", "bob"))
 
     def answers(ticket, peer, n):
@@ -474,9 +474,9 @@ def test_workers_share_the_room_limit_and_a_dead_redis_refuses(monkeypatch):
     redis = fakeredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr("ux_channel.redis_extra._client", lambda url: redis)
     now = time.time()
-    monkeypatch.setattr(time, "time", lambda: now)  # stay inside one window
+    monkeypatch.setattr(time, "time", lambda: now)  # no refill
     cfg = ChannelConfig.development(
-        secret="dev-secret-key-32chars-minimum!!!!", webrtc_rate_per_minute=1, webrtc_rate_burst=1
+        secret="dev-secret-key-32chars-minimum!!!!", webrtc_rate_per_minute=1, webrtc_rate_burst=2
     )
     one, two = (
         Channel.boot(FastAPI(), config=cfg, redis_url="redis://cache").registry.rtc_limiter
@@ -484,7 +484,7 @@ def test_workers_share_the_room_limit_and_a_dead_redis_refuses(monkeypatch):
     )
     allowed = [webrtc.allow_rtc_traffic(w, client_key="ip")[0] for w in (one, two, one)]
     assert allowed == [True, True, False]
-    monkeypatch.setattr(redis, "incrby", None)
+    monkeypatch.setattr(redis, "eval", None)
     assert webrtc.allow_rtc_traffic(one, client_key="other") == (False, "rate limiter unavailable")
 
 
@@ -663,9 +663,9 @@ def test_an_sfu_ttl_that_is_not_a_number_is_refused():
 
 
 @pytest.mark.parametrize("header, ip", [
-    ("[2001:db8::1]:5555", "2001:db8::1"),
-    ("[2001:db8::1]", "2001:db8::1"),
-    ("2001:db8::1", "2001:db8::1"),
+    ("[2001:db8::1]:5555", "2001:db8::/64"),
+    ("[2001:db8::1]", "2001:db8::/64"),
+    ("2001:db8::1", "2001:db8::/64"),
     ("192.0.2.7:5555, 10.0.0.1", "192.0.2.7"),
 ])
 def test_a_forwarded_port_is_not_part_of_the_address(header, ip):
