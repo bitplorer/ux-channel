@@ -16,6 +16,7 @@ from starlette.websockets import WebSocketDisconnect
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
+from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.ws_limits import WsRateLimiter, ws_limiter_from_config
 
@@ -190,21 +191,109 @@ def test_a_later_boot_keeps_this_channels_connect_limit():
     assert info.value.reason == "ws connect rate limit"
 
 
-def test_connect_limit_behind_a_trusted_proxy_counts_the_client():
+def _create_then_mount(app, cfg):
+    registry, _ = create_channel(config=cfg, app=None)
+    mount_channel(app, registry)
+
+
+STARTS = {
+    "boot": lambda app, cfg: Channel.boot(app, config=cfg),
+    "create_channel": lambda app, cfg: create_channel(config=cfg, app=app),
+    "create_channel, mounted later": _create_then_mount,
+    "from_config": lambda app, cfg: mount_channel(
+        app, ActionRegistry.from_config(cfg), config=cfg
+    ),
+    "from_config, config only on the registry": lambda app, cfg: mount_channel(
+        app, ActionRegistry.from_config(cfg)
+    ),
+    "config only on the mount": lambda app, cfg: mount_channel(
+        app, ActionRegistry(SECRET), config=cfg
+    ),
+}
+
+
+def _refused_connect(client):
+    """How many sockets connect before one is refused."""
+    for n in range(9):
+        try:
+            with client.websocket_connect(
+                "/ux-channel/ws", headers={"origin": "http://testserver"}
+            ) as ws:
+                ws.receive_json()
+        except WebSocketDisconnect as exc:
+            assert "rate limit" in exc.reason
+            return n
+
+
+@pytest.mark.parametrize("start", STARTS.values(), ids=STARTS)
+def test_every_way_to_mount_uses_the_limits_of_the_config(start):
+    app = FastAPI()
+    start(app, ChannelConfig.development(
+        secret=SECRET, ws_connect_per_minute=2, ws_messages_per_minute=1,
+        webrtc_rate_per_minute=1, webrtc_rate_burst=1,
+    ))
+    client = TestClient(app)
+    with client.websocket_connect("/ux-channel/ws", headers={"origin": "http://testserver"}) as ws:
+        ws.receive_json()
+        answers = []
+        for _ in range(2):
+            ws.send_json({"type": "ping"})
+            answers.append(ws.receive_json())
+    assert [a["type"] for a in answers] == ["pong", "error"]
+    assert answers[1]["code"] == "rate"
+    assert _refused_connect(client) == 1
+    assert [client.get("/ux-channel/rtc/ice").status_code for _ in range(2)] == [200, 429]
+
+
+@pytest.mark.parametrize("trusted_proxy, other", [(True, "pong"), (False, "ws connect rate limit")])
+def test_visitors_behind_a_proxy_count_apart_only_when_it_is_trusted(trusted_proxy, other):
     app = FastAPI()
     cfg = ChannelConfig.development(
-        secret=SECRET, enforce_same_origin=False, ws_connect_per_minute=1
+        secret=SECRET, enforce_same_origin=False, ws_connect_per_minute=2, ws_messages_per_minute=1
     )
-    mount_channel(app, Channel.boot(config=cfg).registry, config=cfg, trusted_proxy=True)
+    Channel.boot(app, config=cfg, trusted_proxy=trusted_proxy)
     client = TestClient(app)
 
-    def connect(ip):
-        with client.websocket_connect("/ux-channel/ws", headers={"x-forwarded-for": ip}) as ws:
-            return ws.receive_json()["type"]
+    def visit(address):
+        try:
+            with client.websocket_connect("/ux-channel/ws", headers={"x-forwarded-for": address}) as ws:
+                ws.receive_json()
+                ws.send_json({"type": "ping"})
+                return ws.receive_json()["type"]
+        except WebSocketDisconnect as exc:
+            return exc.reason
 
-    assert [connect("192.0.2.1"), connect("192.0.2.2")] == ["hello", "hello"]
-    with pytest.raises(WebSocketDisconnect):
-        connect("192.0.2.1")
+    seen = [visit("192.0.2.1") for _ in range(3)]
+    assert seen == ["pong", "error", "ws connect rate limit"]
+    assert visit("192.0.2.2") == other  # without a trusted proxy the header may be forged
+
+
+def test_without_a_config_the_default_limits_hold():
+    bare = ActionRegistry(SECRET)
+    mount_channel(FastAPI(), bare)
+    created, _ = create_channel(SECRET, app=FastAPI())
+    for limiter in (bare.ws_limiter, created.ws_limiter):
+        assert (limiter.max_connect, limiter.max_messages) == (60, 600)
+
+
+def test_a_bare_mount_shares_the_limits_through_the_redis_of_the_config(monkeypatch):
+    redis = fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr("ux_channel.redis_extra._client", lambda url: redis)
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)  # stay inside one window
+    cfg = ChannelConfig.development(
+        secret=SECRET, ws_connect_per_minute=1, redis_url="redis://cache:6379/0",
+        webrtc_rate_per_minute=1, webrtc_rate_burst=1,
+    )
+    counts, room_requests = [], []
+    for _worker in "ab":
+        app = FastAPI()
+        mount_channel(app, ActionRegistry.from_config(cfg), config=cfg)
+        client = TestClient(app)
+        counts.append(_refused_connect(client))
+        room_requests += [client.get("/ux-channel/rtc/ice").status_code for _ in range(2)]
+    assert counts == [1, 0]
+    assert room_requests == [200, 429, 429, 429]
 
 
 def test_idle_addresses_are_forgotten(monkeypatch):

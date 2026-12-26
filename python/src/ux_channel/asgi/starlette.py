@@ -4,8 +4,11 @@ Starlette host adapter — security parity with FastAPI (next steps).
 
 from __future__ import annotations
 
+import html
+
 from ux_channel.asgi.core import limited_body
-from ux_channel.wire.negotiate import decode_http_body, encode_http_body
+from ux_channel.asgi.pipeline import check_body, is_form, json_object, warn_without_forms
+from ux_channel.wire.negotiate import encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
 from pathlib import Path
@@ -14,7 +17,7 @@ from typing import Any, Optional
 from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.security.security import warn_trusted_proxy
-from ux_channel.transport.push import stream_filter_args
+from ux_channel.transport.push import close_channel_at_shutdown, stream_filter_args
 from ux_channel.transport.stream import ResultStream, format_sse
 from ux_channel.devtools.trace import FrameKind, get_tracer
 from ux_channel.protocol.types import Intent, Result
@@ -22,7 +25,13 @@ from ux_channel.protocol.types import Intent, Result
 try:
     from starlette.applications import Starlette
     from starlette.requests import Request
-    from starlette.responses import HTMLResponse, JSONResponse, Response, StreamingResponse
+    from starlette.responses import (
+        HTMLResponse,
+        JSONResponse,
+        RedirectResponse,
+        Response,
+        StreamingResponse,
+    )
     from starlette.routing import Mount, Route
     from starlette.staticfiles import StaticFiles
 except ImportError as exc:  # pragma: no cover
@@ -36,6 +45,49 @@ CHANNEL_JSON = MEDIA_TYPES["json"]
 
 def static_dir() -> Path:
     return Path(__file__).resolve().parent.parent / "static"
+
+
+MAX_FORM_FIELDS = 1000  # not every Starlette we allow has a limit of its own
+
+
+async def form_body(request: Request) -> dict[str, Any]:
+    """The Intent of a form post. A repeated name becomes a list, as in ux-channel.js."""
+    form = await request.form()
+    items = form.multi_items()
+    if len(items) > MAX_FORM_FIELDS:
+        raise ValueError(f"a form has at most {MAX_FORM_FIELDS} fields")
+
+    def text(*names: str) -> Optional[str]:
+        values = (form.get(n) for n in names)
+        return next((v for v in values if v and isinstance(v, str)), None)
+
+    action = text("_ux_action", "action")
+    if not action:
+        raise ValueError("missing _ux_action in form")
+    fields: dict[str, list[Any]] = {}
+    for name, value in items:  # one pass: getlist() reads the whole form for each name
+        if not name.startswith("_"):
+            fields.setdefault(name, []).append(value)
+    return {
+        "action": action,
+        "form": {k: v if len(v) > 1 else v[0] for k, v in fields.items()},
+        "cap": text("_ux_cap", "cap"),
+        "target": text("_ux_target", "target"),
+    }
+
+
+def html_response(result: Result) -> Response:
+    """The answer for a browser that posted a form itself: a redirect, or the first fragment."""
+    for op in result.ops:
+        if op.get("op") == "navigate":
+            return RedirectResponse(op["href"], status_code=303)
+    page = next(
+        (str(op["html"]) for op in result.ops if op.get("op") in ("morph", "swap") and "html" in op),
+        "",
+    )
+    if not page and result.error:
+        page = f"<pre>{html.escape(f'{result.error.code}: {result.error.message}')}</pre>"
+    return HTMLResponse(page, status_code=200 if result.ok else 422)
 
 
 class StarletteHostAdapter:
@@ -66,15 +118,18 @@ def channel_routes(
         raise TypeError("mount_agent_mcp: only the FastAPI host has the agent MCP routes")
     if trusted_proxy:
         warn_trusted_proxy(True)
+    warn_without_forms()
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
     health_list = bool(getattr(config, "health_list_actions", False))
-    ip_rpm = int(getattr(config, "rate_limit_per_minute", 0) or 0)
-    ip_burst = float(getattr(config, "rate_limit_burst", 30) or 30)
-    ip_limiter = None
-    if ip_rpm > 0:
-        from ux_channel.security.ratelimit import MemoryRateLimiter
+    from ux_channel.host.factory import mount_redis_url
+    from ux_channel.security.ratelimit import action_limiter, address_limiter
 
-        ip_limiter = MemoryRateLimiter(rate_per_minute=ip_rpm, burst=ip_burst)
+    ip_limiter = address_limiter(config)
+    if registry.action_limiter is None:
+        limits = registry.config or config
+        registry.action_limiter = action_limiter(
+            limits, redis_url=mount_redis_url(registry, limits)
+        )
 
     async def uid_action(request: Request) -> Response:
         from ux_channel.asgi.pipeline import headers_from_starlette, preflight_action
@@ -99,9 +154,8 @@ def channel_routes(
                 status_code=413,
             )
         try:
-            body = decode_http_body(
-                raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
-            )
+            form = is_form(request.headers.get("content-type"))
+            body = check_body(await form_body(request)) if form else json_object(raw)
             intent = Intent.from_dict(body)
         except Exception as exc:
             return JSONResponse(
@@ -114,8 +168,7 @@ def channel_routes(
             request_id=intent.request_id,
             action=intent.action,
         )
-        registry.bind_request(request)
-        result = await registry.async_dispatch(intent)
+        result = await registry.async_dispatch(intent, request=request, client=ip)
         accept = (request.headers.get("accept") or "").lower()
         if "text/event-stream" in accept or intent.accept_stream:
             stream = ResultStream()
@@ -138,13 +191,7 @@ def channel_routes(
 
             return StreamingResponse(gen(), media_type="text/event-stream")
         if "text/html" in accept and CHANNEL_JSON not in accept:
-
-            html = ""
-            for op in result.ops:
-                if op.get("op") in ("morph", "swap") and "html" in op:
-                    html = str(op["html"])
-                    break
-            return HTMLResponse(html, status_code=200 if result.ok else 422)
+            return html_response(result)
         from ux_channel.protocol.error_map import ensure_error_meta, http_status_for
         from ux_channel.transport.backoff import extract_retry_after_s
 
@@ -212,6 +259,7 @@ def mount_channel_starlette(
     app.routes.extend(
         channel_routes(registry, path=path, config=config, trusted_proxy=trusted_proxy)
     )
+    close_channel_at_shutdown(app, registry)
     app.state.ux_channel_registry = registry  # type: ignore[attr-defined]
     app.state.ux_channel_config = config  # type: ignore[attr-defined]
 

@@ -64,3 +64,11 @@ def test_the_listener_ends_with_its_store(server, end):
         gc.collect()
     listener.join(15)
     assert not listener.is_alive()
+
+
+def test_close_leaves_a_client_of_the_app_open():
+    client = fakeredis.FakeRedis(decode_responses=True)
+    closed = []
+    client.close = lambda: closed.append(1)  # a ping would not tell: it connects again
+    RedisRtcStore(client).close()
+    assert closed == []

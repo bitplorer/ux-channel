@@ -52,12 +52,6 @@ reg, hub = create_channel(config=cfg, app=app, host="fastapi")
 |--------|------|---------|
 | **POST** | `/ux-channel/action` | Intent → Result (`application/ux-channel+json` or JSON) |
 | **POST** | `/ux-channel/batch` | Batch intents |
-
-Request `Content-Type` must be JSON (`application/json`,
-`application/ux-channel+json`, `application/uid+json`, `text/json`,
-`text/plain`) or form (`application/x-www-form-urlencoded`,
-`multipart/form-data`). Missing or empty Content-Type is `bad_request`.
-CXB is a library codec, not an HTTP format.
 | **GET** | `/ux-channel/health` | Liveness |
 | **GET** | `/ux-channel/ready` | Readiness |
 | **GET** | `/ux-channel/version` | Library / protocol info |
@@ -67,14 +61,61 @@ CXB is a library codec, not an HTTP format.
 | **GET** | `/ux-channel/push/{topic}` | SSE push |
 | **GET/POST** | `/ux-channel/trace*` | Inspector (token in production) |
 
+Every POST route takes a JSON object, with a JSON `Content-Type` (`application/json`,
+`application/ux-channel+json`, `application/uid+json`, `text/json`, `text/plain`). `/action`
+also takes forms (`application/x-www-form-urlencoded`, `multipart/form-data`); `/whip` and
+`/whep` take SDP. A missing or other type is a 400; the MCP routes also
+take a POST without a body. CXB is a library codec, not an HTTP format,
+whatever the type says.
+
+A body that cannot be read is a 400 too, and nothing runs: JSON that is cut off, not UTF-8, not
+an object or nested more than 32 levels, `NaN`, a whole number over 64 bits, and a string with half
+a surrogate pair. So is a field of the wrong type, also an empty one (`"args": []`). In a
+batch, one entry that is not an Intent refuses the whole batch.
+
 Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel.boot(app, path=...)` when you pass no config.
 
 Behind a reverse proxy that **overwrites** `X-Forwarded-For`, pass
-`Channel.boot(app, config=cfg, trusted_proxy=True)`. A proxy that only appends to the
+`Channel.boot(app, config=cfg, trusted_proxy=True)`. Without it all visitors who are not
+signed in have the address of the proxy and share one limit. A proxy that only appends to the
 header is not enough: the first address counts, and the client can write that one. It
-would then get a new rate limit with every request. Today the option covers the
-per-address limit of `POST /action`; `/ws` and the other routes still see the proxy's
-address.
+would then get a new rate limit with every request. The option covers every limit that
+counts by address: `POST /action` and `/batch`, `/ws` and the WebRTC routes.
+
+Two limits hold for calls. `0` per minute turns one off.
+
+| `ChannelConfig` | Counts | Default |
+|---|---|---|
+| `rate_limit_per_minute`, `rate_limit_burst` | the calls of one visitor to one action, on every route (`/action`, `/batch`, `/ws`, MCP); with Redis across all workers | 300, 60 |
+| `address_limit_per_minute`, `address_limit_burst` | the calls of one address to all actions, on `/action` and `/batch`; per worker process, so four workers allow up to four times as much | 3000, 600 |
+
+`ChannelConfig.development` sets the first one far higher and turns the second one off.
+
+A visitor is the principal, or the client address when nobody is signed in. An IPv6 address
+counts as its `/64` network. If your `auth_resolver` gives guests an id, such as one from a
+cookie, mark it: `Principal(id=..., guest=True)`. A guest counts by address, because a client
+that drops its cookie gets a new id each time.
+
+A route of your own that dispatches must pass `request=` (the ASGI request), `client=` (an
+address, which you need behind a proxy) or `principal=`. `None` is fine: clients that nobody
+knows share one budget. A dispatch that is given none of the three is a call of the app itself,
+such as a job, or an action or a hook that runs another action, and has no limit.
+
+A text field that sends while its visitor types (`data-channel-on="input"`) waits 300 ms after
+each key, so it makes at most 200 calls a minute. With 180 ms, typing made 137 to 157 in a
+measurement. Raise the limit if your fields use a shorter `delay:`. The limit per address is an estimate, not a
+measurement: a whole office or mobile network can be one address.
+
+No setting limits an action over all visitors, because one of them could then use it up for
+the others. To protect a slow action, use `max_in_flight`, or a `@ch.before` hook that counts
+`intent.action` with a `MemoryRateLimiter`.
+
+In a batch each entry counts, and so does each automatic retry of one: it is as much work as
+an `/action`. For the address, a batch that does not fit now is a 429 and runs nothing; one
+with more entries than `address_limit_burst` can never fit and is a 413. When its budget runs
+out during the retries, the entry keeps its last error. An address with nothing left is
+refused before the body is read, so `Retry-After` is then the wait for one call; the next
+answer gives the one for the whole batch. The limit per visitor refuses single entries.
 
 `static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.
 `mount_agent_mcp=False` turns the routes off even if the config turns them on.
@@ -110,13 +151,44 @@ def index():
 - `data-channel-endpoint="/ux-channel/action"`
 - dev flags when in development (`data-channel-dev`, inspector)
 
+## Forms without JavaScript
+
+`ux-channel.js` posts a form as JSON. For browsers without JavaScript, give the same form an
+`action` and hidden fields; `_ux_cap` holds the Cap:
+
+```python
+save = ch.control("Profile.save")
+f"""<form method="post" action="/ux-channel/action" {save.attr_string}>
+  <input type="hidden" name="_ux_action" value="{save.action}">
+  <input type="hidden" name="_ux_cap" value="{save.cap}">
+  <input name="email" type="email"> <button>Save</button>
+</form>"""
+```
+
+- **Fields** reach the handler as keyword arguments, as they do from `ux-channel.js`. A name that
+  occurs more than once arrives as a list. A form has at most 1000 fields. Names that start with
+  `_` are left out; `ux-channel.js` does send them, so with `**fields` a handler sees them.
+- **The browser gets a page:** a redirect (303) if the Result navigates, else the HTML of its
+  first `morph` or `swap`, else the error. A failed Result has status 422. The HTML is only that
+  fragment, so navigate to show a whole page.
+- **Files** need `enctype="multipart/form-data"` and arrive as Starlette's `UploadFile`. The whole
+  form has to fit `max_request_bytes` (256 KB by default); more is a 413. `ux-channel.js` does not
+  send files, so leave `{save.attr_string}` out of a form that has one, or use a route of your own.
+- **Origin** is checked as for JSON. The channel header is not needed, since a form cannot send it.
+  On a page with `Referrer-Policy: no-referrer` the browser sends `Origin: null` with a form, as a
+  sandboxed frame does, and the answer is a 403. Use `same-origin` or
+  `strict-origin-when-cross-origin` on that page.
+
+The parser is `python-multipart`, part of the `asgi`, `fastapi` and `starlette` extras. Without it
+the log says so at startup, and form posts get a 503.
+
 ## Browser security
 
 Production JSON POSTs require:
 
 | Check | Config |
 |-------|--------|
-| Custom header `X-UID-Channel: 1` | `require_channel_header=True` (prod default) |
+| Custom header `X-Channel: 1` on `/action` and `/batch` | `require_channel_header=True` (prod default) |
 | Origin allowlist / same-origin | `allowed_origins` / `enforce_same_origin` |
 | Capability token on mutating actions | `require_cap=True` |
 
@@ -124,14 +196,25 @@ The shipped client (`ux-channel.js`) sends the channel header automatically.
 
 ## Auth with FastAPI
 
-Pass a principal into dispatch (middleware / dependency sets it via host `bind_request` + auth resolver, or tests use):
+`/action` and `/batch` give their request to `ch.registry.auth_resolver`. When your own route
+dispatches, name the caller: pass the request, or the principal if you know it.
 
 ```python
 from ux_channel import Principal
+from ux_channel.security.ratelimit import client_ip_from_scope
+
+@app.post("/import")
+async def import_file(request: Request):
+    # trusted_proxy: the same value as for the mount. True only behind your own proxy.
+    client = client_ip_from_scope(request.scope, trusted_proxy=True)
+    result = await ch.registry.async_dispatch(intent, request=request, client=client)
 
 # in tests / custom host:
 result = ch.registry.dispatch(intent, principal=Principal.of("user-1", roles=["admin"]))
 ```
+
+Both count for that one dispatch only. Without them the action has no caller, unless
+another action dispatched it: then it runs for the caller of that one.
 
 ```python
 @ch.on(name="Admin.x", auth=True, roles=["admin"])

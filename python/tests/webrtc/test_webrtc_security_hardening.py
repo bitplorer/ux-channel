@@ -13,7 +13,6 @@ from ux_channel.realtime.webrtc import (
     _sanitize_id,
     allow_rtc_traffic,
     rtc_limiter_from_config,
-    rtc_store_from_config,
     sign_rtc_ticket,
 )
 from ux_channel.realtime.webrtc_http import handle_rtc_poll, handle_rtc_post
@@ -127,23 +126,6 @@ def test_public_ice_strips_credentials():
     assert all("credential" not in s and "username" not in s for s in pub)
     attrs = plane.body_attrs(room="x")
     assert "credential" not in attrs.get("data-channel-webrtc-ice", "")
-
-
-def test_store_fingerprint_rebuilds_max_peers():
-    cfg1 = ChannelConfig.development(
-        secret="dev-secret-key-32chars-minimum!!!!",
-        allow_memory_stores=True,
-        webrtc_max_peers=2,
-    )
-    s1 = rtc_store_from_config(cfg1)
-    assert s1.max_peers == 2
-    cfg2 = ChannelConfig.development(
-        secret="dev-secret-key-32chars-minimum!!!!",
-        allow_memory_stores=True,
-        webrtc_max_peers=5,
-    )
-    s2 = rtc_store_from_config(cfg2)
-    assert s2.max_peers == 5
 
 
 def test_signal_invalid_kind():

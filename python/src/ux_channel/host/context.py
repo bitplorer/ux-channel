@@ -21,11 +21,16 @@ from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Union, 
 
 @dataclass
 class Principal:
-    """Authenticated subject. ``sub`` is an alias of ``id`` (JWT-style)."""
+    """Authenticated subject. ``sub`` is an alias of ``id`` (JWT-style).
+
+    ``guest``: an id the app gave to a visitor who is not signed in. Anyone can
+    get many of them, so the rate limit counts a guest by address.
+    """
 
     id: str
     scopes: tuple[str, ...] = ()
     claims: dict[str, Any] = field(default_factory=dict)
+    guest: bool = False
 
     def __post_init__(self) -> None:
         # A bare string would make has_scope a substring test.
@@ -100,11 +105,14 @@ def action_signature(fn: Any) -> inspect.Signature:
 
 
 def server_params(sig: inspect.Signature) -> dict[str, Any]:
-    """The parameters of an ``action_signature`` that only the server fills: name -> type.
+    """The parameters of an ``action_signature`` that the client never fills: name -> type.
 
     By name (``ctx``, ``principal``) or by type, alone or in a union. A request
     field with such a name is client data and is ignored. Raises ``TypeError`` when
     a server type is anywhere else in the annotation, as in ``list[Principal]``.
+
+    A name that starts with ``_`` is the app's own: its type here is None, it keeps
+    its default, and without one it raises ``TypeError``.
     """
     from ux_channel.host.regions import RegionContext
 
@@ -156,6 +164,10 @@ def server_params(sig: inspect.Signature) -> dict[str, Any]:
             )
         if kind:
             out[name] = kind
+        elif name.startswith("_") and param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+            if param.default is param.empty:
+                raise TypeError(f"nothing fills {name!r}: a name that starts with _ is private; rename it or give a default")
+            out[name] = None
     return out
 
 
@@ -241,9 +253,14 @@ _client_ops: ContextVar[Optional[ClientOps]] = ContextVar(
 )
 
 
+# Default of ``dispatch(principal=, request=, client=)``: with none of them given
+# it is the app's own call. ``None`` is a client nobody knows.
+NOT_GIVEN: Any = object()
+
 # Who a call is for, as ``(dispatch, value)``. Read it with ``_identity`` only.
 _principal_override: ContextVar[Any] = ContextVar("uid_principal", default=None)
 _request_var: ContextVar[Any] = ContextVar("ux_channel_request", default=None)
+_client_var: ContextVar[Any] = ContextVar("ux_channel_client", default=None)  # its address
 # ``reading_as``: a list with its subject, emptied when the block ends.
 _reader: ContextVar[Any] = ContextVar("ux_channel_ssr_state_reader", default=None)
 

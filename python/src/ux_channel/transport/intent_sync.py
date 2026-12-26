@@ -14,6 +14,7 @@ from __future__ import annotations
 from ux_channel.protocol import serde as _serde
 
 import logging
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -130,17 +131,32 @@ class RedisIntentSyncBus:
         soft_fail: bool = True,
         worker_id: str = "",
     ) -> None:
-        from ux_channel.redis_extra.resilience import ResilientRedis
+        from ux_channel.redis_extra.resilience import run_in_forked_child
 
-        self._rr = ResilientRedis(redis_url, soft_fail=soft_fail)
+        self._url = redis_url
+        self._soft_fail = soft_fail
         self.prefix = prefix
         self.channel = f"{prefix}events"
         self.worker = worker_id or f"w-{threading.get_ident()}"
         self._handlers: List[SyncHandler] = []
+        self._seq_key = f"{prefix}seq"
+        self._start_fresh()
+        run_in_forked_child(self._after_fork)
+
+    def _start_fresh(self) -> None:
+        from ux_channel.redis_extra.resilience import ResilientRedis
+
+        self._rr = ResilientRedis(self._url, soft_fail=self._soft_fail)
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
-        self._seq_key = f"{prefix}seq"
+        if self._handlers:
+            self._start()
+
+    def _after_fork(self) -> None:
+        # Under one id, workers would skip each other's messages as their own echo.
+        self.worker = f"{self.worker}-{os.getpid()}"
+        self._start_fresh()
 
     def next_seq(self) -> int:
         def _incr(r: Any) -> int:
@@ -177,11 +193,12 @@ class RedisIntentSyncBus:
         with self._lock:
             self._handlers.append(handler)
             if self._thread is None:
-                thread = threading.Thread(
-                    target=self._listen, name="uid-intent-sync", daemon=True
-                )
-                thread.start()
-                self._thread = thread
+                self._start()
+
+    def _start(self) -> None:
+        thread = threading.Thread(target=self._listen, name="uid-intent-sync", daemon=True)
+        thread.start()
+        self._thread = thread
 
     def _listen(self) -> None:
         while not self._stop.is_set():

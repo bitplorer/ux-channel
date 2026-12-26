@@ -8,11 +8,11 @@ from __future__ import annotations
 
 import queue
 import threading
-import time
 
 import fakeredis
 import pytest
 
+from helpers.waiting import wait_until
 from ux_channel.redis_extra import RedisPushBackend
 from ux_channel.transport.intent_sync import IntentSyncMessage, RedisIntentSyncBus
 
@@ -22,13 +22,6 @@ def _run_in_gap(fn) -> threading.Thread:
     rival.start()
     rival.join(0.5)
     return rival
-
-
-def _until(ready, what: str) -> None:
-    end = time.monotonic() + 15
-    while not ready():
-        assert time.monotonic() < end, what
-        threading.Event().wait(0.01)
 
 
 def _started(monkeypatch, name: str) -> list:
@@ -61,7 +54,9 @@ def _gap_at_start_check(cls, rival):
 
 @pytest.fixture
 def server():
-    return fakeredis.FakeServer()
+    server = fakeredis.FakeServer()
+    yield server
+    server.connected = True  # else a push listener retries, and logs it, until the process ends
 
 
 def _client(server):
@@ -72,7 +67,7 @@ def _receives(server, be, topic: str, q: queue.Queue) -> None:
     """A push of another worker on *topic* reaches *q*."""
     channel = be._ch(topic)
     other = _client(server)
-    _until(lambda: dict(other.pubsub_numsub(channel))[channel] == 1, f"{topic} never subscribed")
+    wait_until(lambda: dict(other.pubsub_numsub(channel))[channel] == 1, f"{topic} never subscribed")
     RedisPushBackend(other).publish(topic, {"topic": topic})
     assert q.get(timeout=15) == {"topic": topic}
 
@@ -159,7 +154,7 @@ def test_two_first_sync_subscribers_start_one_listener(server, monkeypatch) -> N
         bus.rival.join(15)
         assert len(started) == 1
         other = _client(server)
-        _until(lambda: dict(other.pubsub_numsub(bus.channel))[bus.channel] == 1, "not subscribed")
+        wait_until(lambda: dict(other.pubsub_numsub(bus.channel))[bus.channel] == 1, "not subscribed")
         sender = RedisIntentSyncBus(other, worker_id="w2")
         sender.publish(IntentSyncMessage(1, "first", True))
         sender.publish(IntentSyncMessage(2, "second", True))

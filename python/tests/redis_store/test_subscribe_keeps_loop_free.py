@@ -71,7 +71,9 @@ async def _until(ready) -> None:
 
 @pytest.fixture
 def server():
-    return fakeredis.FakeServer()
+    server = fakeredis.FakeServer()
+    yield server
+    server.connected = True  # else a push listener retries, and logs it, until the process ends
 
 
 def _other_worker(server) -> RedisPushBackend:

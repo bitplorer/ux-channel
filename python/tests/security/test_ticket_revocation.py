@@ -85,8 +85,30 @@ async def _push(app, url, ticket, *, leave_at_start, headers=()):
         "scheme": "http", "http_version": "1.1", "asgi": {"version": "3.0"},
         "server": ("testserver", 80), "client": ("testclient", 1),
     }
-    await asyncio.wait_for(app(scope, receive, send), 5)
+    # Longer than the 15 s idle wait, which a test may skip on this loop's clock.
+    await asyncio.wait_for(app(scope, receive, send), 20)
     return status[0]
+
+
+def _when_idle(monkeypatch, ch, act):
+    """Call ``act`` each time a stream opened on ``ch`` from now on waits for a message.
+
+    Replacing ``asyncio.wait_for`` would also catch streams that other tests left open (#263).
+    """
+    bus = ch.registry.push_bus
+    join = bus.subscribe
+
+    def subscribe(topic, queue):
+        get = queue.get
+
+        def idle():
+            act()
+            return get()
+
+        queue.get = idle
+        return join(topic, queue)
+
+    monkeypatch.setattr(bus, "subscribe", subscribe)
 
 
 def _workplace(ch, ticket):
@@ -370,14 +392,8 @@ def test_revoke_from_another_thread_ends_an_idle_push_stream(server, monkeypatch
         worker.start()
         worker.join()
 
-    real = asyncio.wait_for
-
-    def wait_for(aw, timeout):
-        if timeout == 15.0:  # the stream goes idle: revoke once it is parked
-            asyncio.get_running_loop().call_soon(revoke)
-        return real(aw, timeout)
-
-    monkeypatch.setattr(asyncio, "wait_for", wait_for)
+    # call_soon: revoke once the stream is parked
+    _when_idle(monkeypatch, ch, lambda: asyncio.get_running_loop().call_soon(revoke))
     stream = _push(app, "/ux-channel/push/orders", ticket, leave_at_start=False)
     # Debug mode refuses loop calls from the wrong thread, so an unsafe wake-up is always
     # lost. That wedges the loop for good, hence the thread.
@@ -386,7 +402,7 @@ def test_revoke_from_another_thread_ends_an_idle_push_stream(server, monkeypatch
         target=lambda: ended.append(asyncio.run(stream, debug=True)), daemon=True
     )
     host.start()
-    host.join(10)
+    host.join(10)  # less than 15 s: after its idle wait the stream looks at the list anyway
     assert ended == [200]
 
 
@@ -490,21 +506,20 @@ def test_mcp_session_revoke_stores_only_tickets_this_channel_signed(mcp, monkeyp
 @pytest.mark.parametrize("end", ["revoke", "expire"])
 def test_open_mcp_subscribe_stream_ends_with_its_session(mcp, monkeypatch, end):
     ch, app, _, session = mcp
-    real, idles = asyncio.wait_for, []
+    idles = []
 
-    async def wait_for(aw, timeout):
-        if timeout != 15.0:
-            return await real(aw, timeout)
-        aw.close()
+    def idle():
         idles.append(1)
         assert len(idles) == 1, f"still open after the {end}"
         if end == "revoke":
             ch.revoke_ticket(session["ticket"])
         else:
             monkeypatch.setattr("ux_channel.mcp.sessions.McpSession.alive", lambda self: False)
-        raise asyncio.TimeoutError
+        loop = asyncio.get_running_loop()
+        now = loop.time
+        loop.call_soon(lambda: setattr(loop, "time", lambda: now() + 15))  # the idle wait is over
 
-    monkeypatch.setattr(asyncio, "wait_for", wait_for)
+    _when_idle(monkeypatch, ch, idle)
     bearer = (b"authorization", f"Bearer {session['ticket']}".encode())
     stream = _push(
         app, "/ux-channel/mcp/resources/subscribe", "", leave_at_start=False, headers=[bearer]
