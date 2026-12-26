@@ -104,7 +104,7 @@ Resources are observation only.
 
 ```bash
 UX_CHANNEL_AGENT_TOKEN=dev-token \
-PYTHONPATH=src uvicorn examples.mcp_verticals.app:app --host 0.0.0.0 --port 8080
+PYTHONPATH=src uvicorn examples.mcp_verticals.app:app --reset-contextvars --host 0.0.0.0 --port 8080
 ```
 
 | Vertical | Tools | Room |

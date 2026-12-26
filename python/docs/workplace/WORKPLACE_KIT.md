@@ -20,7 +20,7 @@ Copy-paste deploy target: [`examples/workplace_kit/`](../../examples/workplace_k
 ## Run
 
 ```bash
-cd uxchannel PYTHONPATH=src uvicorn examples.workplace_kit.app:app --host 0.0.0.0 --port 8080
+cd uxchannel PYTHONPATH=src uvicorn examples.workplace_kit.app:app --reset-contextvars --host 0.0.0.0 --port 8080
 ```
 
 Production-shaped:
@@ -31,7 +31,7 @@ export UX_CHANNEL_SECRET='…long…'
 export REDIS_URL=redis://…
 export UX_CHANNEL_AGENT_TOKEN='…'
 export UX_CHANNEL_ORIGIN=https://your.app
-PYTHONPATH=src uvicorn examples.workplace_kit.app:app --host 0.0.0.0 --port 8080
+PYTHONPATH=src uvicorn examples.workplace_kit.app:app --reset-contextvars --host 0.0.0.0 --port 8080
 ```
 
 ## Deploy notes (generic)

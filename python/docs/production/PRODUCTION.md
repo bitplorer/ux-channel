@@ -48,6 +48,18 @@ cfg = ChannelConfig.from_env()  # UX_CHANNEL_*
 ch = Channel.boot(app, config=cfg)
 ```
 
+## Start uvicorn with `--reset-contextvars`
+
+Without it, an HTTP request pipelined behind another on one connection starts
+with the `ContextVar` values of the request before it, which can be another
+visitor's. The flag gives each HTTP request a fresh context. It needs uvicorn
+0.45 or newer.
+
+- A `ContextVar` your app sets while it is imported is not visible in HTTP
+  requests. Give it a `default=`, or use lifespan state (`request.state`).
+- uvicorn does not apply the flag to a WebSocket. Set your own `ContextVar`s
+  for each connection.
+
 ## Environment variables
 
 | Variable | Meaning |

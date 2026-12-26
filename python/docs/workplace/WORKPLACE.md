@@ -69,7 +69,7 @@ See [IO_CHANNEL.md](IO_CHANNEL.md) · [AGENTS.md](../agents/AGENTS.md) · [FOUND
 ## Demo
 
 ```bash
-PYTHONPATH=src uvicorn examples.io_mesh_workplace.app:app --host 0.0.0.0 --port 8080
+PYTHONPATH=src uvicorn examples.io_mesh_workplace.app:app --reset-contextvars --host 0.0.0.0 --port 8080
 ```
 
 ## Import

@@ -116,7 +116,7 @@ _SCAFFOLD = "\n".join(
         "",
         'if __name__ == "__main__":',
         "    import uvicorn",
-        '    uvicorn.run(app, host="0.0.0.0", port=8080)',
+        '    uvicorn.run(app, host="0.0.0.0", port=8080, reset_contextvars=True)',
     ]
 ) + "\n"
 
@@ -183,7 +183,7 @@ def cmd_create_app(args: argparse.Namespace) -> int:
     print("next:")
     print(f"  cd {root}")
     print("  pip install -r requirements.txt")
-    print(f"  uvicorn app.main:app --host 0.0.0.0 --port {opts.port} --reload")
+    print(f"  uvicorn app.main:app --host 0.0.0.0 --port {opts.port} --reload --reset-contextvars")
     return 0
 
 
