@@ -32,8 +32,6 @@ from __future__ import annotations
 from ux_channel.workplace.room import (
     Workplace,
     WorkplaceError,
-    attach_workplace,
-    get_workplace,
     workplace,
 )
 from ux_channel.workplace.ticket import (
@@ -56,8 +54,6 @@ __all__ = [
     "Workplace",
     "WorkplaceError",
     "workplace",
-    "attach_workplace",
-    "get_workplace",
     "sign_workplace_ticket",
     "claim_from_workplace_ticket",
     "claim_from_rtc_ticket",
