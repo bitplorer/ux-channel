@@ -23,6 +23,7 @@ import asyncio
 import time
 from typing import Any, Callable, Mapping, Optional, Sequence
 
+from ux_channel.host.context import NOT_GIVEN
 from ux_channel.transport.backoff import (
     BackoffPolicy,
     DEFAULT_MAX_MS as DEFAULT_BACKOFF_MAX_MS,
@@ -150,7 +151,8 @@ async def dispatch_batch_async(
     registry: ActionRegistry,
     items: Sequence[Mapping[str, Any]],
     *,
-    request: Any = None,
+    request: Any = NOT_GIVEN,
+    client: Optional[str] = NOT_GIVEN,
     max_items: int = DEFAULT_MAX_BATCH,
     merge_ops: bool = True,
     stop_on_error: bool = False,
@@ -235,6 +237,7 @@ async def dispatch_batch_async(
                     registry,
                     intent,
                     request=request,
+                    client=client,
                     max_retries=retries,
                     policy=policy,
                     retry_enabled=retry_retryable,
@@ -263,6 +266,7 @@ async def dispatch_batch_async(
                 registry,
                 intent,
                 request=request,
+                client=client,
                 max_retries=retries,
                 policy=policy,
                 retry_enabled=retry_retryable,
@@ -314,7 +318,7 @@ def dispatch_batch(
     registry: ActionRegistry,
     items: Sequence[Mapping[str, Any]],
     *,
-    request: Any = None,
+    request: Any = NOT_GIVEN,
     max_items: int = DEFAULT_MAX_BATCH,
     merge_ops: bool = True,
     stop_on_error: bool = False,
@@ -529,6 +533,7 @@ async def _dispatch_item_with_retry_async(
     intent: Intent,
     *,
     request: Any,
+    client: Optional[str],
     max_retries: int,
     policy: BackoffPolicy,
     retry_enabled: bool,
@@ -536,7 +541,7 @@ async def _dispatch_item_with_retry_async(
     require_idempotent: bool = True,
     may_retry: Optional[Callable[[], bool]] = None,
 ) -> tuple[Result, int, bool, bool, bool, list[float], list[dict]]:
-    r = await registry.async_dispatch(intent, request=request)
+    r = await registry.async_dispatch(intent, request=request, client=client)
     attempts = 1
     did_retry = False
     recovered = False
@@ -565,7 +570,7 @@ async def _dispatch_item_with_retry_async(
         details.append(decision)
         if wait_ms > 0:
             await asyncio.sleep(wait_ms / 1000.0)
-        r = await registry.async_dispatch(intent, request=request)
+        r = await registry.async_dispatch(intent, request=request, client=client)
         attempts += 1
         if r.ok:
             recovered = True

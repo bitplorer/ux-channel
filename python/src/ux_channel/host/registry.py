@@ -16,6 +16,7 @@ import hashlib
 import inspect
 import json
 import logging
+import math
 import threading
 import time
 import weakref
@@ -25,6 +26,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, TYPE_CH
 
 from ux_channel.protocol.capability import CapError, CapService
 from ux_channel.host.context import (
+    NOT_GIVEN,
     ActionContext,
     AuthResolver,
     Principal,
@@ -32,6 +34,7 @@ from ux_channel.host.context import (
     VerifiedContext,
     _bind_identity,
     _client_ops,
+    _client_var,
     _identity,
     _principal_override,
     _request_var,
@@ -66,6 +69,12 @@ except ImportError:  # pragma: no cover - redis extra is optional
 
     class _RedisStoreError(Exception):
         """Stand-in when the redis package is not installed."""
+from ux_channel.security.ratelimit import (
+    RateLimiter,
+    action_limiter,
+    client_ip_from_scope,
+    visitor_key,
+)
 from ux_channel.security.limits import (
     DEFAULT_MAX_HTML_BYTES,
     DEFAULT_MAX_OPS,
@@ -114,7 +123,6 @@ from ux_channel.protocol.types import Intent, Result
 if TYPE_CHECKING:
     from ux_channel.devtools.enterprise import ActionPolicy
     from ux_channel.host.config import ChannelConfig
-    from ux_channel.security.ratelimit import RateLimiter
     from ux_channel.transport.ws_limits import WsRateLimiter
 
 ActionHandler = Callable[..., Any]
@@ -274,11 +282,13 @@ class ActionRegistry:
         self.idempotency_store = idempotency_store
         self.auth_resolver = auth_resolver
         self.require_principal = require_principal
+        # The budget of a visitor for an action; from_config or mounting builds it.
+        self.action_limiter: Optional[RateLimiter] = None
         # /ws connect and message limits; mount_channel builds it from the config.
         self.ws_limiter: Optional["WsRateLimiter"] = None
         # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
         # Channel does not load the WebRTC module.
-        self.rtc_limiter: Optional["RateLimiter"] = None
+        self.rtc_limiter: Optional[RateLimiter] = None
         # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
         self.mcp_sessions: Any = None
         from ux_channel.devtools.ticket_revoke import revocations_from_config
@@ -344,9 +354,9 @@ class ActionRegistry:
             require_principal=bool(getattr(config, "require_principal", False)),
             previous_secrets=tuple(getattr(config, "previous_secrets", ()) or ()),
         )
+        reg.action_limiter = action_limiter(config)
         if install_defaults:
             from ux_channel.devtools.observability import observability_after_hook
-            from ux_channel.security.ratelimit import MemoryRateLimiter, rate_limit_hook
             from ux_channel.devtools.trace import TraceConfig
 
             # Wave 5: policy engine (no-op until rules registered)
@@ -379,12 +389,6 @@ class ActionRegistry:
                         sample_rate=float(getattr(config, "trace_sample_rate", 1.0) or 1.0),
                     )
                 )
-            if config.rate_limit_per_minute > 0:
-                limiter = MemoryRateLimiter(
-                    rate_per_minute=config.rate_limit_per_minute,
-                    burst=float(config.rate_limit_burst),
-                )
-                reg.before(rate_limit_hook(limiter))  # type: ignore[arg-type]
             if config.log_actions:
                 reg.after(
                     observability_after_hook(  # type: ignore[arg-type]
@@ -549,12 +553,18 @@ class ActionRegistry:
         return self.mint(action, {}, **claims)
 
     @contextmanager
-    def _dispatching(self, principal: Optional[Principal], request: Any) -> Iterator[None]:
+    def _dispatching(
+        self, principal: Optional[Principal], request: Any, client: Optional[str]
+    ) -> Iterator[None]:
         """One dispatch, and who it is for. All of it ends here, before the host sends the answer.
 
         A server can start the next request from inside the task that sends an
         answer, with a copy of its context (uvicorn does), so nothing may stay bound.
         """
+        own = principal is request is client is NOT_GIVEN
+        principal, request, client = (
+            None if v is NOT_GIVEN else v for v in (principal, request, client)
+        )
         ops = ClientOps()
         ops.parent = _client_ops.get()
         bound = [(_client_ops, _client_ops.set(ops))]
@@ -563,6 +573,12 @@ class ActionRegistry:
             bound.append((_principal_override, _bind_identity(_principal_override, principal)))
         if request is not None:
             bound.append((_request_var, _bind_identity(_request_var, request)))
+            if client is None:
+                client = client_ip_from_scope(getattr(request, "scope", None) or {})
+        if client is None and not own:
+            client = _identity(_client_var) or "unknown"
+        # None: the app's own call, which has no limit.
+        bound.append((_client_var, _bind_identity(_client_var, client)))
         try:
             yield
         finally:
@@ -575,11 +591,18 @@ class ActionRegistry:
         self,
         intent: Intent | Mapping[str, Any],
         *,
-        principal: Optional[Principal] = None,
-        request: Any = None,
+        principal: Optional[Principal] = NOT_GIVEN,
+        request: Any = NOT_GIVEN,
+        client: Optional[str] = NOT_GIVEN,
     ) -> Result:
-        """Run an Intent. ``request`` is what ``auth_resolver`` reads, if there is no ``principal``."""
-        with self._dispatching(principal, request):
+        """Run an Intent. ``request`` is what ``auth_resolver`` reads, if there is no ``principal``.
+
+        The rate limit counts per principal, else per client address: ``client``,
+        else the peer address of ``request`` (an ASGI request, with its ``scope``).
+        A call given none of the three is the app's own and has no limit, also when
+        an action or a hook makes it. ``None`` counts as given: a client nobody knows.
+        """
+        with self._dispatching(principal, request, client):
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
@@ -593,14 +616,37 @@ class ActionRegistry:
         self,
         intent: Intent | Mapping[str, Any],
         *,
-        principal: Optional[Principal] = None,
-        request: Any = None,
+        principal: Optional[Principal] = NOT_GIVEN,
+        request: Any = NOT_GIVEN,
+        client: Optional[str] = NOT_GIVEN,
     ) -> Result:
         """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
-        with self._dispatching(principal, request):
+        with self._dispatching(principal, request, client):
             return await self._async_dispatch(intent)
 
     dispatch_async = async_dispatch
+
+    def _over_budget(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]:
+        """Count the call for its visitor; the refusal if it is one too many."""
+        client = _identity(_client_var)
+        if self.action_limiter is None or client is None:
+            return None
+        visitor = visitor_key(principal, client)
+        try:
+            wait = self.action_limiter.wait(f"{visitor}:{intent.action}")
+        except Exception:
+            # Not let through: without the shared count nothing limits the caller.
+            logger.exception("rate limiter failed; refusing action=%s", intent.action)
+            return Result.failure("unavailable", "rate limiter unavailable", retryable=True)
+        if not wait:
+            return None
+        _sec("rate_limited", action=intent.action, reason="rate limit", client=visitor)
+        return Result.failure(
+            "rate_limited",
+            "Too many requests — slow down and retry",
+            retryable=True,
+            retry_after=math.ceil(wait),
+        )
 
     def _resolve_principal(self) -> Optional[Principal]:
         override = _identity(_principal_override)
@@ -763,7 +809,7 @@ class ActionRegistry:
             try:
                 verify_kw: dict[str, Any] = {
                     "expected_sub": self._cap_expected_sub(principal),
-                    # Consume after the rate-limit hook. Burning the nonce here
+                    # Consume after the rate limit. Burning the nonce here
                     # makes a 429 retry look like a replay.
                     "consume_once": False,
                 }
@@ -1132,6 +1178,8 @@ class ActionRegistry:
                 value = {ActionContext: ctx, Principal: ctx and ctx.principal}.get(server[name])
                 if value is not None:
                     bound[name] = value
+                elif server[name] is Principal and param.default is inspect.Parameter.empty:
+                    raise ActionError("unauthorized", "Please sign in")
                 continue
             if name in args:
                 bound[name] = args[name]
@@ -1143,7 +1191,7 @@ class ActionRegistry:
             ):
                 continue
             else:
-                raise TypeError(f"missing required argument: {name}")
+                raise ActionError("bad_request", f"invalid action arguments: missing required argument: {name}")
         if not accepts_var_kw and (unknown := args.keys() - sig.parameters.keys()):
             logger.debug("action %s has no parameter for %a", ctx and ctx.action, list(unknown))
         if accepts_var_kw:
@@ -1153,6 +1201,10 @@ class ActionRegistry:
             # region wrappers expect principal in kwargs
             if ctx is not None and ctx.principal is not None:
                 bound["principal"] = ctx.principal
+        try:
+            sig.bind_partial(**bound)  # a RegionContext is still missing
+        except TypeError as exc:
+            raise ActionError("bad_request", f"invalid action arguments: {exc}") from exc
         hints = {}
         try:
             hints = {
@@ -1167,7 +1219,10 @@ class ActionRegistry:
                 continue
             ann = hints.get(k)
             if ann is int and isinstance(v, str) and v.lstrip("-").isdigit():
-                bound[k] = int(v)
+                try:
+                    bound[k] = int(v)
+                except ValueError:
+                    pass
             elif ann is float and isinstance(v, str):
                 try:
                     bound[k] = float(v)
@@ -1580,7 +1635,9 @@ class ActionRegistry:
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
         try:
-            early = self._run_before_hooks_sync(intent, args, principal, _cap)
+            early = self._over_budget(intent, principal) or self._run_before_hooks_sync(
+                intent, args, principal, _cap
+            )
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
             if handler is None and early is None:
@@ -1615,16 +1672,6 @@ class ActionRegistry:
                         "timeout",
                         str(exc),
                         retryable=True,
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
-            except TypeError as exc:
-                return self._finalize(
-                    intent,
-                    Result.failure(
-                        "bad_request",
-                        f"invalid action arguments: {exc}",
                         **{k: v for k, v in meta.items() if v is not None},
                     ),
                     t0,
@@ -1763,7 +1810,9 @@ class ActionRegistry:
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
         try:
-            early = await self._run_before_hooks_async(intent, args, principal, _cap)
+            early = self._over_budget(intent, principal) or await self._run_before_hooks_async(
+                intent, args, principal, _cap
+            )
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
             if handler is None and early is None:
@@ -1842,16 +1891,6 @@ class ActionRegistry:
                         "timeout",
                         str(exc),
                         retryable=True,
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
-            except TypeError as exc:
-                return await self._finalize_async(
-                    intent,
-                    Result.failure(
-                        "bad_request",
-                        f"invalid action arguments: {exc}",
                         **{k: v for k, v in meta.items() if v is not None},
                     ),
                     t0,
