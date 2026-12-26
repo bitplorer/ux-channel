@@ -169,6 +169,8 @@ class RtcStore(Protocol):
         conn_id: str | None = None,
     ) -> dict[str, Any]: ...
 
+    def inbox(self, room: str, peer_id: str, since: int = 0) -> list[dict[str, Any]]: ...
+
     def signal(
         self,
         room: str,
@@ -292,6 +294,20 @@ class MemoryRtcStore:
             except Exception:
                 pass
 
+    def inbox(self, room: str, peer_id: str, since: int = 0) -> list[dict[str, Any]]:
+        """Signals to ``peer_id`` after ``since``, in the order of their ids."""
+        with self._lock:
+            return [
+                {
+                    "id": s.id,
+                    "from": s.from_peer,
+                    "kind": s.kind,
+                    "payload": s.payload,
+                }
+                for s in self._signals
+                if s.room == room and s.to_peer == peer_id and s.id > since
+            ]
+
     def poll(
         self,
         room: str,
@@ -307,17 +323,7 @@ class MemoryRtcStore:
             self._admit_peer(room, peer_id, name=name, conn_id=conn_id)
             peers = self._peers.get(room) or {}
             roster = self._roster(room)
-            inbox = [
-                {
-                    "id": s.id,
-                    "from": s.from_peer,
-                    "kind": s.kind,
-                    "payload": s.payload,
-                }
-                for s in self._signals
-                if s.room == room and s.to_peer == peer_id and s.id > since
-            ]
-            inbox.sort(key=lambda x: x["id"])
+            inbox = self.inbox(room, peer_id, since)
             # notify others of roster presence (WS)
             for other in peers:
                 if other != peer_id:
@@ -362,7 +368,9 @@ class MemoryRtcStore:
         with self._lock:
             self._gc()
             self._admit_peer(room, from_peer)
-            self._seq += 1
+            # Not below the clock: a page that stays open skips ids up to the last it has
+            # seen, also those of a server that ran before or that started later.
+            self._seq = max(self._seq + 1, int(_now() * 1000))
             rec = SignalRecord(
                 id=self._seq,
                 room=room,
@@ -689,17 +697,14 @@ def rtc_store_from_config(config: Any, *, redis_url: str | None = None) -> Any:
     return MemoryRtcStore(**limits)
 
 
-def get_rtc_store(registry: Any, config: Any = None) -> Any:
+def get_rtc_store(registry: Any) -> Any:
     """The store of this Channel's *registry*, built on first use.
 
-    From the registry's config, else *config* (a bare ``mount_channel``).
     Workers with the same Redis URL share rooms.
     """
     with _STORE_LOCK:
         if registry.rtc_store is None:
-            registry.rtc_store = rtc_store_from_config(
-                getattr(registry, "config", None) or config, redis_url=registry.redis_url
-            )
+            registry.rtc_store = rtc_store_from_config(registry.config, redis_url=registry.redis_url)
         return registry.rtc_store
 
 
@@ -817,7 +822,7 @@ class WebRTCPlane:
 
     def store(self) -> Any:
         """Advanced: this Channel's signaling store (tests/hosts)."""
-        return get_rtc_store(self.channel.registry, getattr(self.channel, "config", None))
+        return get_rtc_store(self.channel.registry)
 
     def script_tag(self) -> str:
         if not self.enabled:

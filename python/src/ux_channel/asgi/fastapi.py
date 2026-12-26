@@ -124,15 +124,16 @@ def mount_channel(
     path:
         Default ``config.path``. One that differs from it raises ``ValueError``.
     config:
-        Optional ChannelConfig — enables body limits, origin checks, IP limits.
+        The registry's ChannelConfig, if it has none yet. One that says something
+        else than the registry's raises ``ValueError``.
     trusted_proxy:
         Honor X-Forwarded-For only when behind a known reverse proxy.
     mount_agent_mcp:
         Mount the agent MCP routes under ``{path}/mcp``. Default
         ``config.mount_agent_mcp``; True or False here wins over it.
     """
-    path = mount_path(path, config)
-    connect_stores(registry, config)
+    path = mount_path(path, registry.config or config)
+    config = connect_stores(registry, config)
     if mount_agent_mcp is None:
         mount_agent_mcp = bool(getattr(config, "mount_agent_mcp", False))
     static_path = static_path or f"{path}/static"
@@ -146,16 +147,15 @@ def mount_channel(
 
     ip_limiter = address_limiter(config)
 
-    limits = getattr(registry, "config", None) or config
     if registry.ws_limiter is None:
         from ux_channel.transport.ws_limits import ws_limiter_from_config
 
         # One that cannot be built fails the mount; /ws never runs unlimited.
-        registry.ws_limiter = ws_limiter_from_config(limits, redis_url=registry.redis_url)
+        registry.ws_limiter = ws_limiter_from_config(config, redis_url=registry.redis_url)
     if registry.rtc_limiter is None:
         from ux_channel.realtime.webrtc import rtc_limiter_from_config
 
-        registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=registry.redis_url)
+        registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=registry.redis_url)
 
     ensure_registry_push_bus(registry)
     close_channel_at_shutdown(app, registry)
@@ -165,10 +165,9 @@ def mount_channel(
     async def uid_action(request: Request) -> Response:
         ip = client_ip_from_scope(request.scope, trusted_proxy)
 
-        live_config = getattr(registry, "config", None) or config
         fail = preflight_action(
             headers_from_starlette(request.headers),
-            config=live_config,
+            config=config,
             ip_limiter=ip_limiter,
             client_ip=ip,
         )
@@ -294,7 +293,7 @@ def mount_channel(
 
         fail = preflight_action(
             headers_from_starlette(request.headers),
-            config=getattr(registry, "config", None) or config,
+            config=config,
             ip_limiter=ip_limiter,
             client_ip=ip,
             route="/batch",
@@ -539,14 +538,13 @@ def mount_channel(
             result_message,
         )
 
-        live_config = getattr(registry, "config", None) or config
-        if live_config is not None and getattr(live_config, "ws_enabled", True) is False:
+        if config is not None and getattr(config, "ws_enabled", True) is False:
             await websocket.close(code=1008)
             return
 
         origin = websocket.headers.get("origin")
         host = websocket.headers.get("host")
-        ok_o, why_o = check_ws_origin(origin, config=live_config, request_host=host)
+        ok_o, why_o = check_ws_origin(origin, config=config, request_host=host)
         if not ok_o:
             try:
                 from ux_channel.security.security_events import emit_security
@@ -585,7 +583,7 @@ def mount_channel(
 
         initial = parse_topics_param(q.get("topics"))
         ok, reason = authorize_ws_connect(
-            live_config,
+            config,
             token=creds.get("token"),
             ticket=creds.get("ticket"),
             bearer=creds.get("bearer"),
@@ -648,9 +646,9 @@ def mount_channel(
         # Immediate close is in-process only. Another worker's denylist write
         # is noticed on the keepalive branch below.
         revocations.on_revoke(ticket, _on_ticket_revoked)
-        max_subs = int(getattr(live_config, "ws_max_subscriptions", 16) or 16) if live_config else 16
-        max_msg = int(getattr(live_config, "ws_max_message_bytes", 256_000) or 256_000) if live_config else 256_000
-        allow_actions = bool(getattr(live_config, "ws_allow_actions", True)) if live_config else True
+        max_subs = int(getattr(config, "ws_max_subscriptions", 16) or 16) if config else 16
+        max_msg = int(getattr(config, "ws_max_message_bytes", 256_000) or 256_000) if config else 256_000
+        allow_actions = bool(getattr(config, "ws_allow_actions", True)) if config else True
 
         async def _drain(topic: str, tq: asyncio.Queue) -> None:
             try:
@@ -670,7 +668,7 @@ def mount_channel(
                 )
                 return
             ok_s, why_s = authorize_ws_subscribe(
-                live_config,
+                config,
                 topic,
                 token=creds.get("token"),
                 ticket=creds.get("ticket"),
@@ -1126,7 +1124,7 @@ def mount_channel(
                 from ux_channel.devtools.ticket_revoke import signed_ticket
 
                 # Any other string is not kept: a caller could fill the store.
-                known = signed_ticket(getattr(registry, "config", None) or config, str(tid))
+                known = signed_ticket(config, str(tid))
                 if known:
                     registry.revocations.revoke(str(tid))
                 return {"revoked": known, "ticket": tid}
@@ -1212,7 +1210,7 @@ def mount_channel(
         )
         if ticket:
             ok, why = authorize_rtc(
-                getattr(registry, "config", None) or config,
+                config,
                 None,  # the body names the room; the handler checks it
                 ticket=ticket,
                 origin=request.headers.get("origin"),
@@ -1252,10 +1250,9 @@ def mount_channel(
             """Authenticated ICE (STUN + short-lived TURN). Query: room, ticket."""
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_ice
 
-            live_config = getattr(registry, "config", None) or config
             room = request.query_params.get("room") or "default"
             status, body = handle_rtc_ice(
-                live_config,
+                config,
                 room=room,
                 ticket=extract_rtc_ticket(
                     query=dict(request.query_params),
@@ -1282,15 +1279,14 @@ def mount_channel(
             from ux_channel.realtime.webrtc import get_rtc_store
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_poll
 
-            live_config = getattr(registry, "config", None) or config
             room = request.query_params.get("room") or "default"
             try:
                 since = int(request.query_params.get("since") or 0)
             except ValueError:
                 since = 0
             status, body = handle_rtc_poll(
-                live_config,
-                store=get_rtc_store(registry, config),
+                config,
+                store=get_rtc_store(registry),
                 room=room,
                 peer=request.query_params.get("peer") or "",
                 name=request.query_params.get("name") or "",
@@ -1320,14 +1316,13 @@ def mount_channel(
             from ux_channel.realtime.webrtc import get_rtc_store
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_post
 
-            live_config = getattr(registry, "config", None) or config
             body, refused = await _rtc_body(request)
             if refused is not None:
                 return refused
             status, out = handle_rtc_post(
-                live_config,
+                config,
                 body,
-                store=get_rtc_store(registry, config),
+                store=get_rtc_store(registry),
                 ticket=extract_rtc_ticket(
                     query=dict(request.query_params),
                     headers={k: v for k, v in request.headers.items()},
@@ -1356,6 +1351,9 @@ def mount_channel(
             Query: room, peer, name, ticket
             Client JSON: {op: signal|leave|ping|hello, ...}
             Server JSON: {type: hello|roster|signal|peer_left|pong|error, ...}
+
+            Signals are sent from the peer's inbox, each once and in order. A push only
+            says that the inbox has something, so a lost push delays a signal but loses none.
             """
             import asyncio
             import queue as queue_mod
@@ -1364,15 +1362,14 @@ def mount_channel(
             from ux_channel.transport.ws_protocol import parse_client_message
             from ux_channel.realtime.webrtc_http import _gate, extract_rtc_ticket
 
-            live_config = getattr(registry, "config", None) or config
             q = {str(k): str(v) for k, v in websocket.query_params.items()}
-            max_msg = int(getattr(live_config, "ws_max_message_bytes", 256_000) or 256_000)
+            max_msg = int(getattr(config, "ws_max_message_bytes", 256_000) or 256_000)
             room = q.get("room") or "default"
             name = q.get("name") or ""
             client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
             ticket = extract_rtc_ticket(query=q, headers=dict(websocket.headers))
             err, peer = _gate(
-                live_config,
+                config,
                 room=room,
                 peer=q.get("peer") or "",
                 ticket=ticket,
@@ -1391,7 +1388,7 @@ def mount_channel(
                 await websocket.close(code=1008, reason=err[1]["error"][:120])
                 return
 
-            store = get_rtc_store(registry, config)  # one that cannot be built refuses the socket
+            store = get_rtc_store(registry)  # one that cannot be built refuses the socket
             await websocket.accept()
             try:
                 from ux_channel.realtime.webrtc_metrics import note_ws
@@ -1426,15 +1423,35 @@ def mount_channel(
             for s in snap.get("signals") or []:
                 if isinstance(s, dict) and s.get("id"):
                     since = max(since, int(s["id"]))
+            sending = asyncio.Lock()  # pump_in and pump_out both send signals
+
+            async def send_signals(read) -> dict:
+                """Send the signals ``read`` finds after ``since``, the last one sent here."""
+                nonlocal since
+                async with sending:
+                    out = read()
+                    for s in out.get("signals") or []:
+                        await websocket.send_json({"type": "signal", "room": room, **s})
+                        since = int(s["id"])
+                return out
+
+            def poll_store() -> dict:
+                return store.poll(room, peer, name=name, since=since, conn_id=conn_id)
+
+            def read_inbox() -> dict:
+                try:
+                    return {"signals": store.inbox(room, peer, since)}
+                except Exception:
+                    _log.warning("rtc inbox read failed; the next poll reads it", exc_info=True)
+                    return {}
 
             revocations = registry.revocations
             # Only a required ticket keeps this socket open, so only that one can end it.
-            door = ticket if getattr(live_config, "webrtc_require_ticket", False) else ""
+            door = ticket if getattr(config, "webrtc_require_ticket", False) else ""
             lim = registry.ws_limiter
             budget = rtc_budget_key(door, client_key)  # one for all sockets of a ticket
 
             async def pump_in() -> None:
-                nonlocal since
                 try:
                     while True:
                         raw = await websocket.receive_text()
@@ -1463,26 +1480,7 @@ def mount_channel(
                             continue
                         if op == "hello" or op == "poll":
                             try:
-                                out = store.poll(
-                                    room,
-                                    peer,
-                                    name=name,
-                                    since=int(body.get("since") or since),
-                                    conn_id=conn_id,
-                                )
-                                for s in out.get("signals") or []:
-                                    if s.get("id", 0) > since:
-                                        since = int(s["id"])
-                                    await websocket.send_json(
-                                        {
-                                            "type": "signal",
-                                            "id": s.get("id"),
-                                            "from": s.get("from"),
-                                            "kind": s.get("kind"),
-                                            "payload": s.get("payload"),
-                                            "room": room,
-                                        }
-                                    )
+                                out = await send_signals(poll_store)
                                 await websocket.send_json(
                                     {
                                         "type": "roster",
@@ -1509,8 +1507,6 @@ def mount_channel(
                                     kind=body.get("kind") or "",
                                     payload=body.get("payload"),
                                 )
-                                if out.get("id"):
-                                    since = max(since, int(out["id"]))
                                 await websocket.send_json(
                                     {"type": "ack", "id": out.get("id")}
                                 )
@@ -1526,8 +1522,8 @@ def mount_channel(
                     return
 
             async def pump_out() -> None:
-                nonlocal since
                 try:
+                    await send_signals(read_inbox)  # what came between the snapshot and the subscription
                     while True:
                         msg = await await_rtc_inbox(inbox, idle_s=20.0)
                         if revocations.is_revoked(door):
@@ -1540,17 +1536,14 @@ def mount_channel(
                                 return
                             # heartbeat poll to refresh presence TTL
                             try:
-                                store.poll(
-                                    room, peer, name=name, since=since, conn_id=conn_id
-                                )
+                                await send_signals(poll_store)
                             except Exception:
                                 pass
                             continue
-                        if isinstance(msg, dict) and msg.get("id"):
-                            try:
-                                since = max(since, int(msg["id"]))
-                            except Exception:
-                                pass
+                        if isinstance(msg, dict) and msg.get("type") == "signal":
+                            if msg["id"] > since:
+                                await send_signals(read_inbox)
+                            continue
                         try:
                             await websocket.send_json(msg)
                         except Exception:
@@ -1597,7 +1590,7 @@ def mount_channel(
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, gate_whip
 
             return gate_whip(
-                getattr(registry, "config", None) or config,
+                config,
                 room=room,
                 slot=slot,
                 ticket=extract_rtc_ticket(
@@ -1626,7 +1619,6 @@ def mount_channel(
             err, pub, ticket_id = _whip_gate(request, room, "pub")
             if err is not None:
                 return JSONResponse(err[1], status_code=err[0])
-            live_config = getattr(registry, "config", None) or config
             raw, refused = await _limited_body(request)
             if refused is not None:
                 return refused
@@ -1640,7 +1632,7 @@ def mount_channel(
                 sdp = parse_sdp_body(raw)
             if not is_sdp_offer(sdp):
                 return JSONResponse({"error": "SDP offer required"}, status_code=400)
-            store = get_rtc_store(registry, config)
+            store = get_rtc_store(registry)
             try:
                 whip_publisher(store, room, registry.revocations)
                 if not store.claim_publisher(room, pub, ticket_id):
@@ -1695,7 +1687,7 @@ def mount_channel(
             if refused is not None:
                 return refused
             sdp = parse_sdp_body(raw)
-            store = get_rtc_store(registry, config)
+            store = get_rtc_store(registry)
             try:
                 publisher = whip_publisher(store, room, registry.revocations)
                 inbox = store.poll(room, "whip-sub", name="whip-subscriber", since=0)
@@ -1731,14 +1723,13 @@ def mount_channel(
         from ux_channel.realtime.sfu import handle_sfu_token
         from ux_channel.realtime.webrtc_http import extract_rtc_ticket
 
-        live_config = getattr(registry, "config", None) or config
         body, refused = await _rtc_body(request)
         if refused is not None:
             return refused
         origin = request.headers.get("origin")
         host = request.headers.get("host")
         status, payload = handle_sfu_token(
-            live_config,
+            config,
             body,
             ticket=extract_rtc_ticket(
                 query=dict(request.query_params), headers=dict(request.headers), body=body
@@ -1759,7 +1750,6 @@ def mount_channel(
         name="ux_channel-static",
     )
     app.state.ux_channel_registry = registry  # type: ignore[attr-defined]
-    app.state.ux_channel_config = config  # type: ignore[attr-defined]
     return router
 
 

@@ -207,7 +207,6 @@ def test_http_mcp_session_and_resources():
         require_channel_header=False,
     )
     reg = _reg()
-    reg.config = cfg  # type: ignore[attr-defined]
     mount_channel(app, reg, config=cfg)
     app.state.uid_agent_policy = AgentPolicy.production(
         allow=["Search.query", "Orders.cancel", "lab_flash"],

@@ -114,10 +114,10 @@ def channel_routes(
     config: Any = None,
     trusted_proxy: bool = False,
 ) -> list[Any]:
-    path = mount_path(path, config)
-    connect_stores(registry, config)
-    if getattr(config, "mount_agent_mcp", False):
+    if getattr(registry.config or config, "mount_agent_mcp", False):
         raise TypeError("mount_agent_mcp: only the FastAPI host has the agent MCP routes")
+    path = mount_path(path, registry.config or config)
+    config = connect_stores(registry, config)
     if trusted_proxy:
         warn_trusted_proxy(True)
     warn_without_forms()
@@ -168,7 +168,7 @@ def channel_routes(
         accept = (request.headers.get("accept") or "").lower()
         if "text/event-stream" in accept or intent.accept_stream:
             stream = ResultStream()
-            policy, hosts = stream_filter_args(registry, config)
+            policy, hosts = stream_filter_args(registry)
             origin = request.headers.get("host")
 
             async def gen():
@@ -257,7 +257,6 @@ def mount_channel_starlette(
     )
     close_channel_at_shutdown(app, registry)
     app.state.ux_channel_registry = registry  # type: ignore[attr-defined]
-    app.state.ux_channel_config = config  # type: ignore[attr-defined]
 
 
 # Same mount API as FastAPI (name parity) / docs examples

@@ -58,7 +58,7 @@ def _mount_only(cfg):
 
 
 def _assign_later(cfg):
-    reg = ActionRegistry.from_config(ChannelConfig.development(SECRET, cek=cfg.cek))
+    reg = ActionRegistry(SECRET)
     reg.nonce_store, reg.idempotency_store = RedisNonceStore(URL), RedisIdempotencyStore(URL)
     return Channel(reg, config=cfg).registry
 
@@ -151,12 +151,11 @@ def test_mounting_a_registry_without_a_config_is_checked_too(cfg, mount, app):
     mount(app(), ActionRegistry(SECRET, **_nonce(), **_idem()), config=cfg)
 
 
-@pytest.mark.parametrize("built_with", [None, ChannelConfig.development(SECRET)])
-def test_a_channel_checks_a_registry_built_for_something_else(cfg, built_with):
+def test_a_channel_checks_a_registry_without_a_config(cfg):
     """``Channel`` gives a registry without stores memory ones, so it has to ask first."""
     with pytest.raises(ValueError, match=f"missing: {both}"):
-        Channel(ActionRegistry(SECRET, config=built_with), config=cfg)
-    Channel(ActionRegistry(SECRET, config=built_with, **_nonce(), **_idem()), config=cfg)
+        Channel(ActionRegistry(SECRET), config=cfg)
+    Channel(ActionRegistry(SECRET, **_nonce(), **_idem()), config=cfg)
 
 
 def test_the_message_names_the_store_that_a_shared_state_can_give(tmp_path):

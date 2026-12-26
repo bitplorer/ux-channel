@@ -302,7 +302,6 @@ class Channel:
     ):
         connect_stores(registry, config)
         self.registry = registry
-        self.config = config
         self.hub = hub
         self.path = path
         # Local import: transport.push pulls the wire codec. The registry
@@ -337,6 +336,11 @@ class Channel:
         # L4 product planes (webrtc / media / bridge) attach on first
         # attribute access via __getattr__ — see _LAZY_PLANES. Public
         # names stay identical; boot no longer imports those packages.
+
+    @property
+    def config(self) -> Any:
+        """The one config of this Channel's registry."""
+        return self.registry.config
 
     # Optional L4 façades. Names stay on Channel (PUBLIC_API_FREEZE:
     # media / bridge). Attach is deferred so a headless Channel.boot()

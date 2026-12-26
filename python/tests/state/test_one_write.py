@@ -11,6 +11,7 @@ import pytest
 from helpers.channel import as_visitor
 from ux_channel import Channel, ChannelConfig, state
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
+from ux_channel.host.registry import ActionRegistry
 from ux_channel.host.stores import FileStateStore, MemoryStateStore
 from ux_channel.mcp.sessions import RedisMcpSessionStore
 from ux_channel.redis_extra import RedisStateStore
@@ -93,7 +94,7 @@ def test_a_visitor_value_is_never_kept_without_an_end(store, write):
 
 
 def test_a_channel_without_a_config_keeps_visitor_values():
-    ch = Channel(Channel.boot(config=ChannelConfig.development(secret="s" * 40)).registry)
+    ch = Channel(ActionRegistry(secret="s" * 40))
     assert ch.config is None
     with as_visitor("alice"):
         assert state(ch).session("n", 0).add(5) == 5

@@ -36,8 +36,14 @@ from ux_channel.asgi.fastapi import mount_channel
 
 cfg = ChannelConfig.development(secret="…")
 reg = ActionRegistry.from_config(cfg)  # applies cek adapter when cfg.cek != "off"
-mount_channel(app, reg, config=cfg)
+mount_channel(app, reg)
 ```
+
+A registry has one config. Without one of its own it takes the config of its
+first `Channel` or mount, with every setting in it, unless it already answered a
+call or signed a Cap. Another config later is a `ValueError` that names the
+settings that differ. The same settings again are fine, and so is a mount without a
+config: it has the rules of the registry.
 
 `cfg.redis_url` or env `REDIS_URL` puts its stores on Redis, as `Channel.boot`
 does (all but `ch.state`, which `boot` sets up). Stores you pass are kept:
@@ -255,7 +261,7 @@ def admin_only():
 
 ```python
 from ux_channel.asgi.starlette import mount_channel_starlette
-mount_channel_starlette(app, reg, config=cfg)
+mount_channel_starlette(app, reg)
 ```
 
 Same security knobs as FastAPI.

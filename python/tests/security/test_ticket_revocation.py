@@ -338,22 +338,14 @@ def _registry_without_config(cfg):
     return reg, app
 
 
-def _registry_with_another_config(cfg):
-    reg = ActionRegistry.from_config(ChannelConfig.development(SECRET, redis_url=cfg.redis_url))
-    mount_channel(app := FastAPI(), reg, config=cfg)
+def _registry_with_the_config(cfg):
+    reg = ActionRegistry.from_config(cfg)
+    mount_channel(app := FastAPI(), reg)
     return reg, app
 
 
-def _channel_without_config_first(cfg):
-    ch = Channel(ActionRegistry(SECRET))
-    mount_channel(app := FastAPI(), ch.registry, config=cfg)
-    return ch.registry, app
-
-
 @pytest.mark.parametrize("redis_url", [None, REDIS])
-@pytest.mark.parametrize("start", [
-    _registry_without_config, _registry_with_another_config, _channel_without_config_first,
-])
+@pytest.mark.parametrize("start", [_registry_without_config, _registry_with_the_config])
 def test_stays_revoked_as_long_as_the_mount_accepts_the_ticket(server, monkeypatch, start, redis_url):
     if redis_url:
         monkeypatch.setenv("REDIS_URL", redis_url)
