@@ -52,12 +52,6 @@ reg, hub = create_channel(config=cfg, app=app, host="fastapi")
 |--------|------|---------|
 | **POST** | `/ux-channel/action` | Intent → Result (`application/ux-channel+json` or JSON) |
 | **POST** | `/ux-channel/batch` | Batch intents |
-
-Request `Content-Type` must be JSON (`application/json`,
-`application/ux-channel+json`, `application/uid+json`, `text/json`,
-`text/plain`) or form (`application/x-www-form-urlencoded`,
-`multipart/form-data`). Missing or empty Content-Type is `bad_request`.
-CXB is a library codec, not an HTTP format.
 | **GET** | `/ux-channel/health` | Liveness |
 | **GET** | `/ux-channel/ready` | Readiness |
 | **GET** | `/ux-channel/version` | Library / protocol info |
@@ -67,14 +61,34 @@ CXB is a library codec, not an HTTP format.
 | **GET** | `/ux-channel/push/{topic}` | SSE push |
 | **GET/POST** | `/ux-channel/trace*` | Inspector (token in production) |
 
+Every POST route takes a JSON object, with a JSON `Content-Type` (`application/json`,
+`application/ux-channel+json`, `application/uid+json`, `text/json`, `text/plain`). `/action`
+also takes forms (`application/x-www-form-urlencoded`, `multipart/form-data`); `/whip` and
+`/whep` take SDP. A missing or other type is a 400; the MCP routes also
+take a POST without a body. CXB is a library codec, not an HTTP format,
+whatever the type says.
+
+A body that cannot be read is a 400 too, and nothing runs: JSON that is cut off, not UTF-8, not
+an object or nested more than 32 levels, `NaN`, a whole number over 64 bits, and a string with half
+a surrogate pair. So is a field of the wrong type, also an empty one (`"args": []`). In a
+batch, one entry that is not an Intent refuses the whole batch.
+
 Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel.boot(app, path=...)` when you pass no config.
 
 Behind a reverse proxy that **overwrites** `X-Forwarded-For`, pass
 `Channel.boot(app, config=cfg, trusted_proxy=True)`. A proxy that only appends to the
 header is not enough: the first address counts, and the client can write that one. It
-would then get a new rate limit with every request. Today the option covers the
-per-address limit of `POST /action`; `/ws` and the other routes still see the proxy's
-address.
+would then get a new rate limit with every request. The option covers every per-address
+limit: `POST /action` and `/batch`, `/ws` and the WebRTC routes.
+
+`rate_limit_per_minute` and `rate_limit_burst` count calls per address. In a batch each entry
+counts, and so does each automatic retry of one: it is as much work as an `/action`. A batch
+that does not fit now is a 429 and runs nothing; one with more entries than
+`rate_limit_burst` can never fit and is a 413. When the budget runs out during the retries,
+the entry keeps its last error. An address with nothing left is refused before the body is
+read, so `Retry-After` is then the wait for one call; the next answer gives the one for the
+whole batch. The count is kept per worker process: four workers
+allow up to four times the limit.
 
 `static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.
 `mount_agent_mcp=False` turns the routes off even if the config turns them on.
@@ -147,7 +161,7 @@ Production JSON POSTs require:
 
 | Check | Config |
 |-------|--------|
-| Custom header `X-UID-Channel: 1` | `require_channel_header=True` (prod default) |
+| Custom header `X-Channel: 1` on `/action` and `/batch` | `require_channel_header=True` (prod default) |
 | Origin allowlist / same-origin | `allowed_origins` / `enforce_same_origin` |
 | Capability token on mutating actions | `require_cap=True` |
 
