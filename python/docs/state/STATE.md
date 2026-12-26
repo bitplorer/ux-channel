@@ -68,14 +68,21 @@ the same value. Use it only for state that really is global.
 
 1. `state=` passed to `boot`.
 2. `RedisStateStore` on the one Redis URL: `redis_url=` > `config.redis_url` >
-   env `REDIS_URL`. Nonce, idempotency, push and MCP sessions use the same URL
-   (`ux_channel.host.factory.resolve_redis_url`). `boot(..., auto_redis=False)`
+   env `REDIS_URL`. Nonce, idempotency, push, MCP sessions, WebRTC rooms and
+   `attach_outbox` use the same URL (`ux_channel.host.factory.resolve_redis_url`),
+   and `ch.config.redis_url` names it. `boot(..., auto_redis=False)`
    turns off all of this automatic Redis wiring, the state store included,
    even when `config.redis_url` is set. Production then starts only if you pass
    a shared `nonce_store=` and `idempotency_store=` yourself: a URL alone does
    not count.
 3. `FileStateStore` on env `UXCOMPOSE_STATE_STORE` (serve-dev's shared sqlite).
 4. `MemoryStateStore`, one per process.
+
+Use one Redis server per app. The keys carry no app name, so two apps on one
+server share rooms, state and pushes. Another database number (`/1`) is not
+enough: Redis sends pub/sub messages across all of them. `redis_url=` takes a
+URL only; pass stores made with a Redis client of your own, such as
+`nonce_store=RedisNonceStore(client)`.
 
 `ChannelConfig.from_env()` fills `config.redis_url` from `REDIS_URL` first,
 then `UX_CHANNEL_REDIS_URL`.
