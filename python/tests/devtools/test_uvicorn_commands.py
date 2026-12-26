@@ -11,8 +11,11 @@ from ux_channel.devtools.cli import _SCAFFOLD
 from ux_channel.scaffold import ScaffoldOptions, create_app
 
 ROOT = Path(__file__).resolve().parents[3]
-# A command with options, or a call. templates_src.py keeps whole files on one line.
-_START = re.compile(r"uvicorn [\w.]+:\w+ --.*|uvicorn\.run\(.*")
+# A command (not a name in running text), or a call. templates_src.py keeps whole files on one line.
+_START = re.compile(
+    r"^\s*(?:\$ |exec |[A-Z_]+=\S+ )*uvicorn [\w.]+:\w+.*"
+    r"|uvicorn [\w.]+:\w+ --.*|-m uvicorn .*|uvicorn\.(?:run|Config)\(.*"
+)
 
 
 def _starts(text: str) -> list[str]:

@@ -50,15 +50,21 @@ ch = Channel.boot(app, config=cfg)
 
 ## Start uvicorn with `--reset-contextvars`
 
-Without it, an HTTP request pipelined behind another on one connection starts
-with the `ContextVar` values of the request before it, which can be another
-visitor's. The flag gives each HTTP request a fresh context. It needs uvicorn
-0.45 or newer.
+Without it, an HTTP request can start with the `ContextVar` values of the
+request before it on the same connection, which can be another visitor's: when
+it is pipelined, or when the one before it had a body over 64 KB. The flag
+gives each HTTP request a fresh context. It needs uvicorn 0.45 or newer.
 
 - A `ContextVar` your app sets while it is imported is not visible in HTTP
   requests. Give it a `default=`, or use lifespan state (`request.state`).
+- `decimal.getcontext()` is such a `ContextVar`: a rounding mode or precision
+  set on it at import is lost in every HTTP request, without an error, and
+  prices can change (2.125 becomes 2.12 instead of 2.13). Set it on
+  `decimal.DefaultContext` instead, at import, before any thread starts.
 - uvicorn does not apply the flag to a WebSocket. Set your own `ContextVar`s
   for each connection.
+- gunicorn has no such option. Use a subclass of its uvicorn worker with
+  `CONFIG_KWARGS = {**UvicornWorker.CONFIG_KWARGS, "reset_contextvars": True}`.
 
 ## Environment variables
 
