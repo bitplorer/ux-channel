@@ -27,15 +27,24 @@ def apply_cors(
         "Accept",
         "Authorization",
         "X-Channel",
+        "X-Channel-Client-Version",
+        "X-Channel-Rtc-Ticket",
         "X-Channel-Agent-Token",
         "X-Request-Id",
+        # ux-channel.js sends the page's CSRF token under both names.
+        "X-CSRFToken",
+        "X-CSRF-Token",
     ),
+    expose_headers: Sequence[str] = ("Retry-After",),
 ) -> Any:
     """
     Attach Starlette CORSMiddleware scoped via allow_origins.
 
     Also recommend setting ChannelConfig.allowed_origins to the same list and
     enforce_same_origin=False when using cross-origin SPAs.
+
+    The defaults cover the browser client. ``allow_headers=`` replaces them: list
+    them too when the page sends its own (``__UX_CHANNEL_HEADERS``).
     """
     try:
         from starlette.middleware.cors import CORSMiddleware
@@ -52,6 +61,7 @@ def apply_cors(
         allow_credentials=allow_credentials,
         allow_methods=list(allow_methods),
         allow_headers=list(allow_headers),
+        expose_headers=list(expose_headers),
     )
     # stash for hosts that want to read it
     try:
