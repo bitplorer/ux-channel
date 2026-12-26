@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import gc
 import re
 from pathlib import Path
 
@@ -91,9 +90,6 @@ CASES = [
 def _env(monkeypatch):
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
-    # No Channel of an earlier test: only the first live one gets the Redis push bus (#235).
-    monkeypatch.setattr(push, "_owners", [])
-    monkeypatch.setattr(push, "_bus", None)
 
 
 def _config(start, **kw):
@@ -206,7 +202,7 @@ def test_a_mount_adds_what_an_earlier_channel_without_config_could_not_build():
 
 def test_a_collected_registry_does_not_leave_its_redis_bus_to_the_next():
     push.ensure_registry_push_bus(ActionRegistry.from_config(_config("", redis_url=URL)))
-    gc.collect()
+    push._owners.clear()  # as if it was collected; pytest's log capture can keep it alive
     bus = push.ensure_registry_push_bus(ActionRegistry.from_config(_config("")))
     assert isinstance(bus.backend, push.MemoryPushBackend)
 
