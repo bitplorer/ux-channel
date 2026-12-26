@@ -508,6 +508,8 @@ class RegionBook:
                 )
                 call_kwargs = {k: v for k, v in kwargs.items() if accepts_var_kw or k in sig.parameters}
                 for k, kind in server.items():
+                    if kind is None:
+                        continue  # the app's own parameter keeps its default
                     if kind is Principal:
                         value = principal
                     else:

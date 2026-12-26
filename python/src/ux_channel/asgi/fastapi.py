@@ -11,7 +11,7 @@ Production extras (via ChannelConfig):
 from __future__ import annotations
 
 from ux_channel.protocol import serde as _serde
-from ux_channel.wire.negotiate import decode_http_body, encode_http_body
+from ux_channel.wire.negotiate import encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
 import logging
@@ -22,6 +22,16 @@ from typing import Any, Optional, Union
 from urllib.parse import quote
 
 from ux_channel.asgi.core import limited_body
+from ux_channel.asgi.pipeline import (
+    check_body,
+    content_type_error,
+    headers_from_starlette,
+    is_form,
+    json_object,
+    preflight_action,
+    warn_without_forms,
+)
+from ux_channel.asgi.starlette import form_body, html_response
 from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
@@ -30,13 +40,8 @@ from ux_channel.transport.push import (
     stream_filter_args,
 )
 from ux_channel.security.ratelimit import client_ip_from_scope
-from ux_channel.security.security import (
-    channel_header_ok,
-    content_length_ok,
-    origin_allowed,
-    warn_trusted_proxy,
-)
-from ux_channel.protocol.types import Intent, Result
+from ux_channel.security.security import warn_trusted_proxy
+from ux_channel.protocol.types import Intent, Result, typed
 from ux_channel.devtools.trace import FrameKind, get_tracer
 
 _log = logging.getLogger(__name__)
@@ -53,7 +58,7 @@ def _rtc_store_error(exc: Exception) -> str:
 
 try:
     from fastapi import APIRouter, FastAPI, Request, Response, WebSocket
-    from fastapi.responses import HTMLResponse, JSONResponse
+    from fastapi.responses import JSONResponse
     from fastapi.staticfiles import StaticFiles
 except ImportError as exc:  # pragma: no cover
     raise ImportError(
@@ -129,15 +134,13 @@ def mount_channel(
     static_path = static_path or f"{path}/static"
 
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
-    allowed_origins = tuple(getattr(config, "allowed_origins", ()) or ())
-    enforce_same = bool(getattr(config, "enforce_same_origin", True))
     health_list = bool(getattr(config, "health_list_actions", False))
     ip_rpm = int(getattr(config, "rate_limit_per_minute", 0) or 0)
     ip_burst = float(getattr(config, "rate_limit_burst", 30) or 30)
     trace_http = bool(getattr(config, "trace_http", False))
-    require_ch = bool(getattr(config, "require_channel_header", True))
     if trusted_proxy:
         warn_trusted_proxy(True)
+    warn_without_forms()
 
     ip_limiter = None
     if ip_rpm > 0:
@@ -145,13 +148,30 @@ def mount_channel(
 
         ip_limiter = MemoryRateLimiter(rate_per_minute=ip_rpm, burst=ip_burst)
 
+    limits = getattr(registry, "config", None) or config
+    # create_channel records its Redis URL on the registry; a bare mount resolves
+    # it the same way.
+    if hasattr(registry, "redis_url"):
+        redis_url = registry.redis_url
+    else:
+        from ux_channel.host.factory import resolve_redis_url
+
+        redis_url = resolve_redis_url(None, limits)
+    if registry.ws_limiter is None:
+        from ux_channel.transport.ws_limits import ws_limiter_from_config
+
+        # One that cannot be built fails the mount; /ws never runs unlimited.
+        registry.ws_limiter = ws_limiter_from_config(limits, redis_url=redis_url)
+    if registry.rtc_limiter is None:
+        from ux_channel.realtime.webrtc import rtc_limiter_from_config
+
+        registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=redis_url)
+
     ensure_registry_push_bus(registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
 
     @router.post("/action")
     async def uid_action(request: Request) -> Response:
-        from ux_channel.asgi.pipeline import headers_from_starlette, preflight_action
-
         ip = client_ip_from_scope(request.scope, trusted_proxy)
 
         live_config = getattr(registry, "config", None) or config
@@ -173,7 +193,6 @@ def mount_channel(
 
         accept = (request.headers.get("accept") or "").lower()
         want_html = "text/html" in accept and CHANNEL_JSON not in accept
-        ctype = (request.headers.get("content-type") or "").lower()
 
         try:
             raw = await limited_body(request, max_request)
@@ -184,32 +203,11 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         try:
-            if "application/x-www-form-urlencoded" in ctype or "multipart/form-data" in ctype:
-                form = await request.form()
-                action = form.get("_ux_action") or form.get("action")
-                if not action:
-                    return JSONResponse(
-                        Result.failure(
-                            "bad_request", "missing _ux_action in form"
-                        ).to_dict(),
-                        status_code=400,
-                        media_type=CHANNEL_JSON,
-                    )
-                form_obj = {k: v for k, v in form.items() if not str(k).startswith("_")}
-                body = {
-                    "v": "1",
-                    "action": str(action),
-                    "form": form_obj,
-                    "cap": form.get("_ux_cap") or form.get("cap"),
-                    "target": form.get("_ux_target") or form.get("target"),
-                }
-            else:
-                body = decode_http_body(
-                    raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
-                )
-        except Exception:
+            form = is_form(request.headers.get("content-type"))
+            body = check_body(await form_body(request)) if form else json_object(raw)
+        except Exception as exc:
             return JSONResponse(
-                Result.failure("bad_request", "invalid request body").to_dict(),
+                Result.failure("bad_request", f"invalid request body: {exc}").to_dict(),
                 status_code=400,
                 media_type=CHANNEL_JSON,
             )
@@ -231,8 +229,7 @@ def mount_channel(
             action=intent.action,
             detail={"path": str(request.url.path), "client": request.client.host if request.client else None},
         )
-        registry.bind_request(request)
-        result = await registry.async_dispatch(intent)
+        result = await registry.async_dispatch(intent, request=request)
         if result.meta is not None and intent.request_id:
             result.meta.setdefault("request_id", intent.request_id)
 
@@ -261,9 +258,7 @@ def mount_channel(
             return StreamingResponse(gen(), media_type="text/event-stream")
 
         if want_html:
-            html = _primary_html(result)
-            status = 200 if result.ok else 422
-            return HTMLResponse(html or "", status_code=status)
+            return html_response(result)
 
         status = _status_for(result)
         headers: dict[str, str] = {}
@@ -291,57 +286,15 @@ def mount_channel(
         """Dispatch multiple Intents in one round-trip (max 16 by default)."""
         from ux_channel.transport.batch import dispatch_batch_async, DEFAULT_MAX_BATCH
 
-        headers = request.headers
-        cl = headers.get("content-length")
-        if not content_length_ok(cl, max_request):
-            return JSONResponse(
-                Result.failure("payload_too_large", "request too large").to_dict(),
-                status_code=413,
-                media_type=CHANNEL_JSON,
-            )
-        origin = headers.get("origin")
-        host = headers.get("host")
-        if not origin_allowed(
-            origin,
-            allowed_origins=allowed_origins,
-            enforce_same_origin=enforce_same,
-            request_host=host,
-        ):
-            try:
-                from ux_channel.security.security_events import emit_security
-                emit_security("http_origin_deny", reason="origin not allowed", client=str(origin or ""))
-            except Exception:
-                pass
-            return JSONResponse(
-                Result.failure("forbidden", "origin not allowed").to_dict(),
-                status_code=403,
-                media_type=CHANNEL_JSON,
-            )
-        ctype = headers.get("content-type") or ""
-        from ux_channel.asgi.pipeline import http_action_content_type_ok
-
-        if not http_action_content_type_ok(ctype):
-            return JSONResponse(
-                Result.failure(
-                    "bad_request",
-                    "HTTP /batch requires a JSON or form Content-Type; "
-                    "CXB is a library codec "
-                    "(see health.formats vs health.codecs)",
-                ).to_dict(),
-                status_code=400,
-                media_type=CHANNEL_JSON,
-            )
-        if not channel_header_ok(headers, required=require_ch, content_type=ctype):
-            try:
-                from ux_channel.security.security_events import emit_security
-                emit_security("http_csrf_deny", reason="missing X-Channel header")
-            except Exception:
-                pass
-            return JSONResponse(
-                Result.failure("forbidden", "missing X-Channel header").to_dict(),
-                status_code=403,
-                media_type=CHANNEL_JSON,
-            )
+        fail = preflight_action(
+            headers_from_starlette(request.headers),
+            config=getattr(registry, "config", None) or config,
+            route="/batch",
+            forms=False,
+        )
+        if fail is not None:
+            result, status, _ = fail
+            return JSONResponse(result.to_dict(), status_code=status, media_type=CHANNEL_JSON)
         try:
             raw = await limited_body(request, max_request)
         except ValueError:
@@ -351,40 +304,35 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         try:
-            body = decode_http_body(
-                raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
-            )
-            if not isinstance(body, dict):
-                raise ValueError("body must be an object")
+            body = json_object(raw)
+            items = typed(body, list, "batch", "intents", default=[])
+            # All of them before the first one runs: no half-done batch.
+            intents = [Intent.from_dict(item) for item in items]
+            options = {
+                "merge_ops": typed(body, bool, "merge_ops", default=True),
+                "stop_on_error": typed(body, bool, "stop_on_error", default=False),
+                "retry_retryable": typed(body, bool, "retry_retryable", default=False),
+                "max_retries": typed(body, int, "max_retries", default=1),
+                "retry_backoff_ms": typed(body, float, "retry_backoff_ms", default=50),
+                "retry_backoff_max_ms": typed(body, float, "retry_backoff_max_ms", default=5000),
+                "retry_backoff_strategy": typed(body, str, "retry_backoff_strategy", default="fixed"),
+                "retry_backoff_factor": typed(body, float, "retry_backoff_factor", default=2.0),
+                "retry_after_mode": typed(body, str, "retry_after_mode", default="max"),
+                "retry_require_idempotent": typed(body, bool, "retry_require_idempotent", default=True),
+            }
         except Exception as exc:
             return JSONResponse(
                 Result.failure("bad_request", f"invalid batch: {exc}").to_dict(),
                 status_code=400,
                 media_type=CHANNEL_JSON,
             )
-        items = body.get("batch") or body.get("intents") or []
-        if not isinstance(items, list):
-            return JSONResponse(
-                Result.failure("bad_request", "batch must be a list").to_dict(),
-                status_code=400,
-                media_type=CHANNEL_JSON,
-            )
         max_items = int(getattr(config, "max_batch_items", DEFAULT_MAX_BATCH) or DEFAULT_MAX_BATCH)
-        registry.bind_request(request)
         out = await dispatch_batch_async(
             registry,
-            items,
+            intents,
+            request=request,
             max_items=max_items,
-            merge_ops=bool(body.get("merge_ops", True)),
-            stop_on_error=bool(body.get("stop_on_error", False)),
-            retry_retryable=bool(body.get("retry_retryable", False)),
-            max_retries=int(body.get("max_retries", 1) or 1),
-            retry_backoff_ms=float(body.get("retry_backoff_ms", 50) or 0),
-            retry_backoff_max_ms=float(body.get("retry_backoff_max_ms", 5000) or 5000),
-            retry_backoff_strategy=str(body.get("retry_backoff_strategy", "fixed") or "fixed"),
-            retry_backoff_factor=float(body.get("retry_backoff_factor", 2.0) or 2.0),
-            retry_after_mode=str(body.get("retry_after_mode", "max") or "max"),
-            retry_require_idempotent=bool(body.get("retry_require_idempotent", True)),
+            **options,
         )
         from ux_channel.protocol.error_map import batch_http_status
 
@@ -593,7 +541,7 @@ def mount_channel(
             await websocket.close(code=1008, reason=(why_o or "origin")[:120])
             return
 
-        # Wave 1: connect rate limit (client host / IP key). A limiter that
+        # Wave 1: connect rate limit per client address. A limiter that
         # raises (Redis down) refuses the socket, like the HTTP limiters.
         client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
         lim = registry.ws_limiter
@@ -961,14 +909,12 @@ def mount_channel(
             tr = get_tracer()
             if not tr.enabled:
                 return JSONResponse({"ok": False, "reason": "trace disabled"}, status_code=403)
-            _, refused = await _limited_body(request)
+            body, refused = await _json_body(request)
             if refused is not None:
                 return refused
-            try:
-                body = await request.json()
-            except Exception:
-                return JSONResponse({"ok": False}, status_code=400)
-            events = body if isinstance(body, list) else body.get("frames") or body.get("events") or []
+            events = body.get("frames") or body.get("events") or []
+            if not isinstance(events, list):
+                return JSONResponse({"ok": False, "error": "frames must be a list"}, status_code=400)
             for ev in events[:100]:
                 if not isinstance(ev, dict):
                     continue
@@ -992,9 +938,9 @@ def mount_channel(
         mcp_verticals = tuple(getattr(config, "mcp_verticals", ()) or ()) if config else ()
         mcp_regions = tuple(getattr(config, "mcp_resource_regions", ()) or ()) if config else ()
         import copy
-        import json
 
         from ux_channel.agent_runtime.policy import AgentPolicy
+        from ux_channel.mcp.adapter import tool_call
         from ux_channel.mcp.asgi_routes import create_mcp_adapter, open_session, resolve_mcp_auth
         from ux_channel.mcp.sessions import build_session_store
         from ux_channel.mcp.verticals import register_builtin_verticals
@@ -1005,17 +951,9 @@ def mount_channel(
             pass
 
         # P7: prefer Redis session store when redis_url set
-        # Same URL as state / nonce: create_channel records it on the registry;
-        # a bare mount_channel resolves it the same way.
-        if hasattr(registry, "redis_url"):
-            _ru = registry.redis_url
-        else:
-            from ux_channel.host.factory import resolve_redis_url
-
-            _ru = resolve_redis_url(None, config)
         if registry.mcp_sessions is None:
             registry.mcp_sessions = build_session_store(
-                _ru, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
+                redis_url, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
             )
 
         def _auth(request: Request):
@@ -1073,26 +1011,17 @@ def mount_channel(
             ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
-            _, refused = await _limited_body(request)
+            body, refused = await _json_body(request)
             if refused is not None:
                 return refused
-            try:
-                body = await request.json()
-            except Exception:
-                return JSONResponse({"error": "bad_request"}, status_code=400)
             adapter = _adapter_for(sess)
             if body.get("jsonrpc") or body.get("method"):
                 return await adapter.handle_jsonrpc(body)
-            name = body.get("name") or body.get("action")
-            if not name:
-                return JSONResponse({"error": "name required"}, status_code=400)
-            out = await adapter.call_tool(
-                name,
-                body.get("arguments") or body.get("args") or {},
-                confirmation=body.get("confirmation"),
-                dry_run=body.get("dry_run"),
-                call_id=body.get("id") or body.get("call_id"),
-            )
+            try:
+                call = tool_call(body)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            out = await adapter.call_tool(**call)
             status = 200 if not out.get("isError") else 422
             return JSONResponse(out, status_code=status)
 
@@ -1101,10 +1030,9 @@ def mount_channel(
             ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
-            _, refused = await _limited_body(request)
+            body, refused = await _json_body(request)
             if refused is not None:
                 return refused
-            body = await request.json()
             return await _adapter_for(sess).handle_jsonrpc(body)
 
         @router.get("/mcp/resources")
@@ -1138,13 +1066,10 @@ def mount_channel(
                     {"error": "unauthorized", "detail": "agent_token required to mint session"},
                     status_code=401,
                 )
-            _, refused = await _limited_body(request)
+            body, refused = await _json_body(request)
             if refused is not None:
                 return refused
             try:
-                # An unreadable body is refused: its sender may have asked for less.
-                # json, not _serde: which numbers are readable must not depend on orjson.
-                body = json.loads(await request.body() or b"{}")
                 return open_session(
                     body,
                     config=config,
@@ -1153,7 +1078,7 @@ def mount_channel(
                 ).to_public()
             except PermissionError as exc:
                 return JSONResponse({"error": "forbidden", "detail": str(exc)}, status_code=403)
-            except (ValueError, RecursionError) as exc:
+            except ValueError as exc:
                 return JSONResponse({"error": "bad_request", "detail": str(exc)}, status_code=400)
 
         @router.post("/mcp/session/revoke")
@@ -1161,17 +1086,14 @@ def mount_channel(
             ok, sess, mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
-            _, refused = await _limited_body(request)
+            body, refused = await _json_body(request)
             if refused is not None:
                 return refused
-            try:
-                body = await request.json()
-            except Exception:
-                body = {}
-            tid = body.get("ticket") or body.get("session_id") or ""
-            if not tid and sess is not None:
+            # Only an empty body means the caller's own session, not a wrong or misspelled field.
+            tid = body.get("ticket", body.get("session_id"))
+            if not body and sess is not None:
                 tid = sess.ticket
-            if not tid:
+            if not tid or not isinstance(tid, str):
                 return JSONResponse({"error": "ticket required"}, status_code=400)
             store = registry.mcp_sessions
             target = store.get_by_ticket(str(tid)) or store.get(str(tid))
@@ -1251,7 +1173,7 @@ def mount_channel(
             return StreamingResponse(gen(), media_type="text/event-stream")
 
 
-    async def _rtc_body(request: Request) -> tuple[bytes, Optional[Response]]:
+    async def _rtc_body(request: Request) -> tuple[dict[str, Any], Optional[Response]]:
         """Body of a room POST, or the refusal. Checks a ticket in the query or its own header first.
 
         A bearer token may be the app's login next to a ticket in the body: the handler decides.
@@ -1273,20 +1195,29 @@ def mount_channel(
                 revocations=registry.revocations,
             )
             if not ok:
-                return b"", JSONResponse({"ok": False, "error": why}, status_code=403)
-        return await _limited_body(request)
+                return {}, JSONResponse({"ok": False, "error": why}, status_code=403)
+        return await _json_body(request)
+
+    async def _json_body(request: Request) -> tuple[dict[str, Any], Optional[Response]]:
+        """The JSON object of a request, for a route whose token, ticket or Origin check comes first."""
+        raw, refused = await _limited_body(request)
+        if refused is not None or not raw:  # no body: it needs no type, and asks for the defaults
+            return {}, refused
+        error = content_type_error(
+            request.headers.get("content-type"), request.url.path.removeprefix(path)
+        )
+        if not error:
+            try:
+                return json_object(raw), None
+            except ValueError as exc:
+                error = str(exc)
+        return {}, JSONResponse({"ok": False, "error": error}, status_code=400)
 
     async def _limited_body(request: Request) -> tuple[bytes, Optional[Response]]:
         try:
             return await limited_body(request, max_request), None
         except ValueError:
             return b"", JSONResponse({"ok": False, "error": "request too large"}, status_code=413)
-
-    if registry.rtc_limiter is None:
-        from ux_channel.realtime.webrtc import rtc_limiter_from_config
-
-        shared = getattr(registry, "redis_url", None)  # only create_channel sets it
-        registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=shared)
 
 # WebRTC signaling (HTTP poll + WebSocket trickle)
     if config is None or getattr(config, "webrtc_enabled", True):
@@ -1370,15 +1301,9 @@ def mount_channel(
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_post
 
             live_config = getattr(registry, "config", None) or config
-            raw, refused = await _rtc_body(request)
+            body, refused = await _rtc_body(request)
             if refused is not None:
                 return refused
-            try:
-                body = _serde.loads(raw)
-            except Exception:
-                return JSONResponse({"ok": False, "error": "invalid json"}, status_code=400)
-            if not isinstance(body, dict):
-                return JSONResponse({"ok": False, "error": "object required"}, status_code=400)
             status, out = handle_rtc_post(
                 live_config,
                 body,
@@ -1687,14 +1612,9 @@ def mount_channel(
             ctype = (request.headers.get("content-type") or "").lower()
             if "json" in ctype:
                 try:
-                    body = decode_http_body(
-                        raw or b"{}",
-                        content_type=request.headers.get("content-type"),
-                        max_bytes=max_request,
-                    )
-                    sdp = str(body.get("sdp") or "")
-                except Exception:
-                    return JSONResponse({"error": "invalid json"}, status_code=400)
+                    sdp = str(json_object(raw).get("sdp") or "")
+                except ValueError as exc:
+                    return JSONResponse({"error": str(exc)}, status_code=400)
             else:
                 sdp = parse_sdp_body(raw)
             if not is_sdp_offer(sdp):
@@ -1791,14 +1711,9 @@ def mount_channel(
         from ux_channel.realtime.webrtc_http import extract_rtc_ticket
 
         live_config = getattr(registry, "config", None) or config
-        raw, refused = await _rtc_body(request)
+        body, refused = await _rtc_body(request)
         if refused is not None:
             return refused
-        try:
-            body = _serde.loads(raw)
-        except Exception:
-            body = {}
-        body = body if isinstance(body, dict) else {}
         origin = request.headers.get("origin")
         host = request.headers.get("host")
         status, payload = handle_sfu_token(
@@ -1845,12 +1760,3 @@ def _retry_after_header(result: Result, status: int) -> str | None:
     if status == 429:
         return "5"
     return None
-
-
-def _primary_html(result: Result) -> str:
-    for op in result.ops:
-        if op.get("op") in ("morph", "swap") and "html" in op:
-            return str(op["html"])
-    if not result.ok and result.error:
-        return f"<pre>{result.error.code}: {result.error.message}</pre>"
-    return ""
