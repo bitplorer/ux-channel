@@ -84,7 +84,8 @@ limit: `POST /action` and `/batch`, `/ws` and the WebRTC routes.
 `rate_limit_per_minute` and `rate_limit_burst` count calls per address. In a batch each entry
 counts, and so does each automatic retry of one: it is as much work as an `/action`. A batch
 that does not fit now is a 429 and runs nothing; one with more entries than
-`rate_limit_burst` can never fit and is a 413. When the budget runs out during the retries,
+`rate_limit_burst` can never fit and is a 413, as is one with more than 16. With `stop_on_error` the entries that
+no longer run count too. When the budget runs out during the retries,
 the entry keeps its last error. An address with nothing left is refused before the body is
 read, so `Retry-After` is then the wait for one call; the next answer gives the one for the
 whole batch. The count is kept per worker process: four workers

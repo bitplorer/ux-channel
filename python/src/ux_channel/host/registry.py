@@ -119,6 +119,7 @@ if TYPE_CHECKING:
 
 ActionHandler = Callable[..., Any]
 logger = logging.getLogger("ux_channel.host.registry")
+SYNC_LOCK_TIMEOUT_S = 30.0
 
 
 def _bound_origin_host(request: Any) -> str | None:
@@ -209,12 +210,6 @@ class ActionRegistry:
         Optional request → Principal.
     action_timeout_s:
         Wall-clock limit per action (0 = none).
-    sync_lock_timeout_s:
-        How long a cross-thread re-dispatch waits for the same action
-        owner's sync lock. Default 30s, or ``config.sync_lock_timeout_s``
-        when that attribute is set. The same thread may re-enter. Different
-        owners do not share a lock. On timeout the Result code is
-        ``timeout``. The waiter can still block until that deadline.
 
     Public methods
     --------------
@@ -241,7 +236,6 @@ class ActionRegistry:
         verify_form_in_cap: bool = False,
         expose_internal_errors: bool = False,
         action_timeout_s: float = 0.0,
-        sync_lock_timeout_s: Optional[float] = None,
         config: Optional["ChannelConfig"] = None,
         nonce_store: Optional[NonceStore] = None,
         idempotency_store: Optional[IdempotencyStore] = None,
@@ -292,15 +286,9 @@ class ActionRegistry:
         # Revoked tickets, in this process until create_channel (Redis) or
         # Channel.boot (shared state store) gives the list a shared store.
         self.revocations = revocations_from_config(config)
-        configured_lock = (
-            getattr(config, "sync_lock_timeout_s", None) if config is not None else None
-        )
-        chosen_lock = (
-            sync_lock_timeout_s if sync_lock_timeout_s is not None else configured_lock
-        )
-        # Per-owner sync lock. Default 30s. Cross-thread re-dispatch to the
-        # same owner waits only this long, then SyncLockTimeout.
-        self.sync_lock_timeout_s = float(30.0 if chosen_lock is None else chosen_lock)
+        # Per-owner sync lock: a re-dispatch from another thread to the same owner
+        # waits only this long, then SyncLockTimeout.
+        self.sync_lock_timeout_s = SYNC_LOCK_TIMEOUT_S
         self._owner_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._owner_locks_guard = threading.Lock()
         # optional request stashed by host for auth_resolver
@@ -1556,7 +1544,7 @@ class ActionRegistry:
         plain function, the function itself. Different owners do not wait on
         each other. The lock is re-entrant, so the same thread may dispatch
         again. A cross-thread re-dispatch to the same owner waits up to
-        ``sync_lock_timeout_s`` (default 30s) and then raises
+        ``SYNC_LOCK_TIMEOUT_S`` (30s) and then raises
         ``SyncLockTimeout`` instead of waiting forever. It can still wait
         for that timeout. An owner that cannot be weakly referenced (a
         slotted instance with no ``__weakref__``) shares the lock of its

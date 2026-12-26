@@ -22,7 +22,7 @@ class _FakeReg:
 class _FakeCh:
     def __init__(self):
         self.registry = _FakeReg()
-        self.config = type("C", (), {"enhance": True, "enhance_record": True})()
+        self.config = None
 
 
 def test_session_id_prefers_header():

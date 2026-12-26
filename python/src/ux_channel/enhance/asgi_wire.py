@@ -34,10 +34,6 @@ def resolve_enhance(
     existing = getattr(ch, "enhance", None)
     if existing is not None:
         return existing
-    # Auto-attach if channel is present (cheap, opt-out via config.enhance=False)
-    cfg = getattr(ch, "config", None)
-    if cfg is not None and getattr(cfg, "enhance", True) is False:
-        return None
     return attach_enhance(ch)
 
 

@@ -183,10 +183,6 @@ def attach_enhance(
             existing.record = bool(record)
         return existing
 
-    cfg = getattr(channel, "config", None)
-    if record is None:
-        record = bool(getattr(cfg, "enhance_record", False)) if cfg else False
-
     facade = EnhanceFacade(channel=channel, record=bool(record))
     channel.enhance = facade  # type: ignore[attr-defined]
     log.debug("enhance plane attached (record=%s)", facade.record)

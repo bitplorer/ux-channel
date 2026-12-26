@@ -112,7 +112,7 @@ def create_channel(
             "require_cap": require_cap,
             "expose_internal_errors": expose_internal_errors,
         }
-        clash = [k for k, v in given.items() if v is not None and v != getattr(config, k, v)]
+        clash = [k for k, v in given.items() if v is not None and v != getattr(config, k)]
         if clash:
             raise ValueError(
                 f"{', '.join(clash)}: config= says otherwise; set it on the ChannelConfig"
