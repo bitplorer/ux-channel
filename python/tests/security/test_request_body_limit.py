@@ -60,7 +60,7 @@ def post(app, path, receive, content_type, *headers):
     scope = {
         "type": "http", "method": "POST", "path": path, "root_path": "", "query_string": b"",
         "scheme": "http", "http_version": "1.1", "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 80),
-        "headers": [(b"host", b"127.0.0.1"), (b"x-uid-channel", b"1"), (b"authorization", b"Bearer tok"),
+        "headers": [(b"host", b"127.0.0.1"), (b"x-channel", b"1"), (b"authorization", b"Bearer tok"),
                     (b"content-type", content_type.encode()), *headers],
     }
     asyncio.run(asyncio.wait_for(app(scope, receive, send), 30))  # a hang fails
@@ -118,7 +118,7 @@ def test_an_action_can_still_read_the_body_of_its_request(app_class, host):
     body = json.dumps({"action": "echo", "args": {}, "cap": ch.registry.mint("echo", {})}).encode()
     response = TestClient(app).post(
         "/ux-channel/action", content=body,
-        headers={"content-type": "application/json", "x-uid-channel": "1"},
+        headers={"content-type": "application/json", "x-channel": "1"},
     )
     assert response.status_code == 200, response.text
     assert seen == [body]
@@ -133,7 +133,7 @@ def test_a_body_that_the_app_has_already_read_is_measured_too(size, status):
     Channel.boot(app, config=config())
     response = TestClient(app).post(
         "/ux-channel/action", content=iter([b"a" * size]),
-        headers={"content-type": "application/json", "x-uid-channel": "1"},
+        headers={"content-type": "application/json", "x-channel": "1"},
     )
     assert response.status_code == status
 

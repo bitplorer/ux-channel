@@ -433,7 +433,8 @@ def mount_channel(
 
         q: asyncio.Queue = asyncio.Queue(maxsize=64)
         bus = registry_push_bus(registry)
-        bus.subscribe(topic, q)
+        if joining := bus.subscribe(topic, q):
+            await joining
         ticket = str(creds.get("ticket") or "")
         revocations = registry.revocations
         revoked = {"on": False}
@@ -659,9 +660,11 @@ def mount_channel(
                 await websocket.send_json(error_message("limit", "too many subscriptions"))
                 return
             tq: asyncio.Queue = asyncio.Queue(maxsize=64)
-            bus.subscribe(topic, tq)
+            joining = bus.subscribe(topic, tq)
             topic_queues[topic] = tq
             drain_tasks[topic] = asyncio.create_task(_drain(topic, tq))
+            if joining:
+                await joining
             # Wave integrity: presence is process-wide (see live.touch_presence)
             try:
                 from ux_channel.host.live import touch_presence
@@ -679,9 +682,6 @@ def mount_channel(
             if tq is not None:
                 bus.unsubscribe(topic, tq)
             await websocket.send_json({"type": "unsubscribed", "topic": topic})
-
-        for t0 in initial:
-            await _subscribe(t0)
 
         async def _close_revoked() -> None:
             """Drop subscriptions and close. In-process hooks already did this."""
@@ -725,6 +725,8 @@ def mount_channel(
         out_task = asyncio.create_task(pump_out())
         out_holder["task"] = out_task
         try:
+            for t0 in initial:
+                await _subscribe(t0)
             while True:
                 try:
                     raw = await websocket.receive_text()
@@ -1134,7 +1136,8 @@ def mount_channel(
 
             q: asyncio.Queue = asyncio.Queue(maxsize=64)
             bus = registry_push_bus(registry)
-            bus.subscribe(topic, q)
+            if joining := bus.subscribe(topic, q):
+                await joining
 
             async def gen():
                 try:

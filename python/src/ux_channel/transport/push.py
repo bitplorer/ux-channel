@@ -20,7 +20,8 @@ from ux_channel.security.security import filter_outbound_ops
 
 class PushBackend(Protocol):
     def publish(self, topic: str, payload: dict) -> int: ...
-    def subscribe_local(self, topic: str, queue: asyncio.Queue) -> None: ...
+    # On an event loop it may return a future, done once pushes of other workers arrive.
+    def subscribe_local(self, topic: str, queue: asyncio.Queue) -> asyncio.Future | None: ...
     def unsubscribe_local(self, topic: str, queue: asyncio.Queue) -> None: ...
 
 
@@ -125,8 +126,9 @@ class PushBus:
             raise ValueError('morph_html_policy must be "off" or "strict"')
         return str(raw)
 
-    def subscribe(self, topic: str, queue: asyncio.Queue) -> None:
-        self.backend.subscribe_local(topic, queue)
+    def subscribe(self, topic: str, queue: asyncio.Queue) -> asyncio.Future | None:
+        """A future, if any, is done once pushes of other workers arrive too."""
+        return self.backend.subscribe_local(topic, queue)
 
     def unsubscribe(self, topic: str, queue: asyncio.Queue) -> None:
         self.backend.unsubscribe_local(topic, queue)
