@@ -284,6 +284,8 @@ class ActionRegistry:
         # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
         # Channel does not load the WebRTC module.
         self.rtc_limiter: Optional["RateLimiter"] = None
+        # Rooms of this Channel; ``get_rtc_store(registry)`` builds it on first use.
+        self.rtc_store: Any = None
         # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
         self.mcp_sessions: Any = None
         from ux_channel.devtools.ticket_revoke import revocations_from_config

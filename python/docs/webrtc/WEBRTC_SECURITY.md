@@ -175,7 +175,7 @@ ch.webrtc.enabled | path | ws_path | sign_ticket | body_attrs | diagnose
 ```text
 ch.webrtc.public_ice_servers()   # embed in HTML
 ch.webrtc.default_ice_servers()  # server-side (may include TURN from env)
-ch.webrtc.store()                # tests / hosts
+ch.webrtc.store()                # this Channel's store; tests / hosts
 ```
 
 **Layers (explicit import):**

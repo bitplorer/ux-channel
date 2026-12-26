@@ -2,7 +2,7 @@
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.host.channel import WEBRTC_PUBLIC_API
-from ux_channel.realtime.webrtc import WebRTCPlane, reset_rtc_store
+from ux_channel.realtime.webrtc import WebRTCPlane
 
 
 def test_public_api_webrtc_api_minimal():
@@ -14,7 +14,6 @@ def test_public_api_webrtc_api_minimal():
 
 
 def test_diagnose_security_posture():
-    reset_rtc_store()
     cfg = ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",
         allow_memory_stores=True,

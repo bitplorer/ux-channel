@@ -17,7 +17,6 @@ from starlette.websockets import WebSocketDisconnect
 from ux_channel import Channel, ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.realtime import webrtc
-from ux_channel.realtime.webrtc import reset_rtc_store
 from ux_channel.realtime.webrtc_metrics import rtc_metrics
 from ux_channel.redis_extra import RedisRtcStore
 from ux_channel.security.ratelimit import client_ip_from_scope
@@ -69,13 +68,11 @@ NO_ROOM_DATA = {"GET /rtc/metrics"}
 
 @pytest.fixture(autouse=True, params=["memory", "redis"])
 def _fresh_store(request, monkeypatch):
-    reset_rtc_store()
     rtc_metrics.reset()
     if request.param == "redis":
         redis = fakeredis.FakeRedis(decode_responses=True)
         monkeypatch.setattr(webrtc, "MemoryRtcStore", lambda **kw: RedisRtcStore(redis, **kw))
     yield
-    reset_rtc_store()
 
 
 def _boot(client="testclient", trusted_proxy=False, **extra):
@@ -495,7 +492,7 @@ def test_a_refused_publisher_never_removes_the_real_one(monkeypatch):
     ch, client = _boot()
     ann, bob = (ch.webrtc.sign_ticket("lobby", sub=s, publish=True) for s in ("ann", "bob"))
     assert _post(client, "/whip/lobby", ann, SDP + "ann").status_code == 202
-    store = webrtc.get_rtc_store(ch.config)
+    store = ch.webrtc.store()
     during = []
 
     def keep_alive(real):
@@ -518,7 +515,7 @@ def test_a_refused_publisher_never_removes_the_real_one(monkeypatch):
 def test_two_publishers_at_once_leave_one(monkeypatch):
     ch, client = _boot()
     ann, bob = (ch.webrtc.sign_ticket("lobby", sub=s, publish=True) for s in ("ann", "bob"))
-    store, codes = webrtc.get_rtc_store(ch.config), []
+    store, codes = ch.webrtc.store(), []
     real = store.poll
 
     def poll(*args, **kw):

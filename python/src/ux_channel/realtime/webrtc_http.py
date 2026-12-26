@@ -24,7 +24,6 @@ from ux_channel.realtime.webrtc import (
     _sanitize_id,
     allow_rtc_traffic,
     authorize_rtc,
-    get_rtc_store,
     read_rtc_ticket,
 )
 from ux_channel.realtime.webrtc_metrics import note_auth_fail
@@ -154,6 +153,7 @@ def whip_publisher(store: Any, room: str, revocations: Any) -> str | None:
 def handle_rtc_poll(
     config: Any,
     *,
+    store: Any,
     room: str,
     peer: str,
     name: str = "",
@@ -180,7 +180,6 @@ def handle_rtc_poll(
     )
     if err is not None:
         return err
-    store = get_rtc_store(config)
     try:
         out = store.poll(room, peer, name=name, since=since)
         return 200, out
@@ -194,6 +193,7 @@ def handle_rtc_post(
     config: Any,
     body: Mapping[str, Any],
     *,
+    store: Any,
     ticket: str | None = None,
     origin: str | None = None,
     host: str | None = None,
@@ -227,7 +227,6 @@ def handle_rtc_post(
     if err is not None:
         return err
 
-    store = get_rtc_store(config)
     try:
         if op == "leave":
             return 200, store.leave(room, peer)

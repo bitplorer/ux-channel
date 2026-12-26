@@ -662,78 +662,37 @@ def authorize_rtc(
     return True, ""
 
 
-# Process singleton
-
-_STORE: "MemoryRtcStore | Any | None" = None
 _STORE_LOCK = threading.Lock()
 
 
-_STORE_FP: tuple | None = None
+def rtc_store_from_config(config: Any) -> Any:
+    """A new store: Redis when the config has a URL and does not turn it off, else memory."""
+    limits = {
+        "peer_ttl_s": float(getattr(config, "webrtc_peer_ttl_s", 30) or 30),
+        "signal_ttl_s": float(getattr(config, "webrtc_signal_ttl_s", 60) or 60),
+        "max_peers": int(getattr(config, "webrtc_max_peers", 8) or 8),
+    }
+    redis_url = getattr(config, "redis_url", None)
+    if redis_url and getattr(config, "webrtc_use_redis", None) is not False:
+        try:
+            from ux_channel.redis_extra import RedisRtcStore
+
+            return RedisRtcStore(redis_url, **limits)
+        except Exception:
+            pass  # fall back to memory
+    return MemoryRtcStore(**limits)
 
 
-def _rtc_store_fingerprint(config: Any) -> tuple:
-    max_peers = 8
-    peer_ttl = 30.0
-    sig_ttl = 60.0
-    redis_url = ""
-    use_redis = False
-    if config is not None:
-        max_peers = int(getattr(config, "webrtc_max_peers", 8) or 8)
-        peer_ttl = float(getattr(config, "webrtc_peer_ttl_s", 30) or 30)
-        sig_ttl = float(getattr(config, "webrtc_signal_ttl_s", 60) or 60)
-        redis_url = str(getattr(config, "redis_url", None) or "")
-        flag = getattr(config, "webrtc_use_redis", None)
-        if flag is None:
-            use_redis = bool(redis_url)
-        else:
-            use_redis = bool(flag) and bool(redis_url)
-    kind = "redis" if (use_redis and redis_url) else "memory"
-    return (kind, max_peers, peer_ttl, sig_ttl, redis_url)
+def get_rtc_store(registry: Any, config: Any = None) -> Any:
+    """The store of this Channel's *registry*, built on first use.
 
-
-def get_rtc_store(config: Any = None) -> Any:
-    """Return process store (Memory) or Redis when configured.
-
-    Rebuilds when config fingerprint changes (max_peers / redis_url / TTLs).
-
-    Redis path (multi-worker)::
-
-        ChannelConfig(..., redis_url=os.environ["REDIS_URL"], webrtc_use_redis=True)
+    From the registry's config, else *config* (a bare ``mount_channel``).
+    Workers with the same Redis URL share rooms.
     """
-    global _STORE, _STORE_FP
-    fp = _rtc_store_fingerprint(config)
     with _STORE_LOCK:
-        if _STORE is not None and _STORE_FP == fp:
-            return _STORE
-        kind, max_peers, peer_ttl, sig_ttl, redis_url = fp
-        if kind == "redis" and redis_url:
-            try:
-                from ux_channel.redis_extra import RedisRtcStore
-
-                _STORE = RedisRtcStore(
-                    redis_url,
-                    peer_ttl_s=peer_ttl,
-                    signal_ttl_s=sig_ttl,
-                    max_peers=max_peers,
-                )
-                _STORE_FP = fp
-                return _STORE
-            except Exception:
-                pass  # fall back to memory
-        _STORE = MemoryRtcStore(
-            peer_ttl_s=peer_ttl,
-            signal_ttl_s=sig_ttl,
-            max_peers=max_peers,
-        )
-        _STORE_FP = fp
-        return _STORE
-
-
-def reset_rtc_store() -> None:
-    global _STORE, _STORE_FP
-    with _STORE_LOCK:
-        _STORE = None
-        _STORE_FP = None
+        if registry.rtc_store is None:
+            registry.rtc_store = rtc_store_from_config(getattr(registry, "config", None) or config)
+        return registry.rtc_store
 
 
 def webrtc_enabled(config: Any) -> bool:
@@ -849,8 +808,8 @@ class WebRTCPlane:
         return f"{base}/static/ux-webrtc.js"
 
     def store(self) -> Any:
-        """Advanced: process/Redis signaling store (tests/hosts)."""
-        return get_rtc_store(getattr(self.channel, "config", None))
+        """Advanced: this Channel's signaling store (tests/hosts)."""
+        return get_rtc_store(self.channel.registry, getattr(self.channel, "config", None))
 
     def script_tag(self) -> str:
         if not self.enabled:
@@ -1134,7 +1093,7 @@ __all__ = [
     "IceAccess",
     "RtcStore",
     "get_rtc_store",
-    "reset_rtc_store",
+    "rtc_store_from_config",
     "new_peer_id",
     "sign_rtc_ticket",
     "verify_rtc_ticket",

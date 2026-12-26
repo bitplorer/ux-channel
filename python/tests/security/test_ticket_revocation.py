@@ -19,7 +19,6 @@ from starlette.websockets import WebSocketDisconnect
 from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
 from ux_channel.host.stores import FileStateStore
-from ux_channel.realtime.webrtc import reset_rtc_store
 from ux_channel.security import push_security
 from ux_channel.workplace import (
     WorkplaceTicketError,
@@ -43,10 +42,8 @@ def server(monkeypatch):
     )
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
-    reset_rtc_store()
     yield server
     server.connected = True
-    reset_rtc_store()
 
 
 def _boot(redis_url=None, path="/ux-channel", secret=SECRET, **extra):
