@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from urllib.parse import parse_qs, urlsplit
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -195,6 +197,15 @@ def test_list_view():
         )
     )
     assert r.ok and "item-10" in r.ops[0]["html"]
+
+
+def test_list_view_keeps_the_search_text_whole_in_the_url():
+    ch = _ch()
+    ListView(ch, name="Cat", uid="Cat:list", path_prefix="/cat").install()
+    args = {"q": "a&page=9#b c", "page": 2}
+    r = ch.registry.dispatch(Intent(action="Cat.search", args=args, cap=ch.mint("Cat.search", args)))
+    (href,) = [op["href"] for op in r.ops if op["op"] == "push_url"]
+    assert parse_qs(urlsplit(href).query) == {"q": [args["q"]], "page": ["2"]}
 
 
 def test_wizard():
