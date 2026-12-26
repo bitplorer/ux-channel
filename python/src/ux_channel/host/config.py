@@ -111,9 +111,14 @@ class ChannelConfig:
     allowed_origins: tuple[str, ...] = ()
     # If True and allowed_origins empty, reject cross-site form POSTs with Origin
     enforce_same_origin: bool = True
-    # Rate limit (in-memory default; replace with Redis backend for multi-worker)
-    rate_limit_per_minute: int = 120
-    rate_limit_burst: int = 30
+    # Calls of one visitor (principal, else address) to one action; 0 = off.
+    # A text field that sends while its visitor types makes at most 200 a minute.
+    rate_limit_per_minute: int = 300
+    rate_limit_burst: int = 60
+    # Calls of one address to all actions, per worker; 0 = off. High: an office
+    # or a mobile network can be one address.
+    address_limit_per_minute: int = 3000
+    address_limit_burst: int = 600
     # Health
     health_list_actions: bool = False  # hide action names on public /health
     # Logging
@@ -433,6 +438,7 @@ class ChannelConfig:
             "health_list_actions": True,
             "rate_limit_per_minute": 120_000,  # high for local/demo stress
             "rate_limit_burst": 50_000,
+            "address_limit_per_minute": 0,
             "environment": "development",
             "trace_enabled": True,
             "trace_http": True,
@@ -508,8 +514,10 @@ class ChannelConfig:
             in ("1", "true"),
             "path": os.environ.get(f"{prefix}PATH", "/ux-channel"),
             "allowed_origins": origin_t,
-            "rate_limit_per_minute": _int("RATE_LIMIT_PER_MINUTE", 120),
-            "rate_limit_burst": _int("RATE_LIMIT_BURST", 30),
+            "rate_limit_per_minute": _int("RATE_LIMIT_PER_MINUTE", 300),
+            "rate_limit_burst": _int("RATE_LIMIT_BURST", 60),
+            "address_limit_per_minute": _int("ADDRESS_LIMIT_PER_MINUTE", 3000),
+            "address_limit_burst": _int("ADDRESS_LIMIT_BURST", 600),
             "health_list_actions": os.environ.get(f"{prefix}HEALTH_LIST_ACTIONS", "0")
             in ("1", "true"),
             "environment": env,

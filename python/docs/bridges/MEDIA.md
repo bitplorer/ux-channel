@@ -79,8 +79,13 @@ Token mint is **gated** like mesh RTC:
 * origin when ``webrtc_require_origin``
 * room ticket when ``webrtc_require_ticket`` (or ``sfu_require_ticket``)
 * rate limit (shared RTC limiter)
-* production rejects empty / ``anon`` identity
-* ticket ``sub`` must match ``identity`` when bound
+* the token joins as the ticket's ``sub``; without one, as ``guest.`` and a random part. ``identity``
+  and ``name`` in the request are ignored: read ``identity`` in the answer
+* the token may publish, media and data, only when the ticket was signed with ``publish=True``;
+  ``canPublish`` in the answer says so. ``can_publish`` and ``can_subscribe`` in the request can only
+  turn a right off
+* the room is the ticket's room
 
 Prefer **server-side** ``ch.media.plugin(..., mode="sfu")`` after your own auth;
-HTTP mint is for thin clients that already hold a room ticket.
+HTTP mint is for thin clients that already hold a room ticket. ``plugin`` runs in your code, so it
+grants what you pass (``can_publish=True`` by default); without ``sub`` it makes a guest.

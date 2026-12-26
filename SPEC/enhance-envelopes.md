@@ -24,6 +24,9 @@
 
 Default (no hello) = classic DOM surfaces only.
 
+The host answers with a `session_id`, which the peer sends as `X-Channel-Session` from then on.
+A `session_id` in the hello is kept only while that session is live; else the answer has a new one.
+
 ## Peer module separation (Wave C)
 
 | File | Role |

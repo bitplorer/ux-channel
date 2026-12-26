@@ -64,7 +64,7 @@ def build_soak_app(
 
     @ch.on(refresh=[soak_badge], idempotent=False)
     def soak_inc():  # type: ignore[no-untyped-def]
-        ch.draft.set("n", int(ch.draft.get("n", 0) or 0) + 1)
+        ch.draft.incr("n")
 
     @ch.on(idempotent=True)
     def soak_ping():  # type: ignore[no-untyped-def]

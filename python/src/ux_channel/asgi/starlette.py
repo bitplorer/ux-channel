@@ -17,7 +17,7 @@ from typing import Any, Optional
 from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.security.security import warn_trusted_proxy
-from ux_channel.transport.push import stream_filter_args
+from ux_channel.transport.push import close_channel_at_shutdown, stream_filter_args
 from ux_channel.transport.stream import ResultStream, format_sse
 from ux_channel.devtools.trace import FrameKind, get_tracer
 from ux_channel.protocol.types import Intent, Result
@@ -114,6 +114,7 @@ def channel_routes(
     trusted_proxy: bool = False,
 ) -> list[Any]:
     path = mount_path(path, config)
+    registry.check_stores(config)
     if getattr(config, "mount_agent_mcp", False):
         raise TypeError("mount_agent_mcp: only the FastAPI host has the agent MCP routes")
     if trusted_proxy:
@@ -121,13 +122,15 @@ def channel_routes(
     warn_without_forms()
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
     health_list = bool(getattr(config, "health_list_actions", False))
-    ip_rpm = int(getattr(config, "rate_limit_per_minute", 0) or 0)
-    ip_burst = float(getattr(config, "rate_limit_burst", 30) or 30)
-    ip_limiter = None
-    if ip_rpm > 0:
-        from ux_channel.security.ratelimit import MemoryRateLimiter
+    from ux_channel.host.factory import mount_redis_url
+    from ux_channel.security.ratelimit import action_limiter, address_limiter
 
-        ip_limiter = MemoryRateLimiter(rate_per_minute=ip_rpm, burst=ip_burst)
+    ip_limiter = address_limiter(config)
+    if registry.action_limiter is None:
+        limits = registry.config or config
+        registry.action_limiter = action_limiter(
+            limits, redis_url=mount_redis_url(registry, limits)
+        )
 
     async def uid_action(request: Request) -> Response:
         from ux_channel.asgi.pipeline import headers_from_starlette, preflight_action
@@ -166,7 +169,7 @@ def channel_routes(
             request_id=intent.request_id,
             action=intent.action,
         )
-        result = await registry.async_dispatch(intent, request=request)
+        result = await registry.async_dispatch(intent, request=request, client=ip)
         accept = (request.headers.get("accept") or "").lower()
         if "text/event-stream" in accept or intent.accept_stream:
             stream = ResultStream()
@@ -257,6 +260,7 @@ def mount_channel_starlette(
     app.routes.extend(
         channel_routes(registry, path=path, config=config, trusted_proxy=trusted_proxy)
     )
+    close_channel_at_shutdown(app, registry)
     app.state.ux_channel_registry = registry  # type: ignore[attr-defined]
     app.state.ux_channel_config = config  # type: ignore[attr-defined]
 
