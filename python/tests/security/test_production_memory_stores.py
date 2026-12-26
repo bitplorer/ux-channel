@@ -46,8 +46,10 @@ def test_production_redis_url_without_redis_extra_refuses(monkeypatch):
     cfg = ChannelConfig.production("s" * 32, redis_url="redis://localhost:6379/0")
     with pytest.raises(RuntimeError, match=r"ux-channel\[redis\]"):
         create_channel(config=cfg, app=None, host=None)
-    with pytest.raises(ImportError, match=r"ux-channel\[redis\]"):  # own nonce store: revokes
-        create_channel(config=cfg, app=None, host=None, nonce_store=object())
+    with pytest.raises(ImportError, match=r"ux-channel\[redis\]"):  # own stores: revokes
+        create_channel(
+            config=cfg, app=None, host=None, nonce_store=object(), idempotency_store=object()
+        )
 
 
 def test_dev_redis_url_without_redis_extra_warns(monkeypatch, caplog):

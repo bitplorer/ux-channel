@@ -92,10 +92,10 @@ try {
 
   const channelHdr =
     intentHeaders &&
-    (intentHeaders["x-ux-channel"] || intentHeaders["X-Ux-Channel"]);
+    intentHeaders["x-channel"];
   const clientVer =
     intentHeaders &&
-    (intentHeaders["x-uid-client-version"] || intentHeaders["X-Ux-Client-Version"]);
+    intentHeaders["x-channel-client-version"];
 
   const report = {
     ok: true,
@@ -115,8 +115,8 @@ try {
 
   const problems = [];
   if (!client.hasUxChannel) problems.push("uidChannel global missing");
-  if (channelHdr !== "1") problems.push(`X-Ux-Channel missing/wrong: ${channelHdr}`);
-  if (!clientVer) problems.push("X-Ux-Client-Version missing");
+  if (channelHdr !== "1") problems.push(`X-Channel missing/wrong: ${channelHdr}`);
+  if (!clientVer) problems.push("X-Channel-Client-Version missing");
   if (intentStatus && intentStatus >= 400) problems.push(`intent HTTP ${intentStatus}`);
   if (!(counter >= 1)) problems.push(`counter not advanced: ${counterText}`);
   if (pageErrors.length) problems.push(`pageErrors: ${pageErrors.join("; ")}`);

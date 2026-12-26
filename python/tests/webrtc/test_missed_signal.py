@@ -22,15 +22,8 @@ from ux_channel.redis_extra import RedisRtcStore
 SDP = {"type": "offer", "sdp": "v=0"}
 
 
-@pytest.fixture(autouse=True)
-def fresh_store():
-    webrtc.reset_rtc_store()
-    yield
-    webrtc.reset_rtc_store()
-
-
 def use(monkeypatch, store):
-    # Not get_rtc_store: a module first imported during the test would keep the replacement.
+    # The next Channel builds its store with this on first use.
     monkeypatch.setattr(webrtc, "MemoryRtcStore", lambda **_kw: store)
     return store
 

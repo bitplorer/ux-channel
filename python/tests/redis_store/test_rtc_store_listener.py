@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import queue
 import threading
-from types import SimpleNamespace
+from types import FunctionType, SimpleNamespace
 
 import fakeredis
 import pytest
@@ -63,7 +63,13 @@ def test_signals_of_other_workers_arrive_after_the_listener_lost_redis(monkeypat
 
     client.pubsub = pubsub
     pauses = []
-    monkeypatch.setattr(redis_extra, "time", SimpleNamespace(sleep=pauses.append), raising=False)
+    # Its listener gets a `time` of its own. The module's is also used by the
+    # listeners that other tests left behind (#269).
+    listen = FunctionType(
+        redis_extra._rtc_listen.__code__,
+        {**vars(redis_extra), "time": SimpleNamespace(sleep=pauses.append)},
+    )
+    monkeypatch.setattr(redis_extra, "_rtc_listen", listen)
     store, inbox = RedisRtcStore(client), queue.Queue()
     store.subscribe("room", "b", inbox)
     assert back.wait(15), "the listener never subscribed again"

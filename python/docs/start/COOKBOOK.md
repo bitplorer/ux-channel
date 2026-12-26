@@ -60,7 +60,7 @@ cap = ch.mint("inc", {})
 r = client.post(
     "/ux-channel/action",
     json={"action": "inc", "args": {}, "cap": cap},
-    headers={"X-UID-Channel": "1"},
+    headers={"X-Channel": "1"},
 )
 ```
 

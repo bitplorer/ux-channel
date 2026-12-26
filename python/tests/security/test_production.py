@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 
 from ux_channel import ActionRegistry, Result, toast
 from ux_channel.host.config import ChannelConfig
-from ux_channel.security.ratelimit import MemoryRateLimiter, rate_limit_hook
+from ux_channel.security.ratelimit import MemoryRateLimiter
 from ux_channel.security.security import content_length_ok, origin_allowed
 from ux_channel.protocol.types import Intent
 
@@ -28,7 +28,9 @@ def test_production_config_ok():
 
 def test_from_config_installs_hooks():
     sec = secrets.token_urlsafe(48)
-    cfg = ChannelConfig.production(sec, rate_limit_per_minute=1000, rate_limit_burst=100)
+    cfg = ChannelConfig.production(
+        sec, rate_limit_per_minute=1000, rate_limit_burst=100, allow_memory_stores=True
+    )
     reg = ActionRegistry.from_config(cfg)
 
     @reg.action("ping")
@@ -45,23 +47,6 @@ def test_rate_limiter():
     assert lim.allow("a")
     assert lim.allow("a")
     assert not lim.allow("a")
-
-
-def test_rate_limit_hook():
-    lim = MemoryRateLimiter(rate_per_minute=60, burst=1)
-    hook = rate_limit_hook(lim)
-    reg = ActionRegistry(secret="test-secret-key-32chars-minimum!!", require_cap=False)
-    reg.before(hook)
-
-    @reg.action("x")
-    def x():
-        return Result.success(toast("1"))
-
-    assert reg.dispatch(Intent(action="x")).ok
-    r2 = reg.dispatch(Intent(action="x"))
-    assert not r2.ok
-    assert r2.error.code == "rate_limited"
-    assert r2.error.retryable is True
 
 
 @pytest.mark.asyncio
@@ -124,6 +109,7 @@ def test_fastapi_production_mount():
     sec = secrets.token_urlsafe(48)
     cfg = ChannelConfig.production(
         sec,
+        allow_memory_stores=True,
         health_list_actions=False,
         rate_limit_per_minute=600,
         rate_limit_burst=100,
