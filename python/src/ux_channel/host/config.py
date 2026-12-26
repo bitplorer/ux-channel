@@ -57,6 +57,16 @@ _WEAK_SECRETS = frozenset(
 )
 
 
+# Lives, sizes and rates without a meaning for 0. Of the other limits, 0 turns off
+# rate_limit_per_minute, address_limit_per_minute, action_timeout_s and session_ttl_s.
+_AT_LEAST_1 = (
+    "max_cap_age", "push_ticket_max_age", "webrtc_ticket_max_age", "mcp_session_ttl_s",
+    "push_topic_max_len", "trace_retain", "webrtc_max_peers", "webrtc_peer_ttl_s",
+    "webrtc_signal_ttl_s", "webrtc_rate_per_minute", "webrtc_rate_burst",
+    "ws_max_subscriptions", "ws_max_message_bytes", "ws_connect_per_minute", "ws_messages_per_minute",
+)
+
+
 def mount_path(path: Optional[str], config: object) -> str:
     """Where to mount: ``path``, else the config's. ``ValueError`` when they differ."""
 
@@ -363,14 +373,19 @@ class ChannelConfig:
             raise ValueError("max_request_bytes too small")
         if self.action_timeout_s < 0:
             raise ValueError("action_timeout_s must be >= 0")
-        if min(self.push_ticket_max_age, self.webrtc_ticket_max_age, self.mcp_session_ttl_s) < 0:
-            raise ValueError("push_ticket_max_age, webrtc_ticket_max_age and mcp_session_ttl_s must be >= 0")
+        low = [name for name in _AT_LEAST_1 if vars(self)[name] < 1]
+        if low:
+            raise ValueError(f"{', '.join(low)}: must be at least 1; leave it out for the default")
+        if not 0 <= self.trace_sample_rate <= 1:
+            raise ValueError("trace_sample_rate must be from 0 to 1")
+        if self.wire_engine not in ("auto", "orjson", "ujson", "stdlib"):
+            raise ValueError("wire_engine must be auto|orjson|ujson|stdlib")
+        if (self.sfu_provider or "none").lower() not in ("none", "mesh", "livekit"):
+            raise ValueError("sfu_provider must be none|mesh|livekit")
         from ux_channel.security.ratelimit import action_limiter, address_limiter
 
         action_limiter(self)  # ValueError for a limit that no call can pass
         address_limiter(self)
-        if (self.webrtc_rate_burst or 40) < 1:
-            raise ValueError("webrtc_rate_burst must be at least 1")
         if self.session_ttl_s < 0:
             raise ValueError("session_ttl_s must be >= 0 (0 keeps session values forever)")
         if parse_cek(self.cek) == "require" and any(

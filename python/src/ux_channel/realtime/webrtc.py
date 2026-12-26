@@ -559,11 +559,9 @@ def read_rtc_ticket(
 
 
 def rtc_limiter_from_config(config: Any, *, redis_url: str | None = None) -> Any:
-    """One Channel's limiter for its room routes. None for a negative rate."""
+    """One Channel's limiter for its room routes."""
     rpm = float(getattr(config, "webrtc_rate_per_minute", 180) or 180)
     burst = float(getattr(config, "webrtc_rate_burst", 40) or 40)
-    if rpm <= 0:
-        return None
     if redis_url:
         from ux_channel.redis_extra import RedisRateLimiter
 
