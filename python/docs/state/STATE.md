@@ -122,7 +122,9 @@ form.set(model.model_dump(mode="json"))  # not the model
 ```
 
 The error names the type and the part of the store key after its last `/`, because the part
-before it names the visitor. A state store of your own keeps the same rule with
+before it names the visitor. In a draft key of your own, put the visitor before a `/` too:
+`draft.set(f"{user}/cart", ...)`. Two halves of one emoji (surrogates) next to each other
+come back as that emoji. A state store of your own keeps the same rule with
 `ux_channel.host.stores.dump_value(key, value)`: it returns the JSON text or raises.
 
 ## Rules

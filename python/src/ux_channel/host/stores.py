@@ -63,7 +63,7 @@ def dump_value(key: str, value: Any) -> str:
             if not _SCALARS.issuperset(map(type, v)):
                 todo += [x for x in v if type(x) not in _SCALARS]
         return text
-    except (TypeError, ValueError) as exc:
+    except (TypeError, ValueError, RecursionError) as exc:
         slot = key.rpartition("/")[2]  # what is before it names the visitor, and this gets logged
         # from None: json's notes on its error hold dict keys, which can name a visitor too.
         raise TypeError(

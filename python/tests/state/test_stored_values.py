@@ -229,6 +229,16 @@ def test_the_error_names_the_slot_and_the_type_and_not_the_visitor(ch):
             assert not hasattr(err.value, "__notes__") and err.value.__suppress_context__
 
 
+def test_a_value_nested_too_deep_does_not_name_the_visitor(store):
+    value: dict = {}
+    for _ in range(100_000):
+        value = {"ann@example.com": value}
+    with pytest.raises(TypeError, match="state 'k' cannot keep") as err:
+        store.set("k", value)
+    assert "ann@" not in str(err.value) and not hasattr(err.value, "__notes__")
+    assert store.get("k") is None
+
+
 def test_a_flash_error_does_not_name_the_visitor(store):
     ctx = RegionContext(principal=Principal(id="ann@example.com"), state=store)
     with pytest.raises(TypeError, match="'app.flash'") as err:
