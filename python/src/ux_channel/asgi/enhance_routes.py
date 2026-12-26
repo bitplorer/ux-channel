@@ -34,7 +34,7 @@ def mount_enhance_routes(
     from ux_channel.protocol.types import Result
     from ux_channel.wire.core import MEDIA_TYPES
     from ux_channel.wire.negotiate import decode_http_body
-    from ux_channel.asgi.core import read_body
+    from ux_channel.asgi.core import limited_body
     from ux_channel.enhance.asgi_wire import handle_hello, resolve_enhance
     from ux_channel.enhance.attach import attach_enhance
     from ux_channel.asgi.pipeline import headers_from_starlette
@@ -50,11 +50,10 @@ def mount_enhance_routes(
 
     @router.post("/hello")
     async def peer_hello(request: Request) -> Response:
-        too_large = f"hello is larger than {MAX_HELLO_BYTES} bytes"
         try:
-            raw = await read_body(request.receive, MAX_HELLO_BYTES)
+            raw = await limited_body(request, MAX_HELLO_BYTES)
         except ValueError:
-            return refuse("payload_too_large", too_large, 413)
+            return refuse("payload_too_large", "request too large", 413)
         try:
             body = decode_http_body(
                 raw or b"{}",
@@ -68,7 +67,7 @@ def mount_enhance_routes(
         if not isinstance(body, dict):
             return refuse("bad_request", "hello body must be an object", 400)
         if size > MAX_HELLO_BYTES:  # a CXB frame writes a repeated string once
-            return refuse("payload_too_large", too_large, 413)
+            return refuse("payload_too_large", "request too large", 413)
         enh = resolve_enhance(registry=registry, app_state=getattr(request.app, "state", None))
         if enh is None:
             ch = getattr(registry, "channel", None) or getattr(request.app.state, "ux_channel", None)

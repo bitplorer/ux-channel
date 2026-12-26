@@ -12,13 +12,12 @@ from starlette.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.asgi.core import handle_action_asgi
+from ux_channel.asgi.enhance_routes import MAX_HELLO_BYTES, mount_enhance_routes
 from ux_channel.host.context import Principal, _identity, _request_var
 
 SECRET = "body-limit-secret-key-32-bytes-min!"
 LIMIT = 10_000
 CHUNK = 1_000
-# /hello: #185 gives it a smaller limit of its own.
-NOT_HERE = {"/ux-channel/hello"}
 
 
 def config(**fields):
@@ -27,10 +26,11 @@ def config(**fields):
 
 def fastapi_app():
     app = FastAPI()
-    Channel.boot(app, config=config(
+    ch = Channel.boot(app, config=config(
         whip_enabled=True, mount_agent_mcp=True, agent_token="tok", agent_principal=Principal(id="bot"),
         trace_enabled=True, trace_http=True,
     ))
+    mount_enhance_routes(app, ch.registry)
     return app
 
 
@@ -71,12 +71,12 @@ def post(app, path, receive, content_type, *headers):
 POST_ROUTES = sorted({
     path.replace("{room}", "lobby")
     for path, methods in fastapi_app().openapi()["paths"].items()
-    if "post" in methods and path not in NOT_HERE
+    if "post" in methods
 })
 
 
 def test_the_list_of_routes_is_complete():
-    assert len(POST_ROUTES) >= 11 and "/ux-channel/whip/lobby" in POST_ROUTES
+    assert len(POST_ROUTES) >= 12 and "/ux-channel/whip/lobby" in POST_ROUTES
 
 
 @pytest.mark.parametrize("app, path, content_type", [
@@ -99,7 +99,8 @@ def test_an_endless_body_is_a_413_at_the_limit(app, path, content_type, headers)
     status, error = post(app(), path, receive, content_type, *headers)
     assert status == 413
     assert error in ("request too large", {"code": "payload_too_large", "message": "request too large"})
-    assert taken == LIMIT + CHUNK
+    limit = MAX_HELLO_BYTES if path.endswith("/hello") else LIMIT
+    assert taken == (limit // CHUNK + 1) * CHUNK
 
 
 @pytest.mark.parametrize("app_class, host", [(FastAPI, "fastapi"), (Starlette, "starlette")])

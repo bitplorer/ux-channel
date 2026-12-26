@@ -224,7 +224,7 @@ def test_a_refused_hello_changes_nothing(body, status):
     # compressed: never unpacked past the limit
     ({"actions": ["a" * 100] * 1000}, 400, "unpacks to more than 4096 bytes"),
     # a repeated string is written once: the frame is small, the hello is not
-    ({"ops": [{"op": "toast", "message": "a" * 60}] * 100}, 413, "larger than 4096 bytes"),
+    ({"ops": [{"op": "toast", "message": "a" * 60}] * 100}, 413, "request too large"),
     ({"peer_id": b"\xff"}, 400, "invalid hello"),
     ({"features": [b"\xff"]}, 400, "invalid hello"),
 ])
