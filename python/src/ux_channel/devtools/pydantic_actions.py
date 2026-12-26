@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import inspect
 from typing import Any, Callable, Type
 
@@ -33,11 +34,9 @@ def pydantic_action(
         sig = action_signature(fn)
         server = server_params(sig)
 
-        def prepare(kwargs: dict[str, Any]) -> dict[str, Any]:
-            # The model sees client data only.
-            given = {k: kwargs.pop(k) for k in ("principal", *server) if k in kwargs}
+        def validate(client: dict[str, Any]) -> Any:
             try:
-                data = model.model_validate(kwargs)
+                return model.model_validate(client)
             except Exception as exc:
                 # pydantic ValidationError
                 fields: dict[str, list[str]] = {}
@@ -47,6 +46,15 @@ def pydantic_action(
                         loc = ".".join(str(x) for x in e.get("loc", ()))
                         fields.setdefault(loc or "_", []).append(e.get("msg", "invalid"))
                 raise ActionError("validation", "Invalid input", fields=fields or None) from exc
+
+        def precheck(kwargs: dict[str, Any]) -> None:
+            # A copy: a validator may change its input, and the Cap is compared with it next.
+            validate(copy.deepcopy({k: v for k, v in kwargs.items() if k not in ("principal", *server)}))
+
+        async def wrapper(**kwargs: Any) -> Any:
+            # The model sees client data only.
+            given = {k: kwargs.pop(k) for k in ("principal", *server) if k in kwargs}
+            data = validate(kwargs)
             # call original with data= and optional ctx=
             call: dict[str, Any] = {}
             if "data" in sig.parameters:
@@ -58,15 +66,13 @@ def pydantic_action(
                 call.pop(k, None)
                 if k in given:
                     call[k] = given[k]
-            return call
-
-        async def wrapper(**call: Any) -> Any:
             if inspect.iscoroutinefunction(fn):
                 return await fn(**call)
             return fn(**call)
 
-        # The registry calls it before it spends a once-Cap.
-        wrapper._prepare_args = prepare  # type: ignore[attr-defined]
+        # The registry runs it before it spends a once-Cap. `functools.wraps` copies the attribute
+        # to a wrapper that may change the input; the check is not for that one.
+        wrapper._precheck = (wrapper, precheck)  # type: ignore[attr-defined]
         # preserve name for registry
         wrapper.__name__ = fn.__name__
         wrapper.__annotations__ = {"return": Any}

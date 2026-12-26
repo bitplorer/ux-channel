@@ -1187,8 +1187,10 @@ class ActionRegistry:
                 unfit[name] = [str(exc)]
         if unfit:
             raise ActionError("validation", "Invalid input", fields=unfit)
-        prepare = getattr(handler, "_prepare_args", None)  # pydantic_action
-        return prepare(bound) if prepare else bound
+        owner, precheck = getattr(handler, "_precheck", (None, None))  # pydantic_action
+        if owner is handler:
+            precheck(bound)
+        return bound
 
     def _run_before_hooks_sync(
         self,

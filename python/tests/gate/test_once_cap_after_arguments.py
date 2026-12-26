@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import functools
 from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from pydantic import BaseModel
+from pydantic import BaseModel, model_validator
 
 from ux_channel import Channel, ChannelConfig, Region
 from ux_channel.devtools.enterprise import ActionPolicy
@@ -129,6 +130,52 @@ def test_a_corrected_call_runs_with_the_same_once_cap(ch, way, door):
     assert send(ch, action, {"n": "5"}, cap=cap)["ok"]
     assert code(send(ch, action, {"n": "6"}, cap=cap)) == "unauthorized"
     assert ch.ran == [5]
+
+
+class Tidy(BaseModel):
+    qty: int
+
+    @model_validator(mode="before")
+    @classmethod
+    def strip(cls, data):
+        data["qty"] = data["qty"].strip("#")
+        return data
+
+
+class Basket(BaseModel):
+    item: Tidy
+
+
+def test_a_model_that_changes_its_input_does_not_change_what_the_cap_is_compared_with(ch):
+    pydantic_action(ch.registry, "fill", Basket)(lambda data: ch.ran.append(data.item.qty))
+    cap = ch.mint("fill", args={"item": {"qty": "#5"}}, once=True)
+    assert _post(ch, "fill", {}, args={"item": {"qty": "#5"}}, cap=cap)["ok"]
+    assert ch.ran == [5]
+
+
+def _plain(inner):
+    async def call(**kwargs):
+        return await inner(**kwargs)
+
+    return call
+
+
+def _adds(inner):
+    @functools.wraps(inner)
+    async def call(**kwargs):
+        return await inner(**{"n": 7, **kwargs})
+
+    return call
+
+
+@pytest.mark.parametrize("wrap", [functools.partial, _plain, _adds])
+def test_a_wrapped_pydantic_action_still_checks_its_model(ch, wrap):
+    _pydantic(ch)
+    ch.registry.register("wrapped", wrap(ch.registry.get("buy")))
+    assert code(_post(ch, "wrapped", {"n": "five"}, cap=ch.mint("wrapped"))) == "validation"
+    assert ch.ran == []
+    assert _post(ch, "wrapped", {} if wrap is _adds else {"n": "7"}, cap=ch.mint("wrapped"))["ok"]
+    assert ch.ran == [7]
 
 
 def test_a_refused_call_frees_its_idempotency_key(ch):
