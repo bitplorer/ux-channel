@@ -50,6 +50,14 @@ class CapError(ChannelError):
     """Invalid, expired, or mismatched capability."""
 
 
+class CapExpired(CapError):
+    """A Cap that would pass every other check, but whose time is over."""
+
+    def __init__(self, message: str, claims: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.claims = claims
+
+
 MAX_EXTRA_BYTES = 4096
 
 
@@ -222,13 +230,15 @@ class CapService:
             raise CapError("capability token required")
         age = max_age if max_age is not None else self._max_age
         data = None
+        late = False
         last_exc: Exception | None = None
         for ser in (self._ser, *self._previous):
             try:
                 data = ser.loads(token, max_age=age)
                 break
-            except SignatureExpired as exc:
-                raise CapError("capability expired — re-render control via ch.control") from exc
+            except SignatureExpired:
+                data, late = ser.loads(token), True
+                break
             except BadSignature as exc:
                 last_exc = exc
                 continue
@@ -236,8 +246,7 @@ class CapService:
             raise CapError("invalid capability — use ch.control, do not hand-build caps") from last_exc
 
         data["not_after"] = cap_end(data.get("not_after"), data.get("iat", 0) + age)
-        if time.time() >= data["not_after"]:
-            raise CapError("capability expired — re-render control via ch.control")
+        late = late or time.time() >= data["not_after"]
         if data.get("action") != action:
             raise CapError("capability action mismatch")
         expected = self.hash_args(args or {})
@@ -250,6 +259,8 @@ class CapService:
             have = set(data.get("scopes") or [])
             if "*" not in have and not set(required_scopes).issubset(have):
                 raise CapError("capability missing scopes")
+        if late:
+            raise CapExpired("capability expired — re-render control via ch.control", data)
 
         if data.get("once") and consume_once:
             store = nonce_store if nonce_store is not None else self.nonce_store

@@ -73,7 +73,7 @@ def cek_desk():
 
 def test_minted_not_after_is_enforced(desk):
     r = desk.run(desk.ch.mint("add_line", ARGS, not_after=time.time() - 1))
-    assert r.error.code == "unauthorized" and desk.ran == []
+    assert r.error.code == "cap_expired" and desk.ran == []
     not_after = int(time.time()) + 1000
     assert desk.run(desk.ch.mint("add_line", ARGS, not_after=not_after)).ok
     assert desk.ran[0]["not_after"] == not_after
@@ -304,7 +304,7 @@ def test_later_not_after_does_not_extend_a_cap(desk, clock):
     assert desk.run(cap).ok
     assert desk.ran[0]["not_after"] == end
     clock.now = end
-    assert desk.run(cap).error.code == "unauthorized"
+    assert desk.run(cap).error.code == "cap_expired"
 
 
 @pytest.mark.parametrize("ask", [None, 86400])
@@ -317,7 +317,7 @@ def test_child_ends_with_its_parent(desk, clock, ask):
         cap = desk.child(cap)
     assert desk.run(cap).ok
     clock.now = end
-    assert desk.run(cap).error.code == "unauthorized"
+    assert desk.run(cap).error.code == "cap_expired"
 
 
 def test_spent_once_cap_is_not_usable_through_a_later_child(desk, clock):
@@ -330,7 +330,7 @@ def test_spent_once_cap_is_not_usable_through_a_later_child(desk, clock):
         family = [parent]
     clock.now += MAX_AGE / 2 + 0.5  # the classic nonce record is gone now
     for cap in family:
-        assert desk.run(cap).error.code == "unauthorized"
+        assert desk.run(cap).error.code in ("unauthorized", "cap_expired")
     assert len(desk.ran) == 1
 
 

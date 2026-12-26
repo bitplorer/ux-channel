@@ -16,10 +16,10 @@ Bare get+set races. See docs/COURSE.md and draft RMW notes in SECURITY_AUDIT.
 Values: what comes back is equal to what went in, but a tuple comes back as a
 list. A write of anything else raises ``TypeError`` (``dump_value``).
 
-Expiry: a store may offer ``expire(key, ttl_s)``. Any write clears a key's
-expiry (as Redis ``SET`` does); ``expire`` sets it again. An expired key
-reads as missing and is deleted by a sweep, so per-visitor session values
-(``ssr_state``) cannot pile up for visitors who never come back.
+Expiry: ``set`` and ``change`` take ``ttl_s=`` and write value and expiry
+together. Any write without it clears a key's expiry (as Redis ``SET`` does).
+An expired key reads as missing and is deleted by a sweep, so per-visitor
+session values (``ssr_state``) cannot pile up for visitors who never come back.
 """
 from __future__ import annotations
 
@@ -36,8 +36,10 @@ from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Protocol, runtime_checkable
 
 Mutator = Callable[[Any], Any]
+# Seconds until the key ends, or a function of the new value; None = never.
+TtlFor = float | Callable[[Any], float] | None
 
-# Sweep expired keys once this many ``expire`` calls have run (or half the
+# Sweep expired keys once this many expiring writes have run (or half the
 # expiring keys, when that is more): amortized O(1) per write.
 _SWEEP_EVERY = 256
 
@@ -87,12 +89,15 @@ class StateStore(Protocol):
 
     def get(self, key: str, default: Any = None) -> Any: ...
 
-    def set(self, key: str, value: Any) -> None: ...
+    def set(self, key: str, value: Any, *, ttl_s: float | None = None) -> None: ...
 
     def delete(self, key: str) -> None: ...
 
-    def change(self, key: str, mutator: Mutator, *, default: Any = None) -> Any:
-        """Atomic transform under the store lock: ``new = mutator(current_or_default)``."""
+    def change(self, key: str, mutator: Mutator, *, default: Any = None, ttl_s: TtlFor = None) -> Any:
+        """Atomic transform under the store lock: ``new = mutator(current_or_default)``.
+
+        ``ttl_s`` is written with the value; it may be a function of ``new``.
+        """
         ...
 
     def merge(self, key: str, updates: Mapping[str, Any], *, default: Any = None) -> Any:
@@ -207,35 +212,33 @@ class MemoryStateStore:
         self._ver.pop(key, None)
         self._exp.pop(key, None)
 
-    def expire(self, key: str, ttl_s: float) -> None:
-        """Expire *key* ``ttl_s`` seconds from now (until its next write)."""
-        with self._lock:
-            if key in self._data:
-                self._exp[key] = time.monotonic() + float(ttl_s)
-            self._expires += 1
-            if self._expires >= max(_SWEEP_EVERY, len(self._exp) // 2):
-                self._expires = 0
-                now = time.monotonic()
-                for k in [k for k, d in self._exp.items() if d <= now]:
-                    self._drop(k)
-
     def get(self, key: str, default: Any = None) -> Any:
         with self._lock:
             if not self._live(key):
                 return copy.deepcopy(default)
             return json.loads(self._data[key])
 
-    def set(self, key: str, value: Any) -> None:
+    def set(self, key: str, value: Any, *, ttl_s: float | None = None) -> None:
         payload = dump_value(key, value)
         with self._lock:
-            self._data[key] = payload
-            self._bump(key)
+            self._put(key, payload, ttl_s)
 
-    def _bump(self, key: str) -> None:
-        """Every write lands here: new version, and the write clears any expiry."""
+    def _put(self, key: str, payload: str, ttl_s: float | None = None) -> None:
+        """Every write lands here: value, new version and expiry. Call under the lock."""
+        now = time.monotonic()
+        deadline = None if ttl_s is None else now + float(ttl_s)
+        self._data[key] = payload
         self._seq += 1
         self._ver[key] = self._seq
-        self._exp.pop(key, None)
+        if deadline is None:
+            self._exp.pop(key, None)
+            return
+        self._exp[key] = deadline
+        self._expires += 1
+        if self._expires >= max(_SWEEP_EVERY, len(self._exp) // 2):
+            self._expires = 0
+            for k in [k for k, d in self._exp.items() if d <= now]:
+                self._drop(k)
 
     def delete(self, key: str) -> None:
         with self._lock:
@@ -256,8 +259,7 @@ class MemoryStateStore:
                     f"state key {key!r} changed during edit "
                     f"(expected ver={expected_ver}, now={cur}); retry the with-block"
                 )
-            self._data[key] = payload
-            self._bump(key)
+            self._put(key, payload)
 
     def edit(self, key: str, *, default: Any = None) -> EditSlot:
         """
@@ -305,16 +307,16 @@ class MemoryStateStore:
             f"edit_retry exhausted for {key!r} after {retries} attempts"
         ) from last
 
-    def change(self, key: str, mutator: Mutator, *, default: Any = None) -> Any:
+    def change(self, key: str, mutator: Mutator, *, default: Any = None, ttl_s: TtlFor = None) -> Any:
         """Hold lock for entire ``mutator(current)`` → store (best for pure transforms)."""
         with self._lock:
             if self._live(key):
                 current = json.loads(self._data[key])
             else:
                 current = copy.deepcopy(default)
-            payload = dump_value(key, mutator(current))
-            self._data[key] = payload
-            self._bump(key)
+            new = mutator(current)
+            payload = dump_value(key, new)
+            self._put(key, payload, ttl_s(new) if callable(ttl_s) else ttl_s)
         return json.loads(payload)
 
     def merge(self, key: str, updates: Mapping[str, Any], *, default: Any = None) -> Any:
@@ -512,29 +514,20 @@ class FileStateStore:
                     pass
                 raise
 
-    def _put(self, key: str, payload: str) -> None:
-        """Write ``payload`` at the next version. Call inside ``_tx``."""
+    def _put(self, key: str, payload: str, ttl_s: float | None = None) -> None:
+        """Write ``payload`` and its expiry at the next version. Call inside ``_tx``."""
+        now = time.time()
+        exp = None if ttl_s is None else now + float(ttl_s)
         # No RETURNING: it needs SQLite 3.35+, and Python may link an older one.
         self._conn.execute("UPDATE kv_seq SET n = n + 1")
         ver = self._conn.execute("SELECT n FROM kv_seq").fetchone()[0]
-        # A write clears the key's expiry, as in the memory store.
         self._conn.execute(
-            "INSERT INTO kv(k, v, ver, exp) VALUES (?, ?, ?, NULL) "
-            "ON CONFLICT(k) DO UPDATE SET v = excluded.v, ver = excluded.ver, exp = NULL",
-            (key, payload, ver),
+            "INSERT INTO kv(k, v, ver, exp) VALUES (?, ?, ?, ?) "
+            "ON CONFLICT(k) DO UPDATE SET v = excluded.v, ver = excluded.ver, exp = excluded.exp",
+            (key, payload, ver, exp),
         )
-
-    def expire(self, key: str, ttl_s: float) -> None:
-        """Expire *key* ``ttl_s`` seconds from now (until its next write)."""
-        now = time.time()
-        with self._tx():
-            self._conn.execute(
-                "UPDATE kv SET exp = ? WHERE k = ?", (now + float(ttl_s), key)
-            )
-            self._sweep(now)
-
-    def _sweep(self, now: float) -> None:
-        """Delete expired rows every ``_SWEEP_EVERY`` expiring writes. Call inside ``_tx``."""
+        if exp is None:
+            return
         self._expires += 1
         if self._expires >= _SWEEP_EVERY:
             self._expires = 0
@@ -547,19 +540,14 @@ class FileStateStore:
         True. Once-Cap use is recorded this way.
         """
         payload = dump_value(key, value)
-        now = time.time()
         with self._tx():
             row = self._conn.execute(
                 "SELECT 1 FROM kv WHERE k = ? AND (exp IS NULL OR exp > ?)",
-                (key, now),
+                (key, time.time()),
             ).fetchone()
             if row is not None:
                 return False
-            self._put(key, payload)
-            self._conn.execute(
-                "UPDATE kv SET exp = ? WHERE k = ?", (now + float(ttl_s), key)
-            )
-            self._sweep(now)
+            self._put(key, payload, ttl_s)
         return True
 
     def get(self, key: str, default: Any = None) -> Any:
@@ -572,10 +560,10 @@ class FileStateStore:
             return copy.deepcopy(default)
         return json.loads(row[0])
 
-    def set(self, key: str, value: Any) -> None:
+    def set(self, key: str, value: Any, *, ttl_s: float | None = None) -> None:
         payload = dump_value(key, value)
         with self._tx():
-            self._put(key, payload)
+            self._put(key, payload, ttl_s)
 
     def delete(self, key: str) -> None:
         with self._lock:
@@ -634,7 +622,7 @@ class FileStateStore:
             f"edit_retry exhausted for {key!r} after {retries} attempts"
         ) from last
 
-    def change(self, key: str, mutator: Mutator, *, default: Any = None) -> Any:
+    def change(self, key: str, mutator: Mutator, *, default: Any = None, ttl_s: TtlFor = None) -> Any:
         """Hold a sqlite write lock for ``mutator(current)`` → store.
 
         ``BEGIN IMMEDIATE`` serializes writers across processes (serve-dev
@@ -650,8 +638,9 @@ class FileStateStore:
                 current = copy.deepcopy(default)
             else:
                 current = json.loads(row[0])
-            payload = dump_value(key, mutator(current))
-            self._put(key, payload)
+            new = mutator(current)
+            payload = dump_value(key, new)
+            self._put(key, payload, ttl_s(new) if callable(ttl_s) else ttl_s)
         return json.loads(payload)
 
     def merge(self, key: str, updates: Mapping[str, Any], *, default: Any = None) -> Any:
@@ -724,13 +713,13 @@ class NullStateStore:
     def get(self, key: str, default: Any = None) -> Any:
         return copy.deepcopy(default)
 
-    def set(self, key: str, value: Any) -> None:
+    def set(self, key: str, value: Any, *, ttl_s: float | None = None) -> None:
         return None
 
     def delete(self, key: str) -> None:
         return None
 
-    def change(self, key: str, mutator: Mutator, *, default: Any = None) -> Any:
+    def change(self, key: str, mutator: Mutator, *, default: Any = None, ttl_s: TtlFor = None) -> Any:
         return mutator(copy.deepcopy(default))
 
     def merge(self, key: str, updates: Mapping[str, Any], *, default: Any = None) -> Any:
