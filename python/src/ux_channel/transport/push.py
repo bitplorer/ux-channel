@@ -292,8 +292,8 @@ def ensure_registry_push_bus(registry: Any) -> PushBus:
     return bus
 
 
-def close_push_bus_at_shutdown(app: Any, registry: Any) -> None:
-    """Close the registry's bus when *app* shuts down, after the app's own lifespan."""
+def close_channel_at_shutdown(app: Any, registry: Any) -> None:
+    """Close the registry's bus and RTC store when *app* shuts down, after its own lifespan."""
     inner = app.router.lifespan_context
 
     @asynccontextmanager
@@ -302,9 +302,10 @@ def close_push_bus_at_shutdown(app: Any, registry: Any) -> None:
             async with inner(app) as state:
                 yield state
         finally:
-            bus = getattr(registry, "push_bus", None)  # boot may replace it after the mount
-            if isinstance(bus, PushBus):
-                await asyncio.to_thread(bus.close)
+            # Looked up now: boot may replace the bus, and the store is built on first use.
+            for part in (getattr(registry, "push_bus", None), getattr(registry, "rtc_store", None)):
+                if hasattr(part, "close"):
+                    await asyncio.to_thread(part.close)
 
     app.router.lifespan_context = lifespan
 

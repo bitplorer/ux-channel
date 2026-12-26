@@ -15,6 +15,7 @@ import threading
 import time
 import weakref
 from contextlib import asynccontextmanager
+from unittest.mock import MagicMock
 
 import fakeredis
 import pytest
@@ -22,6 +23,7 @@ from fastapi import FastAPI
 from starlette.applications import Starlette
 from starlette.testclient import TestClient
 
+from ux_channel import redis_extra
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.asgi.starlette import mount_channel_starlette
 from ux_channel.host.registry import ActionRegistry
@@ -199,3 +201,35 @@ def test_the_app_closes_the_push_bus_after_its_own_shutdown(client, make, mount)
             assert http.app_state == {"mine": "kept"}
         assert backend._publisher is None
         assert inbox.get(timeout=HANG)["ok"] is True
+
+
+@pytest.mark.parametrize("make, mount", [(FastAPI, mount_channel), (Starlette, mount_channel_starlette)])
+@pytest.mark.parametrize("own", [True, False], ids=["from a URL", "client of the app"])
+def test_the_app_closes_its_rtc_store(client, monkeypatch, make, mount, own) -> None:
+    monkeypatch.setattr(redis_extra, "_client", lambda _url: client)
+    closed = []
+    client.close = lambda: closed.append(True)
+    registry = ActionRegistry("fork-and-close-secret-key-32-bytes!")
+    app = make()
+    mount(app, registry)
+    store = registry.rtc_store = RedisRtcStore("redis://cache" if own else client)
+    inbox: queue.Queue = queue.Queue()
+    for n in (1, 2):  # the second time, the listener starts again
+        with TestClient(app):
+            store.subscribe("room", "bob", inbox)
+            _until(lambda: client.pubsub_numpat() == 1)
+            store._publish("room", "bob", {"n": n})
+            assert inbox.get(timeout=HANG) == {"n": n}
+            store.unsubscribe("room", "bob", inbox)
+        _until(lambda: not store._pubsub_thread.is_alive())
+        assert len(closed) == (n if own else 0)
+
+
+def test_an_rtc_listener_that_was_closed_delivers_no_more() -> None:
+    """After a restart, the new listener delivers the same message."""
+    store, redis, stopped = MagicMock(), MagicMock(), threading.Event()
+    pub = redis.pubsub.return_value.__enter__.return_value
+    pub.get_message.side_effect = lambda **_kw: stopped.set() or {"type": "pmessage"}
+    held = iter([store, None])  # the second look ends the loop in any case
+    redis_extra._rtc_listen(lambda: next(held), stopped, redis, "fan:*")
+    store._fan_in.assert_not_called()

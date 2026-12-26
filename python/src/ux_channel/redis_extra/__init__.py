@@ -966,7 +966,9 @@ return 1
 """
 
 
-def _rtc_listen(store_ref: Callable[[], Any], client: Any, pattern: str) -> None:
+def _rtc_listen(
+    store_ref: Callable[[], Any], stopped: threading.Event, client: Any, pattern: str
+) -> None:
     """Feed a RedisRtcStore from pub/sub until it is closed or nobody holds it any more."""
     while True:
         try:
@@ -978,12 +980,12 @@ def _rtc_listen(store_ref: Callable[[], Any], client: Any, pattern: str) -> None
                     # Not listen(): a quiet socket_timeout would end that.
                     msg = pub.get_message(timeout=1.0)
                     store = store_ref()
-                    if store is None or store._closed:
+                    if store is None or stopped.is_set():
                         return
                     store._fan_in(msg)
         except Exception as exc:
             store = store_ref()
-            if store is None or store._closed:
+            if store is None or stopped.is_set():
                 return
             store = None
             logger.warning("rtc listener reconnect: %s", exc)
@@ -1026,15 +1028,19 @@ class RedisRtcStore:
         # local WS queues still process-local; redis pubsub bridges workers
         self._subs: dict[str, dict[str, list]] = {}
         self._own_client = isinstance(redis_url, str)
-        self._closed = False
         self._start_fresh()
         run_in_forked_child(self._start_fresh)
 
     def _start_fresh(self) -> None:
         self._lock = threading.RLock()
+        self._listen()
+
+    def _listen(self) -> None:
+        # An event for each listener: one that is still ending must not go on with the next.
+        self._stopped = threading.Event()
         self._pubsub_thread = threading.Thread(
             target=_rtc_listen,
-            args=(weakref.ref(self), self.r, f"{self.prefix}fan:*"),
+            args=(weakref.ref(self), self._stopped, self.r, f"{self.prefix}fan:*"),
             name="ux-redis-rtc",
             daemon=True,
         )
@@ -1082,8 +1088,11 @@ class RedisRtcStore:
         return f"{self.prefix}fan:{room}:{peer}"
 
     def close(self) -> None:
-        """End the listener, and the client if it was made here from a URL."""
-        self._closed = True
+        """End the listener, and the client if it was made here from a URL.
+
+        The next ``subscribe`` starts them again.
+        """
+        self._stopped.set()
         if self._own_client:
             self.r.close()
 
@@ -1356,6 +1365,8 @@ class RedisRtcStore:
 
     def subscribe(self, room: str, peer_id: str, q: Any) -> None:
         with self._lock:
+            if self._stopped.is_set():
+                self._listen()
             self._subs.setdefault(room, {}).setdefault(peer_id, []).append(q)
 
     def unsubscribe(self, room: str, peer_id: str, q: Any) -> None:
