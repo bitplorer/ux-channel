@@ -13,7 +13,6 @@ import shutil
 import subprocess
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 import pytest
@@ -21,6 +20,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from gate.test_review_r7_navigate_mutants import _TRANSPORTS, _deliver
+from helpers.waiting import wait_until
 from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.security.security import filter_outbound_ops
 
@@ -151,13 +151,11 @@ def _push_op(client: TestClient, ch: Channel, href: str) -> dict:
 
     thread = threading.Thread(target=_read, daemon=True)
     thread.start()
-    assert ready.wait(2)
+    wait_until(ready.is_set, "push stream did not open")
     ch.live.publish(
         _TOPIC, result=Result.success({"op": "navigate", "href": href})
     )
-    deadline = time.time() + 2
-    while time.time() < deadline and "data: " not in "".join(sink):
-        time.sleep(0.01)
+    wait_until(lambda: "data: " in "".join(sink), "no push arrived")
     thread.join(0.2)
     for line in "".join(sink).splitlines():
         if line.startswith("data: "):

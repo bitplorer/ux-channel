@@ -459,10 +459,7 @@ def attach_outbox(channel: Any, outbox: Optional[IntentOutbox] = None) -> Intent
     else:
         redis_url = getattr(getattr(channel, "config", None), "redis_url", None)
         if redis_url:
-            try:
-                box = RedisIntentOutbox(redis_url)
-            except Exception:
-                box = MemoryIntentOutbox()
+            box = RedisIntentOutbox(redis_url)
         else:
             box = MemoryIntentOutbox()
     channel._intent_outbox = box

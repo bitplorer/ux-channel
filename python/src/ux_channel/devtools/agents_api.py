@@ -13,7 +13,7 @@ from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.agent_runtime.peer import AgentPeer, dispatch_peer
 from ux_channel.host.arguments import json_schema
-from ux_channel.host.context import action_signature, server_params
+from ux_channel.host.context import NOT_GIVEN, action_signature, server_params
 from ux_channel.protocol.types import Result
 
 __all__ = ["Agents", "agents", "attach_agents", "EffectReport"]
@@ -235,7 +235,7 @@ class Agents:
         args: Optional[Mapping[str, Any]] = None,
         *,
         peer: Optional[AgentPeer] = None,
-        principal: Any = None,
+        principal: Any = NOT_GIVEN,
     ) -> Result:
         if action in self._blocked:
             r = Result.failure("forbidden", f"action {action!r} blocked for agents")
@@ -252,7 +252,7 @@ class Agents:
         args: Optional[Mapping[str, Any]] = None,
         *,
         peer: Optional[AgentPeer] = None,
-        principal: Any = None,
+        principal: Any = NOT_GIVEN,
     ) -> Result:
         if action in self._blocked:
             r = Result.failure("forbidden", f"action {action!r} blocked for agents")

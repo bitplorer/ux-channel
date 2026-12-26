@@ -107,9 +107,7 @@ def issue_mesh_membership(
 
     age = max_age
     if age is None:
-        age = int(getattr(cfg, "workplace_ticket_max_age", None)
-                  or getattr(cfg, "webrtc_ticket_max_age", 300)
-                  or 300)
+        age = int(getattr(cfg, "webrtc_ticket_max_age", None) or 300)
 
     wp_tok = sign_workplace_ticket(
         cfg,

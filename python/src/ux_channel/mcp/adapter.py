@@ -12,13 +12,41 @@ Also exposes a simple JSON-RPC 2.0 handler for embedding.
 
 from __future__ import annotations
 
+import json
+import logging
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.agent_runtime.runner import AgentRunner, ToolCall
 from ux_channel.mcp.effects import effects_from_result
 from ux_channel.mcp.annotations import enrich_tools
 from ux_channel.mcp.subscribe import publish_effects_invalidation, subscribe_info
-from ux_channel.protocol.types import Result
+from ux_channel.protocol.errors import ActionError
+from ux_channel.protocol.types import Result, typed
+
+logger = logging.getLogger("ux_channel.mcp")
+
+
+def tool_call(body: Mapping[str, Any]) -> dict[str, Any]:
+    """The arguments for ``call_tool`` in a request; ``ValueError`` if one has the wrong type."""
+    name = typed(body, str, "name", "action")
+    if not name:
+        raise ValueError("name required")
+    return {
+        "name": name,
+        "arguments": typed(body, Mapping, "arguments", "args", default={}),
+        "confirmation": typed(body, str, "confirmation"),
+        "dry_run": typed(body, bool, "dry_run"),
+        "call_id": body.get("id") or body.get("call_id"),
+    }
+
+
+class _NotInScope(KeyError):
+    """A region asked ``ctx.scope[...]`` for a key the agent does not have."""
+
+
+class _AgentScope(dict):
+    def __missing__(self, key: str) -> Any:
+        raise _NotInScope(key)
 
 
 class McpToolAdapter:
@@ -121,9 +149,8 @@ class McpToolAdapter:
             except Exception:
                 situation_fn = None
 
-        return read_resource(
+        answer = read_resource(
             uri,
-            channel=ch,
             rooms=self.rooms,
             room=self.room,
             scopes=self.scopes,
@@ -131,9 +158,44 @@ class McpToolAdapter:
             verticals=self.verticals,
             region_uids=self.resource_regions,
             situation_fn=situation_fn,
+            region_html_fn=self._region_html,
         )
+        return self._without_caps(answer)
+
+    def _without_caps(self, answer: Any) -> Any:
+        """``answer`` as plain JSON without Caps: with one the agent could run an
+        action past its own policy and confirmation."""
+        text = json.dumps(answer, default=str)
+        return json.loads(self.runner.registry._caps.remove_caps(text))
+
+    def _region_html(self, uid: str) -> str:
+        """Paint ``uid`` for the agent, with the scope a tool call of it has."""
+        from ux_channel.host.regions import _principal_scope
+        from ux_channel.host.ssr_state import no_visitor, reading_as
+
+        principal = self.runner.session.principal
+        book = getattr(self.channel, "regions", None)
+        if book is None or uid not in book:
+            raise ValueError(f"unknown region: {uid}")
+        ctx = book.context(principal=principal)
+        ctx.scope = _AgentScope(_principal_scope(principal))
+        try:
+            with no_visitor(), reading_as(principal.id):
+                return book.get(uid).html(ctx)
+        except _NotInScope as exc:
+            raise PermissionError(
+                f"region {uid} needs {exc.args[0]!r}, which this agent does not have"
+            ) from exc
+        except ActionError as exc:
+            refused = exc.code in ("unauthorized", "forbidden")
+            why = self._without_caps(exc.message)
+            raise (PermissionError if refused else ValueError)(why) from exc
+        except Exception as exc:  # its text can hold data; the routes show a ValueError's
+            logger.exception("region_render_failed uid=%s", uid)
+            raise RuntimeError(f"region {uid} could not be painted") from exc
 
     def _format_result(self, result: Result) -> dict[str, Any]:
+        result = Result.from_dict(self._without_caps(result.to_dict()))
         summary = "ok" if result.ok else f"error: {result.error.code if result.error else 'unknown'}"
         if result.error:
             summary = f"{result.error.code}: {result.error.message}"
@@ -178,7 +240,9 @@ class McpToolAdapter:
         """Minimal JSON-RPC 2.0 for tools + resources + initialize."""
         mid = message.get("id")
         method = message.get("method")
-        params = message.get("params") or {}
+        params = message.get("params")
+        if params is None:
+            params = {}
 
         def ok(result: Any) -> dict[str, Any]:
             return {"jsonrpc": "2.0", "id": mid, "result": result}
@@ -190,23 +254,16 @@ class McpToolAdapter:
                 "error": {"code": code, "message": msg},
             }
 
+        if not isinstance(params, Mapping):
+            return err(-32602, "params must be an object")
         if method in ("tools/list", "list_tools"):
             return ok(self.list_tools())
         if method in ("tools/call", "call_tool"):
-            name = params.get("name")
-            if not name:
-                return err(-32602, "name required")
-            arguments = params.get("arguments") or params.get("args") or {}
-            conf = params.get("confirmation")
-            dry = params.get("dry_run")
-            out = await self.call_tool(
-                name,
-                arguments,
-                confirmation=conf,
-                dry_run=dry,
-                call_id=params.get("id"),
-            )
-            return ok(out)
+            try:
+                call = tool_call(params)
+            except ValueError as exc:
+                return err(-32602, str(exc))
+            return ok(await self.call_tool(**call))
         if method in ("resources/list", "list_resources"):
             return ok(self.list_resources())
         if method in ("resources/read", "read_resource"):
@@ -220,14 +277,18 @@ class McpToolAdapter:
             except ValueError as exc:
                 return err(-32602, str(exc))
         if method in ("resources/subscribe", "subscribe_resources"):
-            uris = params.get("uris") or params.get("uri") or []
-            if isinstance(uris, str):
+            uris = params.get("uris", params.get("uri"))
+            if uris is None:
+                uris = []
+            elif isinstance(uris, str):
                 uris = [uris]
+            if not isinstance(uris, list) or not all(isinstance(uri, str) for uri in uris):
+                return err(-32602, "uris must be a list of strings")
             return ok(
                 subscribe_info(
                     rooms=self.rooms,
                     session_id=self.session_id,
-                    uris=list(uris),
+                    uris=uris,
                 )
             )
         if method in ("initialize", "ping"):

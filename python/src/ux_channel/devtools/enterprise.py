@@ -178,7 +178,7 @@ def attach_enterprise(channel: Any) -> None:
     channel.policies = reg.policies
 
     def audit(action: str, *, actor: Any = None, **detail: Any) -> AuditEvent:
-        return channel.audit_log.emit(action, actor=actor, **detail)
+        return reg.emit_audit(action, actor, lambda: detail)
 
     channel.audit = audit
     channel.paginate = paginate

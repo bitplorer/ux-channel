@@ -151,7 +151,7 @@ def test_tokenless_refresh_keeps_ttl_and_score():
 
 
 def test_redis_rate_limiter(r):
-    lim = RedisRateLimiter(r, rate_per_minute=5, burst=0)
+    lim = RedisRateLimiter(r, rate_per_minute=1, burst=5)
     for _ in range(5):
         assert lim.allow("ip:1") is True
     assert lim.allow("ip:1") is False

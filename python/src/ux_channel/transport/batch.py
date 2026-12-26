@@ -21,8 +21,9 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
+from ux_channel.host.context import NOT_GIVEN
 from ux_channel.transport.backoff import (
     BackoffPolicy,
     DEFAULT_MAX_MS as DEFAULT_BACKOFF_MAX_MS,
@@ -150,7 +151,8 @@ async def dispatch_batch_async(
     registry: ActionRegistry,
     items: Sequence[Mapping[str, Any]],
     *,
-    request: Any = None,
+    request: Any = NOT_GIVEN,
+    client: Optional[str] = NOT_GIVEN,
     max_items: int = DEFAULT_MAX_BATCH,
     merge_ops: bool = True,
     stop_on_error: bool = False,
@@ -165,11 +167,13 @@ async def dispatch_batch_async(
     retry_require_idempotent: bool = True,
     parallel: bool | None = None,
     parallel_limit: int | None = None,
+    may_retry: Optional[Callable[[], bool]] = None,
 ) -> dict[str, Any]:
     """
     Async batch dispatch with optional per-item retry for retryable failures.
 
     Retries require ``idempotent=True`` on the action (``retry_require_idempotent``).
+    ``may_retry`` is asked before each retry; the HTTP route counts it against the rate limit.
     """
     policy = backoff_policy or BackoffPolicy.from_mapping(
         {
@@ -233,11 +237,13 @@ async def dispatch_batch_async(
                     registry,
                     intent,
                     request=request,
+                    client=client,
                     max_retries=retries,
                     policy=policy,
                     retry_enabled=retry_retryable,
                     retry_after_mode=retry_after_mode,
                     require_idempotent=retry_require_idempotent,
+                    may_retry=may_retry,
                 )
 
         gathered = await asyncio.gather(*[_one(ir) for ir in enumerate(items)])
@@ -260,11 +266,13 @@ async def dispatch_batch_async(
                 registry,
                 intent,
                 request=request,
+                client=client,
                 max_retries=retries,
                 policy=policy,
                 retry_enabled=retry_retryable,
                 retry_after_mode=retry_after_mode,
                 require_idempotent=retry_require_idempotent,
+                may_retry=may_retry,
             )
             results.append(r)
             attempts.append(n_att)
@@ -310,7 +318,7 @@ def dispatch_batch(
     registry: ActionRegistry,
     items: Sequence[Mapping[str, Any]],
     *,
-    request: Any = None,
+    request: Any = NOT_GIVEN,
     max_items: int = DEFAULT_MAX_BATCH,
     merge_ops: bool = True,
     stop_on_error: bool = False,
@@ -525,13 +533,15 @@ async def _dispatch_item_with_retry_async(
     intent: Intent,
     *,
     request: Any,
+    client: Optional[str],
     max_retries: int,
     policy: BackoffPolicy,
     retry_enabled: bool,
     retry_after_mode: str = "max",
     require_idempotent: bool = True,
+    may_retry: Optional[Callable[[], bool]] = None,
 ) -> tuple[Result, int, bool, bool, bool, list[float], list[dict]]:
-    r = await registry.async_dispatch(intent, request=request)
+    r = await registry.async_dispatch(intent, request=request, client=client)
     attempts = 1
     did_retry = False
     recovered = False
@@ -549,6 +559,7 @@ async def _dispatch_item_with_retry_async(
         and action_allows_retry(
             registry, intent.action, require_idempotent=require_idempotent
         )
+        and (may_retry is None or may_retry())
     ):
         did_retry = True
         decision = delay_with_retry_after(
@@ -559,7 +570,7 @@ async def _dispatch_item_with_retry_async(
         details.append(decision)
         if wait_ms > 0:
             await asyncio.sleep(wait_ms / 1000.0)
-        r = await registry.async_dispatch(intent, request=request)
+        r = await registry.async_dispatch(intent, request=request, client=client)
         attempts += 1
         if r.ok:
             recovered = True

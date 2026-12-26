@@ -20,7 +20,7 @@ Usage (preferred)::
 
         @Region.action                 # refreshes this region
         def add(self, product_id: str = "sku"):
-            self.ch.draft.set("n", self.ch.draft.get("n", 0) + 1)
+            self.ch.draft.incr("n")
 
     badge = CartBadge(ch).mount()
     return demo_page(ch, badge, demo_button(ch, "Add", badge.add, trust_product_id="sku"))  # or ux-dom

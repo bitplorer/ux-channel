@@ -11,6 +11,8 @@ import threading
 import time
 from typing import Any, Protocol
 
+from ux_channel.host.idempotency import MemoryIdempotencyStore
+
 
 class NonceStore(Protocol):
     def use_once(self, key: str, *, ttl_s: float = 3600) -> bool:
@@ -82,3 +84,37 @@ class StateNonceStore:
         except Exception:
             logging.getLogger("ux_channel.nonce").exception("nonce store failed")
             return False
+
+
+def is_shared(store: Any) -> bool:
+    """False for no store and for one that lives in this process only."""
+    return store is not None and not isinstance(store, (MemoryNonceStore, MemoryIdempotencyStore))
+
+
+def require_shared_stores(config: Any, nonce_store: Any, idempotency_store: Any) -> None:
+    """For a production config: ``ValueError`` unless all workers share both stores.
+
+    Otherwise another worker, or this one after a restart, accepts a used
+    once-Cap and runs an idempotency key again. ``allow_memory_stores`` accepts
+    that for a single worker and logs it.
+    """
+    stores = {"nonce_store": nonce_store, "idempotency_store": idempotency_store}
+    missing = [name for name, store in stores.items() if not is_shared(store)]
+    if missing and config.allow_memory_stores:
+        logging.getLogger("ux_channel.host.nonce").warning(
+            "allow_memory_stores=True: this process alone keeps its %s. A second worker "
+            "or a restart runs an idempotency_key again, and accepts a used once-Cap or "
+            "confirmation again unless a shared ch.state records it",
+            " and ".join(missing),
+        )
+    elif missing:
+        redis = {"nonce_store": "RedisNonceStore", "idempotency_store": "RedisIdempotencyStore"}
+        raise ValueError(
+            "production needs durable stores that every worker shares; "
+            f"missing: {', '.join(missing)}. Set REDIS_URL and start with Channel.boot or "
+            "create_channel (without auto_redis=False), or pass "
+            + ", ".join(f"{name}={redis[name]}(url)" for name in missing)
+            + " from ux_channel.redis_extra. A state store that workers share can replace "
+            "RedisNonceStore: nonce_store=StateNonceStore(state) from ux_channel.host.nonce. "
+            "For a single worker only: ChannelConfig(..., allow_memory_stores=True)"
+        )

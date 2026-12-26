@@ -105,7 +105,7 @@ _SCAFFOLD = "\n".join(
         "",
         "@ch.on(refresh=[counter])",
         "def inc():",
-        '    ch.draft.set("n", ch.draft.get("n", 0) + 1)',
+        '    ch.draft.incr("n")',
         "",
         "",
         '@app.get("/", response_class=HTMLResponse)',

@@ -38,7 +38,7 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 | `WS /rtc/ws` | yes | yes | yes; messages on the open socket count against `ws_messages_per_minute`, one budget per ticket |
 | `GET /rtc/ice` | yes | yes | yes |
 | `POST /whip/{room}`, `POST /whep/{room}` (`whip_enabled`) | yes | yes; `/whip` also needs `publish=True` | yes |
-| `POST /sfu/token` | yes | yes | yes |
+| `POST /sfu/token` | yes | yes; media and data only with `publish=True` | yes |
 | `GET /rtc/metrics` | no | no: public, totals only, never a room name | no |
 
 The origin and ticket checks run only with `webrtc_require_origin` and
@@ -90,6 +90,17 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id, publish=True)
 A room has one publisher at a time. Another owner gets 409 until the publisher has been
 silent for the peer TTL or its ticket is revoked, and `/whep` stops serving its offer at
 the same moment. Any member may play. `/rtc` refuses peer ids that start with `whip-`.
+
+Credentials for other servers name the same owner. `/sfu/token` and `/rtc/ice` take the user from the
+ticket's `sub`, never from the request. A ticket without a `sub` is a guest, `guest.` and a part only
+the server can make; `sign_ticket` refuses a `sub` that starts with `guest.`. An SFU token may send media
+and data only for a ticket with `publish=True`.
+
+**Revoking a ticket does not remove anyone who has already joined the SFU.** It stops new tokens; LiveKit
+checks a token's expiry only when someone first connects. To put someone out, revoke the ticket and then
+call `RemoveParticipant` of LiveKit's server API. A LiveKit server of your own still accepts the
+person's last token until it expires. LiveKit renews the token of everyone connected for at least ten
+minutes, so the person can come back for about that long.
 
 Members still see everything signalled to them and the room's list of peers, so give
 tickets only to people who may be in the room.
@@ -175,7 +186,7 @@ ch.webrtc.enabled | path | ws_path | sign_ticket | body_attrs | diagnose
 ```text
 ch.webrtc.public_ice_servers()   # embed in HTML
 ch.webrtc.default_ice_servers()  # server-side (may include TURN from env)
-ch.webrtc.store()                # tests / hosts
+ch.webrtc.store()                # this Channel's store; tests / hosts
 ```
 
 **Layers (explicit import):**

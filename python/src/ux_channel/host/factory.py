@@ -2,13 +2,14 @@
 High-level factory — production and development bootstrap.
 
 If REDIS_URL is set (or redis_url=), auto-wires Redis nonce / idempotency / push
-and a Redis rate-limit before-hook (requires redis package).
+and the Redis rate limit (requires redis package).
 """
 
 from __future__ import annotations
 
 import logging
 import os
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
 if TYPE_CHECKING:
@@ -23,18 +24,29 @@ def resolve_redis_url(
     """The one Redis URL every backend uses: ``redis_url=`` > config > env ``REDIS_URL``."""
     if redis_url is None and config is not None:
         redis_url = getattr(config, "redis_url", None) or None
+    if not isinstance(redis_url, (str, type(None))):
+        raise TypeError(
+            f"redis_url= takes a URL, not a {type(redis_url).__name__}. To use a client of your "
+            "own, pass stores made with it, such as nonce_store=RedisNonceStore(client)"
+        )
     return redis_url or (os.environ.get("REDIS_URL") if auto_redis else None) or None
+
+
+def mount_redis_url(registry: Any, config: Any) -> str | None:
+    """The URL ``create_channel`` recorded; a bare mount resolves it the same way."""
+    if hasattr(registry, "redis_url"):
+        return registry.redis_url
+    return resolve_redis_url(None, config)
 
 
 def _maybe_redis_stores(redis_url: str | None, *, production: bool = False):
     if not redis_url:
-        return None, None, None
+        return None, None
     try:
         from ux_channel.redis_extra import (
             RedisIdempotencyStore,
             RedisNonceStore,
             RedisPushBus,
-            RedisRateLimiter,
         )
         from ux_channel.transport.push import _live_buses, set_push_bus
 
@@ -44,7 +56,6 @@ def _maybe_redis_stores(redis_url: str | None, *, production: bool = False):
         return (
             RedisNonceStore(redis_url),
             RedisIdempotencyStore(redis_url),
-            RedisRateLimiter(redis_url),
         )
     except ImportError as exc:
         # Per-process stores behind a Redis URL split once/idempotency/push across workers.
@@ -57,7 +68,7 @@ def _maybe_redis_stores(redis_url: str | None, *, production: bool = False):
             "REDIS_URL is set but the redis extra is missing (pip install "
             "'ux-channel[redis]'): nonce/idempotency/push stay per-process"
         )
-        return None, None, None
+        return None, None
 
 
 # Options of the host mount, not of the registry.
@@ -112,7 +123,7 @@ def create_channel(
             "require_cap": require_cap,
             "expose_internal_errors": expose_internal_errors,
         }
-        clash = [k for k, v in given.items() if v is not None and v != getattr(config, k, v)]
+        clash = [k for k, v in given.items() if v is not None and v != getattr(config, k)]
         if clash:
             raise ValueError(
                 f"{', '.join(clash)}: config= says otherwise; set it on the ChannelConfig"
@@ -138,16 +149,17 @@ def create_channel(
         hub.load_entry_points()
 
     redis_url = resolve_redis_url(redis_url, config, auto_redis=auto_redis)
+    if config is not None and auto_redis and redis_url != config.redis_url:
+        # WebRTC rooms, the outbox and the doctor read the URL from the config.
+        config = replace(config, redis_url=redis_url)
     nonce_store = options.pop("nonce_store", None)
     idempotency_store = options.pop("idempotency_store", None)
     auth_resolver = options.pop("auth_resolver", None)
-    redis_limiter = None
     env = getattr(config, "environment", environment) if config is not None else environment
-    if auto_redis and redis_url and nonce_store is None:
-        ns, ids, rl = _maybe_redis_stores(redis_url, production=env == "production")
-        nonce_store = ns
-        idempotency_store = idempotency_store or ids
-        redis_limiter = rl
+    if auto_redis and redis_url and (nonce_store is None or idempotency_store is None):
+        ns, ids = _maybe_redis_stores(redis_url, production=env == "production")
+        nonce_store = ns if nonce_store is None else nonce_store
+        idempotency_store = ids if idempotency_store is None else idempotency_store
 
     allow_mem = (
         bool(getattr(config, "allow_memory_stores", False))
@@ -166,18 +178,6 @@ def create_channel(
             if known:
                 raise TypeError(f"{', '.join(known)}: set it on the ChannelConfig")
             raise TypeError(f"{', '.join(options)}: unknown option")
-        env = getattr(config, "environment", "production")
-        allow_mem = bool(getattr(config, "allow_memory_stores", False))
-        has_durable = bool(
-            redis_url or nonce_store is not None or idempotency_store is not None
-        )
-        if env == "production" and not allow_mem and not has_durable:
-            raise ValueError(
-                "production Channel requires durable stores: set REDIS_URL / redis_url=, "
-                "pass nonce_store/idempotency_store, or set "
-                "ChannelConfig(..., allow_memory_stores=True) for single-worker only. "
-                "Run: python -m uxchannel check --secret $SECRET"
-            )
         reg = ActionRegistry.from_config(
             config,
             renderer=renderer or hub.chain_renderer(),
@@ -197,16 +197,9 @@ def create_channel(
                 require_cap=require_cap,
                 expose_internal_errors=bool(expose_internal_errors),
                 path=path,
+                redis_url=redis_url if auto_redis else None,
                 **options,
             )
-            # same fail-closed when no redis
-            if not cfg.allow_memory_stores and not (
-                redis_url or nonce_store or idempotency_store
-            ):
-                raise ValueError(
-                    "production create_channel requires REDIS_URL/redis_url= "
-                    "or allow_memory_stores=True"
-                )
             reg = ActionRegistry.from_config(
                 cfg,
                 renderer=renderer or hub.chain_renderer(),
@@ -232,13 +225,8 @@ def create_channel(
             mount_config = None
 
     # The URL automatic Redis stores use; mount_channel's MCP session store
-    # reads it so it never disagrees with nonce / state.
+    # and connection limiters read it so they never disagree with nonce / state.
     reg.redis_url = redis_url if auto_redis else None
-
-    if redis_limiter is not None:
-        from ux_channel.security.ratelimit import rate_limit_hook
-
-        reg.before(rate_limit_hook(redis_limiter))  # type: ignore[arg-type]
 
     # CEK adapter. Default decide is require (cek-runtime Host, ADR 0010).
     # off = no import of cek_host / rust_wrap (explicit escape).
@@ -271,23 +259,20 @@ def create_channel(
             )
         apply_host_adapter(reg, cfg)
 
-    # Wave 1: WS rate limits + Redis ticket revocation
-    if mount_config is not None:
-        from ux_channel.transport.ws_limits import ws_limiter_from_config
-
-        # A limiter that cannot be built fails boot; it never runs unlimited.
-        reg.ws_limiter = ws_limiter_from_config(mount_config, redis_url=redis_url)
+    # Ticket revokes and the rate limit, shared by all workers
     if redis_url:
         from ux_channel.devtools.ticket_revoke import revocations_from_config
+        from ux_channel.security.ratelimit import action_limiter
 
         try:
+            reg.action_limiter = action_limiter(mount_config, redis_url=redis_url)
             reg.revocations = revocations_from_config(mount_config, redis_url=redis_url)
         except ImportError:
-            # A per-process list misses other workers' revokes: development only.
+            # Per process, a worker misses revokes and calls of the others: development only.
             if env == "production":
                 raise
             logging.getLogger("ux_channel.host.factory").warning(
-                "the redis extra is missing: ticket revokes stay per-process"
+                "the redis extra is missing: ticket revokes stay per-process, like the rate limit"
             )
 
     if app is not None and host:

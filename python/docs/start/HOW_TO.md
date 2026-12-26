@@ -151,14 +151,12 @@ from ux_channel.render.kit import attr_string, demo_scripts
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    a = ch.control(add, trust_product_id="sku").as_dict()
-    attr = " ".join(f'{k}="{v}"' for k, v in a.items())
     return f"""<!doctype html>
 <html>
 <head>{demo_scripts(ch)}</head>
 <body {attr_string(ch.body_attrs())}>
   {ch.html(cart_badge)}
-  <button type="button" {attr}>Add</button>
+  <button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>
 </body>
 </html>"""
 ```
@@ -233,12 +231,22 @@ before-hooks), also when its once-Cap is spent. The key counts per caller and ac
 - Put only stable, plain claims in `claims`. A copied token holds values that change when it is refreshed, such as
   `at_hash`, `uti` or `aio`, and a retry after the refresh is then refused with `conflict`.
 - Guests who share one principal id, such as `Principal(id="guest")`, are one caller: one guest can get another
-  guest's Result, and his own action does not run. Return `None` for guests, or give each one an id.
+  guest's Result, and his own action does not run. Return `None` for guests, or mark an id that you give to each
+  one, such as from a visitor cookie: `Principal(id=..., guest=True)`. Without the mark each new id gets its own share
+  of the store (below), and a visitor who asks for many ids can fill it for everybody.
+- Leave `session_id` and other ids that are new at each sign-in out of `claims`: each sign-in would be a new caller
+  with its own share.
 - Without a principal the caller is whoever holds the same Cap. With `require_cap=False` and no principal
   nothing tells callers apart, and one page cached for many visitors gives them one Cap. Use a key there that is
   random for each visitor, not one rendered into the page.
 - A visitor without a principal who gets a new Cap, for example by reloading the page, is a new caller: the same key
   runs the action again. A payment by such a visitor needs its own duplicate check.
+- One caller may hold a tenth of the store: 5,000 keys within an hour by default. More keyed calls get
+  `unavailable` and do not run. All guests, marked or without a principal, share half of the store, so one guest who
+  uses it up blocks the keyed calls of the other guests for up to an hour. The default rate limit slows that down but
+  does not prevent it: it allows 300 calls a minute for each action and address, so two actions reach 25,000 calls in an
+  hour. A lower `address_limit_per_minute` (all actions of one address, 3,000 by default) or a larger `max_keys=` makes it
+  harder. For a caller that needs more, such as a batch service, give the store `max_keys=` or `max_per_caller=`.
 - The same key with other args, form, target, roles, scopes, Cap scopes or signed Cap `extra` is refused with
   `conflict`.
 
@@ -255,7 +263,7 @@ cap = ch.mint("add", {"product_id": "sku"})
 r = client.post(
     "/ux-channel/action",
     json={"action": "add", "args": {"product_id": "sku"}, "cap": cap},
-    headers={"X-UID-Channel": "1"},
+    headers={"X-Channel": "1"},
 )
 assert r.json()["ok"]
 ```

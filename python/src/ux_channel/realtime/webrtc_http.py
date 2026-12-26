@@ -16,15 +16,17 @@ from __future__ import annotations
 
 import hashlib
 import hmac
+import secrets
 from typing import Any, Mapping
 
 from ux_channel.devtools.ticket_revoke import _token_id
+from ux_channel.protocol.types import typed
 from ux_channel.realtime.webrtc import (
+    GUEST,
     _peer_id_ok,
     _sanitize_id,
     allow_rtc_traffic,
     authorize_rtc,
-    get_rtc_store,
     read_rtc_ticket,
 )
 from ux_channel.realtime.webrtc_metrics import note_auth_fail
@@ -74,6 +76,15 @@ def _own_peer_id(config: Any, room: str, peer: str, ticket: str, sub: str) -> st
     if hmac.compare_digest(peer[-len(part):].encode(), part.encode()):
         return peer
     return peer + part
+
+
+def ticket_identity(config: Any, room: str, ticket: str | None, sub: str) -> str:
+    """The name for SFU and TURN credentials: the ticket's ``sub``, else ``guest.<part>``.
+
+    A guest keeps the name as long as the ticket. Only the server can make the
+    part, so no guest can ask for a user's name or for another guest's.
+    """
+    return sub or _own_peer_id(config, room, GUEST[:-1], ticket or secrets.token_urlsafe(16), "")
 
 
 def _gate(
@@ -154,6 +165,7 @@ def whip_publisher(store: Any, room: str, revocations: Any) -> str | None:
 def handle_rtc_poll(
     config: Any,
     *,
+    store: Any,
     room: str,
     peer: str,
     name: str = "",
@@ -180,7 +192,6 @@ def handle_rtc_poll(
     )
     if err is not None:
         return err
-    store = get_rtc_store(config)
     try:
         out = store.poll(room, peer, name=name, since=since)
         return 200, out
@@ -194,6 +205,7 @@ def handle_rtc_post(
     config: Any,
     body: Mapping[str, Any],
     *,
+    store: Any,
     ticket: str | None = None,
     origin: str | None = None,
     host: str | None = None,
@@ -204,7 +216,10 @@ def handle_rtc_post(
     """Authorize + rate-limit + signal|leave."""
     if not isinstance(body, Mapping):
         return 400, {"ok": False, "error": "object required"}
-    room = str(body.get("room") or "default")
+    try:
+        room = typed(body, str, "room") or "default"
+    except ValueError as exc:
+        return 400, {"ok": False, "error": str(exc)}
     tok = ticket or (str(body.get("ticket")) if body.get("ticket") else None)
     op = str(body.get("op") or "").lower()
     # Gate the id the store will act on: leave takes "peer" first, signal "from".
@@ -227,7 +242,6 @@ def handle_rtc_post(
     if err is not None:
         return err
 
-    store = get_rtc_store(config)
     try:
         if op == "leave":
             return 200, store.leave(room, peer)
@@ -255,8 +269,6 @@ def handle_rtc_ice(
     ticket: str | None = None,
     origin: str | None = None,
     host: str | None = None,
-    sub: str = "uid",
-    ttl_s: int | None = None,
     client_key: str = "",
     revocations: Any = None,
     limiter: Any = None,
@@ -265,18 +277,17 @@ def handle_rtc_ice(
     Authenticated ICE list (STUN + short-lived TURN).
 
     Same checks as poll (origin, ticket, rate). Never for anonymous HTML embeds.
+    The TURN user is the ticket's owner and the server sets the lifetime.
     """
-    ok, reason = authorize_rtc(
+    ok, sub_or_reason = authorize_rtc(
         config, room, ticket=ticket, origin=origin, host=host, revocations=revocations
     )
     if not ok:
         note_auth_fail()
-        return 403, {"ok": False, "error": reason or "unauthorized"}
-    allowed, why = allow_rtc_traffic(
-        limiter,
-        ticket=ticket if getattr(config, "webrtc_require_ticket", False) else None,
-        client_key=client_key,
-    )
+        return 403, {"ok": False, "error": sub_or_reason or "unauthorized"}
+    if not getattr(config, "webrtc_require_ticket", False):
+        ticket = None  # not checked, so it names nobody
+    allowed, why = allow_rtc_traffic(limiter, ticket=ticket, client_key=client_key)
     if not allowed:
         return 429, {"ok": False, "error": why or "rate limited"}
     # Build via a lightweight plane-less helper
@@ -292,6 +303,6 @@ def handle_rtc_ice(
             if isinstance(s, dict) and s.get("urls") and not s.get("credential")
         ] or stun
     servers = ice_servers_with_turn(
-        stun=stun, username=sub or "uid", ttl_s=ttl_s
+        stun=stun, username=ticket_identity(config, room, ticket, sub_or_reason)
     )
     return 200, {"ok": True, "iceServers": servers, "room": room}
