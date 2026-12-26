@@ -171,6 +171,38 @@ def test_a_later_boot_keeps_this_channels_connect_limit():
     assert info.value.reason == "ws connect rate limit"
 
 
+def test_connect_limit_behind_a_trusted_proxy_counts_the_client():
+    app = FastAPI()
+    cfg = ChannelConfig.development(
+        secret=SECRET, enforce_same_origin=False, ws_connect_per_minute=1
+    )
+    mount_channel(app, Channel.boot(config=cfg).registry, config=cfg, trusted_proxy=True)
+    client = TestClient(app)
+
+    def connect(ip):
+        with client.websocket_connect("/ux-channel/ws", headers={"x-forwarded-for": ip}) as ws:
+            return ws.receive_json()["type"]
+
+    assert [connect("192.0.2.1"), connect("192.0.2.2")] == ["hello", "hello"]
+    with pytest.raises(WebSocketDisconnect):
+        connect("192.0.2.1")
+
+
+def test_idle_addresses_are_forgotten(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    lim = WsRateLimiter()
+    for i in range(100):
+        assert lim.allow_connect(f"old{i}")[0] and lim.allow_message(f"old{i}")[0]
+    now[0] += 3600
+    for i in range(50):
+        assert lim.allow_connect(f"new{i}")[0] and lim.allow_message(f"new{i}")[0]
+    for table in (lim._connect, lim._msgs):
+        keys = getattr(table, "_buckets", table)
+        assert len(keys) == 50 and not any(k.startswith("old") for k in keys)
+
+
 def test_another_channels_dead_redis_limiter_does_not_refuse_this_socket(make_client, monkeypatch):
     """#67: a boot against an unreachable Redis broke every later /ws in the process."""
     client = make_client()
