@@ -62,7 +62,8 @@ def _state(reg):
 
 @every_way
 @pytest.mark.parametrize("name", FIELDS)
-def test_a_config_that_differs_in_any_setting_is_refused_by_name(give, name):
+def test_a_config_that_differs_in_any_setting_is_refused_by_name(give, name, monkeypatch):
+    monkeypatch.setattr(ChannelConfig, "validate", lambda self: self)  # OTHER is no valid value
     reg = ActionRegistry.from_config(cfg := ChannelConfig.development(SECRET))
     before = _state(reg)
     with pytest.raises(ValueError, match=rf"^{name}: ") as err:
@@ -75,6 +76,7 @@ def test_a_config_that_differs_in_any_setting_is_refused_by_name(give, name):
 def test_the_same_settings_again_or_none_are_fine(give):
     reg = ActionRegistry.from_config(cfg := ChannelConfig.development(SECRET))
     give(reg, ChannelConfig.development(SECRET))
+    give(reg, _with(cfg, "allowed_origins", []))
     give(reg)
     assert reg.config is cfg
 
@@ -147,16 +149,30 @@ def test_a_setting_changed_on_the_registry_is_not_overwritten_in_silence():
 @pytest.mark.parametrize("refused", [
     ChannelConfig.production(SECRET),  # no shared stores
     _with(ChannelConfig.development(SECRET), "previous_secrets", (SECRET + "old",)),  # cek=require
-    _with(ChannelConfig.development(SECRET), "rate_limit_burst", 0),
-], ids=["stores", "Cap host", "limit"])
+    _with(ChannelConfig.production(SECRET, allow_memory_stores=True), "expose_internal_errors", True),
+    *(
+        _with(ChannelConfig.development(SECRET, address_limit_per_minute=1), name, value)
+        for name, value in {
+            "rate_limit_burst": 0, "address_limit_burst": 0, "webrtc_rate_burst": -1,
+            "trace_retain": "x", "push_ticket_max_age": "x",
+        }.items()
+    ),
+], ids=["stores", "Cap host", "validate", "limit", "address", "rooms", "trace", "ticket age"])
 def test_a_config_that_cannot_run_leaves_the_registry_as_it_was(give, refused):
     reg = ActionRegistry(SECRET)
     before = _state(reg)
-    with pytest.raises((ValueError, RuntimeError)):
+    with pytest.raises((ValueError, TypeError)):
         give(reg, refused)
     assert _state(reg) == before
     give(reg, cfg := ChannelConfig.development(SECRET))
     assert reg.config is cfg
+
+
+def test_the_policy_engine_is_asked_before_the_hooks_of_the_app():
+    reg = ActionRegistry(SECRET)
+    reg.before(mine := lambda *a, **kw: None)
+    mount_channel(FastAPI(), reg, config=ChannelConfig.development(SECRET))
+    assert [h.__name__ for h in reg.hooks.before] == ["_policy_before", mine.__name__]
 
 
 @every_way

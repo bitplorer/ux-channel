@@ -41,9 +41,12 @@ def connect_stores(registry: ActionRegistry, config: Any, *, redis_url: str | No
     if there is a URL; what is built later (rooms, outbox, MCP sessions, state, push,
     ``/ws`` and room limits) reads ``registry.redis_url``.
 
-    ``ValueError`` also for a production config whose workers would not share the stores.
+    ``ValueError`` also for a config that ``validate()`` refuses, and for a production config
+    whose workers would not share the stores.
     A refused config leaves the registry as it was.
     """
+    if config is not None and config is not registry.config:
+        config.validate()
     registry.refuse_other_config(config)
     if registry._stores_connected:
         return registry.config

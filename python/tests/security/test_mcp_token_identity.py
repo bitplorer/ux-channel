@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -349,7 +350,10 @@ def test_a_config_that_skipped_validation_lets_nobody_in():
     from ux_channel import ActionRegistry
     from ux_channel.asgi.fastapi import mount_channel
 
-    app = FastAPI()
+    from ux_channel.mcp.asgi_routes import resolve_mcp_auth
+
     config = ChannelConfig(secret=SECRET, agent_token="agent-token", environment="development")
-    mount_channel(app, ActionRegistry(secret=SECRET), config=config, mount_agent_mcp=True)
-    assert TestClient(app).get("/ux-channel/mcp/tools", headers=TOKEN).status_code == 401
+    with pytest.raises(ValueError, match="agent_principal"):
+        mount_channel(FastAPI(), ActionRegistry(secret=SECRET), config=config, mount_agent_mcp=True)
+    request = SimpleNamespace(headers={"authorization": "Bearer agent-token"})
+    assert resolve_mcp_auth(request, config=config, sessions=None) == (False, None, "none")

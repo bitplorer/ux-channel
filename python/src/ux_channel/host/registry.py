@@ -367,9 +367,13 @@ class ActionRegistry:
         """``ValueError`` if ``config`` cannot be, or is not, the one of this registry."""
         if config is None or config is self._config:
             return
-        theirs = vars(config)
+
+        def values(of: Any) -> dict[str, Any]:  # a list says the same as a tuple
+            return {n: tuple(v) if isinstance(v, list) else v for n, v in vars(of).items()}
+
+        theirs = values(config)
         if self._config is not None:
-            mine = vars(self._config)
+            mine = values(self._config)
             other = [n for n in {**mine, **theirs} if mine.get(n) != theirs.get(n) and n != "redis_url"]
             url = theirs.get("redis_url")
             if url and url != self.redis_url:  # no URL in a config: none is named
@@ -395,7 +399,7 @@ class ActionRegistry:
                 )
 
     def _take_config(self, config: Any) -> None:
-        """Run by ``config`` from now on. The Cap service, which can refuse it, comes first."""
+        """Run by ``config`` from now on. What can refuse it comes first, the Cap host last of it."""
         caps = CapService(
             config.secret,
             max_age=config.max_cap_age,
@@ -403,7 +407,15 @@ class ActionRegistry:
             nonce_store=self._nonce_store,
         )
         from ux_channel.cek.config import parse_cek
+        from ux_channel.devtools.observability import observability_after_hook
+        from ux_channel.devtools.trace import TraceConfig
 
+        trace = config.trace_enabled and TraceConfig(
+            enabled=True,
+            retain=int(config.trace_retain or 500),
+            capture_payloads=bool(config.trace_capture_payloads),
+            sample_rate=float(config.trace_sample_rate or 1.0),
+        )
         if parse_cek(config.cek) != "off":
             from ux_channel.cek.host_adapter import apply_host_adapter
 
@@ -413,20 +425,10 @@ class ActionRegistry:
         self._config = config
         settings = vars(config)
         vars(self).update({name: settings[name] for name in _WITHOUT_CONFIG})
-
-        from ux_channel.devtools.observability import observability_after_hook
-        from ux_channel.devtools.trace import TraceConfig
-
-        self.before(_policy_before)
-        if config.trace_enabled:
-            _trace_api().get_tracer().configure(
-                TraceConfig(
-                    enabled=True,
-                    retain=int(config.trace_retain or 500),
-                    capture_payloads=bool(config.trace_capture_payloads),
-                    sample_rate=float(config.trace_sample_rate or 1.0),
-                )
-            )
+        # First: a hook of the app that answers must not skip a deny.
+        self.hooks.before.insert(0, _policy_before)
+        if trace:
+            _trace_api().get_tracer().configure(trace)
         if config.log_actions:
             self.after(
                 observability_after_hook(  # type: ignore[arg-type]
@@ -468,7 +470,6 @@ class ActionRegistry:
         idempotency_store: Optional[IdempotencyStore] = None,
         auth_resolver: Optional[AuthResolver] = None,
     ) -> "ActionRegistry":
-        config.validate()
         return cls(
             config.secret,
             renderer=renderer,
