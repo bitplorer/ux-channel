@@ -1,6 +1,15 @@
 """Gate: enhance runtime wiring (handshake project + continuation mint + recorder)."""
 from __future__ import annotations
 
+import hashlib
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from ux_channel.asgi.enhance_routes import mount_enhance_routes
 from ux_channel.enhance.attach import (
     EnhanceFacade,
     attach_enhance,
@@ -25,9 +34,9 @@ class _FakeCh:
         self.config = None
 
 
-def test_session_id_prefers_header():
-    sid = session_id_from_headers({"X-Channel-Session": "abc-123"}, client_ip="1.2.3.4")
-    assert sid == "abc-123"
+def test_only_the_session_header_names_a_session():
+    assert session_id_from_headers({"X-Channel-Session": "abc-123"}) == "abc-123"
+    assert session_id_from_headers({"X-Channel-Peer-Id": "p", "User-Agent": "u"}) is None
 
 
 def test_attach_and_hello_project_drops_unsupported():
@@ -62,11 +71,11 @@ def test_attach_and_hello_project_drops_unsupported():
 def test_handle_hello_ack():
     ch = _FakeCh()
     fac = attach_enhance(ch)
+    fac.accept_hello("s9", {})
     ack = handle_hello(
         fac,
         headers={"x-channel-session": "s9"},
         body={"ir_version": "1", "surfaces": ["dom.toast"], "peer_id": "p"},
-        client_ip="127.0.0.1",
     )
     assert ack["ok"] is True
     assert ack["session_id"] == "s9"
@@ -127,3 +136,90 @@ def test_recorder_on_facade():
     assert "hello" in kinds
     assert "intent" in kinds
     assert "result" in kinds
+
+
+def _hello_app():
+    ch = SimpleNamespace(enhance=None, config=None)
+    app = FastAPI()
+    mount_enhance_routes(app, SimpleNamespace(channel=ch))
+    fac, client = attach_enhance(ch), TestClient(app)
+
+    def hello(body=None, **headers):
+        headers["Content-Type"] = "application/json"
+        return client.post("/ux-channel/hello", content=json.dumps(body or {}), headers=headers)
+
+    return fac, client, hello
+
+
+def _kinds(fac, **headers):
+    ops = [{"op": "morph", "target": "#x", "html": "1"}, {"op": "toast", "message": "m"}]
+    out = project_after_dispatch(fac, headers=headers, result={"v": "1", "ok": True, "ops": ops})
+    return [op["op"] for op in out["ops"]]
+
+
+TOAST = {"surfaces": ["dom.toast"]}
+
+
+def test_a_hello_gives_a_session_that_only_its_id_can_use():
+    fac, _, hello = _hello_app()
+    ann, bob = (hello(TOAST).json()["session_id"] for _ in "ab")  # same address and browser
+    assert ann != bob
+    assert _kinds(fac, **{"X-Channel-Session": ann}) == ["toast"]
+    hello({"session_id": bob, "surfaces": ["dom.morph"]})
+    assert _kinds(fac, **{"X-Channel-Session": ann}) == ["toast"]
+    assert _kinds(fac, **{"X-Channel-Session": bob}) == ["morph"]
+
+
+@pytest.mark.parametrize("where", ["session_id", "peer_id", "X-Channel-Session", "X-Channel-Peer-Id"])
+def test_a_hello_cannot_change_what_a_visitor_without_one_gets(where):
+    """The host once knew such a visitor by a hash of address and browser."""
+    fac, _, hello = _hello_app()
+    guess = "s:" + hashlib.sha256(b"unknown|testclient").hexdigest()[:16]
+    in_header = where.startswith("X-")
+    body = {"surfaces": ["x"]} if in_header else {"surfaces": ["x"], where: guess}
+    ack = hello(body, **({where: guess} if in_header else {})).json()
+    assert ack["session_id"] != guess
+    assert list(fac.handshake.sessions) == [ack["session_id"]]
+    assert _kinds(fac, **{"User-Agent": "testclient"}) == ["morph", "toast"]
+    assert _kinds(fac, **{"X-Channel-Session": guess}) == ["morph", "toast"]
+
+
+def test_two_long_ids_do_not_become_one_session():
+    fac, _, hello = _hello_app()
+    ann, bob = "x" * 128 + "ann", "x" * 128 + "bob"
+    fac.accept_hello(ann, TOAST)  # an app's own id
+    assert hello({"session_id": ann, "surfaces": ["dom.morph"]}).json()["session_id"] == ann
+    assert hello({"session_id": bob}).json()["session_id"] != bob
+    assert _kinds(fac, **{"X-Channel-Session": ann}) == ["morph"]
+    assert _kinds(fac, **{"X-Channel-Session": bob}) == ["morph", "toast"]
+
+
+def test_a_dropped_client_says_hello_again_over_http():
+    fac, _, hello = _hello_app()
+    fac.handshake.max_sessions = 2
+    first, *_ = [hello(TOAST).json()["session_id"] for _ in range(3)]
+    assert _kinds(fac, **{"X-Channel-Session": first}) == ["morph", "toast"]
+    again = hello(TOAST, **{"X-Channel-Session": first}).json()["session_id"]
+    assert _kinds(fac, **{"X-Channel-Session": again}) == ["toast"]
+    assert len(fac.handshake.sessions) == 2
+
+
+@pytest.mark.parametrize("body, status", [
+    ({"surfaces": [{}]}, 400),
+    ({"surfaces": 7}, 400),
+    ({"peer_id": "\ud800"}, 400),  # the answer could not be encoded
+    ({"actions": ["a" * 100] * 1000}, 413),
+])
+def test_a_refused_hello_changes_nothing(body, status):
+    fac, _, hello = _hello_app()
+    fac.handshake.max_sessions = 1
+    ann = hello(TOAST).json()["session_id"]
+    for sid in (ann, None):
+        assert hello({**body, "session_id": sid}).status_code == status
+    assert list(fac.handshake.sessions) == [ann]
+    assert _kinds(fac, **{"X-Channel-Session": ann}) == ["toast"]
+
+
+def test_a_hello_without_a_body_gets_a_session():
+    fac, client, _ = _hello_app()
+    assert client.post("/ux-channel/hello").json()["session_id"] in fac.handshake.sessions

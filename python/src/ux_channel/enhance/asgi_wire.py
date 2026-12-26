@@ -8,6 +8,7 @@ Used by FastAPI/Starlette adapters so host and peer stay aligned:
 """
 from __future__ import annotations
 
+import secrets
 from typing import Any, Mapping
 
 from ux_channel.enhance.attach import (
@@ -42,16 +43,16 @@ def handle_hello(
     *,
     headers: Mapping[str, str],
     body: Mapping[str, Any],
-    client_ip: str | None = None,
 ) -> dict[str, Any]:
-    """Accept PeerHello; return ack with session_id + surface count."""
-    sid = session_id_from_headers(
-        headers,
-        peer_id=body.get("peer_id") if isinstance(body, Mapping) else None,
-        client_ip=client_ip,
-    )
-    if isinstance(body, Mapping) and body.get("session_id"):
-        sid = str(body["session_id"])[:128]
+    """Accept PeerHello; return ack with session_id + surface count.
+
+    The client uses the ``session_id`` of the ack from then on. It is the one it
+    sent if that session is live, else a new random one. ``ValueError`` or
+    ``TypeError`` for a malformed body. The route limits its size.
+    """
+    sid = str(body.get("session_id") or "") or session_id_from_headers(headers)
+    if sid not in enhance.handshake.sessions:
+        sid = secrets.token_urlsafe(16)
     hello = enhance.accept_hello(sid, body)
     return {
         "ok": True,
@@ -70,12 +71,12 @@ def project_after_dispatch(
     headers: Mapping[str, str],
     result: Any,
     intent: Any = None,
-    client_ip: str | None = None,
     drop_unknown: bool = True,
 ) -> dict[str, Any]:
     """Project Result through peer surfaces; record if enabled.
 
     Classic peers (no hello) keep full ops — SurfaceSet defaults to CLASSIC.
+    A request that names no session is one of them, and is not recorded.
     """
     if hasattr(result, "to_dict"):
         body = result.to_dict()
@@ -85,8 +86,8 @@ def project_after_dispatch(
     if enhance is None:
         return body
 
-    sid = session_id_from_headers(headers, client_ip=client_ip)
-    if intent is not None:
+    sid = session_id_from_headers(headers)
+    if sid and intent is not None:
         intent_dict = intent.to_dict() if hasattr(intent, "to_dict") else dict(intent)
         enhance.record_intent(sid, intent_dict)
 

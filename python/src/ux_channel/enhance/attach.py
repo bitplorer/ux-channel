@@ -11,7 +11,6 @@ Provides:
 """
 from __future__ import annotations
 
-import hashlib
 import logging
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Sequence
@@ -25,23 +24,13 @@ from ux_channel.enhance.delta import region_hash
 log = logging.getLogger("ux_channel.enhance.attach")
 
 
-def session_id_from_headers(
-    headers: Mapping[str, str],
-    *,
-    peer_id: str | None = None,
-    client_ip: str | None = None,
-) -> str:
-    """Stable session key for handshake + recorder.
+def session_id_from_headers(headers: Mapping[str, str]) -> str | None:
+    """The session that ``X-Channel-Session`` names, or None.
 
-    Prefer explicit ``X-Channel-Session`` / ``X-Channel-Peer-Id``.
-    Fall back to a short hash of IP + UA (dev only; not auth).
+    Nothing else may stand in for it: whoever can guess a session can change
+    what its owner gets.
     """
-    h = {str(k).lower(): str(v) for k, v in headers.items()}
-    sid = h.get("x-channel-session") or h.get("x-channel-peer-id") or peer_id
-    if sid:
-        return str(sid)[:128]
-    raw = f"{client_ip or 'unknown'}|{h.get('user-agent', '')}"
-    return "s:" + hashlib.sha256(raw.encode()).hexdigest()[:16]
+    return {str(k).lower(): str(v) for k, v in headers.items()}.get("x-channel-session") or None
 
 
 @dataclass
@@ -66,7 +55,7 @@ class EnhanceFacade:
 
     def project_result(
         self,
-        session_id: str,
+        session_id: str | None,
         result: Mapping[str, Any] | Any,
         *,
         drop_unknown: bool = True,
@@ -78,7 +67,7 @@ class EnhanceFacade:
         projected = self.handshake.project_result(
             session_id, body, drop_unknown=drop_unknown
         )
-        if self.record:
+        if self.record and session_id:
             self.recorder(session_id).record_result(projected)
         return projected
 

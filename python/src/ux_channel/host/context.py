@@ -14,8 +14,8 @@ import inspect
 import time
 from annotationlib import Format, ForwardRef
 from contextvars import ContextVar, Token
-from dataclasses import dataclass, field
-from types import MappingProxyType
+from dataclasses import InitVar, dataclass, field, fields, is_dataclass
+from types import MappingProxyType, get_original_bases
 from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Union, get_args, get_origin, get_type_hints
 
 
@@ -104,12 +104,38 @@ def action_signature(fn: Any) -> inspect.Signature:
     return sig.replace(parameters=params)
 
 
+def _client_fields(cls: type) -> dict[str, Any]:
+    """The fields that data from a client can fill in ``cls``: name -> type, a ``ForwardRef`` if unknown."""
+    if hasattr(cls, "model_fields") and hasattr(cls, "model_rebuild"):  # pydantic, which is optional
+        # Does nothing, unless a type it names was defined after it. Not with the names of this function.
+        cls.model_rebuild(raise_errors=False, _types_namespace={})
+        # Not a private attribute. ``exclude`` and ``init=False`` do not stop input here.
+        types = {name: f.annotation for name, f in cls.model_fields.items()}
+        if cls.model_config.get("extra") == "allow":
+            types["__pydantic_extra__"] = get_type_hints(cls, format=Format.FORWARDREF).get("__pydantic_extra__")
+        return types
+    if is_dataclass(cls):
+        hints = get_type_hints(cls, format=Format.FORWARDREF)
+        return {f.name: hints[f.name] for f in fields(cls) if f.init} | {
+            name: h.type for name, h in hints.items() if isinstance(h, InitVar)
+        }
+    if hasattr(cls, "__required_keys__"):  # a TypedDict; ``is_typeddict`` is False for one of typing_extensions
+        # ``extra_items=`` counts for a subclass too, but only the base has it.
+        bases = {f"base {i}": base for i, base in enumerate(get_original_bases(cls))}
+        extra = {"__extra_items__": getattr(cls, "__extra_items__", None)}
+        return get_type_hints(cls, format=Format.FORWARDREF) | bases | extra
+    if issubclass(cls, tuple) and hasattr(cls, "_fields"):
+        return get_type_hints(cls, format=Format.FORWARDREF)
+    return {}
+
+
 def server_params(sig: inspect.Signature) -> dict[str, Any]:
     """The parameters of an ``action_signature`` that the client never fills: name -> type.
 
     By name (``ctx``, ``principal``) or by type, alone or in a union. A request
     field with such a name is client data and is ignored. Raises ``TypeError`` when
-    a server type is anywhere else in the annotation, as in ``list[Principal]``.
+    a server type is anywhere else in the annotation, as in ``list[Principal]``, or
+    in a field of a model, dataclass, ``TypedDict`` or ``NamedTuple`` it names.
 
     A name that starts with ``_`` is the app's own: its type here is None, it keeps
     its default, and without one it raises ``TypeError``.
@@ -127,41 +153,48 @@ def server_params(sig: inspect.Signature) -> dict[str, Any]:
                 return server_type(getattr(ann, link))
         return server_type(get_args(ann)[0]) if get_origin(ann) is Annotated else None
 
-    def mentions_server_type(ann: Any) -> bool:
+    def refuse_inside(ann: Any) -> None:
         seen: dict[int, Any] = {}  # an alias can name itself
-        todo = [ann]
+        todo = [(ann, "")]
         while todo:
-            ann = todo.pop()
+            ann, field = todo.pop()
             if id(ann) in seen or get_origin(ann) is Literal:
                 continue
             seen[id(ann)] = ann
             if isinstance(ann, (str, ForwardRef)):
-                raise TypeError(f"the type alias to {ann!r} cannot be resolved; write the type, not a string")
+                text = getattr(ann, "__forward_arg__", ann)
+                if not field:
+                    raise TypeError(f"the type alias to {text!r} cannot be resolved; write the type, not a string")
+                raise TypeError(
+                    f"the type {text!r} of the field {field} cannot be resolved; define or import it at module level, "
+                    "at runtime and before the action"
+                )
             if isinstance(ann, type):
                 if server_type(ann):
-                    return True
-            elif isinstance(ann, (list, tuple)):  # the parameters of a Callable
-                todo += ann
+                    raise TypeError(
+                        f"{f'the field {field}' if field else 'it'} has {ann.__name__} in it, which only the server fills; "
+                        "take that as a parameter of its own, such as principal: Principal | None = None"
+                    )
+                todo += [(t, f"{ann.__qualname__}.{name}") for name, t in _client_fields(ann).items()]
+                continue
+            if isinstance(ann, (list, tuple)):  # the parameters of a Callable
+                parts = list(ann)
             else:
                 origin, args = get_origin(ann), get_args(ann)
-                todo += [origin, *(args[:1] if origin is Annotated else args)]
-                todo += [getattr(ann, k, None) for k in ("__value__", "__supertype__", "__bound__", "__default__")]
-                todo += getattr(ann, "__constraints__", ())
-        return False
+                parts = [origin, *(args[:1] if origin is Annotated else args)]
+                parts += [getattr(ann, k, None) for k in ("__value__", "__supertype__", "__bound__", "__default__")]
+                parts += getattr(ann, "__constraints__", ())
+            todo += [(part, field) for part in parts]
 
     out = {}
     for name, param in sig.parameters.items():
         kind = {"ctx": ActionContext, "principal": Principal}.get(name)
         try:
             kind = kind or server_type(param.annotation)
-            unclear = not kind and mentions_server_type(param.annotation)
-        except NameError as exc:  # inside a ``type`` alias, which is read only now
-            raise TypeError(f"the annotation {param.annotation!r} of {name!r} cannot be resolved ({exc})") from exc
-        if unclear:
-            raise TypeError(
-                f"the annotation {param.annotation!r} of {name!r} has a type that only the server fills, in a form "
-                "that is not supported; write the type itself, or the type | None"
-            )
+            if not kind:
+                refuse_inside(param.annotation)
+        except Exception as exc:  # any: a ``type`` alias and a class are read only now
+            raise TypeError(f"the annotation {param.annotation!r} of {name!r} is refused: {exc}") from exc
         if kind:
             out[name] = kind
         elif name.startswith("_") and param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
