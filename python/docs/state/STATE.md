@@ -135,6 +135,18 @@ before it names the visitor. In a draft key of your own, put the visitor before 
 come back as that emoji. A state store of your own keeps the same rule with
 `ux_channel.host.stores.dump_value(key, value)`: it returns the JSON text or raises.
 
+### When a value ends
+
+```python
+ch.state.set("code", "123", ttl_s=60)
+ch.state.change("tries", lambda n: (n or 0) + 1, ttl_s=60)
+```
+
+The value and its end are one write, so a crash cannot leave one without the other. A
+write without `ttl_s` keeps the value for good, also when it had an end before. For
+`change`, `ttl_s` can be a function of the new value. `st.session` values use
+`session_ttl_s`. A state store of your own takes `ttl_s=` in `set` and `change` too.
+
 ## Rules
 
 | Kind | Holds | Must not hold |

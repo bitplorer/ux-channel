@@ -22,12 +22,20 @@ from ux_channel.host.config import _AT_LEAST_1
 SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 
-@pytest.mark.parametrize("value", [0, -1])
+@pytest.mark.parametrize("value", [0, -1, float("nan")])
 @pytest.mark.parametrize("name", _AT_LEAST_1)
 def test_a_number_without_a_meaning_is_refused(name, value):
     with pytest.raises(ValueError, match=f"^{name}: must be at least 1"):
         ChannelConfig.development(SECRET, **{name: value})
     ChannelConfig.development(SECRET, **{name: 1})
+
+
+@pytest.mark.parametrize("value", [-1, float("nan")])
+@pytest.mark.parametrize("name", ["max_ops", "max_html_bytes", "max_result_bytes"])
+def test_a_negative_size_of_a_result_is_refused(name, value):
+    with pytest.raises(ValueError, match=f"^{name}: must be at least 0"):
+        ChannelConfig.development(SECRET, **{name: value})
+    ChannelConfig.development(SECRET, **{name: 0})
 
 
 @pytest.mark.parametrize("name, value", [

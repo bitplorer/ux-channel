@@ -496,7 +496,7 @@ class Channel:
         from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, StateRevocationStore
 
         if isinstance(reg.revocations.store, MemoryRevocationStore):
-            if hasattr(ch.state, "set_if_absent") and hasattr(ch.state, "expire"):
+            if hasattr(ch.state, "set_if_absent"):
                 reg.revocations.store = StateRevocationStore(ch.state)
         if app is None:  # else the start of the app checks
             from ux_channel.devtools.doctor import check_start

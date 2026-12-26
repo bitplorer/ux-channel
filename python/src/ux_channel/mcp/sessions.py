@@ -262,16 +262,13 @@ class RedisMcpSessionStore:
 
     def revoke(self, ticket_or_id: str) -> bool:
         sess = self.get_by_ticket(ticket_or_id) or self.get(ticket_or_id)
-        if sess is None:
-            self.r.sadd(self.revoked_key, ticket_or_id)
-            self.r.expire(self.revoked_key, 86400)
-            return False
-        pipe = self.r.pipeline()
-        pipe.sadd(self.revoked_key, sess.ticket, sess.session_id)
+        pipe = self.r.pipeline()  # MULTI: the list is never left without an expiry
+        pipe.sadd(self.revoked_key, *((sess.ticket, sess.session_id) if sess else (ticket_or_id,)))
         pipe.expire(self.revoked_key, 86400)
-        pipe.delete(self._tkey(sess.ticket), self._ikey(sess.session_id))
+        if sess:
+            pipe.delete(self._tkey(sess.ticket), self._ikey(sess.session_id))
         pipe.execute()
-        return True
+        return sess is not None
 
 
 def build_session_store(

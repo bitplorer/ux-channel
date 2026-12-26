@@ -21,6 +21,7 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | Code | HTTP | Kind | Default retryable |
 |------|------|------|-------------------|
 | `unauthorized` | 401 | auth | no |
+| `cap_expired` | 401 | auth | no; `ux-channel.js` [renews the Cap](../client/JS_RUNTIME.md#expired-caps) |
 | `forbidden` | 403 | auth | no |
 | `confirmation_required` | 403 | auth | no |
 | `bad_request` | 400 | protocol | no |
@@ -43,7 +44,7 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | Layer | Typical codes |
 |-------|----------------|
 | Preflight (origin, header, rate, size) | `forbidden`, `payload_too_large`, `rate_limited`, `upgrade_required` |
-| Cap / auth | `unauthorized` |
+| Cap / auth | `unauthorized`; `cap_expired` when the lifetime is the only reason |
 | Registry (unknown action, bad args) | `not_found`, `bad_request` |
 | Action `raise ActionError` / `ch.fail.*` | `validation`, `forbidden`, … |
 | Region paint total failure | `render_error` |

@@ -21,6 +21,7 @@ USAGE
 from __future__ import annotations
 
 import hashlib
+import inspect
 import logging
 import threading
 import time
@@ -114,18 +115,20 @@ class StateRevocationStore:
     PREFIX = "ticket/revoked/"
 
     def __init__(self, state: Any) -> None:
+        try:
+            inspect.signature(state.change).bind("key", max, ttl_s=max)
+        except (AttributeError, TypeError) as exc:
+            # Else the first revoke would fail, and its ticket stay valid.
+            raise TypeError(f"{type(state).__name__}.change must take ttl_s=, as StateStore.change does") from exc
         self.state = state
 
     def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
-        key, now = self.PREFIX + token_id, time.time()
-        if self.state.set_if_absent(key, now + ttl_s, ttl_s=ttl_s):
-            return
-        until = self.state.change(key, lambda old: max(old or 0, now + ttl_s))
-        self.state.expire(key, until - now)
-        # Our expire may have cut a longer revoke that landed after our change.
-        while (longer := self.state.get(key, 0)) > until:
-            until = longer
-            self.state.expire(key, until - now)
+        now = time.time()
+        self.state.change(
+            self.PREFIX + token_id,
+            lambda old: max(old or 0, now + ttl_s),
+            ttl_s=lambda until: until - now,
+        )
 
     def is_revoked(self, token_id: str) -> bool:
         return self.state.get(self.PREFIX + token_id) is not None
