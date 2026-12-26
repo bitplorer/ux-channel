@@ -49,7 +49,7 @@ This page is the import encyclopedia. The package file is the PE map.
 |--------|--------|
 | `from ux_channel.foundations.quantity import Quantity` | grab-bag imports |
 | `ux_channel.io_channel` (gate + room claim) | device drivers in core |
-| `Quantity.from_store(..., source=…, revision=…)` | bare numbers in session/client |
+| `Quantity.from_store(..., source=…, revision=…)` | charging an amount read from session/client |
 | `agents(ch).dispatch` | dual agent APIs |
 | `from ux_channel.render.morph_ir import region` | Morph `slot` (removed) |
 | `state(ch)` | teaching `planes()` as application |

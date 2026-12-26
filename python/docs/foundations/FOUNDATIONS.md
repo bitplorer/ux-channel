@@ -36,7 +36,7 @@ tree = region("cart", elem("span", "3"))
 
 ## Laws
 
-* **Quantity** — measure + provenance; never bare in client/session; prefer `from_store`.
+* **Quantity** — measure + provenance; never stored in a session or sent to the client; prefer `from_store`.
 * **I/O** — channel authorizes; adapters perform; mesh ≠ trust ([IO_CHANNEL.md](../workplace/IO_CHANNEL.md)).
 * **region(uid)** — paint surface, not an HTML tag.
 * **AX** — only `agents(ch)`.
@@ -61,7 +61,8 @@ budget = QuantityBudget(max_magnitude=10, unit="USD")
 assert budget.allows(amt)
 ```
 
-Session/client refuse bare numbers on quantity-ish paths. Use ids in chrome; load via `from_store`.
+No session or draft write stores a `Quantity`; the client also refuses paths that look like one (`amount`, `stock`).
+For numbers in a session see [SSR_STATE.md](../state/SSR_STATE.md#rules).
 
 ## Capability-shaped documents
 

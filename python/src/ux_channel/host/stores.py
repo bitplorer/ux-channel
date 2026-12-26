@@ -32,6 +32,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Protocol, runtime_checkable
 
+from ux_channel.foundations.quantity import refuse_session_quantity
+
 Mutator = Callable[[Any], Any]
 
 # Sweep expired keys once this many ``expire`` calls have run (or half the
@@ -111,6 +113,7 @@ class EditSlot:
     def __exit__(self, exc_type, exc, tb) -> None:
         if exc_type is not None:
             return None  # discard on error
+        refuse_session_quantity(self.key, self.value)
         self._commit()
         return None
 
@@ -120,6 +123,7 @@ class EditSlot:
     async def __aexit__(self, exc_type, exc, tb) -> None:
         if exc_type is not None:
             return None
+        refuse_session_quantity(self.key, self.value)
         # Prefer async CAS when the store provides it (Redis); else sync.
         commit = getattr(self._store, "_acas_set", None)
         if commit is not None:
