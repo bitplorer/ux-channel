@@ -386,7 +386,7 @@ def test_prop_effects_ok_matches_result_ok():
 
     @ch.on
     def boom():
-        return ch.fail.validation("nope")
+        return ch.fail.code("validation", "nope")
 
     for action in ("inc", "boom"):
         r = ag.dispatch(action, {})
@@ -418,7 +418,7 @@ def test_prop_payment_status_machine():
         oid = order_id or selected.peek()
         o = orders[oid]
         if o["status"] != "open":
-            return ch.fail.validation(f"order is {o['status']}")
+            return ch.fail.code("validation", f"order is {o['status']}")
         o["status"] = "paid"
         return ch.done()
 
@@ -427,7 +427,7 @@ def test_prop_payment_status_machine():
         oid = order_id or selected.peek()
         o = orders[oid]
         if o["status"] != "paid":
-            return ch.fail.validation("only paid")
+            return ch.fail.code("validation", "only paid")
         o["status"] = "refunded"
         return ch.done()
 

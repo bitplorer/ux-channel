@@ -12,6 +12,7 @@ Short checklist for running policy-shaped rooms safely.
 | Mint tickets **on the server** (`sign_workplace_ticket`) | Let the browser choose `scopes` |
 | Bind `room` + `sub` + attenuated scopes | Treat “on WebRTC” as trust |
 | Set `max_age` / check `claim.alive()` | Use immortal tickets |
+| Sign the claim in each request, or renew it when it expired | Sign it once at start |
 | Re-mint on role change (`wp.mint_ticket` / `rebind`) | Widen scopes on rebind |
 
 ## Caps & UI

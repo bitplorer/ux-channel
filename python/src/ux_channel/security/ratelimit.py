@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections import OrderedDict
 from dataclasses import dataclass
 from typing import Any, Callable, Optional, Protocol
 
@@ -41,6 +42,9 @@ class MemoryRateLimiter:
     backends for multi-worker production (implement RateLimiter protocol).
 
     Thread-safe for threaded servers; asyncio single-thread also fine.
+
+    Holds at most ``max_keys`` keys. A new key is refused only when every key
+    held was used within the time a bucket takes to refill.
     """
 
     def __init__(
@@ -55,25 +59,44 @@ class MemoryRateLimiter:
         self.rate_per_sec = rate_per_minute / 60.0
         self.burst = float(burst)
         self.max_keys = max_keys
-        self._buckets: dict[str, _Bucket] = {}
+        self._buckets: OrderedDict[str, _Bucket] = OrderedDict()  # least recently used first
         self._lock = threading.Lock()
 
     def allow(self, key: str, *, cost: float = 1.0) -> bool:
         now = time.monotonic()
         with self._lock:
-            if key not in self._buckets and len(self._buckets) >= self.max_keys:
-                return False
             b = self._buckets.get(key)
             if b is None:
+                self._drop_refilled(now)
+                if len(self._buckets) >= self.max_keys:
+                    return False
                 b = _Bucket(tokens=self.burst, updated=now)
                 self._buckets[key] = b
-            elapsed = max(0.0, now - b.updated)
-            b.tokens = min(self.burst, b.tokens + elapsed * self.rate_per_sec)
+            self._buckets.move_to_end(key)
+            b.tokens = self._refilled(b, now)
             b.updated = now
             if b.tokens >= cost:
                 b.tokens -= cost
                 return True
             return False
+
+    def _refilled(self, b: _Bucket, now: float) -> float:
+        elapsed = max(0.0, now - b.updated)
+        return min(self.burst, b.tokens + elapsed * self.rate_per_sec)
+
+    def _drop_refilled(self, now: float) -> None:
+        """Forget up to two idle keys: a full bucket is the same as a new one.
+
+        Two per new key, never a scan, so a flood of new keys stays cheap and
+        the table still shrinks after one.
+        """
+        for _ in range(2):
+            if not self._buckets:
+                return
+            oldest = next(iter(self._buckets))
+            if self._refilled(self._buckets[oldest], now) < self.burst:
+                return
+            del self._buckets[oldest]
 
 
 def rate_limit_hook(
@@ -145,22 +168,24 @@ def rate_limit_hook(
     return hook_fixed
 
 
-def client_ip_from_scope(scope_or_headers: Any, trusted_proxy: bool = False) -> str:
+def client_ip_from_scope(scope: Any, trusted_proxy: bool = False) -> str:
     """
-    Best-effort client IP extraction for host-layer rate limits.
+    Client IP of an ASGI scope, for host-layer rate limits.
 
-    If trusted_proxy is True, honor X-Forwarded-For first hop (only behind
-    a known reverse proxy — never enable on open internet without proxy).
+    The peer address of the connection. Only with ``trusted_proxy`` do
+    X-Forwarded-For (first hop) and X-Real-IP count: without a known proxy in
+    front that sets them, a client can send any address it likes.
     """
-    # headers: list of (bytes,bytes) or Mapping
-    def _get(name: str) -> str:
-        if hasattr(scope_or_headers, "get"):
-            v = scope_or_headers.get(name) or scope_or_headers.get(name.lower())
-            return str(v) if v else ""
-        return ""
-
     if trusted_proxy:
-        xff = _get("x-forwarded-for") or _get("X-Forwarded-For")
-        if xff:
-            return xff.split(",")[0].strip()
-    return _get("x-real-ip") or "unknown"
+        headers = {k.lower(): v.decode("latin-1") for k, v in scope.get("headers") or ()}
+        forwarded = headers.get(b"x-forwarded-for") or headers.get(b"x-real-ip") or ""
+        first = forwarded.split(",")[0].strip()
+        # Some proxies add the port, which changes with every connection.
+        if first.startswith("["):  # [2001:db8::1]:5555
+            first = first[1:].partition("]")[0]
+        elif first.count(":") == 1:  # 192.0.2.1:5555; a bare IPv6 has more
+            first = first.partition(":")[0]
+        if first:
+            return first
+    client = scope.get("client")
+    return str(client[0]) if client else "unknown"

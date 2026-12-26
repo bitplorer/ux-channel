@@ -86,6 +86,7 @@ Same doors as SSE where applicable:
 ## Server usage
 
 ```python
+from ux_channel.render.kit import attr_string
 from ux_channel.transport.push import get_push_bus
 
 # Feeder (same as SSE)
@@ -94,7 +95,7 @@ get_push_bus().publish("public.rates", ch.refresh(ticker))
 # Private page
 ticket = ch.sign_ws("shop.lobby", sub=user_id)
 # body:
-ch.body_attr_string(ws=True, push_topic="shop.lobby", push_ticket=ticket)
+attr_string(ch.body_attrs(ws=True, push_topic="shop.lobby", push_ticket=ticket))
 ```
 
 ### Config / env
@@ -107,6 +108,10 @@ ch.body_attr_string(ws=True, push_topic="shop.lobby", push_ticket=ticket)
 | `ws_max_subscriptions` | `UX_CHANNEL_WS_MAX_SUBSCRIPTIONS` | 16 |
 | `ws_max_message_bytes` | `UX_CHANNEL_WS_MAX_MESSAGE_BYTES` | 256000 |
 | Shared with SSE | `UX_CHANNEL_PUSH_TOKEN`, ticket max age, public prefixes | |
+
+`ws_max_message_bytes` also holds on `/rtc/ws`. It is checked when a message is complete, so
+until then your web server holds the message in memory, up to its own limit. uvicorn's is 16 MB.
+Set it to the same size: `uvicorn app:app --ws-max-size 256000`.
 
 ---
 
@@ -142,7 +147,7 @@ h.send({ type: "intent", action: "X.y", args: {}, cap: "…" });
 
 Region refresh fragments may omit `data-channel-id` on the root. The client **copies**
 the existing element's `data-channel-id` before `replaceWith` so repeated push Results
-keep finding `[data-channel-id="…"]`. Server-side `ch.multi` also wraps missing ids.
+keep finding `[data-channel-id="…"]`. The server also wraps a region that renders without its id.
 
 If you open both SSE and WebSocket, only WebSocket auto-connects when `data-channel-ws`
 is present (avoids double apply). Use `uxChannel.onWsMessage(fn)` for page chrome
