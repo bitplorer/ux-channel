@@ -31,7 +31,6 @@ from ux_channel.host.context import (
     _bind_identity,
     _client_ops,
     _identity,
-    _no_caps,
     _principal_override,
     _request_var,
     _verified,
@@ -521,11 +520,7 @@ class ActionRegistry:
         """Sign a capability. ``extra`` is signed but opaque: no Cap check reads it.
 
         The Cap of an action whose policy says ``once`` is always single-use.
-        Empty while a region is painted for an agent: a Cap would run the action
-        past the agent's own policy and confirmation.
         """
-        if _no_caps.get():
-            return ""
         action = validate_action_name(action)
         if action not in self._actions:
             # Cap can be minted before handler registration in some boot orders;

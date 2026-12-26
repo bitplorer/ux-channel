@@ -159,12 +159,9 @@ not in `mcp_resource_regions`, for a region that reads a `ctx.scope["room_id"]` 
 that raises `ActionError("forbidden", ...)`. `ctx.key("room_id")` gives `None` instead, so the region decides itself.
 A fault in the region's own code gives a 500 without its text; the text is in the server log.
 
-Buttons and forms in it carry no Cap, so the agent can read them but not press them: it runs an action only as a tool,
-under its own policy and confirmation.
-A fault in the region's own code gives a 500 without its text; the text is in the server log.
-
-Buttons and forms in it carry no Cap, so the agent can read them but not press them: it runs an action only as a tool,
-under its own policy and confirmation.
+No answer to an agent holds a Cap of this Channel: they are taken out of tool results, resources and messages. So the
+agent can read a button but not press it: it runs an action only as a tool, under its own policy and confirmation. A Cap
+that your code encodes itself (base64, a compressed file) is not found; do not send one to an agent.
 
 **Quantity** remains effect authority via `Quantity.from_store` in handlers.
 Resources are observation only.

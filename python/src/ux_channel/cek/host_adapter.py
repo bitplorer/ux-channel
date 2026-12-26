@@ -19,6 +19,7 @@ from __future__ import annotations
 import json
 import logging
 import math
+import re
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.cek.config import parse_cek, require_cek_installed
@@ -174,6 +175,22 @@ class CekHostCapService:
             )
         except Exception as exc:
             raise CapError(str(exc)) from exc
+
+    # Hex of the claims as JSON with sorted keys, so ``{"action":`` is first; then the HMAC.
+    _CAP = re.compile(r"7b22616374696f6e223a[0-9a-f]+\.[0-9a-f]{64}")
+
+    def remove_caps(self, text: str) -> str:
+        """``text`` without the Caps signed with this key, expired ones too."""
+        from cek_host import CapError as HostCapError
+
+        def ours(m: re.Match[str]) -> str:
+            try:
+                self._host.caps.decode(m[0])
+            except HostCapError:
+                return m[0]
+            return ""
+
+        return self._CAP.sub(ours, text)
 
     def verify(
         self,

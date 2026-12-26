@@ -36,6 +36,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 import uuid
 from typing import Any, Mapping, Optional, Sequence
@@ -151,6 +152,24 @@ class CapService:
         }
         payload = {k: v for k, v in payload.items() if v is not None}
         return self._ser.dumps(payload)
+
+    # The payload starts with the ``action`` claim, or is zlib data after a dot.
+    # Then a timestamp and a SHA-1 HMAC. HTML, JSON and URLs leave all of it as it is.
+    _CAP = re.compile(r"(?:eyJhY3Rpb24iO|\.eJ)[\w-]*\.[\w-]{4,8}\.[\w-]{27}", re.ASCII)
+
+    def remove_caps(self, text: str) -> str:
+        """``text`` without the Caps signed with this key, expired ones too."""
+
+        def ours(m: re.Match[str]) -> str:
+            for ser in (self._ser, *self._previous):
+                try:
+                    ser.loads(m[0])
+                    return ""
+                except BadSignature:
+                    continue
+            return m[0]
+
+        return self._CAP.sub(ours, text)
 
     def verify(
         self,

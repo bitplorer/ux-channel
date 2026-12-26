@@ -12,6 +12,7 @@ Also exposes a simple JSON-RPC 2.0 handler for embedding.
 
 from __future__ import annotations
 
+import json
 import logging
 from typing import Any, Mapping, Optional, Sequence
 
@@ -134,7 +135,7 @@ class McpToolAdapter:
             except Exception:
                 situation_fn = None
 
-        return read_resource(
+        answer = read_resource(
             uri,
             rooms=self.rooms,
             room=self.room,
@@ -145,11 +146,17 @@ class McpToolAdapter:
             situation_fn=situation_fn,
             region_html_fn=self._region_html,
         )
+        return self._without_caps(answer)
+
+    def _without_caps(self, answer: Any) -> Any:
+        """``answer`` as plain JSON without Caps: with one the agent could run an
+        action past its own policy and confirmation."""
+        text = json.dumps(answer, default=str)
+        return json.loads(self.runner.registry._caps.remove_caps(text))
 
     def _region_html(self, uid: str) -> str:
-        """Paint ``uid`` for the agent, with the scope a tool call of it has and no Caps."""
+        """Paint ``uid`` for the agent, with the scope a tool call of it has."""
         from ux_channel.host.regions import _principal_scope
-        from ux_channel.host.context import _no_caps
         from ux_channel.host.ssr_state import no_visitor, reading_as
 
         principal = self.runner.session.principal
@@ -158,7 +165,6 @@ class McpToolAdapter:
             raise ValueError(f"unknown region: {uid}")
         ctx = book.context(principal=principal)
         ctx.scope = _AgentScope(_principal_scope(principal))
-        token = _no_caps.set(True)
         try:
             with no_visitor(), reading_as(principal.id):
                 return book.get(uid).html(ctx)
@@ -168,14 +174,14 @@ class McpToolAdapter:
             ) from exc
         except ActionError as exc:
             refused = exc.code in ("unauthorized", "forbidden")
-            raise (PermissionError if refused else ValueError)(exc.message) from exc
+            why = self._without_caps(exc.message)
+            raise (PermissionError if refused else ValueError)(why) from exc
         except Exception as exc:  # its text can hold data; the routes show a ValueError's
             logger.exception("region_render_failed uid=%s", uid)
             raise RuntimeError(f"region {uid} could not be painted") from exc
-        finally:
-            _no_caps.reset(token)
 
     def _format_result(self, result: Result) -> dict[str, Any]:
+        result = Result.from_dict(self._without_caps(result.to_dict()))
         summary = "ok" if result.ok else f"error: {result.error.code if result.error else 'unknown'}"
         if result.error:
             summary = f"{result.error.code}: {result.error.message}"

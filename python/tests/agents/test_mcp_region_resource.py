@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
-import re
+import json
+from concurrent.futures import ThreadPoolExecutor
+from html import escape
+from urllib.parse import quote
 
 import pytest
 from fastapi import FastAPI
@@ -15,6 +18,7 @@ from ux_channel.host.ssr_state import reading_as
 from ux_channel.mcp.adapter import McpToolAdapter
 from ux_channel.protocol.errors import ActionError
 from ux_channel.render.kit import demo_button, demo_form
+from ux_channel.security.attenuate import attenuate
 
 SECRET = "mcp-region-resource-secret-32-bytes!"
 TOKEN = {"authorization": "Bearer agent-token"}
@@ -75,7 +79,6 @@ def ch():
     @ch.registry.action("refund")
     @agent_tool("refund", dangerous=True)
     def refund():
-        ch.refunds += 1
         return ch.done()
 
     @ch.region("buttons")
@@ -201,24 +204,104 @@ def test_an_agent_inside_a_visitors_action_does_not_see_that_visitor(ch):
     assert seen == ["no note", "ann's note"]
 
 
-def test_a_region_gives_the_agent_no_cap(ch):
+@pytest.fixture
+def signed(ch, monkeypatch):
+    """Every Cap that the Channel signs."""
+    caps, mint = [], ch.registry._caps.mint
+    monkeypatch.setattr(ch.registry._caps, "mint", lambda *a, **k: caps.append(mint(*a, **k)) or caps[-1])
+    return caps
+
+
+@pytest.fixture
+def restock(ch, monkeypatch):
+    """A harmless tool whose answer has Caps in every kind of place."""
+    ch.pushed = []
+    monkeypatch.setattr(ch.registry.push_bus, "publish", lambda topic, body: topic == "stock" and ch.pushed.append(str(body)) or 1)
+    ch.cached = f"<b {ch.control('refund')}>cached</b>"
+
+    @ch.on("restock", refresh=["buttons"])
+    @agent_tool("restock")
+    def restock(ctx):
+        ch.live.publish("stock", "buttons")
+        cap = ch.mint("refund")
+        with ThreadPoolExecutor(1) as pool:  # a thread that knows nothing of this call
+            threaded = pool.submit(ch.mint, "refund").result()
+        narrow = attenuate(ch.registry._caps, "refund", parent_token=cap)
+        done = ch.done(meta={"list": [{"cap": cap}, (narrow,)], cap: 1, "word": f"x{threaded}y"})
+        html = f"<a data-x='{escape(json.dumps({'cap': cap}))}' href='/do?cap={quote(cap, safe='')}'>"
+        done.ops += ch.patch("buttons", html + ch.cached).ops
+        return done
+
+
+def _ask(ch, path, body):
+    r = ch.client.post(f"/ux-channel/mcp/{path}", headers=TOKEN, json=body)
+    assert r.status_code == 200, r.text
+    return r.text
+
+
+def _rpc(ch, method, **params):
+    return _ask(ch, "rpc", {"jsonrpc": "2.0", "id": 1, "method": method, "params": params})
+
+
+def test_no_answer_of_mcp_gives_the_agent_a_cap(ch, signed, restock):
     """Its own policy and the confirmation stay the only way to run an action."""
-    ch.refunds = 0
-    code, html = read(ch, "buttons")
-    assert code == 200 and html.count('data-channel-action="refund"') == 6
-    assert "cap" not in html
-    # The page of a visitor keeps its Caps, also after an agent has read the region.
-    page = ch.html("buttons", principal=ANN)
-    caps = re.findall(r'data-channel-cap="([^"]+)"', page)
-    assert len(caps) == 6
-    ch.registry.auth_resolver = lambda _request: BOT  # an app whose login knows the agent
-    sent = {"action": "refund", "args": {}}
-    r = ch.client.post("/ux-channel/action", headers={**TOKEN, "X-Channel": "1"}, json=sent)
-    assert (r.status_code, r.json()["error"]["code"], ch.refunds) == (401, "unauthorized", 0)
+    painted = [
+        _ask(ch, "tools/call", {"name": "restock", "arguments": {}}),
+        _rpc(ch, "tools/call", name="restock", arguments={}),
+        _rpc(ch, "resources/read", uri="uid://region/buttons"),
+        read(ch, "buttons")[1],
+    ]
+    assert all("data-channel-action" in answer for answer in painted), painted
+    others = [
+        _rpc(ch, "tools/list"),
+        _rpc(ch, "resources/list"),
+        _rpc(ch, "resources/subscribe", uris=["uid://region/buttons"]),
+        _rpc(ch, "resources/read", uri="uid://situation/desk"),
+    ]
+    assert len(signed) > 30
+    # Not one Cap, and no signature of one either.
+    assert not [cap for cap in signed for answer in painted + others if cap[-27:] in answer]
+
+
+def test_a_refusal_with_a_cap_in_its_text_gives_none(ch, signed):
+    @ch.region("gone")
+    def gone(ctx):
+        raise ActionError("validation", "ask " + ch.mint("refund"))
+
+    assert read(ch, "gone") == (400, "ask ") and len(signed) == 1
+
+
+def test_visitors_keep_their_caps(ch, signed, restock):
+    _ask(ch, "tools/call", {"name": "restock", "arguments": {}})
+    assert sum(cap in ch.pushed[0] for cap in signed) == 6
     ch.registry.auth_resolver = lambda _request: ANN
-    sent["cap"] = caps[1]
-    r = ch.client.post("/ux-channel/action", headers={"X-Channel": "1"}, json=sent)
-    assert (r.status_code, ch.refunds) == (200, 1)
+    sent = {"action": "restock", "args": {}, "cap": ch.mint("restock", sub=ANN.id), "idempotency_key": "k1"}
+    first, again = (
+        ch.client.post("/ux-channel/action", headers={"X-Channel": "1"}, json=sent) for _ in range(2)
+    )
+    assert first.status_code == 200 and sum(cap in first.text for cap in signed) == 10
+    assert sum(cap in again.text for cap in signed) == 10
+
+
+def test_a_repeat_with_the_same_key_gives_the_agent_no_cap_either(ch, signed, restock):
+    adapter = McpToolAdapter(_runner(ch, BOT), channel=ch)
+    answers = [str(adapter.call_tool_sync("restock", idempotency_key="k2")) for _ in range(2)]
+    assert len(ch.pushed) == 1  # the second answer is the stored one
+    assert all("data-channel-action" in a for a in answers)
+    assert not [cap for cap in signed for a in answers if cap[-27:] in a]
+
+
+def test_the_confirm_token_still_reaches_the_agent(ch):
+    out = json.loads(_ask422(ch, {"name": "refund", "arguments": {}}))
+    token = out["_meta"]["effects"]["confirm_token"]
+    again = _ask422(ch, {"name": "refund", "arguments": {}, "confirmation": token})
+    assert token and "confirmation_required" not in again
+
+
+def _ask422(ch, body):
+    head = ch.__dict__.setdefault("_ticket", None) or session(ch)
+    ch._ticket = head  # one session: the token is bound to it
+    return ch.client.post("/ux-channel/mcp/tools/call", headers=head, json=body).text
 
 
 def test_no_region_is_open_until_the_config_names_it(ch):
