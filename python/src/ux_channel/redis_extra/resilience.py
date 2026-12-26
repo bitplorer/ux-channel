@@ -50,7 +50,7 @@ class ResilientRedis:
         self._client: Any = None
         self._failures = 0
         self._open_until = 0.0
-        self._down = False  # logged as down, not yet as back
+        self._broken: set[str] = set()  # connect, calls, listener; logged as down while not empty
         self._lock = threading.RLock()
         # Does not connect, keeps nothing: a wrong setting must fail here, not look like an outage.
         self._connect()
@@ -76,38 +76,43 @@ class ResilientRedis:
                     if hasattr(self._client, "ping"):
                         self._client.ping()
                     self._failures = 0
+                    self._mend("connect")
                 except Exception as exc:
-                    self._trip(exc)
+                    self._trip(exc, "connect")
                     raise RedisUnavailable(str(exc)) from exc
             return self._client
 
-    def _trip(self, exc: BaseException) -> None:
+    def _trip(self, exc: BaseException, what: str) -> None:
         self._failures += 1
         self._client = None
         if self._failures >= self._max_failures:
             self._open_until = time.monotonic() + self._cooldown
-        if not self._down:
-            self._down = True
+        if not self._broken:
             logger.warning("Redis is down: %s. What can go on without it stays in this process", exc)
+        self._broken.add(what)
+
+    def _mend(self, what: str) -> None:
+        with self._lock:
+            if what in self._broken:
+                self._broken.remove(what)
+                if not self._broken:
+                    logger.warning("Redis is back")
 
     def failed(self, exc: BaseException) -> None:
         """For a listener whose own connection broke: the next use connects again."""
         if not isinstance(exc, RedisUnavailable):  # that one is counted already
             with self._lock:
-                self._trip(exc)
+                self._trip(exc, "listener")
 
     def works(self) -> None:
-        """Redis did what it was asked, not only answered a ping."""
-        with self._lock:
-            if self._down:
-                self._down = False
-                logger.warning("Redis is back")
+        """For a listener that got a message from Redis."""
+        self._mend("listener")
 
     def execute(self, fn: Callable[[Any], Any], *, default: Any = None) -> Any:
         """Run ``fn(redis_client)``. Soft-fail → ``default`` when configured."""
         try:
             result = fn(self.client())
-            self.works()
+            self._mend("calls")
             return result
         except RedisUnavailable:
             if self._soft_fail:
@@ -131,7 +136,7 @@ class ResilientRedis:
                 )
             ):
                 with self._lock:
-                    self._trip(exc)
+                    self._trip(exc, "calls")
                 if self._soft_fail:
                     return default
                 raise RedisUnavailable(str(exc)) from exc

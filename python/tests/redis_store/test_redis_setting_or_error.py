@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import queue
 import sys
 import threading
 import traceback
@@ -14,7 +15,7 @@ import redis
 
 from ux_channel.mcp.sessions import build_session_store
 from ux_channel.realtime.webrtc import rtc_store_from_config
-from ux_channel.redis_extra import RedisIntentLog, RedisPushBackend
+from ux_channel.redis_extra import RedisIntentLog, RedisPushBackend, RedisRtcStore
 from ux_channel.redis_extra.resilience import ResilientRedis
 from ux_channel.transport.intent_sync import IntentSyncMessage, RedisIntentSyncBus
 from ux_channel.transport.outbox import attach_outbox
@@ -25,6 +26,10 @@ WRONG = [
     "redis://:hunter2pw#x@cache:6379/0",  # redis-py quotes a part of this password in its error
     "redis://:hunter2pw/x@cache:6379/0",
     "redis://:x?hunter2pw=1@cache:6379/0",
+    "redis://hunter2pw/x@cache:6379/0",  # the next three: redis-py takes the password as the host
+    "redis://hunter2pw#x@cache:6379/0",
+    "redis://hunter2pw?x@cache:6379/0",
+    "redis://app:4711/hunter2pw@cache:6379/0",  # and here a part of it as the port
     "redis://:hunter2pw@cache:99999999/0",
     "redis://:hunter2pw@cache/0?socket_timeout=abc",
     "redis://:hunter2pw@cache/0?no_such_option=1",  # redis-py finds this only when it connects
@@ -96,38 +101,66 @@ def test_an_outage_is_one_line_when_it_starts_and_one_when_it_is_over(server, ca
 
 
 LISTENERS = {
-    "push": (RedisPushBackend, lambda b: b.subscribe_local("t", object())),
-    "intent sync": (RedisIntentSyncBus, lambda b: b.subscribe(lambda m: None)),
+    "push": (RedisPushBackend, lambda b: b.subscribe_local("t", queue.Queue()), lambda b: b.publish("t", {})),
+    "intent sync": (
+        RedisIntentSyncBus,
+        lambda b: b.subscribe(lambda m: None),
+        lambda b: b.publish(IntentSyncMessage(seq=1, action="a", ok=True)),
+    ),
+    "rooms": (RedisRtcStore, lambda b: None, lambda b: b.poll("r", "ann")),
 }
 
 
-@pytest.mark.parametrize("build,listen", LISTENERS.values(), ids=LISTENERS)
-def test_a_listener_does_not_log_each_try(server, monkeypatch, build, listen):
-    user = build(fakeredis.FakeRedis(server=server, decode_responses=True))
-    tries, logged, tried, back = [], [], threading.Event(), threading.Event()
-    client = user._rr.client
-
-    def count_client():
-        tries.append(1)
-        if len(tries) == 4:
-            tried.set()
-        return client()
+@pytest.fixture
+def watch():
+    """The log lines of ux_channel.redis, and an event for "Redis is back"."""
 
     class Watch(logging.Handler):
-        def emit(self, record):
-            logged.append(record.getMessage().split(":")[0])
-            if logged[-1] == "Redis is back":
-                back.set()
+        lines, back = [], threading.Event()
 
-    watch, log = Watch(), logging.getLogger("ux_channel.redis")
+        def emit(self, record):
+            self.lines.append(record.getMessage()[:13].rstrip(":"))
+            if self.lines[-1] == "Redis is back":
+                self.back.set()
+
+    handler, log = Watch(), logging.getLogger("ux_channel.redis")
+    log.addHandler(handler)
+    yield handler
+    log.removeHandler(handler)
+
+
+class Refuses(fakeredis.FakeRedis):
+    """While ``refuse`` is set, a subscription fails and everything else works."""
+
+    refuse, tries, tried = True, 0, None
+
+    def pubsub(self, **kw):
+        if self.refuse:
+            self.tries += 1
+            if self.tries == 4:
+                self.tried.set()
+        sub = super().pubsub(**kw)
+        get = sub.get_message
+
+        def get_message(*a, **k):  # Redis answers SUBSCRIBE with the error, so reading raises it
+            if self.refuse:
+                raise redis.exceptions.NoPermissionError("this user has no permissions to subscribe")
+            return get(*a, **k)
+
+        sub.get_message = get_message
+        return sub
+
+
+@pytest.mark.parametrize("build,listen,call", LISTENERS.values(), ids=LISTENERS)
+def test_a_listener_that_fails_is_one_line_also_while_calls_work(server, watch, build, listen, call):
+    client = Refuses(server=server, decode_responses=True)
+    client.tried = threading.Event()
+    user = build(client)
     listen(user)
-    monkeypatch.setattr(user._rr, "client", count_client)
-    log.addHandler(watch)
-    try:
-        server.connected = False
-        assert tried.wait(30)
-        server.connected = True
-        assert back.wait(30)
-    finally:
-        log.removeHandler(watch)
-    assert logged == ["Redis is down", "Redis is back"]
+    while not client.tried.wait(0.05):
+        call(user)
+    call(user)
+    assert watch.lines == ["Redis is down"]
+    client.refuse = False
+    assert watch.back.wait(30)
+    assert watch.lines == ["Redis is down", "Redis is back"]

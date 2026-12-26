@@ -125,6 +125,34 @@ def test_rtc_store_error_text_never_reaches_the_client(monkeypatch):
     assert signalled == {"type": "error", "error": "store unavailable"}
 
 
+def test_a_room_store_that_cannot_be_built_refuses_the_socket(monkeypatch):
+    from ux_channel.realtime import webrtc
+
+    def broken(config):
+        raise ValueError("REDIS_URL is not usable")  # a setting, not for the peer to read
+
+    cfg = ChannelConfig.development(
+        secret=SECRET, enforce_same_origin=False, require_channel_header=False,
+        allow_memory_stores=True, webrtc_enabled=True, rate_limit_per_minute=0,
+    )
+    app = FastAPI()
+    mount_channel(app, ActionRegistry.from_config(cfg), config=cfg)
+    monkeypatch.setattr(webrtc, "rtc_store_from_config", broken)
+    sent = []
+
+    async def recorded(scope, receive, send):
+        async def record(message):
+            sent.append(message["type"])
+            await send(message)
+
+        await app(scope, receive, record)
+
+    with pytest.raises(ValueError, match="REDIS_URL"):  # the server logs it
+        with TestClient(recorded).websocket_connect("/ux-channel/rtc/ws?room=r&peer=p1"):
+            pass
+    assert sent == []  # not even accepted
+
+
 def test_rtc_room_full_still_tells_the_peer():
     cfg = ChannelConfig.development(
         secret=SECRET, enforce_same_origin=False, require_channel_header=False,

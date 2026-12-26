@@ -187,11 +187,12 @@ class RedisIntentSyncBus:
         while not self._stop.is_set():
             try:
                 r = self._rr.client()
-                with r.pubsub(ignore_subscribe_messages=True) as pub:
+                with r.pubsub() as pub:
                     pub.subscribe(self.channel)
-                    self._rr.works()
                     while not self._stop.is_set():
                         msg = pub.get_message(timeout=1.0)
+                        if msg:  # the first is Redis confirming the subscription
+                            self._rr.works()
                         if not msg or msg.get("type") != "message":
                             continue
                         data = msg.get("data")

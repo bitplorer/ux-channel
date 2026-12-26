@@ -50,8 +50,8 @@ rr.execute(lambda r: r.ping(), default=False)
 | Connection error | count failure, clear client |
 | ≥ max_failures | circuit open for `cooldown_s` |
 | soft_fail | return `default` instead of raise |
-| Log | one warning `Redis is down` when an outage starts, one `Redis is back` when it is over |
-| WebRTC signals of other workers | the listener subscribes again, with a warning in the log for each try |
+| Log | one warning `Redis is down` when an outage starts, one `Redis is back` when it is over: calls and the listener both work again. After a failed call that takes the next call, so on a quiet app the second line comes late |
+| WebRTC signals of other workers | the listener subscribes again, with the same two log lines |
 | Intent log | falls back to process-local buffer |
 | Intent sync publish | returns 0, local handlers still fire |
 | Push publish | local queues still receive |

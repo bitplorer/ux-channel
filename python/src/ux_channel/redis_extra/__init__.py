@@ -10,6 +10,7 @@ import uuid
 import weakref
 from concurrent.futures import Future
 from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
 
 from ux_channel.host.idempotency import IdempotencyCapacityError
 from ux_channel.protocol import serde as _serde
@@ -30,6 +31,10 @@ def _client(url: str | Any):
             "is missing: pip install 'ux-channel[redis]'"
         ) from exc
     try:
+        # A raw / ? or # ends the host part, and redis-py takes the password for the host or port.
+        parts = urlsplit(url)
+        if "@" in parts.path + parts.query + parts.fragment:
+            raise ValueError
         # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
         client = redis.Redis.from_url(
             url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
@@ -585,7 +590,6 @@ class RedisPushBackend:
                 if pubsub is None:
                     pubsub = self._rr.client().pubsub()
                     pubsub.subscribe(self._wake_ch)
-                    self._rr.works()
                 with self._lock:
                     topics = list(self._unjoined)
                 if topics:
@@ -594,6 +598,8 @@ class RedisPushBackend:
                     with self._lock:
                         self._unjoined.difference_update(topics)
                 msg = pubsub.get_message(timeout=1.0)
+                if msg:  # the first is Redis confirming the subscription
+                    self._rr.works()
             except Exception as exc:
                 self._rr.failed(exc)
                 pubsub = None
@@ -845,10 +851,10 @@ return 1
 
 def _rtc_listen(store_ref: Callable[[], Any], client: Any, pattern: str) -> None:
     """Feed a RedisRtcStore from pub/sub until it is closed or nobody holds it any more."""
-    store = None
+    store, down = None, False
     while True:
         try:
-            with client.pubsub(ignore_subscribe_messages=True) as pub:
+            with client.pubsub() as pub:
                 # pattern subscribe all fan channels
                 pub.psubscribe(pattern)
                 while True:
@@ -858,13 +864,18 @@ def _rtc_listen(store_ref: Callable[[], Any], client: Any, pattern: str) -> None
                     store = store_ref()
                     if store is None or store._closed:
                         return
+                    if msg and down:  # the first is Redis confirming the subscription
+                        down = False
+                        logger.warning("Redis is back: WebRTC rooms")
                     store._fan_in(msg)
         except Exception as exc:
             store = store_ref()
             if store is None or store._closed:
                 return
             store = None
-            logger.warning("rtc listener reconnect: %s", exc)
+            if not down:
+                down = True
+                logger.warning("Redis is down: WebRTC rooms miss signals of other workers: %s", exc)
             time.sleep(1.0)
 
 
