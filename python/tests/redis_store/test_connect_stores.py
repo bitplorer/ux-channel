@@ -95,7 +95,9 @@ def _env(monkeypatch):
 
 
 def _config(start, **kw):
-    return ChannelConfig.development(SECRET, mount_agent_mcp=not start.startswith("Starlette"), **kw)
+    return ChannelConfig.development(
+        SECRET, mount_agent_mcp=not start.startswith("Starlette"), redis_prefix="shop", **kw
+    )
 
 
 def _url_parts(store):
@@ -124,6 +126,8 @@ def test_every_store_is_on_the_one_redis(start, source, monkeypatch):
     if reg.ws_limiter is not None:
         stores.append(reg.ws_limiter)
     assert {_url_parts(store) for store in stores} == {URL}
+    app = "uidch" if start == "create_channel, no config" else "shop"
+    assert {store.prefix.split(":")[0] for store in stores} == {app}
 
 
 @pytest.mark.parametrize("shared_state", [False, True])

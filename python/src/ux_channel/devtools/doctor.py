@@ -78,6 +78,7 @@ def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
     With the ``registry`` of a started Channel the Redis rows look at the stores
     it has, else at the Redis URL that ``Channel.boot`` would use.
     """
+    from ux_channel.host.config import redis_prefix
     from ux_channel.host.factory import resolve_redis_url
     from ux_channel.host.nonce import is_shared
 
@@ -138,9 +139,12 @@ def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
             "production + allow_memory_stores without shared stores is a no-go "
             "(once/rate/state are process-local). Set REDIS_URL or drop the opt-in.",
         )
+        url = resolve_redis_url(None, config) if registry is None else registry.redis_url
         row(
             "redis_or_opt_in",
             durable or allow_mem,
+            f"every key starts with {redis_prefix(config)}: and a second app on this Redis needs another redis_prefix"
+            if url else
             "production needs REDIS_URL, own shared stores or an explicit allow_memory_stores=True "
             "(single-worker only)",
         )

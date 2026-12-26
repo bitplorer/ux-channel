@@ -85,7 +85,7 @@ def connect_stores(
     without a config takes ``config``, or stays without one. Later calls only refuse a
     config that says something else. Each store the app did not give is on the one Redis
     if there is a URL; what is built later (rooms, outbox, MCP sessions, state, push,
-    ``/ws`` and room limits) reads ``registry.redis_url``.
+    ``/ws`` and room limits) reads ``registry.redis_url`` and ``registry.redis_prefix``.
 
     ``ValueError`` also for a config that ``validate()`` refuses, and for a production config
     whose workers would not share the stores.
@@ -99,6 +99,7 @@ def connect_stores(
     url = resolve_redis_url(redis_url, config)
 
     from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, RedisRevocationStore
+    from ux_channel.host.config import redis_prefix
 
     if url:
         from ux_channel.redis_extra import (
@@ -108,13 +109,15 @@ def connect_stores(
     else:
         from ux_channel.host.idempotency import MemoryIdempotencyStore as Idempotency
         from ux_channel.host.nonce import MemoryNonceStore as Nonce
-    where = (url,) if url else ()
+    prefix = redis_prefix(config)
     nonces, keys = registry.nonce_store, registry.idempotency_store
-    nonces = Nonce(*where) if nonces is None else nonces
-    keys = Idempotency(*where) if keys is None else keys
+    if nonces is None:
+        nonces = Nonce(url, prefix=f"{prefix}:nonce:") if url else Nonce()
+    if keys is None:
+        keys = Idempotency(url, prefix=f"{prefix}:idem:") if url else Idempotency()
     revoked = registry.revocations.store
     if url and isinstance(revoked, MemoryRevocationStore):
-        revoked = RedisRevocationStore(url)
+        revoked = RedisRevocationStore(url, prefix=f"{prefix}:revoke:")
     limiter = registry.action_limiter
     if limiter is None:
         from ux_channel.security.ratelimit import action_limiter
@@ -135,7 +138,7 @@ def connect_stores(
 
     # Nothing below can refuse.
     registry._stores_connected = True
-    registry.redis_url = url
+    registry.redis_url, registry.redis_prefix = url, prefix
     registry.nonce_store, registry.idempotency_store = nonces, keys
     registry.revocations.store = revoked
     registry.revocations.cover(config)

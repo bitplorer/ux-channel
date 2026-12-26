@@ -271,7 +271,7 @@ def new_registry_bus(registry: Any) -> PushBus:
     if registry.redis_url and isinstance(bus.backend, MemoryPushBackend):
         from ux_channel.redis_extra import RedisPushBus
 
-        bus = RedisPushBus(registry.redis_url)
+        bus = RedisPushBus(registry.redis_url, channel_prefix=f"{registry.redis_prefix}:push:")
         set_push_bus(bus)
         bus._owner = id(registry)  # get_push_bus drops it once the registry is collected
     return bus

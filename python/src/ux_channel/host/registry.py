@@ -291,8 +291,9 @@ class ActionRegistry:
             raise ValueError("max_cap_age must be at least 1; leave it out for the default")
         self._nonce_store = nonce_store
         self.idempotency_store = idempotency_store
-        # The one Redis URL of all stores; connect_stores sets it.
+        # The one Redis URL of all stores, and what its keys start with; connect_stores sets both.
         self.redis_url: Optional[str] = None
+        self.redis_prefix = "uidch"
         self._stores_connected = False
         self._config: Optional["ChannelConfig"] = None
         self._answered = False  # a call, or signed a Cap

@@ -108,6 +108,7 @@ def action_limiter(config: Any, *, redis_url: Optional[str] = None) -> Optional[
     if not rate:
         return None
     if redis_url:
+        from ux_channel.host.config import redis_prefix
         from ux_channel.redis_extra import RedisRateLimiter
 
         # Channels may share a Redis: count per mount path, across that path's workers.
@@ -115,7 +116,7 @@ def action_limiter(config: Any, *, redis_url: Optional[str] = None) -> Optional[
             redis_url,
             rate_per_minute=rate,
             burst=config.rate_limit_burst,
-            prefix=f"uidch:rl:{config.path}:",
+            prefix=f"{redis_prefix(config)}:rl:{config.path}:",
         )
     return MemoryRateLimiter(rate_per_minute=rate, burst=config.rate_limit_burst)
 

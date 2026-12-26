@@ -27,6 +27,7 @@ See: ``docs/production/PRODUCTION.md``, ``docs/start/COURSE.md``.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import warnings
 from dataclasses import dataclass, replace
@@ -65,6 +66,11 @@ _AT_LEAST_1 = (
     "webrtc_signal_ttl_s", "webrtc_rate_per_minute", "webrtc_rate_burst",
     "ws_max_subscriptions", "ws_max_message_bytes", "ws_connect_per_minute", "ws_messages_per_minute",
 )
+
+
+def redis_prefix(config: object) -> str:
+    """The word every Redis key and pub/sub channel of the app starts with."""
+    return getattr(config, "redis_prefix", "uidch")
 
 
 def mount_path(path: Optional[str], config: object) -> str:
@@ -242,6 +248,9 @@ class ChannelConfig:
     tenant_topic_prefix: str = ""
     allow_memory_stores: bool = False
     redis_url: Optional[str] = None
+    # Names the app in Redis: a second app on the same Redis needs another one. Changing it
+    # starts with an empty Redis: used once-Caps and revoked tickets work again
+    redis_prefix: str = "uidch"
     # Unified observability: off | dev | otel  (maps to trace flags)
     observe: str = "off"
     # CEK decide (ADR 0010). require = Cap machine is cek-runtime Host (default).
@@ -357,6 +366,8 @@ class ChannelConfig:
         low = [name for name in _AT_LEAST_1 if vars(self)[name] < 1]
         if low:
             raise ValueError(f"{', '.join(low)}: must be at least 1; leave it out for the default")
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", self.redis_prefix):
+            raise ValueError("redis_prefix must be letters, digits, _ - and . only")
         if not 0 <= self.trace_sample_rate <= 1:
             raise ValueError("trace_sample_rate must be from 0 to 1")
         if self.wire_engine not in (None, "auto", "orjson", "ujson", "stdlib"):
@@ -579,6 +590,7 @@ class ChannelConfig:
             "allow_memory_stores": os.environ.get(f"{prefix}ALLOW_MEMORY_STORES", "0")
             in ("1", "true"),
             "redis_url": os.environ.get("REDIS_URL") or os.environ.get(f"{prefix}REDIS_URL") or None,
+            "redis_prefix": os.environ.get(f"{prefix}REDIS_PREFIX", "uidch"),
             "observe": os.environ.get(f"{prefix}OBSERVE", "off" if env == "production" else "dev"),
             "cek": os.environ.get(f"{prefix}CEK", "require"),
             "morph_html_policy": os.environ.get(f"{prefix}MORPH_HTML_POLICY", "off"),
