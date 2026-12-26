@@ -53,7 +53,7 @@ rr.execute(lambda r: r.ping(), default=False)
 | WebRTC signals of other workers | the listener subscribes again, with the same two log lines |
 | Intent log | falls back to process-local buffer |
 | Intent sync publish | returns 0, local handlers still fire |
-| Push publish | local queues still receive; other workers miss it, logged as `push publish failed topic=...` |
+| Push publish | local queues still receive; other workers miss it. The log says `Redis is down` once, and `push publish failed topic=...` for each push that a slow Redis did not take |
 | Push subscribe | joins other workers' pushes when Redis is back |
 
 Redis pub/sub keeps nothing: pushes of other workers during the outage are lost, and

@@ -613,8 +613,6 @@ class RedisPushBackend:
         self._count += 1
         message = f'["{self._id}",{self._count},{data}]'
         n = self._rr.execute(lambda r: int(r.publish(self._ch(topic), message) or 0), default=None)
-        if n is None:
-            logger.warning("push publish failed topic=%s: Redis is down, other workers miss it", topic)
         with self._lock:
             subs = list(self._local.get(topic, {}).items())
             listener_alive = self._thread is not None and self._thread.is_alive()
