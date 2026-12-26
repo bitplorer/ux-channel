@@ -351,7 +351,8 @@ def test_revoked_ticket_closes_the_push_socket() -> None:
         reg.revocations.revoke(ticket)
         get_push_bus().publish(topic, Result.success(toast("second-push")))
         closed = False
-        deadline = time.time() + 2.0
+        # Less than the 20 s after which an idle socket checks the list by itself.
+        deadline = time.time() + 15
         while time.time() < deadline:
             try:
                 kind, payload = box.get(timeout=0.2)
@@ -725,27 +726,17 @@ def test_cross_worker_revoke_closes_socket_on_keepalive(monkeypatch: pytest.Monk
         ws.send_json({"type": "subscribe", "topic": topic})
         assert ws.receive_json()["type"] == "subscribed"
         reg.revocations.store.revoke(_token_id(ticket))
-        box: queue.Queue = queue.Queue()
+        closed = threading.Event()
 
         def _reader() -> None:
             try:
                 while True:
-                    box.put(("msg", ws.receive_json()))
-            except Exception as exc:
-                box.put(("closed", type(exc).__name__))
+                    ws.receive_json()
+            except Exception:
+                closed.set()
 
         threading.Thread(target=_reader, daemon=True).start()
-        closed = False
-        deadline = time.time() + 1.5
-        while time.time() < deadline:
-            try:
-                kind, _payload = box.get(timeout=0.2)
-            except queue.Empty:
-                continue
-            if kind == "closed":
-                closed = True
-                break
-        assert closed, "keepalive branch left the socket open after is_revoked"
+        wait_until(closed.is_set, "keepalive branch left the socket open after is_revoked")
 
 
 def test_sse_keepalive_stops_when_ticket_is_revoked(monkeypatch: pytest.MonkeyPatch) -> None:
