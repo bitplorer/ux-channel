@@ -80,7 +80,7 @@ ch = Channel.boot(app, config=cfg)
 <body data-channel-endpoint="/ux-channel/action">
 ```
 
-Prefer `ch.body_attr_string()` / `ch.scripts()`.
+Prefer `ch.body_attrs()` / `ch.runtime().scripts`.
 
 ## With ux-dom
 
