@@ -1,11 +1,13 @@
 """Docs hub integrity — ontological docs layout."""
 
+import re
 from pathlib import Path
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import ActionRegistry, Result, toast
+from ux_channel.devtools.doctor import CHECKLIST, production_go_nogo
 from ux_channel.host.action_catalog import action_catalog
 from ux_channel.host.config import ChannelConfig
 
@@ -68,6 +70,15 @@ def test_docs_hub_files_exist():
     assert not (DOCS / "ISLANDS.md").exists()
     assert not (DOCS / "PLANES.md").exists()
     assert not (DOCS / "book" / "UX_CHANNEL_GUIDE.md").exists()
+
+
+def test_the_audit_lists_the_rows_the_doctor_prints():
+    text = (DOCS / "security" / "SECURITY_AUDIT.md").read_text(encoding="utf-8")
+    section = text.split("### The doctor checks")[1].split("###")[0]
+    documented = re.findall(r"^\| `(\w+)` \|", section, re.M)
+    for cfg in (ChannelConfig.production("s" * 32), ChannelConfig.development("s" * 32)):
+        assert [c["name"] for c in production_go_nogo(cfg)["checks"]] == documented
+    assert list(CHECKLIST) == documented
 
 
 def test_howto_covers_core_topics():

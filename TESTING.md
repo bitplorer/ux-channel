@@ -16,7 +16,7 @@ Read [START_HERE.md](START_HERE.md) first if you are new.
 | `make verify-http` | verify + live peer + demo forward | flaky ports; RC only |
 | `pytest python/tests/gate` | freeze, cap oracle, enhance, **async_dispatch**, cek honesty (default decide = cek-runtime Host) | not ASGI/stress |
 | `pytest python/tests/security` | residuals (morph policy, memory stores, href) | not soak |
-| `uxchannel doctor --fail` | SECURITY_AUDIT deploy checklist is GO | a pretty JSON dump |
+| `uxchannel doctor --fail` | a sample development Channel boots and its doctor says ok | your app's config: use `ch.doctor()` for that |
 | `uxchannel upgrade-check . --fail` | no `require_cap=False` / open `/sfu/token` / raw `ChannelConfig(` | a suggestion |
 | `uxchannel create-app /tmp/x` | generated app compiles; README teaches doctor | “files exist” |
 
