@@ -213,7 +213,7 @@ class SfuBridge:
         """
         room = (room or "default").strip() or "default"
         # Never the display name: it could be another person's id.
-        identity = check_sub((sub or "").strip()) or f"{GUEST}{secrets.token_hex(12)}"
+        identity = check_sub(sub or "") or f"{GUEST}{secrets.token_hex(12)}"
         if not self.configured():
             raise RuntimeError(
                 "SFU not configured (sfu_not_configured). "
