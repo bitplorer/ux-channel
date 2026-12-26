@@ -154,8 +154,9 @@ expired too. `channel:error` then has the code `cap_expired`.
 
 - **The page must be safe to `GET` again**, as for a reload. A server or proxy must not
   cache its HTML: the Caps in it would be the old ones, and the visitor is told to reload.
-- **A control that is not in the page as it first loads** gets no new Cap, for example
-  a button in a dialog that an action has opened.
+- **A control gets a new Cap when the page, loaded again for this visitor, paints it.** A
+  button in an opened dialog does if the page keeps "open" in the visitor's session state.
+  A control that is only in an action's answer gets none.
 - **A once-Cap or a control with an idempotency key** is not renewed when an earlier
   call with the same Cap may have run, for example because its answer got lost.
 - **Trusted Types:** a page that sends `require-trusted-types-for 'script'` needs a
