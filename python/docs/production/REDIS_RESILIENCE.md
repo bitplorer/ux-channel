@@ -55,10 +55,14 @@ no reader is told. Load the page's state again if it must be exact.
 On an event loop a push does not wait for Redis. One thread per process sends the
 pushes in order, so `publish` returns the number of readers in this process there, and
 off the loop the number that Redis reports. While Redis hangs, up to 10,000 pushes
-wait; more are dropped and logged. Off the loop a push waits at most 10 seconds. At exit the
-waiting ones get 2 seconds, but not when a signal ends the process, as uvicorn does after
-SIGTERM. A forked worker (`gunicorn --preload`) starts its own thread, and the parent sends what was
-waiting there.
+wait; more are dropped and logged. Off the loop a push waits at most 10 seconds.
+
+When the app shuts down, also after SIGTERM or for `uvicorn --reload`, the waiting pushes get 2 seconds
+and the threads end. `mount_channel` adds this to the app's lifespan, after your own shutdown code. An
+app mounted inside another app has no lifespan of its own: call `ch.push_bus.close()` in the outer one.
+
+A forked worker (`gunicorn --preload`) starts its own threads for push, intent sync and WebRTC, and the
+parent sends what was waiting there. Intent sync adds the process id to `worker_id` in the child.
 
 ## What a push promises
 

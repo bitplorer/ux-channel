@@ -36,7 +36,9 @@ class SilentRedis(fakeredis.FakeRedis):
 
 @pytest.fixture
 def server():
-    return fakeredis.FakeServer()
+    server = fakeredis.FakeServer()
+    yield server
+    server.connected = True  # else a push listener retries, and logs it, until the process ends
 
 
 @pytest.fixture
