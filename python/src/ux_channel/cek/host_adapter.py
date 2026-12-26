@@ -38,7 +38,7 @@ from ux_channel.cek.runtime_host import (
     previous_secrets_nonempty,
     refuse_previous_secrets_on_require,
 )
-from ux_channel.protocol.capability import CapError, cap_end, checked_extra
+from ux_channel.protocol.capability import CapError, cap_end, checked_extra, remove_signed
 from ux_channel.protocol.types import ErrorObject, Result
 
 log = logging.getLogger("ux_channel.cek.host_adapter")
@@ -177,20 +177,20 @@ class CekHostCapService:
             raise CapError(str(exc)) from exc
 
     # Hex of the claims as JSON with sorted keys, so ``{"action":`` is first; then the HMAC.
-    _CAP = re.compile(r"7b22616374696f6e223a[0-9a-f]+\.[0-9a-f]{64}")
+    _CAP = re.compile(r"(?<![0-9a-f])([0-9a-f]++)\.(?=[0-9a-f]{64})")
 
     def remove_caps(self, text: str) -> str:
         """``text`` without the Caps signed with this key, expired ones too."""
         from cek_host import CapError as HostCapError
 
-        def ours(m: re.Match[str]) -> str:
+        def ours(token: str) -> bool:
             try:
-                self._host.caps.decode(m[0])
+                self._host.caps.decode(token)
             except HostCapError:
-                return m[0]
-            return ""
+                return False
+            return True
 
-        return self._CAP.sub(ours, text)
+        return remove_signed(text, self._CAP, ("7b22616374696f6e223a",), 64, ours)
 
     def verify(
         self,

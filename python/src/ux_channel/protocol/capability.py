@@ -39,7 +39,7 @@ import math
 import re
 import time
 import uuid
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
@@ -79,6 +79,33 @@ def cap_end(not_after: Any, latest: float) -> float:
     ):
         raise CapError("capability not_after is not a finite number")
     return min(not_after, latest)
+
+
+def remove_signed(
+    text: str, shape: re.Pattern[str], starts: Sequence[str], size: int, ours: Callable[[str], bool]
+) -> str:
+    """``text`` without each token that is ``ours``.
+
+    ``shape`` matches a whole run of payload characters (group 1) up to the
+    signature of ``size`` characters. So a long text is read once, and text that
+    stands directly before a token cannot hide it.
+    """
+    out, end = [], 0
+    for m in shape.finditer(text):
+        stop = m.end() + size
+        for start in starts:
+            at = m.end(1)
+            # The last start first: the text before a token may hold more of them.
+            # shortcut: 16 tries, so a Cap whose ``extra`` holds more "action" objects stays.
+            for _ in range(16):
+                at = text.rfind(start, max(end, m.start() - 1), at)
+                if at < 0:
+                    break
+                if ours(text[at:stop]):
+                    out.append(text[end:at])
+                    end = stop
+                    break
+    return "".join(out) + text[end:]
 
 
 class CapService:
@@ -155,21 +182,21 @@ class CapService:
 
     # The payload starts with the ``action`` claim, or is zlib data after a dot.
     # Then a timestamp and a SHA-1 HMAC. HTML, JSON and URLs leave all of it as it is.
-    _CAP = re.compile(r"(?:eyJhY3Rpb24iO|\.eJ)[\w-]*\.[\w-]{4,8}\.[\w-]{27}", re.ASCII)
+    _CAP = re.compile(r"(?<![\w-])([\w-]++)\.[\w-]{4,8}\.(?=[\w-]{27})", re.ASCII)
 
     def remove_caps(self, text: str) -> str:
         """``text`` without the Caps signed with this key, expired ones too."""
 
-        def ours(m: re.Match[str]) -> str:
+        def ours(token: str) -> bool:
             for ser in (self._ser, *self._previous):
                 try:
-                    ser.loads(m[0])
-                    return ""
+                    ser.loads(token)
+                    return True
                 except BadSignature:
                     continue
-            return m[0]
+            return False
 
-        return self._CAP.sub(ours, text)
+        return remove_signed(text, self._CAP, ("eyJhY3Rpb24iO", ".eJ"), 27, ours)
 
     def verify(
         self,
