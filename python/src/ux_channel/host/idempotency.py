@@ -20,7 +20,7 @@ class IdempotencyCapacityError(RuntimeError):
         self.max_keys = max_keys
 
 
-# The caller part of the key of every call without a principal.
+# The caller part of the key of every call without a principal or by a ``guest``.
 GUESTS = "guests"
 
 

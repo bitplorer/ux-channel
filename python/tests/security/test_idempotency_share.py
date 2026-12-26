@@ -64,6 +64,22 @@ def test_guests_share_half_of_the_store(reg):
     assert send(reg, ANN, "k0") == "ok"
 
 
+def test_guests_with_an_id_share_that_half_and_keep_their_own_results(reg):
+    guests = [Principal(id=f"anon:{n}", guest=True) for n in range(10)]
+    assert [send(reg, who, "k") for who in guests] == ["ok"] * 10
+    assert send(reg, Principal(id="anon:new", guest=True), "k") == SHARE
+    assert send(reg, None, "k") == SHARE
+    assert len(reg.ran) == 10  # one key, ten callers
+    assert send(reg, guests[0], "k") == "ok" and len(reg.ran) == 10
+    assert send(reg, ANN, "k") == "ok"
+
+
+def test_only_the_field_makes_a_guest(reg):
+    """Claims often come from a token, so a caller may have a say in them."""
+    who = Principal(id="ann", claims={"guest": True})
+    assert [send(reg, who, f"k{n}") for n in range(3)] == ["ok", "ok", SHARE]
+
+
 def test_a_failed_call_gives_its_place_back(reg):
     assert [send(reg, ANN, f"bad{n}", ok=False) for n in range(5)] == ["no"] * 5
     assert [send(reg, ANN, f"k{n}") for n in range(2)] == ["ok", "ok"]

@@ -24,7 +24,8 @@ class Principal:
     """Authenticated subject. ``sub`` is an alias of ``id`` (JWT-style).
 
     ``guest``: an id the app gave to a visitor who is not signed in. Anyone can
-    get many of them, so the rate limit counts a guest by address.
+    get many of them, so the rate limit counts a guest by address, and all guests
+    share one part of the idempotency store.
     """
 
     id: str
