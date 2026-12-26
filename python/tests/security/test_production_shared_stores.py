@@ -51,6 +51,12 @@ def _from_config(cfg, **kw):
     return reg
 
 
+def _mount_only(cfg):
+    reg = ActionRegistry(SECRET)
+    mount_channel(FastAPI(), reg, config=cfg)
+    return reg
+
+
 def _assign_later(cfg):
     reg = ActionRegistry.from_config(ChannelConfig.development(SECRET, cek=cfg.cek))
     reg.nonce_store, reg.idempotency_store = RedisNonceStore(URL), RedisIdempotencyStore(URL)
@@ -74,12 +80,11 @@ SHARED = {
         SECRET, environment="production", redis_url=URL, cek=cfg.cek
     )[0],
     "boot both stores": lambda cfg: _boot(cfg, **_nonce(), **_idem()),
-    "boot both stores, auto_redis=False": lambda cfg: _boot(
-        cfg.with_redis(URL), auto_redis=False, **_nonce(), **_idem()
-    ),
     "boot URL and nonce_store": lambda cfg: _boot(cfg.with_redis(URL), **_nonce()),
     "boot URL and idempotency_store": lambda cfg: _boot(cfg.with_redis(URL), **_idem()),
     "boot URL and memory state": lambda cfg: _boot(cfg.with_redis(URL), state=MemoryStateStore()),
+    "from_config with_redis": lambda cfg: _from_config(cfg.with_redis(URL)),
+    "mount only with_redis": lambda cfg: _mount_only(cfg.with_redis(URL)),
     "from_config both stores": lambda cfg: _from_config(cfg, **_nonce(), **_idem()),
     "stores assigned later": lambda cfg: _assign_later(cfg),
 }
@@ -87,7 +92,6 @@ SHARED = {
 both = "nonce_store, idempotency_store"
 REFUSED = {
     "boot nothing": (both, _boot),
-    "boot URL, auto_redis=False": (both, lambda cfg: _boot(cfg.with_redis(URL), auto_redis=False)),
     "boot only nonce_store": ("idempotency_store", lambda cfg: _boot(cfg, **_nonce())),
     "boot only idempotency_store": ("nonce_store", lambda cfg: _boot(cfg, **_idem())),
     "boot memory nonce_store": (both, lambda cfg: _boot(cfg, nonce_store=MemoryNonceStore())),
@@ -105,7 +109,6 @@ REFUSED = {
         lambda cfg: create_channel(SECRET, environment="production", cek=cfg.cek),
     ),
     "from_config": (both, _from_config),
-    "from_config with a URL": (both, lambda cfg: _from_config(cfg.with_redis(URL))),
 }
 
 
@@ -135,7 +138,7 @@ def test_a_second_worker_refuses_the_used_cap_and_replays_the_key(cfg, setup):
 def test_production_refuses_to_start_without_both(cfg, missing, setup):
     with pytest.raises(ValueError, match=rf"durable stores.* missing: {missing}\. ") as err:
         setup(cfg)
-    for name in ("REDIS_URL", "auto_redis=False", "allow_memory_stores=True"):
+    for name in ("REDIS_URL", "allow_memory_stores=True"):
         assert name in str(err.value)
 
 

@@ -36,8 +36,8 @@ WRONG = [
     "redis://:hunter2pw@cache/0?protocol=9",
 ]
 USERS = {
-    "rooms": lambda url: rtc_store_from_config(SimpleNamespace(redis_url=url)),
-    "outbox": lambda url: attach_outbox(SimpleNamespace(config=SimpleNamespace(redis_url=url))),
+    "rooms": lambda url: rtc_store_from_config(None, redis_url=url),
+    "outbox": lambda url: attach_outbox(SimpleNamespace(registry=SimpleNamespace(redis_url=url))),
     "mcp sessions": lambda url: build_session_store(url, secret="s"),
     "push": RedisPushBackend,
     "intent log": RedisIntentLog,

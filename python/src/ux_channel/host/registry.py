@@ -73,7 +73,6 @@ except ImportError:  # pragma: no cover - redis extra is optional
         """Stand-in when the redis package is not installed."""
 from ux_channel.security.ratelimit import (
     RateLimiter,
-    action_limiter,
     client_ip_from_scope,
     visitor_key,
 )
@@ -259,7 +258,9 @@ class ActionRegistry:
         self._nonce_store = nonce_store
         self.idempotency_store = idempotency_store
         self._stores_checked_for: Any = None
-        self.check_stores(config)
+        # The one Redis URL of all stores, and where it came from; connect_stores sets both.
+        self.redis_url: Optional[str] = None
+        self._redis_url_from: Optional[str] = None
         self._actions: dict[str, ActionHandler] = {}
         self._signatures: dict[str, Any] = {}  # name -> check_signature(handler)
         self._action_meta: dict[str, dict[str, Any]] = {}
@@ -287,7 +288,7 @@ class ActionRegistry:
         self.hooks = HookList()
         self.auth_resolver = auth_resolver
         self.require_principal = require_principal
-        # The budget of a visitor for an action; from_config or mounting builds it.
+        # The budget of a visitor for an action; connect_stores builds it.
         self.action_limiter: Optional[RateLimiter] = None
         # /ws connect and message limits; mount_channel builds it from the config.
         self.ws_limiter: Optional["WsRateLimiter"] = None
@@ -302,7 +303,7 @@ class ActionRegistry:
         self.mcp_sessions: Any = None
         from ux_channel.devtools.ticket_revoke import revocations_from_config
 
-        # Revoked tickets, in this process until create_channel (Redis) or
+        # Revoked tickets, in this process until connect_stores (Redis) or
         # Channel.boot (shared state store) gives the list a shared store.
         self.revocations = revocations_from_config(config)
         # Per-owner sync lock: a re-dispatch from another thread to the same owner
@@ -311,11 +312,15 @@ class ActionRegistry:
         self._owner_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._owner_locks_guard = threading.Lock()
         # optional request stashed by host for auth_resolver
+        if config is not None:
+            from ux_channel.host.factory import connect_stores
+
+            connect_stores(self, config)
 
     def check_stores(self, config: Any) -> None:
         """``ValueError`` if ``config`` is production and workers would not share the stores.
 
-        ``Channel`` and the mounts ask again, as they can bring another config.
+        ``connect_stores`` asks, also for the config that ``Channel`` or a mount brings.
         """
         production = getattr(config, "environment", None) == "production"
         if production and config is not self._stores_checked_for:
@@ -374,7 +379,6 @@ class ActionRegistry:
             require_principal=bool(getattr(config, "require_principal", False)),
             previous_secrets=tuple(getattr(config, "previous_secrets", ()) or ()),
         )
-        reg.action_limiter = action_limiter(config)
         if install_defaults:
             from ux_channel.devtools.observability import observability_after_hook
             from ux_channel.devtools.trace import TraceConfig

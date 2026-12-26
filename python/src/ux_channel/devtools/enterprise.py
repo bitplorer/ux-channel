@@ -165,16 +165,8 @@ class PolicyRegistry:
 
 
 def attach_enterprise(channel: Any) -> None:
-    """Attach audit, policy, paginate; ensure nonce store for once-caps."""
-    from ux_channel.host.idempotency import MemoryIdempotencyStore
-    from ux_channel.host.nonce import MemoryNonceStore
-
+    """Attach audit, policy, paginate."""
     reg = channel.registry
-    if getattr(reg, "nonce_store", None) is None:
-        reg.nonce_store = MemoryNonceStore()
-    if getattr(reg, "idempotency_store", None) is None:
-        reg.idempotency_store = MemoryIdempotencyStore()
-
     channel.policies = reg.policies
 
     def audit(action: str, *, actor: Any = None, **detail: Any) -> AuditEvent:

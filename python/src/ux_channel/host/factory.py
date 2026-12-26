@@ -1,8 +1,8 @@
 """
 High-level factory — production and development bootstrap.
 
-If REDIS_URL is set (or redis_url=), auto-wires Redis nonce / idempotency / push
-and the Redis rate limit (requires redis package).
+With a Redis URL every store the app did not pass is a Redis store; see
+``connect_stores`` (requires the redis package).
 """
 
 from __future__ import annotations
@@ -18,9 +18,7 @@ if TYPE_CHECKING:
 from ux_channel.host.registry import ActionRegistry
 
 
-def resolve_redis_url(
-    redis_url: str | None, config: Any = None, *, auto_redis: bool = True
-) -> str | None:
+def resolve_redis_url(redis_url: str | None, config: Any = None) -> str | None:
     """The one Redis URL every backend uses: ``redis_url=`` > config > env ``REDIS_URL``."""
     if redis_url is None and config is not None:
         redis_url = getattr(config, "redis_url", None) or None
@@ -29,46 +27,59 @@ def resolve_redis_url(
             f"redis_url= takes a URL, not a {type(redis_url).__name__}. To use a client of your "
             "own, pass stores made with it, such as nonce_store=RedisNonceStore(client)"
         )
-    return redis_url or (os.environ.get("REDIS_URL") if auto_redis else None) or None
+    return redis_url or os.environ.get("REDIS_URL") or None
 
 
-def mount_redis_url(registry: Any, config: Any) -> str | None:
-    """The URL ``create_channel`` recorded; a bare mount resolves it the same way."""
-    if hasattr(registry, "redis_url"):
-        return registry.redis_url
-    return resolve_redis_url(None, config)
+def connect_stores(registry: ActionRegistry, config: Any, *, redis_url: str | None = None) -> None:
+    """Give ``registry`` each store the app did not, all on the one Redis if there is a URL.
 
+    A registry with a config, ``create_channel``, ``Channel`` and both mounts call this, so
+    every way to start has the same stores. The first call settles ``registry.redis_url``;
+    what is built later (rooms, outbox, MCP sessions, state, push, ``/ws`` and room limits)
+    reads it there. A later call that names another URL raises ``ValueError``, and so does
+    a production ``config`` whose workers would not share the stores.
+    """
+    named = redis_url or getattr(config, "redis_url", None)
+    place = (
+        "redis_url=" if redis_url
+        else "the registry's config" if config is registry.config
+        else "the config given to Channel or the mount"
+    )
+    if registry._redis_url_from is None:
+        registry.redis_url = resolve_redis_url(redis_url, config)
+        registry._redis_url_from = place if named else "REDIS_URL"
+    elif named and named != registry.redis_url:
+        uses = (
+            f"uses the Redis URL from {registry._redis_url_from}"
+            if registry.redis_url
+            else "was started without a Redis URL"
+        )
+        # Never the URLs: they can hold a password.
+        raise ValueError(f"this registry {uses}, but {place} names another one. Give both the same")
+    url = registry.redis_url
 
-def _maybe_redis_stores(redis_url: str | None, *, production: bool = False):
-    if not redis_url:
-        return None, None
-    try:
+    from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, revocations_from_config
+
+    if url:
         from ux_channel.redis_extra import (
-            RedisIdempotencyStore,
-            RedisNonceStore,
-            RedisPushBus,
+            RedisIdempotencyStore as Idempotency,
+            RedisNonceStore as Nonce,
         )
-        from ux_channel.transport.push import _live_buses, set_push_bus
+    else:
+        from ux_channel.host.idempotency import MemoryIdempotencyStore as Idempotency
+        from ux_channel.host.nonce import MemoryNonceStore as Nonce
+    where = (url,) if url else ()
+    if registry.nonce_store is None:
+        registry.nonce_store = Nonce(*where)
+    if registry.idempotency_store is None:
+        registry.idempotency_store = Idempotency(*where)
+    if url and isinstance(registry.revocations.store, MemoryRevocationStore):
+        registry.revocations = revocations_from_config(registry.config or config, redis_url=url)
+    if registry.action_limiter is None:
+        from ux_channel.security.ratelimit import action_limiter
 
-        # A second channel must not replace the bus the first one already owns.
-        if not _live_buses():
-            set_push_bus(RedisPushBus(redis_url))
-        return (
-            RedisNonceStore(redis_url),
-            RedisIdempotencyStore(redis_url),
-        )
-    except ImportError as exc:
-        # Per-process stores behind a Redis URL split once/idempotency/push across workers.
-        if production:
-            raise RuntimeError(
-                "REDIS_URL is set but the redis extra is missing: "
-                "pip install 'ux-channel[redis]'"
-            ) from exc
-        logging.getLogger("ux_channel.host.factory").warning(
-            "REDIS_URL is set but the redis extra is missing (pip install "
-            "'ux-channel[redis]'): nonce/idempotency/push stay per-process"
-        )
-        return None, None
+        registry.action_limiter = action_limiter(registry.config or config, redis_url=url)
+    registry.check_stores(config)
 
 
 # Options of the host mount, not of the registry.
@@ -90,7 +101,6 @@ def create_channel(
     environment: str | None = None,
     install_production_hooks: bool = True,
     redis_url: str | None = None,
-    auto_redis: bool = True,
     max_in_flight: int | None = None,
     **options: Any,
 ) -> Tuple[ActionRegistry, Any]:
@@ -148,29 +158,14 @@ def create_channel(
     if load_entry_points:
         hub.load_entry_points()
 
-    redis_url = resolve_redis_url(redis_url, config, auto_redis=auto_redis)
-    if config is not None and auto_redis and redis_url != config.redis_url:
-        # WebRTC rooms, the outbox and the doctor read the URL from the config.
-        config = replace(config, redis_url=redis_url)
+    if config is not None:
+        # ch.config names the URL that is used, whichever way it was given.
+        url = resolve_redis_url(redis_url, config)
+        if url != config.redis_url:
+            config = replace(config, redis_url=url)
     nonce_store = options.pop("nonce_store", None)
     idempotency_store = options.pop("idempotency_store", None)
     auth_resolver = options.pop("auth_resolver", None)
-    env = getattr(config, "environment", environment) if config is not None else environment
-    if auto_redis and redis_url and (nonce_store is None or idempotency_store is None):
-        ns, ids = _maybe_redis_stores(redis_url, production=env == "production")
-        nonce_store = ns if nonce_store is None else nonce_store
-        idempotency_store = ids if idempotency_store is None else idempotency_store
-
-    allow_mem = (
-        bool(getattr(config, "allow_memory_stores", False))
-        if config is not None
-        else env != "production"
-    )
-    # Development and explicit single-worker prod must actually consume once/jti.
-    if nonce_store is None and (env != "production" or allow_mem):
-        from ux_channel.host.nonce import MemoryNonceStore
-
-        nonce_store = MemoryNonceStore()
 
     if config is not None:
         if options:
@@ -197,7 +192,7 @@ def create_channel(
                 require_cap=require_cap,
                 expose_internal_errors=bool(expose_internal_errors),
                 path=path,
-                redis_url=redis_url if auto_redis else None,
+                redis_url=resolve_redis_url(redis_url),
                 **options,
             )
             reg = ActionRegistry.from_config(
@@ -221,12 +216,9 @@ def create_channel(
                 auth_resolver=auth_resolver,
                 **options,
             )
+            connect_stores(reg, None, redis_url=redis_url)
             mount_path = path
             mount_config = None
-
-    # The URL automatic Redis stores use; mount_channel's MCP session store
-    # and connection limiters read it so they never disagree with nonce / state.
-    reg.redis_url = redis_url if auto_redis else None
 
     # CEK adapter. Default decide is require (cek-runtime Host, ADR 0010).
     # off = no import of cek_host / rust_wrap (explicit escape).
@@ -258,22 +250,6 @@ def create_channel(
                 previous_secrets=prev,
             )
         apply_host_adapter(reg, cfg)
-
-    # Ticket revokes and the rate limit, shared by all workers
-    if redis_url:
-        from ux_channel.devtools.ticket_revoke import revocations_from_config
-        from ux_channel.security.ratelimit import action_limiter
-
-        try:
-            reg.action_limiter = action_limiter(mount_config, redis_url=redis_url)
-            reg.revocations = revocations_from_config(mount_config, redis_url=redis_url)
-        except ImportError:
-            # Per process, a worker misses revokes and calls of the others: development only.
-            if env == "production":
-                raise
-            logging.getLogger("ux_channel.host.factory").warning(
-                "the redis extra is missing: ticket revokes stay per-process, like the rate limit"
-            )
 
     if app is not None and host:
         # Always pass config when available (FastAPI + Starlette parity)
@@ -348,6 +324,7 @@ def create_channel(
         _live_buses,
         attach_push_bus,
         get_push_bus,
+        new_registry_bus,
         set_push_bus,
     )
 
@@ -356,7 +333,7 @@ def create_channel(
     # raises once two channels are live, so don't call it in that case.
     bus = getattr(reg, "push_bus", None)
     if not isinstance(bus, PushBus):
-        bus = PushBus() if _live_buses() else get_push_bus()
+        bus = new_registry_bus(reg)
     elif getattr(bus, "_owner", None) not in (None, id(reg)):
         bus = PushBus()
     cfg_bus = mount_config or config

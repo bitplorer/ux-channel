@@ -39,16 +39,16 @@ reg = ActionRegistry.from_config(cfg)  # applies cek adapter when cfg.cek != "of
 mount_channel(app, reg, config=cfg)
 ```
 
-This way builds no Redis store. In production `from_config` needs both stores,
-and ticket revokes stay in this process, so prefer `create_channel` there:
+`cfg.redis_url` or env `REDIS_URL` puts its stores on Redis, as `Channel.boot`
+does (all but `ch.state`, which `boot` sets up). Stores you pass are kept:
 
 ```python
 from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
 
 reg = ActionRegistry.from_config(
     ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]),
-    nonce_store=RedisNonceStore(os.environ["REDIS_URL"]),
-    idempotency_store=RedisIdempotencyStore(os.environ["REDIS_URL"]),
+    nonce_store=RedisNonceStore(client),  # a Redis client of your own
+    idempotency_store=RedisIdempotencyStore(client),
 )
 ```
 
@@ -59,7 +59,7 @@ from ux_channel.host.factory import create_channel
 reg, hub = create_channel(config=cfg, app=app, host="fastapi")
 ```
 
-With a Redis URL it builds the nonce and the idempotency store you do not pass.
+It uses the same stores as the two ways above.
 
 ### Production needs shared stores
 

@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import logging
 import sys
 
 import fakeredis
@@ -64,12 +63,6 @@ def test_doctor_goes_with_own_shared_stores(one_redis, monkeypatch):
     assert Channel.boot(config=ChannelConfig.production("s" * 32), **stores).doctor()["go"]
 
 
-def test_doctor_nogo_when_redis_is_set_and_not_used(monkeypatch):
-    monkeypatch.setenv("REDIS_URL", "redis://cache:6379/0")
-    cfg = ChannelConfig.production("s" * 32, allow_memory_stores=True)
-    assert not Channel.boot(config=cfg, auto_redis=False).doctor()["go"]
-
-
 def test_doctor_go_with_redis_url():
     cfg = ChannelConfig.production("s" * 32, redis_url="redis://localhost:6379/0")
     report = production_go_nogo(cfg)
@@ -85,27 +78,11 @@ def test_boot_still_refuses_prod_without_durable_or_opt_in():
         create_channel(config=cfg, app=None, host=None)
 
 
-def test_production_redis_url_without_redis_extra_refuses(monkeypatch):
+@pytest.mark.parametrize("environment", ["production", "development"])
+@pytest.mark.parametrize("stores", [{}, {"nonce_store": object(), "idempotency_store": object()}])
+def test_a_redis_url_without_the_redis_extra_is_refused(environment, stores, monkeypatch):
     from ux_channel.host.factory import create_channel
 
     monkeypatch.setitem(sys.modules, "redis", None)  # import redis -> ImportError
-    cfg = ChannelConfig.production("s" * 32, redis_url="redis://localhost:6379/0")
-    with pytest.raises(RuntimeError, match=r"ux-channel\[redis\]"):
-        create_channel(config=cfg, app=None, host=None)
-    with pytest.raises(ImportError, match=r"ux-channel\[redis\]"):  # own stores: revokes
-        create_channel(
-            config=cfg, app=None, host=None, nonce_store=object(), idempotency_store=object()
-        )
-
-
-def test_dev_redis_url_without_redis_extra_warns(monkeypatch, caplog):
-    from ux_channel.host.factory import create_channel
-
-    monkeypatch.setitem(sys.modules, "redis", None)
-    with caplog.at_level(logging.WARNING, logger="ux_channel.host.factory"):
-        create_channel("s" * 32, redis_url="redis://localhost:6379/0", app=None, host=None)
-    assert any(
-        r.levelno == logging.WARNING and "redis extra is missing" in r.getMessage()
-        for r in caplog.records
-    )
-    assert "ticket revokes stay per-process" in caplog.text
+    with pytest.raises(ImportError, match=r"ux-channel\[redis\]"):
+        create_channel("s" * 32, environment=environment, redis_url="redis://cache:6379/0", **stores)
