@@ -59,7 +59,8 @@ wait; more are dropped and logged. Off the loop a push waits at most 10 seconds.
 
 When the app shuts down, also after SIGTERM or for `uvicorn --reload`, the waiting pushes get 2 seconds
 and the threads end. The Channel's WebRTC store closes too; a Redis client that you passed in stays open.
-`mount_channel` adds this to the app's lifespan, after your own shutdown code. An app mounted inside
+`mount_channel` adds this to the app's lifespan, after your own shutdown code. If several apps mount one
+registry, the last one that shuts down does it. An app mounted inside
 another app has no lifespan of its own: call `ch.push_bus.close()` in the outer one, and
 `ch.webrtc.store().close()` if you use WebRTC.
 

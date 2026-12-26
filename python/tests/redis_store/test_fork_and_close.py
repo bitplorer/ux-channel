@@ -226,6 +226,40 @@ def test_the_app_closes_its_rtc_store(client, monkeypatch, make, mount, own) -> 
         assert len(closed) == (n if own else 0)
 
 
+def test_the_last_app_of_a_registry_closes_it(client) -> None:
+    registry = ActionRegistry("fork-and-close-secret-key-32-bytes!")
+    attach_push_bus(registry, RedisPushBus(client))
+    backend, store = registry.push_bus.backend, RedisRtcStore(client)
+    registry.rtc_store = store
+
+    @asynccontextmanager
+    async def broken(app):
+        raise RuntimeError("no start")
+        yield
+
+    first, second, failed, unused = FastAPI(), Starlette(), FastAPI(lifespan=broken), FastAPI()
+    mount_channel_starlette(second, registry)
+    for app in (first, failed, unused):
+        mount_channel(app, registry)
+    pushes, signals = queue.Queue(), queue.Queue()
+    for n in (1, 2):  # the apps can start again
+        with TestClient(first):
+            backend.subscribe_local("t", pushes)
+            store.subscribe("room", "bob", signals)
+            _until(lambda: client.publish(store._fan_ch("room", "nobody"), "{}") == 1)
+            with TestClient(second):
+                pass
+            with pytest.raises(RuntimeError, match="no start"), TestClient(failed):
+                pass
+            registry.push_bus.publish("t", {"n": n})
+            store._publish("room", "bob", {"n": n})
+            assert pushes.get(timeout=HANG)["n"] == signals.get(timeout=HANG)["n"] == n
+            backend.unsubscribe_local("t", pushes)
+            store.unsubscribe("room", "bob", signals)
+        _ended(backend)
+        _until(lambda: not store._pubsub_thread.is_alive())
+
+
 def test_an_rtc_listener_that_was_closed_delivers_no_more() -> None:
     """After a restart, the new listener delivers the same message."""
     store, redis, stopped = MagicMock(), MagicMock(), threading.Event()
