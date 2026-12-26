@@ -773,6 +773,16 @@ class ActionRegistry:
                 )
             verify_args = args if self.verify_form_in_cap else dict(intent.args)
             try:
+                if self.verify_form_in_cap and any(
+                    hasattr(v, "filename")  # an UploadFile; a repeated name is a list
+                    for value in args.values()
+                    for v in (value if isinstance(value, list) else [value])
+                ):
+                    raise CapError(
+                        "a Cap cannot cover an uploaded file (verify_form_in_cap=True): send the "
+                        "file to a route of its own, or set verify_form_in_cap=False and check "
+                        "the form fields in the handler"
+                    )
                 verify_kw: dict[str, Any] = {
                     "expected_sub": self._cap_expected_sub(principal),
                     # Consume after the rate-limit hook. Burning the nonce here
