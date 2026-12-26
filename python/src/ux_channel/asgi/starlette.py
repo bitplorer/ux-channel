@@ -4,6 +4,7 @@ Starlette host adapter — security parity with FastAPI (next steps).
 
 from __future__ import annotations
 
+from ux_channel.asgi.core import limited_body
 from ux_channel.wire.negotiate import decode_http_body, encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
@@ -91,12 +92,13 @@ def channel_routes(
             hdrs = {k.decode(): v.decode() for k, v in extra} if extra else None
             return JSONResponse(result.to_dict(), status_code=status, headers=hdrs)
         try:
-            raw = await request.body()
-            if len(raw) > max_request:
-                return JSONResponse(
-                    Result.failure("payload_too_large", "request too large").to_dict(),
-                    status_code=413,
-                )
+            raw = await limited_body(request, max_request)
+        except ValueError:
+            return JSONResponse(
+                Result.failure("payload_too_large", "request too large").to_dict(),
+                status_code=413,
+            )
+        try:
             body = decode_http_body(
                 raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
             )
@@ -112,8 +114,7 @@ def channel_routes(
             request_id=intent.request_id,
             action=intent.action,
         )
-        registry.bind_request(request)
-        result = await registry.async_dispatch(intent)
+        result = await registry.async_dispatch(intent, request=request)
         accept = (request.headers.get("accept") or "").lower()
         if "text/event-stream" in accept or intent.accept_stream:
             stream = ResultStream()
