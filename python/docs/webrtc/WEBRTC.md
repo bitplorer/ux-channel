@@ -105,9 +105,7 @@ ch.webrtc.body_attrs(room="lobby", auto=True, media="audio")
 
 ## HTTP signaling API
 
-Unchanged:
-
-* `GET {path}/rtc?room=&peer=&name=&since=`
+* `GET {path}/rtc?room=&peer=&name=&since=`: use the `peer` of the answer as your id
 * `POST {path}/rtc` with `op: signal|leave`
 
 Media is negotiated inside SDP payloads (`kind: offer|answer`); ICE is `kind: ice`.

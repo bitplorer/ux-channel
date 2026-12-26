@@ -241,18 +241,13 @@ def test_idle_rtc_wait_does_not_pin_the_default_executor() -> None:
         loop = asyncio.get_running_loop()
         loop.set_default_executor(ThreadPoolExecutor(max_workers=1))
         inbox: queue.Queue = queue.Queue()
-        started = time.perf_counter()
-        waiter = asyncio.create_task(await_rtc_inbox(inbox, idle_s=5.0, poll_s=0.01))
+        waiter = asyncio.create_task(await_rtc_inbox(inbox, idle_s=30.0, poll_s=0.01))
         await asyncio.sleep(0.05)
-
-        def job() -> float:
-            return time.perf_counter()
-
-        finished = await loop.run_in_executor(None, job)
-        assert finished - started < 0.5
+        # the pool has one thread: a wait that holds it would end before this job
+        await loop.run_in_executor(None, lambda: None)
+        assert not waiter.done()
         inbox.put({"type": "signal"})
-        msg = await asyncio.wait_for(waiter, timeout=0.5)
-        assert msg == {"type": "signal"}
+        assert await waiter == {"type": "signal"}
 
     assert await_rtc_inbox is not None
     asyncio.run(_run())
@@ -558,7 +553,7 @@ def test_redis_leave_compare_and_delete_survives_the_replace_window() -> None:
     assert "old" not in kept
 
 
-def test_limit_exceeded_releases_idempotency_slot() -> None:
+def test_limit_exceeded_keeps_idempotency_slot() -> None:
     store = MemoryIdempotencyStore(max_keys=10)
     reg = ActionRegistry(
         _SECRET, require_cap=False, idempotency_store=store, max_ops=0
@@ -575,9 +570,9 @@ def test_limit_exceeded_releases_idempotency_slot() -> None:
     assert first.error is not None
     assert first.error.code == "payload_too_large"
     second = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
-    assert calls["n"] == 2
+    assert calls["n"] == 1
     assert second.error is not None
-    assert second.error.code == "payload_too_large"
+    assert second.error.code == "unavailable"
 
 
 def test_cancelled_error_releases_idempotency_slot() -> None:
@@ -602,7 +597,7 @@ def test_cancelled_error_releases_idempotency_slot() -> None:
     asyncio.run(_run())
 
 
-def test_idempotency_set_failure_is_not_success() -> None:
+def test_a_store_that_fails_after_the_handler_does_not_run_it_again() -> None:
     store = MemoryIdempotencyStore(max_keys=10)
     reg = ActionRegistry(_SECRET, require_cap=False, idempotency_store=store)
     calls = {"n": 0}
@@ -618,15 +613,12 @@ def test_idempotency_set_failure_is_not_success() -> None:
 
     store.set = _fail_set  # type: ignore[method-assign]
     first = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
-    assert first.ok is False
-    assert first.error is not None
-    assert first.error.code == "unavailable"
-    store.set = lambda key, result, ttl_s=3600, token=None: MemoryIdempotencyStore.set(  # type: ignore[method-assign]
-        store, key, result, ttl_s=ttl_s, token=token
-    )
+    assert first.ok, first.error  # it ran, and this is its Result
     second = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
-    assert second.ok, second.error
-    assert calls["n"] == 2
+    assert second.error is not None
+    assert second.error.code == "unavailable"
+    assert "may have run" in second.error.message
+    assert calls["n"] == 1
 
 
 def test_nested_same_key_does_not_release_or_double_execute() -> None:
@@ -682,10 +674,13 @@ def test_different_sync_owners_do_not_block_each_other() -> None:
     entered = threading.Event()
     release = threading.Event()
 
+    left = threading.Event()
+
     class Hold:
         def run(self) -> Result:
             entered.set()
-            assert release.wait(2)
+            release.wait(30)
+            left.set()
             return Result.success()
 
     class Other:
@@ -697,23 +692,12 @@ def test_different_sync_owners_do_not_block_each_other() -> None:
     threading.Thread(
         target=lambda: reg.dispatch(_intent("Hold.run")), daemon=True
     ).start()
-    assert entered.wait(1)
-    box: queue.Queue = queue.Queue()
-
-    def _other() -> None:
-        started = time.perf_counter()
-        result = reg.dispatch(_intent("Other.run"))
-        box.put((time.perf_counter() - started, result))
-
-    threading.Thread(target=_other, daemon=True).start()
-    try:
-        elapsed, result = box.get(timeout=0.5)
-    except queue.Empty:
-        release.set()
-        raise AssertionError("different owners blocked each other")
+    assert entered.wait(30)
+    result = reg.dispatch(_intent("Other.run"))
+    held = not left.is_set()
     release.set()
-    assert result.ok
-    assert elapsed < 0.4
+    assert result.ok, result.error
+    assert held, "different owners blocked each other"
 
 
 def test_cross_worker_revoke_closes_socket_on_keepalive(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -1354,10 +1338,7 @@ def test_redis_store_error_is_retryable_unavailable_before_the_handler() -> None
     store.set = _set_down  # type: ignore[method-assign]
     saved = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
     assert calls["n"] == 1
-    assert saved.ok is False
-    assert saved.error is not None
-    assert saved.error.code == "unavailable"
-    assert saved.error.retryable is True
+    assert saved.ok, saved.error
 
 
 def _replace_result(_intent: object, _result: Result) -> Result:

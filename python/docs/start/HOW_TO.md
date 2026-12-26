@@ -216,6 +216,11 @@ An after-hook may decorate a failed Result but cannot turn it into `ok=True`:
 the registry keeps the failure and logs `after_hook_refusal_kept`. Only a
 Result the handler produced is stored under an `idempotency_key`.
 
+While a call runs, a second one with its key is refused with `unavailable` and "in progress". When
+that lasts, the action may have run: its worker died, its Result could not be stored, was too large or
+could not be encoded, or an after-hook failed. The key is free again after an hour, and then the same key
+runs the action again. An action that itself failed frees its key at once.
+
 A retry with the same key gets the stored Result after it passes every check again (Cap, principal, policy,
 before-hooks), also when its once-Cap is spent. The key counts per caller and action:
 

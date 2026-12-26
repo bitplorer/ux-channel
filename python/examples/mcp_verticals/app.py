@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from ux_channel import Channel, ChannelConfig, attach_audit
+from ux_channel import Channel, ChannelConfig, Principal, attach_audit
 from ux_channel.agent_runtime import AgentPolicy, agent_tool
 from ux_channel.io_adapters import LabDutAdapter, ScannerAdapter
 from ux_channel.transport.outbox import MemoryIntentOutbox, attach_outbox, drain_outbox
@@ -40,6 +40,8 @@ ch = Channel.boot(
         require_channel_header=False,
         mount_agent_mcp=True,
         agent_token=AGENT_TOKEN,
+        agent_principal=Principal(id="mcp-bot", scopes=("pos", "lab")),
+        agent_rooms=("pos", "lab"),
         agent_confirmation_secret=SECRET,
         mcp_verticals=("pos", "lab"),
         mcp_resource_regions=("cart",),

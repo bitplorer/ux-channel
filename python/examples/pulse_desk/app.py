@@ -360,7 +360,8 @@ def call():
     ticket = ""
     try:
         if getattr(ch.config, "webrtc_require_ticket", False):
-            ticket = ch.webrtc.sign_ticket(ROOM, sub="demo")
+            # No login here, so no sub: each page is its own peer owner.
+            ticket = ch.webrtc.sign_ticket(ROOM)
     except Exception:
         ticket = ""
 

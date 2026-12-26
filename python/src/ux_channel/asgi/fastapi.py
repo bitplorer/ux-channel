@@ -593,7 +593,7 @@ def mount_channel(
 
         # Wave 1: connect rate limit (client host / IP key). A limiter that
         # raises (Redis down) refuses the socket, like the HTTP limiters.
-        client_key = (websocket.client.host if websocket.client else None) or "unknown"
+        client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
         lim = registry.ws_limiter
         if lim is not None:
             try:
@@ -985,9 +985,11 @@ def mount_channel(
         confirm_secret = getattr(config, "agent_confirmation_secret", None) if config else None
         mcp_verticals = tuple(getattr(config, "mcp_verticals", ()) or ()) if config else ()
         mcp_regions = tuple(getattr(config, "mcp_resource_regions", ()) or ()) if config else ()
-        mcp_ttl = int(getattr(config, "mcp_session_ttl_s", 900) or 900) if config else 900
+        import copy
+        import json
+
         from ux_channel.agent_runtime.policy import AgentPolicy
-        from ux_channel.mcp.asgi_routes import create_mcp_adapter, resolve_mcp_auth
+        from ux_channel.mcp.asgi_routes import create_mcp_adapter, open_session, resolve_mcp_auth
         from ux_channel.mcp.sessions import build_session_store
         from ux_channel.mcp.verticals import register_builtin_verticals
 
@@ -1013,7 +1015,7 @@ def mount_channel(
         def _auth(request: Request):
             return resolve_mcp_auth(
                 request,
-                agent_token=agent_token,
+                config=config,
                 sessions=registry.mcp_sessions,
                 revocations=registry.revocations,
             )
@@ -1030,29 +1032,25 @@ def mount_channel(
         def _channel():
             return getattr(app.state, "ux_channel", None) or getattr(registry, "channel", None)
 
-        def _adapter_for(request: Request, sess=None):
-            verts = mcp_verticals
-            room = ""
-            scopes: tuple = ()
-            sub = request.headers.get("x-channel-agent-id") or "http-mcp"
-            sid = None
+        def _adapter_for(sess=None):
+            # Who the agent is comes from the config; a session only narrows it.
+            # A copy: what a handler or hook writes to it must not reach the next call.
+            me = copy.deepcopy(config.agent_principal)
+            verts, rooms, room, sid = mcp_verticals, config.agent_rooms, "", None
             if sess is not None:
-                verts = sess.verticals or verts
-                room = sess.room
-                scopes = tuple(sess.scopes)
-                sub = sess.sub or sub
-                sid = sess.session_id
+                me.scopes = tuple(s for s in me.scopes if s in sess.scopes)
+                verts, room, sid = sess.verticals, sess.room, sess.session_id
+                rooms = (room,) if room else ()
             return create_mcp_adapter(
                 registry,
                 policy=_agent_policy(),
-                agent_id=sub,
+                principal=me,
                 confirmation_secret=confirm_secret,
                 only_marked=True,
                 verticals=verts,
                 resource_regions=mcp_regions,
+                rooms=rooms,
                 room=room,
-                scopes=scopes,
-                sub=sub,
                 channel=_channel(),
                 session_id=sid,
             )
@@ -1062,7 +1060,7 @@ def mount_channel(
             ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
-            return _adapter_for(request, sess).list_tools()
+            return _adapter_for(sess).list_tools()
 
         @router.post("/mcp/tools/call")
         async def mcp_tools_call(request: Request):
@@ -1073,7 +1071,7 @@ def mount_channel(
                 body = await request.json()
             except Exception:
                 return JSONResponse({"error": "bad_request"}, status_code=400)
-            adapter = _adapter_for(request, sess)
+            adapter = _adapter_for(sess)
             if body.get("jsonrpc") or body.get("method"):
                 return await adapter.handle_jsonrpc(body)
             name = body.get("name") or body.get("action")
@@ -1095,14 +1093,14 @@ def mount_channel(
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             body = await request.json()
-            return await _adapter_for(request, sess).handle_jsonrpc(body)
+            return await _adapter_for(sess).handle_jsonrpc(body)
 
         @router.get("/mcp/resources")
         async def mcp_resources_list(request: Request):
             ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
-            return _adapter_for(request, sess).list_resources()
+            return _adapter_for(sess).list_resources()
 
         @router.get("/mcp/resources/read")
         async def mcp_resources_read(request: Request):
@@ -1113,7 +1111,7 @@ def mount_channel(
             if not uri:
                 return JSONResponse({"error": "uri required"}, status_code=400)
             try:
-                return _adapter_for(request, sess).read_resource(uri)
+                return _adapter_for(sess).read_resource(uri)
             except PermissionError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=403)
             except ValueError as exc:
@@ -1121,7 +1119,7 @@ def mount_channel(
 
         @router.post("/mcp/session")
         async def mcp_session_create(request: Request):
-            """Bootstrap agent_token → claim-bound session ticket."""
+            """Bootstrap agent_token → session ticket for the same identity or less."""
             ok, sess, mode = _auth(request)
             if not ok or mode != "token":
                 return JSONResponse(
@@ -1129,47 +1127,19 @@ def mount_channel(
                     status_code=401,
                 )
             try:
-                body = await request.json()
-            except Exception:
-                body = {}
-            room = str(body.get("room") or "default")
-            sub = str(body.get("sub") or request.headers.get("x-channel-agent-id") or "mcp-bot")
-            scopes = body.get("scopes") or []
-            if isinstance(scopes, str):
-                scopes = [s.strip() for s in scopes.split(",") if s.strip()]
-            verts = body.get("verticals") or list(mcp_verticals)
-            if isinstance(verts, str):
-                verts = [s.strip() for s in verts.split(",") if s.strip()]
-            # A session must not outlive the revoke of its ticket.
-            ttl = min(float(body.get("ttl_s") or mcp_ttl), registry.revocations.min_ttl_s)
-            # optional workplace ticket co-issue
-            wp_ticket = None
-            ch = _channel()
-            if ch is not None:
-                try:
-                    from ux_channel.workplace import sign_workplace_ticket
-
-                    wp_ticket = sign_workplace_ticket(
-                        ch.config if hasattr(ch, "config") else config,
-                        room,
-                        sub=sub,
-                        scopes=list(scopes) or None,
-                    )
-                except Exception:
-                    wp_ticket = None
-            session = registry.mcp_sessions.create(
-                agent_id=sub,
-                room=room,
-                sub=sub,
-                scopes=scopes,
-                verticals=verts,
-                ttl_s=ttl,
-                ticket=wp_ticket,
-            )
-            pub = session.to_public()
-            if wp_ticket:
-                pub["workplace_ticket"] = wp_ticket
-            return pub
+                # An unreadable body is refused: its sender may have asked for less.
+                # json, not _serde: which numbers are readable must not depend on orjson.
+                body = json.loads(await request.body() or b"{}")
+                return open_session(
+                    body,
+                    config=config,
+                    sessions=registry.mcp_sessions,
+                    revocations=registry.revocations,
+                ).to_public()
+            except PermissionError as exc:
+                return JSONResponse({"error": "forbidden", "detail": str(exc)}, status_code=403)
+            except (ValueError, RecursionError) as exc:
+                return JSONResponse({"error": "bad_request", "detail": str(exc)}, status_code=400)
 
         @router.post("/mcp/session/revoke")
         async def mcp_session_revoke(request: Request):
@@ -1220,22 +1190,20 @@ def mount_channel(
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             topic = (request.query_params.get("topic") or "").strip()
-            if not topic:
-                if sess is not None:
-                    topic = resource_topic_for_session(sess.session_id)
-                else:
-                    topic = resource_topic_for_room("default")
+            if not topic and sess is not None:
+                topic = resource_topic_for_session(sess.session_id)
             # only allow mcp.resource.* topics
             if not topic.startswith("mcp.resource."):
                 return JSONResponse({"error": "topic must be mcp.resource.*"}, status_code=400)
-            # session-bound clients may only subscribe their room/session topics
-            if sess is not None:
-                allowed = {
-                    resource_topic_for_room(sess.room),
-                    resource_topic_for_session(sess.session_id),
-                }
-                if topic not in allowed:
-                    return JSONResponse({"error": "topic not allowed for session"}, status_code=403)
+            # A session watches itself and its room; the bare token the configured rooms.
+            if sess is None:
+                allowed = {resource_topic_for_room(r) for r in config.agent_rooms}
+            else:
+                allowed = {resource_topic_for_session(sess.session_id)}
+                if sess.room:
+                    allowed.add(resource_topic_for_room(sess.room))
+            if topic not in allowed:
+                return JSONResponse({"error": "topic not allowed"}, status_code=403)
 
             q: asyncio.Queue = asyncio.Queue(maxsize=64)
             bus = registry_push_bus(registry)
@@ -1295,6 +1263,12 @@ def mount_channel(
         except ValueError:
             return b"", JSONResponse({"ok": False, "error": "request too large"}, status_code=413)
 
+    if registry.rtc_limiter is None:
+        from ux_channel.realtime.webrtc import rtc_limiter_from_config
+
+        shared = getattr(registry, "redis_url", None)  # only create_channel sets it
+        registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=shared)
+
 # WebRTC signaling (HTTP poll + WebSocket trickle)
     if config is None or getattr(config, "webrtc_enabled", True):
 
@@ -1324,6 +1298,7 @@ def mount_channel(
                 ttl_s=ttl_s,
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
+                limiter=registry.rtc_limiter,
             )
             return JSONResponse(
                 body,
@@ -1359,6 +1334,7 @@ def mount_channel(
                 host=request.headers.get("host"),
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
+                limiter=registry.rtc_limiter,
             )
             return JSONResponse(
                 body,
@@ -1396,6 +1372,7 @@ def mount_channel(
                 host=request.headers.get("host"),
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
+                limiter=registry.rtc_limiter,
             )
             return JSONResponse(
                 out,
@@ -1418,24 +1395,25 @@ def mount_channel(
             import asyncio
             import queue as queue_mod
 
-            from ux_channel.realtime.webrtc import await_rtc_inbox, get_rtc_store
+            from ux_channel.realtime.webrtc import await_rtc_inbox, get_rtc_store, rtc_budget_key
             from ux_channel.realtime.webrtc_http import _gate, extract_rtc_ticket
 
             live_config = getattr(registry, "config", None) or config
             q = {str(k): str(v) for k, v in websocket.query_params.items()}
             room = q.get("room") or "default"
-            peer = q.get("peer") or ""
             name = q.get("name") or ""
+            client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
             ticket = extract_rtc_ticket(query=q, headers=dict(websocket.headers))
-            err = _gate(
+            err, peer = _gate(
                 live_config,
                 room=room,
-                peer=peer,
+                peer=q.get("peer") or "",
                 ticket=ticket,
                 origin=websocket.headers.get("origin"),
                 host=websocket.headers.get("host"),
-                client_key=client_ip_from_scope(websocket.scope, trusted_proxy),
+                client_key=client_key,
                 revocations=registry.revocations,
+                limiter=registry.rtc_limiter,
             )
             if err is not None:
                 try:
@@ -1485,6 +1463,8 @@ def mount_channel(
             revocations = registry.revocations
             # Only a required ticket keeps this socket open, so only that one can end it.
             door = ticket if getattr(live_config, "webrtc_require_ticket", False) else ""
+            lim = registry.ws_limiter
+            budget = rtc_budget_key(door, client_key)  # one for all sockets of a ticket
 
             async def pump_in() -> None:
                 nonlocal since
@@ -1493,6 +1473,16 @@ def mount_channel(
                         raw = await websocket.receive_text()
                         if revocations.is_revoked(door):
                             return
+                        if lim is not None:
+                            try:
+                                ok_m, why_m = lim.allow_message(budget)
+                            except Exception:
+                                _log.exception("rtc message rate limiter failed; closing socket")
+                                await websocket.close(code=1013, reason=_LIMITER_DOWN)
+                                return
+                            if not ok_m:
+                                await websocket.send_json({"type": "error", "error": why_m})
+                                continue
                         try:
                             body = _serde.loads(raw)
                         except Exception:
@@ -1650,6 +1640,7 @@ def mount_channel(
                 host=request.headers.get("host"),
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
+                limiter=registry.rtc_limiter,
             )
 
         @router.post("/whip/{room}")
@@ -1799,6 +1790,7 @@ def mount_channel(
             host=host,
             client_key=client_ip_from_scope(request.scope, trusted_proxy),
             revocations=registry.revocations,
+            limiter=registry.rtc_limiter,
         )
         return JSONResponse(payload, status_code=status)
 

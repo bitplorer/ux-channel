@@ -47,6 +47,7 @@ SECRET = os.environ.get("UX_CHANNEL_SECRET", "workplace-kit-dev-secret-key-32b!!
 ENV = os.environ.get("UX_CHANNEL_ENV", "development").lower()
 REDIS_URL = os.environ.get("REDIS_URL") or None
 AGENT_TOKEN = os.environ.get("UX_CHANNEL_AGENT_TOKEN", "kit-agent-token")
+AGENT = Principal(id="kit-agent", scopes=("pos",))
 ORIGIN = os.environ.get("UX_CHANNEL_ORIGIN", "http://127.0.0.1:8080")
 
 app = FastAPI(title="Workplace Kit")
@@ -64,6 +65,8 @@ if ENV == "production":  # the values above are public
         audit=True,
         mount_agent_mcp=True,
         agent_token=AGENT_TOKEN,
+        agent_principal=AGENT,
+        agent_rooms=("kit-desk",),
     )
 else:
     cfg = ChannelConfig.development(
@@ -76,6 +79,8 @@ else:
         redis_url=REDIS_URL,
         mount_agent_mcp=True,
         agent_token=AGENT_TOKEN,
+        agent_principal=AGENT,
+        agent_rooms=("kit-desk",),
         rate_limit_per_minute=0,
         enforce_same_origin=False,
     )

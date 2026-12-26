@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisDown
 from starlette.websockets import WebSocketDisconnect
 
-from ux_channel import Channel, ChannelConfig
+from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
 from ux_channel.host.stores import FileStateStore
 from ux_channel.realtime.webrtc import reset_rtc_store
@@ -419,7 +419,10 @@ def test_ws_message_after_a_revoke_on_another_worker_is_not_run(server):
 
 @pytest.fixture
 def mcp(server):
-    ch, app = _boot(mount_agent_mcp=True, agent_token="tok", require_channel_header=False)
+    ch, app = _boot(
+        mount_agent_mcp=True, agent_token="tok", require_channel_header=False,
+        agent_principal=Principal(id="bot", scopes=("pos",)), agent_rooms=("desk",),
+    )
     client = TestClient(app)
     session = client.post(
         "/ux-channel/mcp/session",
@@ -429,11 +432,11 @@ def mcp(server):
     return ch, app, client, session
 
 
-def test_mcp_refuses_a_revoked_workplace_ticket_on_every_route(mcp):
+def test_mcp_refuses_a_revoked_session_ticket_on_every_route(mcp):
     ch, app, client, session = mcp
-    bearer = {"Authorization": f"Bearer {session['workplace_ticket']}"}
+    bearer = {"Authorization": f"Bearer {session['ticket']}"}
     assert client.get("/ux-channel/mcp/resources", headers=bearer).status_code == 200
-    ch.revoke_ticket(session["workplace_ticket"])
+    ch.revoke_ticket(session["ticket"])
     routes = [
         (m, path) for path, ms in app.openapi()["paths"].items() if "/mcp/" in path for m in ms
     ]
@@ -443,15 +446,17 @@ def test_mcp_refuses_a_revoked_workplace_ticket_on_every_route(mcp):
 
 
 @pytest.mark.parametrize("by", ["ticket", "session_id"])
-def test_mcp_session_revoke_revokes_its_workplace_ticket(mcp, by):
+def test_mcp_session_revoke_ends_the_session(mcp, by):
     ch, _, client, session = mcp
-    assert _workplace(ch, session["workplace_ticket"])
+    bearer = {"Authorization": f"Bearer {session['ticket']}"}
+    assert client.get("/ux-channel/mcp/resources", headers=bearer).status_code == 200
     client.post(
         "/ux-channel/mcp/session/revoke",
         headers={"Authorization": "Bearer tok"},
         json={by: session[by]},
     ).raise_for_status()
-    assert not _workplace(ch, session["workplace_ticket"])
+    assert client.get("/ux-channel/mcp/resources", headers=bearer).status_code == 401
+    assert ch.registry.revocations.is_revoked(session["ticket"])
 
 
 def test_mcp_session_revoke_stores_only_tickets_this_channel_signed(mcp, monkeypatch):
@@ -497,7 +502,7 @@ def test_open_mcp_subscribe_stream_ends_with_its_session(mcp, monkeypatch, end):
         idles.append(1)
         assert len(idles) == 1, f"still open after the {end}"
         if end == "revoke":
-            ch.revoke_ticket(session["workplace_ticket"])
+            ch.revoke_ticket(session["ticket"])
         else:
             monkeypatch.setattr("ux_channel.mcp.sessions.McpSession.alive", lambda self: False)
         raise asyncio.TimeoutError
