@@ -301,11 +301,11 @@ class ActionRegistry:
         self.running_apps = 0
         # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
         self.mcp_sessions: Any = None
-        from ux_channel.devtools.ticket_revoke import revocations_from_config
+        from ux_channel.devtools.ticket_revoke import TicketRevocationList
 
         # Revoked tickets, in this process until connect_stores (Redis) or
         # Channel.boot (shared state store) gives the list a shared store.
-        self.revocations = revocations_from_config(config)
+        self.revocations = TicketRevocationList()
         # Per-owner sync lock: a re-dispatch from another thread to the same owner
         # waits only this long, then SyncLockTimeout.
         self.sync_lock_timeout_s = SYNC_LOCK_TIMEOUT_S

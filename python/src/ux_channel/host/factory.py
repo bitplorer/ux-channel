@@ -58,7 +58,7 @@ def connect_stores(registry: ActionRegistry, config: Any, *, redis_url: str | No
         raise ValueError(f"this registry {uses}, but {place} names another one. Give both the same")
     url = registry.redis_url
 
-    from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, revocations_from_config
+    from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, RedisRevocationStore
 
     if url:
         from ux_channel.redis_extra import (
@@ -74,7 +74,9 @@ def connect_stores(registry: ActionRegistry, config: Any, *, redis_url: str | No
     if registry.idempotency_store is None:
         registry.idempotency_store = Idempotency(*where)
     if url and isinstance(registry.revocations.store, MemoryRevocationStore):
-        registry.revocations = revocations_from_config(registry.config or config, redis_url=url)
+        registry.revocations.store = RedisRevocationStore(url)
+    # Each call, as Channel and every mount accept tickets by the config they were given.
+    registry.revocations.cover(config)
     if registry.action_limiter is None:
         from ux_channel.security.ratelimit import action_limiter
 
