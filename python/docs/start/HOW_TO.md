@@ -151,14 +151,12 @@ from ux_channel.render.kit import attr_string, demo_scripts
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    a = ch.control(add, trust_product_id="sku").as_dict()
-    attr = " ".join(f'{k}="{v}"' for k, v in a.items())
     return f"""<!doctype html>
 <html>
 <head>{demo_scripts(ch)}</head>
 <body {attr_string(ch.body_attrs())}>
   {ch.html(cart_badge)}
-  <button type="button" {attr}>Add</button>
+  <button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>
 </body>
 </html>"""
 ```
