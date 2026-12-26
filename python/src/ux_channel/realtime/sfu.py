@@ -25,6 +25,8 @@ from ux_channel.protocol import serde as _serde
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from ux_channel.protocol.types import typed
+
 
 @dataclass
 class SfuConfig:
@@ -210,6 +212,7 @@ def handle_sfu_token(
     host: str | None = None,
     client_key: str = "",
     revocations: Any = None,
+    limiter: Any = None,
 ) -> tuple[int, dict[str, Any]]:
     """
     Production-safe SFU join-token mint.
@@ -228,15 +231,19 @@ def handle_sfu_token(
     if provider in ("", "none", "mesh"):
         return 501, {"ok": False, "error": "sfu not configured"}
 
-    room = str(body.get("room") or "default")
     try:
-        ttl_s = int(body.get("ttl_s") or 3600)
+        room = typed(body, str, "room") or "default"
+        identity = typed(body, str, "identity", default="").strip()
+        name = typed(body, str, "name") or identity
+    except ValueError as exc:
+        return 400, {"ok": False, "error": str(exc)}
+    ttl = body.get("ttl_s")
+    try:
+        ttl_s = 3600 if ttl is None else int(ttl)
     except (TypeError, ValueError, OverflowError):
         return 400, {"ok": False, "error": "ttl_s must be a number of seconds"}
     # The room ticket may expire at any moment; its token does at most one ticket age later.
     ttl_s = max(1, min(ttl_s, int(getattr(config, "webrtc_ticket_max_age", 300) or 300)))
-    identity = str(body.get("identity") or "").strip()
-    name = str(body.get("name") or identity)
     env = str(getattr(config, "environment", "development") or "development")
 
     if not identity or identity.lower() in ("anon", "anonymous", "null", "undefined"):
@@ -279,7 +286,7 @@ def handle_sfu_token(
         if not ok_t:
             return 403, {"ok": False, "error": reason_t or "invalid ticket"}
 
-    allowed, why = allow_rtc_traffic(config, ticket=tok, cost=3.0, client_key=client_key)
+    allowed, why = allow_rtc_traffic(limiter, ticket=tok, cost=3.0, client_key=client_key)
     if not allowed:
         return 429, {"ok": False, "error": why or "rate limited"}
 

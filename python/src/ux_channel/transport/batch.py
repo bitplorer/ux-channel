@@ -150,6 +150,7 @@ async def dispatch_batch_async(
     registry: ActionRegistry,
     items: Sequence[Mapping[str, Any]],
     *,
+    request: Any = None,
     max_items: int = DEFAULT_MAX_BATCH,
     merge_ops: bool = True,
     stop_on_error: bool = False,
@@ -231,6 +232,7 @@ async def dispatch_batch_async(
                 return idx, await _dispatch_item_with_retry_async(
                     registry,
                     intent,
+                    request=request,
                     max_retries=retries,
                     policy=policy,
                     retry_enabled=retry_retryable,
@@ -257,6 +259,7 @@ async def dispatch_batch_async(
             r, n_att, did_retry, rec, exh, delays, delay_details = await _dispatch_item_with_retry_async(
                 registry,
                 intent,
+                request=request,
                 max_retries=retries,
                 policy=policy,
                 retry_enabled=retry_retryable,
@@ -307,6 +310,7 @@ def dispatch_batch(
     registry: ActionRegistry,
     items: Sequence[Mapping[str, Any]],
     *,
+    request: Any = None,
     max_items: int = DEFAULT_MAX_BATCH,
     merge_ops: bool = True,
     stop_on_error: bool = False,
@@ -384,6 +388,7 @@ def dispatch_batch(
             return idx, _dispatch_item_with_retry_sync(
                 registry,
                 intent,
+                request=request,
                 max_retries=retries,
                 policy=policy,
                 retry_enabled=retry_retryable,
@@ -411,6 +416,7 @@ def dispatch_batch(
             r, n_att, did_retry, rec, exh, delays, delay_details = _dispatch_item_with_retry_sync(
                 registry,
                 intent,
+                request=request,
                 max_retries=retries,
                 policy=policy,
                 retry_enabled=retry_retryable,
@@ -461,6 +467,7 @@ def _dispatch_item_with_retry_sync(
     registry: ActionRegistry,
     intent: Intent,
     *,
+    request: Any,
     max_retries: int,
     policy: BackoffPolicy,
     retry_enabled: bool,
@@ -474,7 +481,7 @@ def _dispatch_item_with_retry_sync(
     Wait = backoff policy, then **Retry-After override** from failed Result meta.
     Auto-retry only when action is idempotent (unless require_idempotent=False).
     """
-    r = registry.dispatch(intent)
+    r = registry.dispatch(intent, request=request)
     attempts = 1
     did_retry = False
     recovered = False
@@ -502,7 +509,7 @@ def _dispatch_item_with_retry_sync(
         details.append(decision)
         if wait_ms > 0:
             time.sleep(wait_ms / 1000.0)
-        r = registry.dispatch(intent)
+        r = registry.dispatch(intent, request=request)
         attempts += 1
         if r.ok:
             recovered = True
@@ -517,13 +524,14 @@ async def _dispatch_item_with_retry_async(
     registry: ActionRegistry,
     intent: Intent,
     *,
+    request: Any,
     max_retries: int,
     policy: BackoffPolicy,
     retry_enabled: bool,
     retry_after_mode: str = "max",
     require_idempotent: bool = True,
 ) -> tuple[Result, int, bool, bool, bool, list[float], list[dict]]:
-    r = await registry.async_dispatch(intent)
+    r = await registry.async_dispatch(intent, request=request)
     attempts = 1
     did_retry = False
     recovered = False
@@ -551,7 +559,7 @@ async def _dispatch_item_with_retry_async(
         details.append(decision)
         if wait_ms > 0:
             await asyncio.sleep(wait_ms / 1000.0)
-        r = await registry.async_dispatch(intent)
+        r = await registry.async_dispatch(intent, request=request)
         attempts += 1
         if r.ok:
             recovered = True

@@ -49,7 +49,7 @@ Open the preview, then try:
 ch.bridge.register("chart.js", methods=("update", "destroy", "setType"))
 
 # host element (Placement attrs under the hood)
-mount_html("rev-chart", package="chart.js", props=_chart_props(), …)
+mount_html("rev-chart", package="chart.js", props=_chart_props())
 
 @ch.on(name="Dash.randomize", refresh=[kpi, meta])
 def randomize():

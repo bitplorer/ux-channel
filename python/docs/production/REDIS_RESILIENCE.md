@@ -18,14 +18,13 @@ redis.Redis(host="...", socket_connect_timeout=2, socket_timeout=2, retry=Retry(
 Without a limit, a Redis that takes the connection but does not answer stops the worker.
 With retries, a command whose answer was lost runs twice.
 
-A command that ran out of time may still have run. A 503 does not always mean that the action
-did not run:
+A command that ran out of time may still have run. A call then goes like this:
 
 | Step | What the caller gets | If the command did run |
 |-------|----------------------|------------------------|
 | Rate limit | 503 `unavailable`, the handler does not run | the call is counted, and counted again when it is repeated |
 | Claiming an `idempotency_key` | 503 `unavailable`, the handler does not run | the worker releases the key as soon as Redis answers again; until then a repeat is told that the call is in progress |
-| Storing the Result of a keyed action | 503 `unavailable`, although the handler ran | a repeat gets the stored Result. If the command did not run, a repeat runs the action **again**, and `ux-channel.js` repeats a 503 once by itself (#184) |
+| Storing the Result of a keyed action | its Result, because the action ran | nothing changes. If it did not run, a repeat within the hour is refused with "in progress", and gets the Result once Redis answers this worker again. A worker keeps up to 1,000 of them, 32 MB in all; for a Result past that, the key stays taken for the hour and a repeat is told that the action may have run |
 | once-Cap | refused | the Cap is used up; mint a new one |
 
 A push that ran out of time may also run later: after a stall an older push can arrive after a newer one,
@@ -47,7 +46,18 @@ rr.execute(lambda r: r.ping(), default=False)
 | soft_fail | return `default` instead of raise |
 | Intent log | falls back to process-local buffer |
 | Intent sync publish | returns 0, local handlers still fire |
-| Push publish | local queues still receive |
+| Push publish | local queues still receive; other workers miss it, logged as `push publish failed topic=...` |
+| Push subscribe | joins other workers' pushes when Redis is back |
+
+Redis pub/sub keeps nothing: pushes of other workers during the outage are lost, and
+no reader is told. Load the page's state again if it must be exact.
+
+On an event loop a push does not wait for Redis. One thread per process sends the
+pushes in order, so `publish` returns the number of readers in this process there, and
+off the loop the number that Redis reports. While Redis hangs, up to 10,000 pushes
+wait; more are dropped and logged. Off the loop a push waits at most 10 seconds. At exit the
+waiting ones get 2 seconds, but not when a signal ends the process, as uvicorn does after
+SIGTERM. Push only after a server forked its workers: the thread does not exist in the child.
 
 ## Health
 
