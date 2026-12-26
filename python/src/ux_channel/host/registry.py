@@ -26,7 +26,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, TYPE_CHECKING
 
-from ux_channel.protocol.capability import CapError, CapService
+from ux_channel.protocol.capability import CapError, CapExpired, CapService
 from ux_channel.host.arguments import fit
 from ux_channel.host.context import (
     NOT_GIVEN,
@@ -179,6 +179,17 @@ class _IdemSlot:
 
 # Claims that change with every token of one signed-in user.
 _PER_TOKEN_CLAIMS = frozenset({"iat", "exp", "nbf", "jti"})
+
+
+def _cap_refusal(exc: CapError) -> ActionError:
+    """The answer to a refused Cap. The action has not run in this call.
+
+    ``cap_expired`` lets the page get a new Cap. ``once`` tells it that an earlier
+    call may have used the old one.
+    """
+    if isinstance(exc, CapExpired):
+        return ActionError("cap_expired", str(exc), details={"once": bool(exc.claims.get("once"))})
+    return ActionError("unauthorized", str(exc))
 
 
 def _digest(value: Any) -> str:
@@ -855,12 +866,16 @@ class ActionRegistry:
                     # A retry brings back its spent once-Cap. It gets the stored
                     # Result, or is refused when the Cap is consumed.
                     verify_kw["check_once"] = False
-                cap_data = self._caps.verify(
-                    intent.cap,
-                    intent.action,
-                    verify_args,
-                    **verify_kw,
-                )
+                late: Optional[CapExpired] = None
+                try:
+                    cap_data = self._caps.verify(
+                        intent.cap,
+                        intent.action,
+                        verify_args,
+                        **verify_kw,
+                    )
+                except CapExpired as exc:
+                    cap_data, late = exc.claims, exc
                 # A subject-bound Cap runs only for the authenticated principal
                 # it names (cek-host claims "subject", classic CapService "sub").
                 subject = cap_subject(cap_data)
@@ -870,6 +885,8 @@ class ActionRegistry:
                     # A blank subject names nobody, so no principal matches it.
                     if not subject.strip() or principal.id != subject:
                         raise CapError("subject bind mismatch")
+                if late is not None:
+                    raise late
                 tr.emit(
                     _trace_api().FrameKind.CAP_OK,
                     "capability verified",
@@ -886,12 +903,14 @@ class ActionRegistry:
                     action=intent.action,
                     ok=False,
                 )
+                refused = _cap_refusal(exc)
                 return (
                     intent,
                     args,
                     Result.failure(
-                        "unauthorized",
-                        str(exc),
+                        refused.code,
+                        refused.message,
+                        details=refused.details,
                         **{k: v for k, v in meta_base.items() if v is not None},
                     ),
                     principal,
@@ -1442,7 +1461,7 @@ class ActionRegistry:
             self._caps.verify(intent.cap, intent.action, verify_args, **verify_kw)
         except CapError as exc:
             _sec("cap_fail", action=intent.action, reason=str(exc))
-            raise ActionError("unauthorized", str(exc)) from exc
+            raise _cap_refusal(exc) from exc
 
     def _idem_release(self, slot: Optional[_IdemSlot]) -> None:
         """Release only the reservation this dispatch holds."""

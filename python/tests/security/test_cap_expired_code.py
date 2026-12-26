@@ -1,0 +1,109 @@
+"""`cap_expired` is the answer only when the lifetime is all that is wrong with a Cap (#275)."""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from ux_channel import Channel, ChannelConfig, Principal
+from ux_channel.asgi.core import status_for
+from ux_channel.protocol.capability import CapError, CapExpired, CapService
+
+SECRET = "k" * 48
+
+
+@pytest.fixture(params=["require", "off"])
+def desk(request):
+    ch = Channel.boot(
+        config=ChannelConfig.production(SECRET, allow_memory_stores=True, cek=request.param)
+    )
+    ch.ran = []
+
+    @ch.registry.action("pay")
+    def pay(n: int = 0):
+        ch.ran.append(n)
+        return []
+
+    @ch.registry.action("other")
+    def other(n: int = 0):
+        ch.ran.append(n)
+        return []
+
+    return ch
+
+
+def _expired(ch, **claims):
+    return ch.mint("pay", {"n": 1}, not_after=time.time() - 1, **claims)
+
+
+def _send(ch, cap, action="pay", n=1, principal=None, **more):
+    return ch.registry.dispatch(
+        {"action": action, "args": {"n": n}, "cap": cap, **more}, principal=principal
+    )
+
+
+@pytest.mark.parametrize("once", [False, True])
+def test_a_cap_that_is_only_too_old(desk, once):
+    r = _send(desk, _expired(desk, once=once))
+    assert (r.error.code, r.error.details) == ("cap_expired", {"once": once})
+    assert status_for(r) == 401 and r.meta["error_kind"] == "auth"
+    assert desk.ran == []
+
+
+def test_an_expired_cap_of_the_right_subject(desk):
+    ann = Principal.of("ann")
+    assert _send(desk, _expired(desk, sub="ann"), principal=ann).error.code == "cap_expired"
+
+
+@pytest.mark.parametrize(
+    "refused",
+    [
+        lambda ch: _send(ch, _expired(ch)[:-1] + "x"),
+        lambda ch: _send(ch, _expired(Channel.boot(
+            config=ChannelConfig.production("z" * 48, allow_memory_stores=True, cek=ch.config.cek)
+        ))),
+        lambda ch: _send(ch, _expired(ch), n=2),
+        lambda ch: _send(ch, _expired(ch), action="other"),
+        lambda ch: _send(ch, _expired(ch, sub="ann")),
+        lambda ch: _send(ch, _expired(ch, sub="ann"), principal=Principal.of("bob")),
+    ],
+    ids=["signature", "other key", "other args", "other action", "no visitor", "other visitor"],
+)
+def test_any_other_fault_is_answered_as_before(desk, refused):
+    r = refused(desk)
+    assert (r.error.code, r.error.details) == ("unauthorized", None)
+    assert desk.ran == []
+
+
+def test_a_used_once_cap_is_used_not_expired():
+    ch = Channel.boot(config=ChannelConfig.production(SECRET, allow_memory_stores=True))
+    ch.registry.action("pay")(lambda n=0: [])
+    cap = ch.mint("pay", {"n": 1}, once=True)
+    assert _send(ch, cap).ok
+    ch.registry._caps.host.caps.now_fn = lambda: time.time() + 1000
+    assert _send(ch, cap).error.code == "unauthorized"
+    assert _send(ch, cap, idempotency_key="k").error.code == "unauthorized"
+
+
+def test_a_cap_that_ends_while_the_call_waits():
+    ch = Channel.boot(config=ChannelConfig.production(SECRET, allow_memory_stores=True))
+    ran = []
+    ch.registry.action("pay")(lambda n=0: ran.append(n))
+
+    @ch.before
+    def slow(intent, args):
+        ch.registry._caps.host.caps.now_fn = lambda: time.time() + 1000
+
+    r = _send(ch, ch.mint("pay", {"n": 1}, once=True))
+    assert r.error.code == "cap_expired" and ran == []
+
+
+def test_classic_cap_past_its_max_age():
+    caps = CapService(SECRET)
+    cap = caps.mint("pay", {"n": 1})
+    with pytest.raises(CapExpired) as late:
+        caps.verify(cap, "pay", {"n": 1}, max_age=-1)
+    assert late.value.claims["action"] == "pay"
+    with pytest.raises(CapError, match="args mismatch"):
+        caps.verify(cap, "pay", {"n": 2}, max_age=-1)

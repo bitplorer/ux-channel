@@ -17,6 +17,7 @@ EffectGraph is L7 pre-project after Cap (see ``after_cek_cut2``).
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import math
@@ -40,7 +41,13 @@ from ux_channel.cek.runtime_host import (
     refuse_previous_secrets_on_require,
 )
 from ux_channel.host.nonce import is_shared
-from ux_channel.protocol.capability import CapError, cap_end, checked_extra, remove_signed
+from ux_channel.protocol.capability import (
+    CapError,
+    CapExpired,
+    cap_end,
+    checked_extra,
+    remove_signed,
+)
 from ux_channel.protocol.types import ErrorObject, Result
 
 log = logging.getLogger("ux_channel.cek.host_adapter")
@@ -235,6 +242,7 @@ class CekHostCapService:
         from cek_host import OnceUsed, StoreDown
 
         once = self._once
+        late: CapExpired | None = None
         try:
             claims = self._host.caps.verify(
                 token,
@@ -254,7 +262,10 @@ class CekHostCapService:
         except StoreDown as exc:
             raise CapError("once store down") from exc
         except Exception as exc:
-            raise CapError(str(exc)) from exc
+            claims = self._claims_if_only_late(token, action, args, expected_sub)
+            if claims is None:
+                raise CapError(str(exc)) from exc
+            late = CapExpired(str(exc), claims)
         claims.setdefault("sub", claims.get("subject"))  # CapService's claim name
         prefix = f"{claims.get('args_hash')}:"
         carriers = [s for s in map(str, claims.get("scopes") or ()) if s.startswith(prefix)]
@@ -269,9 +280,24 @@ class CekHostCapService:
             have = set(claims.get("scopes") or [])
             if "*" not in have and not have.issuperset(required_scopes):
                 raise CapError("capability missing required scopes")
+        if late is not None:
+            raise late
         # Host already consumed once (its OnceBackend: memory, or the shared
         # store after use_once_store). Do not consume it a second time.
         return claims
+
+    def _claims_if_only_late(
+        self, token: str, action: str, args: Mapping[str, Any] | None, subject: str | None
+    ) -> dict[str, Any] | None:
+        """The claims of a refused Cap when its lifetime is the only reason, else None."""
+        caps = self._host.caps
+        try:
+            claims = dataclasses.replace(caps, now_fn=lambda: -math.inf).verify(
+                token, action, dict(args or {}), consume_once=False, subject=subject
+            )
+            return claims if caps.now_fn() >= claims["not_after"] else None
+        except Exception:
+            return None
 
     async def async_verify(
         self,
