@@ -16,6 +16,7 @@ from ux_channel import ActionRegistry, Channel, ChannelConfig
 from ux_channel.agent_runtime.policy import AgentPolicy
 from ux_channel.agent_runtime.runner import AgentRunner
 from ux_channel.agent_runtime.session import AgentSession
+from ux_channel.agent_runtime.tools import agent_tool
 from ux_channel.asgi.core import handle_action_asgi
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.asgi.starlette import mount_channel_starlette
@@ -165,7 +166,7 @@ def test_a_signed_in_visitor_counts_by_id_at_every_address(clock):
 
 def test_an_agent_counts_as_its_principal(clock):
     ch, _ = _boot()
-    ch.registry.register("tool", lambda: None, agent=True)
+    ch.registry.register("tool", lambda: None)
     policy = AgentPolicy(allow_actions=frozenset({"tool"}))
     runners = [
         AgentRunner(ch.registry, AgentSession(agent_id="bot", policy=policy, principal=Principal(id=name)))
@@ -212,7 +213,7 @@ def test_no_route_passes_for_a_call_of_the_app(route, host, clock):
     app = Starlette() if host == "starlette" else FastAPI()
     agent = {"agent_token": SECRET, "agent_principal": Principal(id="bot"), "mount_agent_mcp": host == "fastapi"}
     ch = Channel.boot(app, host=host if host != "asgi" else "fastapi", config=_config(**agent))
-    ch.registry.register("save", lambda: None, agent=True)
+    ch.registry.register("save", agent_tool(description="Save")(lambda: None))
     app.state.uid_agent_policy = AgentPolicy(allow_actions=frozenset({"save"}))
 
     async def without_address(scope, receive, send):
