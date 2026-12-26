@@ -295,7 +295,8 @@ class CekHostCapService:
             claims = dataclasses.replace(caps, now_fn=lambda: -math.inf).verify(
                 token, action, dict(args or {}), consume_once=False, subject=subject
             )
-            return claims if caps.now_fn() >= claims["not_after"] else None
+            end = cap_end(claims["not_after"], math.inf)  # raises for a wrong type
+            return claims if caps.now_fn() >= end else None
         except Exception:
             return None
 
