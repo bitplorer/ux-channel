@@ -94,9 +94,9 @@ A visitor is the principal, or the client address when nobody is signed in. An I
 counts as its `/64` network. Your own code that dispatches passes `principal=`, `request=` or
 `client=` (an address); calls without any of them share one budget.
 
-A text field that sends while its visitor types (`data-channel-on="input"`) made 137 to 157
-calls a minute in a measurement, and one field cannot send more than about 333. Raise the
-limit if your fields use a shorter `delay:`. The limit per address is an estimate, not a
+A text field that sends while its visitor types (`data-channel-on="input"`) waits 300 ms after
+each key, so it makes at most 200 calls a minute. With 180 ms, typing made 137 to 157 in a
+measurement. Raise the limit if your fields use a shorter `delay:`. The limit per address is an estimate, not a
 measurement: a whole office or mobile network can be one address.
 
 No setting limits an action over all visitors, because one of them could then use it up for

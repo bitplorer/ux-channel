@@ -112,7 +112,7 @@ class ChannelConfig:
     # If True and allowed_origins empty, reject cross-site form POSTs with Origin
     enforce_same_origin: bool = True
     # Calls of one visitor (principal, else address) to one action; 0 = off.
-    # A text field that sends as its visitor types makes up to 157 a minute.
+    # A text field that sends while its visitor types makes at most 200 a minute.
     rate_limit_per_minute: int = 300
     rate_limit_burst: int = 60
     # Calls of one address to all actions, per worker; 0 = off. High: an office
