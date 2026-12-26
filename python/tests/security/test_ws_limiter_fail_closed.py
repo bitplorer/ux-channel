@@ -129,7 +129,7 @@ def test_rtc_store_error_text_never_reaches_the_client(monkeypatch):
 def test_a_room_store_that_cannot_be_built_refuses_the_socket(monkeypatch):
     from ux_channel.realtime import webrtc
 
-    def broken(config):
+    def broken(config, *, redis_url):
         raise ValueError("REDIS_URL is not usable")  # a setting, not for the peer to read
 
     cfg = ChannelConfig.development(

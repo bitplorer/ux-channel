@@ -10,13 +10,14 @@ from fastapi import FastAPI
 from starlette.applications import Starlette
 
 import ux_channel
-from ux_channel import Channel, ChannelConfig
+from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import ActionRegistry
+from ux_channel.host.stores import FileStateStore
 from ux_channel.realtime.webrtc import get_rtc_store
-from ux_channel.redis_extra import RedisNonceStore
+from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
 from ux_channel.transport import push
 from ux_channel.transport.outbox import attach_outbox
 
@@ -126,6 +127,32 @@ def test_every_store_is_on_the_one_redis(start, source, monkeypatch):
     assert {_url_parts(store) for store in stores} == {URL}
 
 
+@pytest.mark.parametrize("shared_state", [False, True])
+def test_what_own_stores_without_a_url_leave_in_each_worker(shared_state, tmp_path, caplog):
+    """The multi-worker line in SECURITY_AUDIT.md lists these."""
+    state = FileStateStore(tmp_path / "s.sqlite") if shared_state else None
+    own = {"nonce_store": RedisNonceStore(URL), "idempotency_store": RedisIdempotencyStore(URL)}
+    cfg = ChannelConfig.production(
+        SECRET, mount_agent_mcp=True, agent_token="t" * 32, agent_principal=Principal(id="agent")
+    )
+    ch = Channel.boot(FastAPI(), config=cfg, state=state, **own)
+    try:
+        per_worker = {
+            name for name, get in [*STORES.items(), *FASTAPI_ONLY.items(), ("state", lambda _: ch.state)]
+            if type(get(ch.registry)).__name__.startswith("Memory")
+        }
+        always = {
+            "RedisRateLimiter", "RedisPushBackend", "RedisRtcStore",
+            "RedisIntentOutbox", "RedisMcpSessionStore",
+        }
+        assert per_worker == always | (set() if shared_state else {"state", "RedisRevocationStore"})
+        # The doctor says ok to both; the log of the boot is the only hint.
+        assert ("ticket revokes are kept in this process only" in caplog.text) is not shared_state
+    finally:
+        if state:
+            state.close()
+
+
 def test_no_redis_class_is_missing_in_the_table():
     """A new one goes into connect_stores, or into the list of those an app attaches itself."""
     source = Path(ux_channel.__file__).parent.rglob("*.py")
@@ -167,6 +194,13 @@ def test_what_the_app_gives_is_kept(monkeypatch):
     mount_channel(FastAPI(), reg)
     assert (reg.nonce_store, reg.action_limiter, reg.push_bus) == (mine, limiter, bus)
     assert _url_parts(reg.idempotency_store) == URL
+
+
+def test_a_mount_adds_what_an_earlier_channel_without_config_could_not_build():
+    reg = ActionRegistry(SECRET)
+    Channel(reg)
+    mount_channel(FastAPI(), reg, config=ChannelConfig.development(SECRET, rate_limit_per_minute=7))
+    assert reg.action_limiter is not None
 
 
 def test_a_bare_mount_applies_its_push_policy_on_redis_too():
