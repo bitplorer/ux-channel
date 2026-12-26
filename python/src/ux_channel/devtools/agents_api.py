@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.agent_runtime.peer import AgentPeer, dispatch_peer
+from ux_channel.host.arguments import json_schema
 from ux_channel.host.context import action_signature, server_params
 from ux_channel.protocol.types import Result
 
@@ -56,23 +57,7 @@ def _tool_params_from_handler(fn: Any) -> dict[str, Any]:
     for name, p in sig.parameters.items():
         if name in skip or p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
             continue
-        ann = p.annotation
-        t = "string"
-        if ann is int:
-            t = "integer"
-        elif ann is float:
-            t = "number"
-        elif ann is bool:
-            t = "boolean"
-        elif ann is inspect.Parameter.empty:
-            t = "string"
-        else:
-            origin = getattr(ann, "__name__", str(ann))
-            if origin in ("int", "float", "bool"):
-                t = {"int": "integer", "float": "number", "bool": "boolean"}.get(
-                    origin, "string"
-                )
-        props[name] = {"type": t}
+        props[name] = json_schema(p.annotation)
         if p.default is inspect.Parameter.empty:
             required.append(name)
     schema: dict[str, Any] = {"type": "object", "properties": props}
