@@ -30,22 +30,23 @@ CHECKLIST = (
 
 # What a Redis URL would share between workers, the worst to miss first.
 _SHARED_BY_REDIS = {
-    "revoked tickets": lambda reg: reg.revocations.store,
-    "state": lambda reg: getattr(reg.channel, "state", None),
-    "rate limits": lambda reg: reg.action_limiter,
-    "room rate limits": lambda reg: reg.rtc_limiter,
-    "pushes": lambda reg: getattr(getattr(reg, "push_bus", None), "backend", None),
-    "WebRTC rooms": lambda reg: reg.rtc_store,
-    "MCP sessions": lambda reg: reg.mcp_sessions,
-    "outbox": lambda reg: getattr(reg.channel, "_intent_outbox", None),
+    # The one over a state store is as shared as that state.
+    "revoked tickets": lambda reg, ch: getattr(reg.revocations.store, "state", reg.revocations.store),
+    "state": lambda reg, ch: getattr(ch, "state", None),
+    "rate limits": lambda reg, ch: reg.action_limiter,
+    "room rate limits": lambda reg, ch: reg.rtc_limiter,
+    "pushes": lambda reg, ch: getattr(getattr(reg, "push_bus", None), "backend", None),
+    "WebRTC rooms": lambda reg, ch: reg.rtc_store,
+    "MCP sessions": lambda reg, ch: reg.mcp_sessions,
+    "outbox": lambda reg, ch: getattr(ch, "_intent_outbox", None),
 }
 
 
-def _kept(registry: Any) -> list[str]:
-    """What this Channel keeps in each worker."""
+def _kept(registry: Any, channel: Any) -> list[str]:
+    """What this Channel keeps in each worker: in our memory stores, or in an app's subclass of one."""
     return [
         name for name, store in _SHARED_BY_REDIS.items()
-        if type(store(registry)).__name__.startswith("Memory")
+        if any(c.__name__.startswith("Memory") for c in type(store(registry, channel)).__mro__)
     ]
 
 
@@ -67,20 +68,20 @@ def check_start(registry: Any) -> None:
     logger = logging.getLogger("ux_channel.boot")
     if getattr(config, "audit", False) and registry.channel is None:
         logger.warning("audit: nothing is recorded; use Channel.boot or Channel(registry)")
-    kept = _kept(registry)
+    kept = _kept(registry, registry.channel)
     if getattr(config, "environment", None) == "production" and "revoked tickets" in kept:
         logger.warning(_one_process(kept))
 
 
-def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
+def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
     """Return ``{ok, go, no_go, checks, hints}`` for a ChannelConfig.
 
-    With the ``registry`` of a started Channel the Redis rows look at the stores
-    it has, else at the Redis URL that ``Channel.boot`` would use.
+    With a started ``channel`` the Redis rows look at the stores it has, else at the Redis URL that ``Channel.boot`` would use.
     """
     from ux_channel.host.factory import resolve_redis_url
     from ux_channel.host.nonce import is_shared
 
+    registry = getattr(channel, "registry", None)
     checks: list[dict[str, Any]] = []
     hints: list[str] = []
 
@@ -189,7 +190,7 @@ def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
         else:
             row("cek_extra", True, "cek=off (explicit escape)", fatal=False)
         if registry is not None:
-            kept = _kept(registry)
+            kept = _kept(registry, channel)
             row("one_process", not kept, _one_process(kept) if kept else "every store is shared", fatal=False)
         else:
             row("one_process", bool(resolve_redis_url(None, config)), "without REDIS_URL only the "
@@ -222,11 +223,11 @@ def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
 
 
 def merge_go_nogo(
-    report: Mapping[str, Any] | None, config: Any, registry: Any = None
+    report: Mapping[str, Any] | None, config: Any, channel: Any = None
 ) -> dict[str, Any]:
     """Fold go/no-go into an existing Channel.doctor() dict."""
     body = dict(report or {})
-    gn = production_go_nogo(config, registry)
+    gn = production_go_nogo(config, channel)
     body["go"] = gn["go"]
     body["no_go"] = gn["no_go"]
     body["checks"] = gn["checks"]

@@ -15,9 +15,10 @@ from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.doctor import _SHARED_BY_REDIS
+from ux_channel.devtools.ticket_revoke import StateRevocationStore
 from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import ActionRegistry
-from ux_channel.host.stores import FileStateStore
+from ux_channel.host.stores import FileStateStore, MemoryStateStore
 from ux_channel.realtime.webrtc import get_rtc_store
 from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
 from ux_channel.transport import push
@@ -166,6 +167,38 @@ def test_the_doctor_has_no_such_hint_with_a_redis(monkeypatch):
     ch = Channel.boot(FastAPI(), config=ChannelConfig.production(SECRET, redis_url=URL))
     get_rtc_store(ch.registry), attach_outbox(ch)
     assert [r["ok"] for r in ch.doctor()["checks"] if r["name"] == "one_process"] == [True]
+
+
+def _kept_here(ch):
+    """What the doctor lists as kept in this process, out of state and revoked tickets."""
+    (row,) = [r for r in ch.doctor()["checks"] if r["name"] == "one_process"]
+    named = [] if row["ok"] else row["detail"].split(": ", 1)[1].split(". ")[0].split(", ")
+    return {"state", "revoked tickets"} & set(named)
+
+
+@pytest.fixture
+def production(monkeypatch):
+    monkeypatch.setattr("ux_channel.host.channel._ping_redis", lambda url: None)
+    return ChannelConfig.production(SECRET, redis_url=URL)
+
+
+def test_the_doctor_sees_a_memory_store_behind_a_class_of_the_app(production):
+    class Carts(MemoryStateStore):
+        pass
+
+    ch = Channel.boot(FastAPI(), config=production, state=Carts())
+    assert _kept_here(ch) == {"state"}
+    ch.registry.revocations.store = StateRevocationStore(ch.state)
+    assert _kept_here(ch) == {"state", "revoked tickets"}
+
+
+def test_the_doctor_judges_each_channel_by_its_own_state(production):
+    first = Channel.boot(FastAPI(), config=production)
+    second = Channel(first.registry, state=MemoryStateStore())
+    assert _kept_here(first) == set()
+    assert _kept_here(second) == {"state"}
+    third = Channel(Channel.boot(config=production, state=MemoryStateStore()).registry, state=first.state)
+    assert _kept_here(third) == set()
 
 
 def test_no_redis_class_is_missing_in_the_table():
