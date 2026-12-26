@@ -1,7 +1,7 @@
 """Every example, and every whole app in the docs, starts and all its buttons work (#186)."""
 from __future__ import annotations
 
-import importlib
+import importlib.util
 import json
 import re
 import subprocess
@@ -50,8 +50,12 @@ def _no_global_telemetry(monkeypatch):
 
 
 def _load(name):
+    """A fresh copy: another test in this process may have used the app already."""
+    spec = importlib.util.spec_from_file_location(f"fresh_{name}", EXAMPLES / name / "app.py")
+    app = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
     try:
-        return importlib.import_module(f"examples.{name}.app")
+        spec.loader.exec_module(app)
+        return app
     except ModuleNotFoundError as exc:
         if exc.name == "ux_dom" and name in NEEDS_UX_DOM:
             pytest.skip("needs the ux-dom peer package, which is not installed here")
@@ -123,7 +127,7 @@ def test_app_in_the_docs_opens_and_its_buttons_work(block):
 
 
 def _start_desk(name, env, monkeypatch, secret="a-secret-only-for-this-test-32-bytes!"):
-    """A second copy of the app, as ``UX_CHANNEL_ENV=env`` starts it."""
+    """The app as ``UX_CHANNEL_ENV=env`` starts it."""
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setenv("UX_CHANNEL_ENV", env)
     monkeypatch.delenv("UX_CHANNEL_SECRET", raising=False)
@@ -131,10 +135,8 @@ def _start_desk(name, env, monkeypatch, secret="a-secret-only-for-this-test-32-b
         monkeypatch.setenv("UX_CHANNEL_SECRET", secret)
     monkeypatch.setenv("UX_CHANNEL_AGENT_TOKEN", "token-of-this-test")
     monkeypatch.setenv("UX_CHANNEL_ORIGIN", "http://desk.test")
-    path = EXAMPLES / name / "app.py"
-    app = {"__name__": f"{name}_{env}"}
-    exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), app)
-    client = TestClient(app["app"], base_url="http://desk.test")
+    app = _load(name)
+    client = TestClient(app.app, base_url="http://desk.test")
     return app, client, _Page(client.get("/").text)
 
 
@@ -145,7 +147,7 @@ def test_a_desk_in_production_has_no_demo_identity(name, monkeypatch):
     for ctrl in page.controls:
         assert _press(client, page, ctrl) == (401, "unauthorized"), ctrl["data-channel-action"]
     # It is the login that is missing: with one, the same button works.
-    app["ch"].registry.auth_resolver = lambda _request: Principal.of(app["wp"]().claim.peer_id)
+    app.ch.registry.auth_resolver = lambda _request: Principal.of(app.wp().claim.peer_id)
     assert _press(client, page, page.controls[0]) == (200, None)
 
 
@@ -153,15 +155,15 @@ def test_a_desk_in_production_has_no_demo_identity(name, monkeypatch):
 @pytest.mark.parametrize("name", DESKS)
 def test_the_desk_api_is_for_development(name, env, status, monkeypatch):
     app, client, _ = _start_desk(name, env, monkeypatch)
-    peer = app["wp"]().claim.peer_id
-    paths = app["app"].openapi()["paths"]
+    peer = app.wp().claim.peer_id
+    paths = app.app.openapi()["paths"]
     routes = [(p, m.upper()) for p in paths if p.startswith("/api/") for m in paths[p]]
     assert ("/api/membership", "POST") in routes and ("/api/audit", "GET") in routes
     for path, method in routes:
         sent = {"json": {"sub": "manager"}} if method == "POST" else {}
         res = client.request(method, path, headers={"X-Channel": "1"}, **sent)
         assert (path, res.status_code) == (path, status)
-    assert app["wp"]().claim.peer_id == (peer if env == "production" else "manager")
+    assert app.wp().claim.peer_id == (peer if env == "production" else "manager")
 
 
 @pytest.mark.parametrize("name", ["mcp_verticals", "workplace_kit"])
@@ -170,7 +172,7 @@ def test_the_page_does_not_show_the_agent_token(name, monkeypatch):
     assert "token-of-this-test" not in client.get("/").text
 
 
-@pytest.mark.parametrize("name", ["workplace_kit", "workplace_pos"])
+@pytest.mark.parametrize("name", DESKS)
 def test_a_desk_in_production_needs_its_own_secret(name, monkeypatch):
     with pytest.raises(KeyError, match="UX_CHANNEL_SECRET"):
         _start_desk(name, "production", monkeypatch, secret=None)
