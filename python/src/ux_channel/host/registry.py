@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, TYPE_CHECKING
 
 from ux_channel.protocol.capability import CapError, CapService
+from ux_channel.host.arguments import fit
 from ux_channel.host.context import (
     NOT_GIVEN,
     ActionContext,
@@ -1221,33 +1222,18 @@ class ActionRegistry:
             sig.bind_partial(**bound)  # a RegionContext is still missing
         except TypeError as exc:
             raise ActionError("bad_request", f"invalid action arguments: {exc}") from exc
-        hints = {}
-        try:
-            hints = {
-                k: v
-                for k, v in getattr(handler, "__annotations__", {}).items()
-                if k != "return" and k not in server
-            }
-        except Exception:
-            hints = {}
-        for k, v in list(bound.items()):
-            if k == "ctx":
+        unfit: dict[str, list[str]] = {}
+        for name, param in sig.parameters.items():
+            if name in server or name not in bound or param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
                 continue
-            ann = hints.get(k)
-            if ann is int and isinstance(v, str) and v.lstrip("-").isdigit():
-                try:
-                    bound[k] = int(v)
-                except ValueError:
-                    pass
-            elif ann is float and isinstance(v, str):
-                try:
-                    bound[k] = float(v)
-                except ValueError:
-                    pass
-            elif ann is bool and isinstance(v, str):
-                bound[k] = v.lower() in ("1", "true", "yes", "on")
+            ann = param.annotation if param.default is not None else Optional[param.annotation]
+            try:
+                bound[name] = fit(bound[name], ann)
+            except ValueError as exc:
+                unfit[name] = [str(exc)]
+        if unfit:
+            raise ActionError("validation", "Invalid input", fields=unfit)
         return bound
-
 
     def _run_before_hooks_sync(
         self,

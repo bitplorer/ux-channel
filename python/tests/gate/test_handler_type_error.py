@@ -260,18 +260,3 @@ def test_a_decorator_that_calls_with_the_wrong_arguments_is_the_apps_bug():
 
     ch.registry.action("act")(wrapper)
     assert post(http, {"n": 1}).status_code == 500
-
-
-@pytest.mark.parametrize("text", ["--5", "\u00b2", "9" * 5000], ids=["two-signs", "superscript", "huge"])
-def test_text_that_is_no_int_reaches_the_action_as_text(text):
-    ch, http = boot()
-    seen = []
-
-    def act(n):
-        seen.append(n)
-
-    act.__annotations__ = {"n": int}  # a module without the annotations import
-    ch.registry.action("act")(act)
-    assert post(http, {"n": text}).status_code == 200
-    assert post(http, {"n": "-5"}).status_code == 200
-    assert seen == [text, -5]
