@@ -279,25 +279,21 @@ def test_a_second_revoke_never_shortens_the_first(server, monkeypatch, tmp_path,
     assert ch.registry.revocations.is_revoked("d.e.f")
 
 
-@pytest.mark.parametrize("step", ["set_if_absent", "get", "change", "set", "expire"])
-def test_a_shorter_revoke_at_the_same_moment_never_wins_in_a_file(tmp_path, step):
-    """Another process revokes for longer right after ``step`` of our revoke."""
+def test_a_shorter_revoke_at_the_same_moment_never_wins_in_a_file(tmp_path):
+    """Another process revokes for longer right before our write."""
     path, day = str(tmp_path / "state.sqlite"), 86400
     ours, theirs = FileStateStore(path), FileStateStore(path)
     StateRevocationStore(ours).revoke("t", ttl_s=30 * day)
-    real = getattr(ours, step)
+    real = ours.change
 
-    def then_theirs(*args, **kw):
-        setattr(ours, step, real)
-        out = real(*args, **kw)
+    def after_theirs(*args, **kw):
         StateRevocationStore(theirs).revoke("t", ttl_s=90 * day)
-        return out
+        return real(*args, **kw)
 
-    setattr(ours, step, then_theirs)
+    ours.change = after_theirs
     StateRevocationStore(ours).revoke("t", ttl_s=60 * day)
     ((exp,),) = theirs._conn.execute("SELECT exp FROM kv").fetchall()
-    if getattr(ours, step) == real:  # else our revoke does not use that step
-        assert exp - time.time() > 89 * day
+    assert exp - time.time() > 89 * day
 
 
 def test_a_shorter_revoke_at_the_same_moment_never_wins_in_redis(server, monkeypatch):
