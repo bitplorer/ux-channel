@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import functools
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
+from typing import Any
 
 import pytest
 from fastapi import FastAPI
@@ -151,6 +154,18 @@ def test_a_model_that_changes_its_input_does_not_change_what_the_cap_is_compared
     cap = ch.mint("fill", args={"item": {"qty": "#5"}}, once=True)
     assert _post(ch, "fill", {}, args={"item": {"qty": "#5"}}, cap=cap)["ok"]
     assert ch.ran == [5]
+
+
+class Upload(BaseModel):
+    file: Any
+
+
+def test_an_uploaded_file_reaches_the_model_as_it_is(ch):
+    pydantic_action(ch.registry, "upload", Upload)(lambda data: ch.ran.append(data.file))
+    with tempfile.SpooledTemporaryFile() as file:
+        intent = Intent(action="upload", form={"file": file}, cap=ch.mint("upload"))
+        assert asyncio.run(ch.registry.async_dispatch(intent)).ok
+        assert ch.ran == [file]
 
 
 def _plain(inner):

@@ -2,13 +2,21 @@
 
 from __future__ import annotations
 
-import copy
 import inspect
 from typing import Any, Callable, Type
 
 from ux_channel.protocol.errors import ActionError
 from ux_channel.host.context import action_signature, server_params
 from ux_channel.host.registry import ActionRegistry
+
+
+def _copied(value: Any) -> Any:
+    """New dicts and lists, the same values: an uploaded file cannot be copied."""
+    if isinstance(value, dict):
+        return {k: _copied(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_copied(v) for v in value]
+    return value
 
 
 def pydantic_action(
@@ -49,7 +57,7 @@ def pydantic_action(
 
         def precheck(kwargs: dict[str, Any]) -> None:
             # A copy: a validator may change its input, and the Cap is compared with it next.
-            validate(copy.deepcopy({k: v for k, v in kwargs.items() if k not in ("principal", *server)}))
+            validate(_copied({k: v for k, v in kwargs.items() if k not in ("principal", *server)}))
 
         async def wrapper(**kwargs: Any) -> Any:
             # The model sees client data only.
