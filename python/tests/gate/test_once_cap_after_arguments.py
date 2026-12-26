@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import functools
 import tempfile
+import threading
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from typing import Any
 
 import pytest
@@ -21,6 +23,7 @@ from ux_channel.protocol.types import Intent, Result
 
 ANN = Principal.of("ann")
 HEADERS = {"x-ux-channel": "1"}
+WAIT_S = 30  # only decides when a hang fails
 
 
 class Order(BaseModel):
@@ -210,6 +213,103 @@ def test_many_equal_calls_at_once_run_the_action_once(ch):
         results = list(pool.map(lambda n: _sync(ch, "buy", {"n": n}, cap=cap), ["5", "five"] * 16))
     assert sum(r["ok"] for r in results) == 1
     assert ch.ran == [5]
+
+
+@contextmanager
+def _busy(ch):
+    """Another call is inside ``buy``, so the action's lock is taken until the block ends."""
+    inside, leave = threading.Event(), threading.Event()
+
+    @ch.registry.action("buy")
+    def buy(n: int):
+        if n == 0:
+            inside.set()
+            assert leave.wait(WAIT_S)
+        ch.ran.append(n)
+
+    with ThreadPoolExecutor(1) as pool:
+        other = pool.submit(_sync, ch, "buy", {"n": 0}, cap=ch.mint("buy"))
+        try:
+            assert inside.wait(WAIT_S)
+            yield leave
+        finally:
+            leave.set()
+        assert other.result(WAIT_S)["ok"]
+
+
+@pytest.fixture
+def at_the_lock(ch, monkeypatch):
+    """Released once for each call that reaches the action's lock."""
+    reached, owner_lock = threading.Semaphore(0), ch.registry._owner_lock
+
+    def reach(handler):
+        reached.release()
+        return owner_lock(handler)
+
+    monkeypatch.setattr(ch.registry, "_owner_lock", reach)
+    return reached
+
+
+@pytest.mark.parametrize("send", [_sync, _post], ids=["sync", "async"])
+def test_a_call_that_never_got_the_lock_keeps_its_cap_and_key(ch, send):
+    call = {"cap": ch.mint("buy", once=True), "idempotency_key": "k"}
+    ch.registry.sync_lock_timeout_s = 0
+    with _busy(ch):
+        error = send(ch, "buy", {"n": 5}, **call)["error"]
+        assert (error["code"], error["retryable"]) == ("timeout", True)
+    assert send(ch, "buy", {"n": 5}, **call)["ok"]
+    assert code(send(ch, "buy", {"n": 5}, cap=call["cap"])) == "unauthorized"
+    assert ch.ran == [0, 5]
+
+
+@pytest.mark.parametrize("send", [_sync, _post], ids=["sync", "async"])
+def test_a_second_call_with_a_cap_that_waits_for_the_lock_is_refused_at_once(ch, at_the_lock, send):
+    """Each would hold a worker thread until the lock is free."""
+    cap = ch.mint("buy", once=True)
+    with ThreadPoolExecutor(1) as pool, _busy(ch) as leave:
+        assert at_the_lock.acquire(timeout=WAIT_S)  # the other call
+        first = pool.submit(_sync, ch, "buy", {"n": 5}, cap=cap)
+        assert at_the_lock.acquire(timeout=WAIT_S)
+        for _ in range(3):
+            error = send(ch, "buy", {"n": 5}, cap=cap)["error"]
+            assert (error["code"], error["retryable"]) == ("unavailable", True)
+        assert not at_the_lock.acquire(blocking=False), "it went to the lock"
+        leave.set()
+        assert first.result(WAIT_S)["ok"]
+    assert code(send(ch, "buy", {"n": 5}, cap=cap)) == "unauthorized"
+    assert ch.ran == [0, 5] and not ch.registry._waiting
+
+
+def test_two_calls_with_one_cap_at_once_run_once(ch):
+    _on(ch)
+    cap, start = ch.mint("buy", once=True), threading.Barrier(2)
+
+    def call(_):
+        start.wait(WAIT_S)
+        return code(_sync(ch, "buy", {"n": 5}, cap=cap))
+
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(call, range(2)))
+    assert codes.count(None) == 1 and set(codes) <= {None, "unauthorized", "unavailable"}
+    assert ch.ran == [5]
+
+
+def test_a_call_cancelled_while_it_waits_for_the_lock_runs_once_and_spends_its_cap(ch, at_the_lock):
+    cap = ch.mint("buy", once=True)
+
+    async def cancelled(leave):
+        call = asyncio.create_task(ch.registry.async_dispatch(Intent(action="buy", form={"n": 5}, cap=cap)))
+        assert await asyncio.to_thread(at_the_lock.acquire, timeout=WAIT_S)
+        call.cancel()
+        leave.set()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+
+    with _busy(ch) as leave:
+        assert at_the_lock.acquire(timeout=WAIT_S)  # the other call
+        asyncio.run(cancelled(leave))
+    assert code(_sync(ch, "buy", {"n": 5}, cap=cap)) == "unauthorized"
+    assert ch.ran == [0, 5]
 
 
 def test_sync_dispatch_of_an_async_action_does_not_spend_the_cap(ch):
