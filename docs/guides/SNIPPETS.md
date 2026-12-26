@@ -213,7 +213,7 @@ print(attrs.as_dict())       # {"data-channel-action": "...", "data-channel-cap"
 
 <a id="ch-ops-full"></a>
 
-Wire keys are immortal: op, target, html. Application handlers usually return ch.done() / ch.fail() rather than assembling this list by hand.
+Wire keys are immortal: op, target, html. Application handlers usually return ch.done() / ch.fail.*() rather than assembling this list by hand.
 
 ```python
 from ux_channel import (
@@ -225,10 +225,10 @@ ops = [
     morph("#cart", "<div id='cart'>1</div>"),
     swap("#panel", "<p>Hi</p>"),
     set_text("#count", "1"),
-    set_attr("#save", "disabled", "true"),
+    set_attr("#save", {"disabled": "true"}),
     toast("Saved"),
     focus("#q"),
-    scroll("#top"),
+    scroll(target="#top"),
     navigate("/orders"),
     push_url("/orders"),
     clear_errors(),
@@ -306,7 +306,7 @@ from ux_channel import http_status_for
 @ch.on
 def place(order_id: str = ""):
     if not order_id:
-        return ch.fail("invalid", message="order_id required")
+        return ch.fail.valid({"order_id": ["required"]}, message="order_id required")
     return ch.done()
 
 # http_status_for(error) maps protocol errors to HTTP for ASGI adapters

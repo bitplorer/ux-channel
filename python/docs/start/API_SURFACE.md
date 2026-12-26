@@ -64,8 +64,8 @@ from ux_channel import Channel, ChannelConfig, Region, agents, state, attach_aud
 | `@ch.region` | Morph region |
 | `@ch.on` | Action (+ optional refresh) |
 | `ch.control(...)` | Signed attrs for your button/form |
-| `ch.scripts()` | Client runtime tags |
-| `ch.body_attr_string(...)` | Body data-* (SSE/WS/WebRTC) |
+| `ch.runtime()` | Client runtime script URLs (`demo_scripts(ch)` in `render.kit` makes the tags) |
+| `ch.body_attrs(...)` | Body data-* as a dict (SSE/WS/WebRTC) |
 | `ch.draft` | Ephemeral UI state |
 | `ch.done` / `ch.fail` / `ch.refresh` | Result verbs |
 | `ch.webrtc` | P2P plane (tickets, paths) |

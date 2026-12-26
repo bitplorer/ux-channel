@@ -79,3 +79,6 @@ def test_example_compiles():
     r = c.get("/")
     assert r.status_code == 200
     assert "UxWebRTC" in r.text
+    for path in ("/", "/plugin.json"):
+        r = c.get(path, params={"room": "team:42"})
+        assert r.status_code == 400 and "letters, digits" in r.json()["detail"]

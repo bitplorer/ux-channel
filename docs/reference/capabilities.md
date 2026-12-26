@@ -37,6 +37,11 @@ such as `tenant_id`. None of them ever come from Intent args, and args never ove
 action's Intent args are in `ctx.args` (deeply read-only: nested dicts and lists too), which is untrusted client data. Authorize
 Cap-bound work on `ctx.verified`.
 
+A parameter annotated `Principal` (or `Principal | None`) receives the authenticated principal, and one
+annotated `ActionContext` the context, under any name. The client cannot set them. For a guest the `Principal` parameter keeps its default;
+without a default the call is refused. A decorator on the action needs `functools.wraps`; without it these
+parameters are hidden from the server, and it passes on what the client sent.
+
 ```python
 @ch.on("Doc.edit")
 def edit(ctx, doc: str):

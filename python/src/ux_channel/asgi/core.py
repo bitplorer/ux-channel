@@ -19,17 +19,29 @@ CHANNEL_JSON = MEDIA_TYPES["json"]
 
 
 async def read_body(receive: Callable, max_bytes: int) -> bytes:
-    body = b""
+    """A request body, counted while it arrives: Content-Length may be absent or wrong."""
+    body = bytearray()
     more = True
     while more:
         message = await receive()
         if message["type"] != "http.request":
-            break
+            raise ValueError("client disconnected")  # half a body may still parse
         body += message.get("body", b"")
         if len(body) > max_bytes:
             raise ValueError("payload_too_large")
         more = message.get("more_body", False)
-    return body
+    return bytes(body)
+
+
+async def limited_body(request: Any, max_bytes: int) -> bytes:
+    """``read_body`` for a Starlette request, whose ``body()``, ``json()`` and ``form()`` work after it."""
+    if not hasattr(request, "_body"):  # Starlette's own cache: the app may have read the body
+        if getattr(request, "_stream_consumed", False):
+            return b""  # read as a stream or a form: no more will come, form() still has it
+        request._body = await read_body(request.receive, max_bytes)
+    if len(request._body) > max_bytes:
+        raise ValueError("payload_too_large")
+    return request._body
 
 
 class _ScopeHeaders:
