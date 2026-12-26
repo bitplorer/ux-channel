@@ -856,24 +856,6 @@ class RedisStateStore:
 # WebRTC multi-worker signaling
 
 
-_ADMIT_PEER_LUA = """
-local key = KEYS[1]
-local peer = ARGV[1]
-local maxp = tonumber(ARGV[2])
-local payload = ARGV[3]
-local ttl = tonumber(ARGV[4])
-if redis.call('HEXISTS', key, peer) == 0 then
-  if redis.call('HLEN', key) >= maxp then
-    return 0
-  end
-end
-redis.call('HSET', key, peer, payload)
-if ttl ~= nil and ttl > 0 then
-  redis.call('EXPIRE', key, ttl)
-end
-return 1
-"""
-
 # Compare-and-delete one peer. KEYS: peers hash, inbox list.
 # ARGV: peer id, conn id. Optional whitespace around the JSON colon so both
 # compact and spaced engines match. Returns 1 when this conn deleted the peer.
@@ -932,8 +914,10 @@ class RedisRtcStore:
         # local WS queues still process-local; redis pubsub bridges workers
         self._subs: dict[str, dict[str, list]] = {}
         self._lock = __import__("threading").RLock()
-        self._pubsub_thread: threading.Thread | None = None
-        self._start_pubsub()
+        self._pubsub_thread = threading.Thread(
+            target=self._listen, name="ux-redis-rtc", daemon=True
+        )
+        self._pubsub_thread.start()
 
     def _pk(self, room: str) -> str:
         return f"{self.prefix}peers:{room}"
@@ -976,58 +960,34 @@ class RedisRtcStore:
     def _fan_ch(self, room: str, peer: str) -> str:
         return f"{self.prefix}fan:{room}:{peer}"
 
-    def _start_pubsub(self) -> None:
-        import json
-        
-        def messages() -> Any:
-            while True:
-                try:
-                    pub = self.r.pubsub(ignore_subscribe_messages=True)
+    def _listen(self) -> None:
+        while True:
+            try:
+                with self.r.pubsub(ignore_subscribe_messages=True) as pub:
                     # pattern subscribe all fan channels
                     pub.psubscribe(f"{self.prefix}fan:*")
                     while True:
-                        # Not listen(): it ends with an error after a quiet socket_timeout.
-                        yield pub.get_message(timeout=1.0)
-                except Exception as exc:
-                    logger.warning("rtc listener reconnect: %s", exc)
-                    time.sleep(1.0)
+                        # Not listen(): a quiet socket_timeout would end that.
+                        self._fan_in(pub.get_message(timeout=1.0))
+            except Exception as exc:
+                logger.warning("rtc listener reconnect: %s", exc)
+                time.sleep(1.0)
 
-        def loop() -> None:
-            for msg in messages():
-                if msg is None or msg.get("type") not in ("pmessage", "message"):
-                    continue
+    def _fan_in(self, msg: Any) -> None:
+        if msg is None or msg.get("type") not in ("pmessage", "message"):
+            return
+        try:
+            data = _serde.loads(msg["data"])
+            room = data.get("room") or ""
+            peer = data.get("to") or data.get("peer") or ""
+        except Exception:
+            return
+        with self._lock:
+            for q in list((self._subs.get(room) or {}).get(peer) or []):
                 try:
-                    data = _serde.loads(msg["data"])
+                    q.put_nowait(data.get("message") or data)
                 except Exception:
-                    continue
-                room = data.get("room") or ""
-                peer = data.get("to") or data.get("peer") or ""
-                with self._lock:
-                    for q in list((self._subs.get(room) or {}).get(peer) or []):
-                        try:
-                            q.put_nowait(data.get("message") or data)
-                        except Exception:
-                            pass
-
-        self._pubsub_thread = threading.Thread(
-            target=loop, name="ux-redis-rtc", daemon=True
-        )
-        self._pubsub_thread.start()
-
-    def _gc_room(self, room: str) -> None:
-        import json
-        import time
-
-        now = time.time()
-        key = self._pk(room)
-        raw = self.r.hgetall(key) or {}
-        for pid, blob in list(raw.items()):
-            try:
-                rec = _serde.loads(blob)
-                if now - float(rec.get("last_seen") or 0) > self.peer_ttl_s:
-                    self.r.hdel(key, pid)
-            except Exception:
-                self.r.hdel(key, pid)
+                    pass
 
     def _roster(self, room: str) -> list[dict[str, str]]:
         import json
@@ -1043,28 +1003,39 @@ class RedisRtcStore:
         out.sort(key=lambda x: x["id"])
         return out
 
-    def _admit_peer(self, key: str, peer_id: str, payload: str, ttl_s: int) -> bool:
-        """Atomic check-and-set. False when admitting a new peer would exceed max."""
-        try:
-            ok = self.r.eval(
-                _ADMIT_PEER_LUA,
-                1,
-                key,
-                peer_id,
-                str(int(self.max_peers)),
-                payload,
-                str(int(ttl_s)),
-            )
-            return int(ok) == 1
-        except Exception:
-            with self._lock:
-                exists = bool(self.r.hexists(key, peer_id))
-                if not exists and int(self.r.hlen(key) or 0) >= self.max_peers:
-                    return False
-                self.r.hset(key, peer_id, payload)
-                if ttl_s > 0:
-                    self.r.expire(key, int(ttl_s))
-                return True
+    def _join(self, room: str, peer_id: str, name: str, conn_id: str | None) -> None:
+        """Drop expired peers and write this one. Starts over if another worker writes the room."""
+        import time
+
+        key = self._pk(room)
+
+        def write(pipe: Any) -> None:
+            now, live, gone = time.time(), {}, []
+            for pid, blob in pipe.hgetall(key).items():
+                try:
+                    rec = _serde.loads(blob)
+                    expired = now - float(rec.get("last_seen") or 0) > self.peer_ttl_s
+                except Exception:
+                    expired = True
+                if expired:
+                    gone.append(pid)
+                else:
+                    live[pid] = rec
+            if peer_id not in live and len(live) >= self.max_peers:
+                raise OverflowError(f"room full (max {self.max_peers} peers)")
+            prev = live.get(peer_id, {})
+            rec = {
+                "name": (name or prev.get("name") or "")[:64],
+                "last_seen": now,
+                "conn_id": conn_id if conn_id is not None else prev.get("conn_id") or "",
+            }
+            pipe.multi()
+            if gone:
+                pipe.hdel(key, *gone)
+            pipe.hset(key, peer_id, _serde.dumps(rec))
+            pipe.expire(key, max(1, int(self.peer_ttl_s * 3)))
+
+        self.r.transaction(write, key)
 
     def poll(
         self,
@@ -1080,24 +1051,7 @@ class RedisRtcStore:
         from ux_channel.realtime.webrtc import rtc_name
 
         room, peer_id = rtc_name(room or "default"), rtc_name(peer_id)
-        self._gc_room(room)
-        key = self._pk(room)
-        now = time.time()
-        prev = {}
-        if self.r.hexists(key, peer_id):
-            try:
-                prev = _serde.loads(self.r.hget(key, peer_id) or "{}")
-            except Exception:
-                prev = {}
-        kept_conn = prev.get("conn_id") or ""
-        rec = {
-            "name": (name or prev.get("name") or "")[:64],
-            "last_seen": now,
-            "conn_id": conn_id if conn_id is not None else kept_conn,
-        }
-        ttl = int(self.peer_ttl_s * 3)
-        if not self._admit_peer(key, peer_id, _serde.dumps(rec), ttl):
-            raise OverflowError(f"room full (max {self.max_peers} peers)")
+        self._join(room, peer_id, name, conn_id)
         roster = self._roster(room)
         # drain inbox after since
         ik = self._ik(room, peer_id)
@@ -1132,7 +1086,7 @@ class RedisRtcStore:
             "peer": peer_id,
             "peers": roster,
             "signals": inbox,
-            "server_time": now,
+            "server_time": time.time(),
         }
 
     def signal(
@@ -1154,18 +1108,26 @@ class RedisRtcStore:
         if kind not in ("offer", "answer", "ice", "ice-done"):
             raise ValueError("kind must be offer|answer|ice|ice-done")
         payload = validate_signal_payload(kind, payload)
-        sid = int(self.r.incr(f"{self.prefix}seq"))
-        rec = {
-            "id": sid,
-            "from": from_peer,
-            "kind": kind,
-            "payload": payload,
-            "ts": time.time(),
-        }
         ik = self._ik(room, to_peer)
-        self.r.rpush(ik, _serde.dumps(rec, default=str))
-        self.r.ltrim(ik, -self.inbox_max, -1)
-        self.r.expire(ik, int(self.signal_ttl_s * 2))
+
+        def push(pipe: Any) -> int:
+            # The id is taken under WATCH, so ids rise within an inbox: a poller that
+            # has seen a higher one never misses this signal.
+            sid = int(pipe.incr(f"{self.prefix}seq"))
+            rec = {
+                "id": sid,
+                "from": from_peer,
+                "kind": kind,
+                "payload": payload,
+                "ts": time.time(),
+            }
+            pipe.multi()
+            pipe.rpush(ik, _serde.dumps(rec, default=str))
+            pipe.ltrim(ik, -self.inbox_max, -1)
+            pipe.expire(ik, int(self.signal_ttl_s * 2))
+            return sid
+
+        sid = self.r.transaction(push, ik, value_from_callable=True)
         msg = {
             "type": "signal",
             "id": sid,
