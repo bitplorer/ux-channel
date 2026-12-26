@@ -354,6 +354,15 @@ def test_text_is_not_lost_when_the_blur_call_cannot_go_out():
     assert once[-1] == 'once {"once":"2"}'
 
 
+def test_a_second_click_while_the_first_runs_is_dropped():
+    assert _run("""
+        t.el("publish").click(); await t.wait(1000);
+        t.el("publish").click(); await t.settle();
+        await t.answerAll(); await t.wait(2000);
+        return t.sent();
+    """) == ["publish {}"]
+
+
 def test_a_second_click_does_not_hit_the_row_that_moved_up():
     double, later = _run("""
         const first = () => t.win.document.querySelector(".del");
