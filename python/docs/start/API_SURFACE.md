@@ -99,7 +99,7 @@ q = Quantity.from_store(
 # q.magnitude · q.unit · q.provenance
 ```
 
-Never put `Quantity` or bare authority-ish numbers in client/session chrome.
+Never put a `Quantity` in a session or on the client, and never charge an amount read from there.
 
 Full map: [FOUNDATIONS.md](../foundations/FOUNDATIONS.md) · [GLOSSARY.md](GLOSSARY.md).
 

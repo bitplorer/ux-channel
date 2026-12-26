@@ -93,7 +93,7 @@ through to step 3, then step 4.
 
 | Kind | Holds | Must not hold |
 |------|--------|----------------|
-| session | ids, steps, wizard chrome | `Quantity`, bare amounts on risky keys |
+| session | ids, steps, counters, wizard chrome | `Quantity` objects, the amount to charge |
 | client | theme, UI prefs (allowlisted) | durable quantity paths / `Quantity` type |
 | db guards | validation only | your data — **you** load from store |
 

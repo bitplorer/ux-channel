@@ -7,7 +7,7 @@ Power public::
     Quantity.from_store(magnitude, unit, *, source, revision=0, principal=None)
 
 Builds ``Provenance`` internally. Prefer this over hand-building provenance.
-Session/client may hold **references** (order_id, sku) — never bare quantities.
+Session and draft values may hold **references** (order_id, sku), never a ``Quantity``.
 """
 
 from __future__ import annotations
@@ -126,73 +126,27 @@ def path_looks_like_quantity(path: str) -> bool:
     return path_is_risky(path)
 
 
-# shortcut: values nested deeper than this pass unchecked; raise it if real session data nests deeper.
-_SESSION_SCAN_DEPTH = 8
 _CONTAINERS = (Mapping, list, tuple, set, frozenset)
-_SCALAR_TYPES = frozenset({str, int, float, bool, Decimal})
+_SCALAR_TYPES = frozenset({str, int, float, bool, Decimal, type(None)})
 
 
 def refuse_session_quantity(key: str, value: Any) -> None:
-    """Session chrome must not hold bare numeric quantity authority (nested too)."""
-    _scan_session_value(key, value, 0, {})
-
-
-def _scan_session_value(key: str, value: Any, depth: int, seen: dict) -> None:
-    if value is None:
-        return
-    if isinstance(value, Quantity):
-        raise QuantityError(
-            f"session key {key!r} must not store Quantity — keep ids, load from store"
-        )
-    risky = path_looks_like_quantity(key)  # once per value, not per list item
-    if not isinstance(value, _CONTAINERS):
-        if risky:
-            _refuse_session_scalar(key, value)
-        return
-    # Each container is scanned at most once per (risky) state: cycles and
-    # shared references cannot multiply the work.
-    # shortcut: a shared container first reached near the depth limit is not
-    # rescanned from a shorter path, so its deeper items can go unchecked.
-    mark = (id(value), risky)
-    if depth >= _SESSION_SCAN_DEPTH or mark in seen:
-        return
-    # Hold the value: a Mapping that builds values on access would free them,
-    # and a reused id() would skip the next one as already seen.
-    seen[mark] = value
-    if isinstance(value, Mapping):
-        # A nested dict key is one more path segment: cart -> cart.price.
-        for k, v in value.items():
-            _scan_session_value(f"{key}.{k}", v, depth + 1, seen)
-        return
-    for v in value:
+    """Session and draft values must not hold a ``Quantity``, at any depth."""
+    todo = [value]
+    seen: dict[int, Any] = {}  # holds each container, so that its id is not reused
+    while todo:
+        v = todo.pop()
         # Exact scalar types first: an ABC isinstance per item is too slow for big lists.
-        if type(v) in _SCALAR_TYPES:
-            if risky:
-                _refuse_session_scalar(key, v)
-        elif v is not None:
-            _scan_session_value(key, v, depth + 1, seen)
-
-
-def _refuse_session_scalar(key: str, value: Any) -> None:
-    """*value* sits under a risky key: refuse a bare number or numeric string."""
-    if value is None or isinstance(value, bool):
-        return
-    if isinstance(value, (int, float, Decimal)):
-        raise QuantityError(
-            f"session key {key!r} looks like quantity authority — "
-            "store only references (order_id, sku); load Quantity from durable store"
-        )
-    if isinstance(value, str):
-        s = value.strip()
-        if not s:
-            return
-        try:
-            Decimal(s)
-        except Exception:
-            return
-        raise QuantityError(
-            f"session key {key!r} looks like quantity authority — refuse numeric string"
-        )
+        if type(v) in _SCALAR_TYPES or id(v) in seen:
+            continue
+        if isinstance(v, Quantity):
+            raise QuantityError(
+                f"a Quantity must not be stored under {key!r}: keep its id and "
+                "load the Quantity from the durable store when you need it"
+            )
+        if isinstance(v, _CONTAINERS):
+            seen[id(v)] = v
+            todo.extend(v.values() if isinstance(v, Mapping) else v)
 
 
 def refuse_client_quantity(path: str, value: Any = None) -> None:
