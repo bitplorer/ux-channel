@@ -78,7 +78,7 @@ run_checked(gate, lab, "flash", [], claim=lab_claim, quantity=q, audit=audit)
 ## Demo
 
 ```bash
-PYTHONPATH=src uvicorn examples.io_mesh_workplace.app:app --host 0.0.0.0 --port 8080
+PYTHONPATH=src uvicorn examples.io_mesh_workplace.app:app --reset-contextvars --host 0.0.0.0 --port 8080
 ```
 
 See [examples/io_mesh_workplace/README.md](../../examples/io_mesh_workplace/README.md).

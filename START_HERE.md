@@ -14,7 +14,7 @@ pip install "ux-channel[asgi]"
 # product create-app: uxcompose create-app
 uxchannel create-app myapp
 cd myapp && pip install -r requirements.txt
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --reset-contextvars
 ```
 
 Click **+1**. That is Intent → Result → morph. Then come back here for why.

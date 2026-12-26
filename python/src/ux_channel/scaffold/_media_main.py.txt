@@ -3,7 +3,7 @@ __TITLE__ — media plane scaffold (ch.media.plugin).
 
 Run::
 
-    uvicorn app.main:app --host 0.0.0.0 --port __PORT__ --reload
+    uvicorn app.main:app --host 0.0.0.0 --port __PORT__ --reload --reset-contextvars
 
 DX: ch.media.plugin places scripts + client bag; you own video tags.
 """
@@ -82,4 +82,4 @@ def index():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("app.main:app", host="0.0.0.0", port=__PORT__, reload=True)
+    uvicorn.run("app.main:app", host="0.0.0.0", port=__PORT__, reload=True, reset_contextvars=True)

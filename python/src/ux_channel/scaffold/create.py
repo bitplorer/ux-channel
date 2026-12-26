@@ -326,7 +326,7 @@ def _requirements(*, with_ux_dom: bool) -> str:
     lines = [
         "# Plug-and-play deps for the scaffolded app",
         "fastapi>=0.100",
-        "uvicorn[standard]>=0.27",
+        "uvicorn[standard]>=0.45",
         "ux-channel[fastapi]>=0.1.0",
     ]
     if with_ux_dom:
@@ -354,7 +354,7 @@ cd {opts.app_name}
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 # secret already in .env from create-app
-uvicorn app.main:app --host 0.0.0.0 --port {port} --reload
+uvicorn app.main:app --host 0.0.0.0 --port {port} --reload --reset-contextvars
 ```
 
 Open http://127.0.0.1:{port}/
@@ -512,7 +512,7 @@ def _main_minimal(*, title: str, port: int, bridge: bool) -> str:
 
 Run::
 
-    uvicorn app.main:app --host 0.0.0.0 --port {port} --reload
+    uvicorn app.main:app --host 0.0.0.0 --port {port} --reload --reset-contextvars
 
 Mental model
 ------------
@@ -590,7 +590,7 @@ def index():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("app.main:app", host="0.0.0.0", port={port}, reload=True)
+    uvicorn.run("app.main:app", host="0.0.0.0", port={port}, reload=True, reset_contextvars=True)
 '''
 
 
@@ -657,7 +657,7 @@ def index():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("app.main:app", host="0.0.0.0", port={port}, reload=True)
+    uvicorn.run("app.main:app", host="0.0.0.0", port={port}, reload=True, reset_contextvars=True)
 '''
 
 
@@ -724,7 +724,7 @@ if [ -f .env ]; then
   set +a
 fi
 export PORT="${{PORT:-{port}}}"
-exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --reload
+exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --reload --reset-contextvars
 """
 
 

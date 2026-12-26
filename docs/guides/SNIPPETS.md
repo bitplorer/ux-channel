@@ -47,7 +47,7 @@ pip install "ux-channel[asgi]"
 pip install "ux-channel[cek]"    # default Cap machine (cek-host + cek-surface)
 uxchannel create-app myapp
 cd myapp && pip install -r requirements.txt
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --reset-contextvars
 uxchannel doctor --fail
 ```
 
