@@ -19,7 +19,8 @@ import logging
 import threading
 import time
 import weakref
-from typing import Any, Callable, Mapping, NamedTuple, Optional, Sequence, TYPE_CHECKING
+from contextlib import contextmanager
+from typing import Any, Callable, Iterator, Mapping, NamedTuple, Optional, Sequence, TYPE_CHECKING
 
 from ux_channel.protocol.capability import CapError, CapService
 from ux_channel.host.context import (
@@ -543,26 +544,38 @@ class ActionRegistry:
     def mint_loose(self, action: str, **claims: Any) -> str:
         return self.mint(action, {}, **claims)
 
-    def bind_request(self, request: Any) -> None:
-        """Host calls this before dispatch so auth_resolver can read the request.
+    @contextmanager
+    def _dispatching(self, principal: Optional[Principal], request: Any) -> Iterator[None]:
+        """One dispatch, and who it is for. All of it ends here, before the host sends the answer.
 
-        Uses a ContextVar so concurrent ASGI tasks do not clobber each other.
+        A server can start the next request from inside the task that sends an
+        answer, with a copy of its context (uvicorn does), so nothing may stay bound.
         """
-        _bind_identity(_request_var, request)
+        ops = ClientOps()
+        ops.parent = _client_ops.get()
+        bound = [(_client_ops, _client_ops.set(ops))]
+        if principal is not None or request is not None:
+            # A request of its own also replaces the principal of the dispatch around this one.
+            bound.append((_principal_override, _bind_identity(_principal_override, principal)))
+        if request is not None:
+            bound.append((_request_var, _bind_identity(_request_var, request)))
+        try:
+            yield
+        finally:
+            # A task the action spawned keeps this list; closed, it drops.
+            ops.close()
+            for var, token in bound:
+                var.reset(token)
 
     def dispatch(
         self,
         intent: Intent | Mapping[str, Any],
         *,
         principal: Optional[Principal] = None,
+        request: Any = None,
     ) -> Result:
-        ops = ClientOps()
-        ops.parent = _client_ops.get()
-        ops_token = _client_ops.set(ops)
-        token = None
-        if principal is not None:
-            token = _bind_identity(_principal_override, principal)
-        try:
+        """Run an Intent. ``request`` is what ``auth_resolver`` reads, if there is no ``principal``."""
+        with self._dispatching(principal, request):
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
@@ -571,34 +584,17 @@ class ActionRegistry:
                 "ActionRegistry.dispatch() called from a running event loop; "
                 "use await registry.async_dispatch(intent) instead"
             )
-        finally:
-            # A task the action spawned keeps this list; closed, it drops.
-            ops.close()
-            _client_ops.reset(ops_token)
-            if token is not None:
-                _principal_override.reset(token)
 
     async def async_dispatch(
         self,
         intent: Intent | Mapping[str, Any],
         *,
         principal: Optional[Principal] = None,
+        request: Any = None,
     ) -> Result:
         """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
-        ops = ClientOps()
-        ops.parent = _client_ops.get()
-        ops_token = _client_ops.set(ops)
-        token = None
-        if principal is not None:
-            token = _bind_identity(_principal_override, principal)
-        try:
+        with self._dispatching(principal, request):
             return await self._async_dispatch(intent)
-        finally:
-            # A task the action spawned keeps this list; closed, it drops.
-            ops.close()
-            _client_ops.reset(ops_token)
-            if token is not None:
-                _principal_override.reset(token)
 
     dispatch_async = async_dispatch
 

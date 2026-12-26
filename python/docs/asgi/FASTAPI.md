@@ -122,14 +122,22 @@ The shipped client (`ux-channel.js`) sends the channel header automatically.
 
 ## Auth with FastAPI
 
-Pass a principal into dispatch (middleware / dependency sets it via host `bind_request` + auth resolver, or tests use):
+`/action` and `/batch` give their request to `ch.registry.auth_resolver`. When your own route
+dispatches, name the caller: pass the request, or the principal if you know it.
 
 ```python
 from ux_channel import Principal
 
+@app.post("/import")
+async def import_file(request: Request):
+    result = await ch.registry.async_dispatch(intent, request=request)
+
 # in tests / custom host:
 result = ch.registry.dispatch(intent, principal=Principal.of("user-1", roles=["admin"]))
 ```
+
+Both count for that one dispatch only. Without them the action has no caller, unless
+another action dispatched it: then it runs for the caller of that one.
 
 ```python
 @ch.on(name="Admin.x", auth=True, roles=["admin"])
