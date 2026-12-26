@@ -13,6 +13,7 @@ from pathlib import Path
 import pytest
 
 from ux_channel import ChannelConfig, Principal
+from ux_channel.agent_runtime.session import CallBudget
 from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel.security.host_csrf import (
     CHANNEL_CSRF_HEADER,
@@ -238,6 +239,7 @@ def test_create_mcp_adapter_and_enrich():
         policy=AgentPolicy.production(allow=["pos_queue_add"]),
         verticals=("pos",),
         principal=Principal(id="bot", scopes=("pos",)),
+        budget=CallBudget(),
         rooms=("pos",),
         room="pos",
     )

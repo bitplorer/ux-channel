@@ -18,7 +18,7 @@ from typing import Any, Mapping, Optional, Sequence
 from ux_channel.agent_runtime.tool_audit import LoggingAuditSink, MemoryAuditSink, MultiAuditSink
 from ux_channel.agent_runtime.policy import AgentPolicy
 from ux_channel.agent_runtime.runner import AgentRunner
-from ux_channel.agent_runtime.session import AgentSession
+from ux_channel.agent_runtime.session import AgentSession, CallBudget
 from ux_channel.devtools.ticket_revoke import ticket_revoked
 from ux_channel.host.context import Principal
 from ux_channel.mcp.adapter import McpToolAdapter
@@ -44,6 +44,7 @@ def create_mcp_adapter(
     *,
     policy: AgentPolicy,
     principal: Principal,
+    budget: CallBudget,
     audit: Any = None,
     confirmation_secret: Optional[str] = None,
     only_marked: bool = True,
@@ -58,10 +59,13 @@ def create_mcp_adapter(
     Wire AgentRunner + McpToolAdapter for one HTTP request / session.
 
     ``principal`` is who the agent acts as; it must come from server config.
+    ``budget`` counts its calls across requests.
     ``rooms`` are the rooms it may read, ``room`` the one its session is in.
     Confirmation secret falls back to channel/registry secret for signed tokens.
     """
-    session = AgentSession(agent_id=principal.id, policy=policy, principal=principal)
+    session = AgentSession(
+        agent_id=principal.id, policy=policy, principal=principal, budget=budget
+    )
     if session_id:
         session.session_id = session_id
     secret = confirmation_secret

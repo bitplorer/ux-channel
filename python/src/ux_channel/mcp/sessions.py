@@ -17,6 +17,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Sequence
 
+from ux_channel.agent_runtime.session import CallCounter
+
 __all__ = [
     "McpSession",
     "McpSessionStore",
@@ -97,6 +99,7 @@ class MemoryMcpSessionStore:
         self._by_id: dict[str, McpSession] = {}
         self._lock = threading.RLock()
         self._revoked: set[str] = set()
+        self.count = CallCounter().count  # calls per caller, for AgentPolicy budgets
         self.max_sessions = max_sessions
         self.max_revoked = max_revoked
 
@@ -222,6 +225,14 @@ class RedisMcpSessionStore:
         pipe.set(self._ikey(sid), tok, ex=ttl)
         pipe.execute()
         return sess
+
+    def count(self, key: str, ttl_s: float) -> int:
+        """Calls of ``key``, over all workers, since its first one at most ``ttl_s`` ago."""
+        name = f"{self.prefix}n:{key}"
+        pipe = self.r.pipeline()  # MULTI: a count is never left without an expiry
+        pipe.set(name, 0, nx=True, ex=max(1, int(ttl_s)))
+        pipe.incr(name)
+        return int(pipe.execute()[1])
 
     def _load_ticket(self, ticket: str) -> Optional[McpSession]:
         if self.r.sismember(self.revoked_key, ticket):

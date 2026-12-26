@@ -953,8 +953,10 @@ def mount_channel(
         mcp_verticals = tuple(getattr(config, "mcp_verticals", ()) or ()) if config else ()
         mcp_regions = tuple(getattr(config, "mcp_resource_regions", ()) or ()) if config else ()
         import copy
+        import time
 
         from ux_channel.agent_runtime.policy import AgentPolicy
+        from ux_channel.agent_runtime.session import CallBudget
         from ux_channel.mcp.adapter import tool_call
         from ux_channel.mcp.asgi_routes import create_mcp_adapter, open_session, resolve_mcp_auth
         from ux_channel.mcp.sessions import build_session_store
@@ -996,14 +998,18 @@ def mount_channel(
             # A copy: what a handler or hook writes to it must not reach the next call.
             me = copy.deepcopy(config.agent_principal)
             verts, rooms, room, sid = mcp_verticals, config.agent_rooms, "", None
+            # The bare token has no session, so its budget lasts as long as one could.
+            calls, life = "token", config.mcp_session_ttl_s
             if sess is not None:
                 me.scopes = tuple(s for s in me.scopes if s in sess.scopes)
                 verts, room, sid = sess.verticals, sess.room, sess.session_id
                 rooms = (room,) if room else ()
+                calls, life = f"s:{sid}", sess.exp - time.time() + 1
             return create_mcp_adapter(
                 registry,
                 policy=_agent_policy(),
                 principal=me,
+                budget=CallBudget(registry.mcp_sessions.count, calls, life),
                 confirmation_secret=confirm_secret,
                 only_marked=True,
                 verticals=verts,
@@ -1084,6 +1090,10 @@ def mount_channel(
             body, refused = await _json_body(request)
             if refused is not None:
                 return refused
+            # Each session has a budget of its own, so opening them must have an end too.
+            over = _adapter_for().runner.session.take_call()
+            if over:
+                return JSONResponse({"error": over}, status_code=429)
             try:
                 return open_session(
                     body,
