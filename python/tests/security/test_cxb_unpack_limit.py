@@ -90,7 +90,7 @@ def on(app_class, host):
 ], ids=["fastapi action", "fastapi batch", "starlette action", "asgi action", "whip"])
 def test_a_cxb_body_labelled_json_is_a_400_and_is_not_unpacked(build, path):
     client = TestClient(build(ChannelConfig.development(SECRET, max_request_bytes=LIMIT, whip_enabled=True)))
-    headers = {"content-type": "application/json", "x-uid-channel": "1"}
+    headers = {"content-type": "application/json", "x-channel": "1"}
 
     client.post(path, content=b"{}", headers=headers)  # loads what the first request loads
     for size in (LIMIT, 20 * MB):
@@ -153,7 +153,7 @@ def test_a_map_key_is_a_string():
 @pytest.mark.parametrize("body", [b"[]", b"5", b"null"])
 def test_a_batch_body_that_is_not_an_object_is_a_400(body):
     client = TestClient(on(FastAPI, "fastapi")(ChannelConfig.development(SECRET)))
-    headers = {"content-type": "application/json", "x-uid-channel": "1"}
+    headers = {"content-type": "application/json", "x-channel": "1"}
     assert client.post("/ux-channel/batch", content=body, headers=headers).status_code == 400
 
 
