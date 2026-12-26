@@ -83,8 +83,10 @@ def compute_backoff_ms(
         return min(base * n, cap)
 
     # exponential family
-    exp = base * (fac ** (n - 1))
-    exp = min(exp, cap)
+    try:
+        exp = min(base * (fac ** (n - 1)), cap)
+    except OverflowError:
+        exp = cap
 
     if strat == "exponential":
         return exp

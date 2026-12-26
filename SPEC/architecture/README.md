@@ -19,7 +19,7 @@ Intent + Cap  → truth
 Result.ops    → effects only
 Classic IR    → permanent floor
 Cap machine   → cek-runtime Host only (Channel wrap)
-once consume  → Host on require; Channel nonce_store on cek=off
+once consume  → Host on require (recorded in a shared nonce_store); CapService on cek=off
 trace         → correlation of related Intents (NOT authority)
 flow_id       → wire alias of trace (immortal key; no wire break)
 Peer gate     → verify-only (no mint)

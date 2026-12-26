@@ -147,14 +147,16 @@ ch.draft.merge("form", email=email)
 ## 7. Page shell
 
 ```python
+from ux_channel.render.kit import attr_string, demo_scripts
+
 @app.get("/", response_class=HTMLResponse)
 def index():
     a = ch.control(add, trust_product_id="sku").as_dict()
     attr = " ".join(f'{k}="{v}"' for k, v in a.items())
     return f"""<!doctype html>
 <html>
-<head>{ch.scripts()}</head>
-<body {ch.body_attr_string()}>
+<head>{demo_scripts(ch)}</head>
+<body {attr_string(ch.body_attrs())}>
   {ch.html(cart_badge)}
   <button type="button" {attr}>Add</button>
 </body>
@@ -261,7 +263,7 @@ cap = ch.mint("add", {"product_id": "sku"})
 r = client.post(
     "/ux-channel/action",
     json={"action": "add", "args": {"product_id": "sku"}, "cap": cap},
-    headers={"X-UID-Channel": "1"},
+    headers={"X-Channel": "1"},
 )
 assert r.json()["ok"]
 ```
@@ -284,7 +286,7 @@ Server publishes Results; browser EventSource applies them automatically.
 ```python
 from ux_channel.transport.push import get_push_bus
 
-# body: ch.body_attr_string(push_topic="live.board")
+# body: attr_string(ch.body_attrs(push_topic="live.board"))
 result = ch.refresh(ticker_region)
 get_push_bus().publish("live.board", result)
 ```
@@ -327,8 +329,9 @@ See [THREE_SURFACES.md](../workplace/THREE_SURFACES.md).
 ```python
 from ux_channel.workplace import issue_mesh_membership, workplace_from_membership
 
+# in each request, not once at start: the claim expires
 mem = issue_mesh_membership(ch, "pos", sub="c1", scopes=["pos", "add", "scan"])
-wp = workplace_from_membership(ch, mem).allow(scanner)
+wp = workplace_from_membership(ch, mem, attach=False).allow(scanner)
 wp.control(add_line, trust_sku="X")
 wp.dispatch("add_line", {"sku": "X"})
 ```

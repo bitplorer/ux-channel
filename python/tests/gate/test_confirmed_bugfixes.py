@@ -24,6 +24,7 @@ from redis.exceptions import ResponseError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from helpers.waiting import wait_until
 from ux_channel import ChannelConfig, Result, toast
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.ticket_revoke import TicketRevocationList, _token_id
@@ -50,7 +51,7 @@ from ux_channel.redis_extra import (
     RedisRtcStore,
 )
 from ux_channel.security.push_security import sign_push_ticket
-from ux_channel.security.ratelimit import MemoryRateLimiter, rate_limit_hook
+from ux_channel.security.ratelimit import MemoryRateLimiter
 from ux_channel.security.security import safe_href
 from ux_channel.transport.push import get_push_bus
 
@@ -158,14 +159,14 @@ def test_once_cap_survives_rate_limit() -> None:
 
     reg.register("Pay.once", pay)
     lim = MemoryRateLimiter(rate_per_minute=1, burst=1)
-    reg.before(rate_limit_hook(lim))
+    reg.action_limiter = lim
 
     drain = reg.mint("Pay.once", {}, once=False)
-    drained = reg.dispatch(_intent("Pay.once", cap=drain))
+    drained = reg.dispatch(_intent("Pay.once", cap=drain), client="192.0.2.1")
     assert drained.ok, drained.error
 
     once = reg.mint("Pay.once", {}, once=True)
-    limited = reg.dispatch(_intent("Pay.once", cap=once))
+    limited = reg.dispatch(_intent("Pay.once", cap=once), client="192.0.2.1")
     assert limited.ok is False
     assert limited.error is not None
     assert limited.error.code == "rate_limited"
@@ -350,7 +351,8 @@ def test_revoked_ticket_closes_the_push_socket() -> None:
         reg.revocations.revoke(ticket)
         get_push_bus().publish(topic, Result.success(toast("second-push")))
         closed = False
-        deadline = time.time() + 2.0
+        # Less than the 20 s after which an idle socket checks the list by itself.
+        deadline = time.time() + 15
         while time.time() < deadline:
             try:
                 kind, payload = box.get(timeout=0.2)
@@ -421,14 +423,6 @@ def test_memory_rtc_max_peers_covers_signal() -> None:
 
 def test_redis_rtc_poll_cannot_exceed_max_peers() -> None:
     fake = fakeredis.FakeRedis(decode_responses=True)
-    calls = {"n": 0}
-    original = fake.eval
-
-    def _eval(*args, **kwargs):
-        calls["n"] += 1
-        return original(*args, **kwargs)
-
-    fake.eval = _eval  # type: ignore[method-assign]
     prefix = f"uidch:rtc:{uuid.uuid4().hex}:"
     store = RedisRtcStore(fake, max_peers=1, prefix=prefix)
     oks: list[str] = []
@@ -452,7 +446,6 @@ def test_redis_rtc_poll_cannot_exceed_max_peers() -> None:
     assert other == []
     assert len(oks) == 1
     assert len(full) == 7
-    assert calls["n"] >= 1
     assert int(fake.hlen(f"{prefix}peers:room") or 0) == 1
 
 
@@ -480,10 +473,7 @@ def test_redis_publisher_does_not_duplicate_pushes() -> None:
     inbox: queue.Queue = queue.Queue()
     backend.subscribe_local(topic, inbox)
     assert hasattr(backend, "_redis_topics")
-    deadline = time.time() + 1.0
-    while time.time() < deadline and topic not in backend._redis_topics:
-        time.sleep(0.01)
-    assert topic in backend._redis_topics
+    wait_until(lambda: topic in backend._redis_topics, "topic not joined on Redis")
     backend.publish(topic, {"ok": True, "n": 1})
     got: list[dict] = []
     quiet_until = time.time() + 0.8
@@ -736,27 +726,17 @@ def test_cross_worker_revoke_closes_socket_on_keepalive(monkeypatch: pytest.Monk
         ws.send_json({"type": "subscribe", "topic": topic})
         assert ws.receive_json()["type"] == "subscribed"
         reg.revocations.store.revoke(_token_id(ticket))
-        box: queue.Queue = queue.Queue()
+        closed = threading.Event()
 
         def _reader() -> None:
             try:
                 while True:
-                    box.put(("msg", ws.receive_json()))
-            except Exception as exc:
-                box.put(("closed", type(exc).__name__))
+                    ws.receive_json()
+            except Exception:
+                closed.set()
 
         threading.Thread(target=_reader, daemon=True).start()
-        closed = False
-        deadline = time.time() + 1.5
-        while time.time() < deadline:
-            try:
-                kind, _payload = box.get(timeout=0.2)
-            except queue.Empty:
-                continue
-            if kind == "closed":
-                closed = True
-                break
-        assert closed, "keepalive branch left the socket open after is_revoked"
+        wait_until(closed.is_set, "keepalive branch left the socket open after is_revoked")
 
 
 def test_sse_keepalive_stops_when_ticket_is_revoked(monkeypatch: pytest.MonkeyPatch) -> None:

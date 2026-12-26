@@ -12,6 +12,8 @@ from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
 from ux_channel.host.action_catalog import action_catalog
+from ux_channel.host.arguments import json_schema
+from ux_channel.host.context import action_signature, server_params
 from ux_channel.host.registry import ActionRegistry
 
 
@@ -90,26 +92,14 @@ def tool_meta(fn: Any) -> Optional[ToolMeta]:
 def _schema_from_signature(fn: Callable[..., Any]) -> dict[str, Any]:
     props: dict[str, Any] = {}
     required: list[str] = []
-    sig = inspect.signature(fn)
-    hints = getattr(fn, "__annotations__", {})
+    sig = action_signature(fn)
+    server = server_params(sig)
     for name, param in sig.parameters.items():
-        if name == "ctx":
+        if name in server:
             continue
         if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
             continue
-        ann = hints.get(name, param.annotation)
-        typ = "string"
-        if ann is int or ann == "int":
-            typ = "integer"
-        elif ann is float or ann == "float":
-            typ = "number"
-        elif ann is bool or ann == "bool":
-            typ = "boolean"
-        elif ann is dict or ann == "dict":
-            typ = "object"
-        elif ann is list or ann == "list":
-            typ = "array"
-        props[name] = {"type": typ, "description": name}
+        props[name] = {**json_schema(param.annotation), "description": name}
         if param.default is inspect.Parameter.empty:
             required.append(name)
     schema: dict[str, Any] = {"type": "object", "properties": props}

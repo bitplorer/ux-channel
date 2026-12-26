@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig
-from ux_channel.realtime.webrtc import SIGNAL_KINDS, validate_signal_payload, reset_rtc_store
+from ux_channel.realtime.webrtc import SIGNAL_KINDS, validate_signal_payload
 
 JS = Path(__file__).resolve().parents[2] / "src/ux_channel/static/ux-webrtc.js"
 
@@ -29,7 +29,6 @@ def test_js_file_documents_wire_contract():
 
 
 def test_browser_like_jsep_payloads_roundtrip_http():
-    reset_rtc_store()
     app = FastAPI()
     Channel.boot(
         app,

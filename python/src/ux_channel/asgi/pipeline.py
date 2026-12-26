@@ -1,18 +1,25 @@
 """
-Shared HTTP preflight for POST /action — one policy for FastAPI + Starlette.
-
-Keeps security checks (body size, origin, channel header, client version, IP
-rate limit) in a single pure module so hosts cannot drift.
+What the POST routes accept, for every host: content types, channel header, origin,
+size, client version and IP rate limit (``preflight_action``), and the JSON of a body
+(``json_object``). One module, so hosts and routes cannot drift.
 """
 
 from __future__ import annotations
 
+import json
+import logging
+import math
+import sys
+from importlib.util import find_spec
 from typing import Any, Mapping, Optional, Tuple
 
 from ux_channel.transport.middleware import check_client_version
 from ux_channel.security.security import channel_header_ok, content_length_ok, origin_allowed
+from ux_channel.protocol.json_codec import check_json_limits
 from ux_channel.protocol.types import Result
 from ux_channel.wire.core import MEDIA_TYPES, available_formats
+
+logger = logging.getLogger("ux_channel.asgi")
 
 # (Result, http_status, optional_extra_headers)
 PreflightFail = Tuple[Result, int, list[tuple[bytes, bytes]]]
@@ -41,19 +48,74 @@ def media_type_name(content_type: str | None) -> str:
     return content_type.split(";")[0].strip().lower()
 
 
-def http_action_content_type_ok(content_type: str | None) -> bool:
-    """HTTP /action and /batch accept JSON or form only (CXB is library-side).
+def is_form(content_type: str | None) -> bool:
+    return media_type_name(content_type) in _HTTP_FORM_TYPES
 
-    Missing or empty Content-Type is not a format. Health ``formats`` lists
-    JSON; live clients declare ``+json`` or form. Empty was fail-open leftover
-    from "reject CXB" without requiring a type.
+
+def forms_available() -> bool:
+    """Starlette parses forms with python-multipart."""
+    return find_spec("python_multipart") is not None
+
+
+def warn_without_forms() -> None:
+    if not forms_available():
+        logger.warning(
+            "form posts to /action answer 503: python-multipart is not installed "
+            "(pip install 'ux-channel[asgi]')"
+        )
+
+
+def content_type_error(content_type: str | None, route: str, *, forms: bool = False) -> str:
+    """Why *route* refuses this Content-Type, or ``""``.
+
+    Routes read JSON; only ``/action`` reads forms too. A form type is exempt from the
+    channel header, so a route that takes one but reads JSON has no CSRF check. A missing
+    type is refused. ``/whip`` and ``/whep`` read SDP and do not ask.
     """
-    mt = media_type_name(content_type)
-    if not mt:
-        return False
-    if mt in _HTTP_JSON_TYPES or mt in _HTTP_FORM_TYPES:
-        return True
-    return False
+    if media_type_name(content_type) in _HTTP_JSON_TYPES or (forms and is_form(content_type)):
+        return ""
+    kinds = "JSON or form" if forms else "JSON"
+    return (
+        f"HTTP {route} requires a {kinds} Content-Type; "
+        "CXB is a library codec (see health.formats vs health.codecs)"
+    )
+
+
+# Intent args stop at 12 levels (check_json_limits); a batch or an MCP call wraps them in a few more.
+MAX_BODY_DEPTH = 32
+
+
+def check_body(body: Any) -> dict[str, Any]:
+    """*body*, if it is an object that an answer can repeat; else ``ValueError``.
+
+    A string can hold half a surrogate pair, a number can be NaN, and nesting has no end:
+    a response with one of those cannot be encoded.
+    """
+    if not isinstance(body, dict):
+        raise ValueError("object required")
+    check_json_limits(body, max_depth=MAX_BODY_DEPTH, max_keys=sys.maxsize, max_list=sys.maxsize)
+    try:
+        json.dumps(body, ensure_ascii=False, allow_nan=False, default=str).encode()
+    except ValueError:
+        raise ValueError("invalid json") from None  # the original text can hold the string
+    return body
+
+
+def _int(text: str) -> int:
+    number = int(text)
+    if not -(2**63) <= number < 2**64:
+        raise ValueError  # orjson, which may write the answer, stops at 64 bits
+    return number
+
+
+def json_object(raw: bytes) -> dict[str, Any]:
+    """The JSON object in a request body, ``{}`` for an empty one; else ``ValueError``."""
+    try:
+        # json, not _serde: what is readable must not depend on orjson.
+        body = json.loads(raw.decode() or "{}", parse_int=_int)
+    except Exception:  # RecursionError too
+        raise ValueError("invalid json") from None
+    return check_body(body)
 
 
 def health_payload(
@@ -92,15 +154,38 @@ def health_payload(
     return body
 
 
+def rate_limited(ip_limiter: Any, client_ip: str, *, cost: int = 1) -> Optional[PreflightFail]:
+    """Take *cost* calls from the budget of an address; the 429 if it has fewer left."""
+    ip = client_ip or "unknown"
+    if ip_limiter is None or ip_limiter.allow(f"ip:{ip}", cost=cost):
+        return None
+    try:
+        from ux_channel.security.security_events import emit_security
+        emit_security("http_rate_limit", reason="Too many requests", client=str(ip))
+    except Exception:
+        pass
+    # Long enough for this call to fit; the try itself takes one more.
+    rate = getattr(ip_limiter, "rate_per_sec", None)
+    wait = max(5, math.ceil((cost + 1) / rate)) if rate else 5
+    return (
+        Result.failure("rate_limited", "Too many requests", retryable=True, retry_after=wait),
+        429,
+        [(b"retry-after", str(wait).encode())],
+    )
+
+
 def preflight_action(
     headers: Mapping[str, str],
     *,
     config: Any = None,
     ip_limiter: Any = None,
     client_ip: str = "unknown",
+    route: str = "/action",
+    forms: bool = True,
 ) -> Optional[PreflightFail]:
     """
-    Run shared action preflight. Return ``None`` if the request may proceed.
+    Run the preflight of a route that dispatches Intents. Return ``None`` if the
+    request may proceed. ``forms``: the caller reads form bodies.
 
     ``headers`` should be a case-insensitive or lowercased mapping of
     header name → value (string).
@@ -137,17 +222,9 @@ def preflight_action(
         return Result.failure("forbidden", "origin not allowed"), 403, []
 
     ctype = (h.get("content-type") or "").lower()
-    if not http_action_content_type_ok(ctype):
-        return (
-            Result.failure(
-                "bad_request",
-                "HTTP /action requires a JSON or form Content-Type; "
-                "CXB is a library codec "
-                "(see health.formats vs health.codecs)",
-            ),
-            400,
-            [],
-        )
+    wrong_type = content_type_error(ctype, route, forms=forms)
+    if wrong_type:
+        return Result.failure("bad_request", wrong_type), 400, []
     if not channel_header_ok(h, required=require_ch, content_type=ctype):
         try:
             from ux_channel.security.security_events import emit_security
@@ -160,6 +237,9 @@ def preflight_action(
             [],
         )
 
+    if is_form(ctype) and not forms_available():
+        return Result.failure("unavailable", "this server cannot read form posts"), 503, []
+
     min_client = getattr(config, "min_client_version", None) if config else None
     if min_client:
         cv = h.get("x-channel-client-version")
@@ -171,21 +251,7 @@ def preflight_action(
                 [],
             )
 
-    if ip_limiter is not None:
-        ip = client_ip or "unknown"
-        if not ip_limiter.allow(f"ip:{ip}"):
-            try:
-                from ux_channel.security.security_events import emit_security
-                emit_security("http_rate_limit", reason="Too many requests", client=str(ip))
-            except Exception:
-                pass
-            return (
-                Result.failure("rate_limited", "Too many requests", retryable=True, retry_after=5),
-                429,
-                [(b"retry-after", b"5")],
-            )
-
-    return None
+    return rate_limited(ip_limiter, client_ip)
 
 
 def headers_from_starlette(request_headers: Any) -> dict[str, str]:

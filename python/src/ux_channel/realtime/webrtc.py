@@ -12,12 +12,15 @@ from __future__ import annotations
 from ux_channel.protocol import serde as _serde
 
 import asyncio
+import logging
 import queue as queue_mod
 import secrets
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+_log = logging.getLogger(__name__)
 
 DEFAULT_ROOM = "default"
 MAX_PAYLOAD_BYTES = 32_768
@@ -462,14 +465,29 @@ async def await_rtc_inbox(
 RTC_TICKET_SALT = "ux-channel-rtc-v1"
 
 
+GUEST = "guest."  # SFU and TURN names of people without a ``sub`` start with it
+
+
+def check_sub(sub: str) -> str:
+    """``sub``, unless it could be the name of a guest."""
+    if sub.startswith(GUEST):
+        raise ValueError(f"sub starts with {GUEST!r}, which only names people without a sub")
+    return sub
+
+
 def sign_rtc_ticket(
     config: Any,
     room: str,
     *,
     sub: str = "",
+    publish: bool = False,
     max_age: int | None = None,
 ) -> str:
-    """Mint short-lived ticket bound to room (+ optional subject). No two are alike."""
+    """Mint short-lived ticket bound to room (+ optional subject). No two are alike.
+
+    ``sub`` owns the holder's peer ids, so use one that is unique per person.
+    ``publish=True`` lets the holder send to ``POST /whip/{room}``.
+    """
     from itsdangerous import URLSafeTimedSerializer
 
     secret = getattr(config, "secret", None) or ""
@@ -480,8 +498,13 @@ def sign_rtc_ticket(
     if age is None:
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
     ser = URLSafeTimedSerializer(str(secret), salt=RTC_TICKET_SALT)
-    sub_s = str(sub or "")[:128]
-    return ser.dumps({"room": room_s, "sub": sub_s, "jti": secrets.token_urlsafe(16), "v": 1})
+    sub_s = check_sub(str(sub or ""))
+    if len(sub_s) > 128:  # cutting it would make one owner of two people
+        raise ValueError("sub is longer than 128 characters")
+    claims = {"room": room_s, "sub": sub_s, "jti": secrets.token_urlsafe(16), "v": 1}
+    if publish:
+        claims["publish"] = True
+    return ser.dumps(claims)
 
 
 def verify_rtc_ticket(
@@ -492,15 +515,28 @@ def verify_rtc_ticket(
     revocations: Any,
     max_age: int | None = None,
 ) -> tuple[bool, str]:
-    """Return (ok, reason). ``revocations`` is ``ch.registry.revocations``.
+    """Return (True, sub) or (False, reason). ``revocations`` is ``ch.registry.revocations``.
 
     ``room=None`` checks all but the room.
     """
+    claims, why = read_rtc_ticket(config, ticket, room, revocations=revocations, max_age=max_age)
+    return (False, why) if claims is None else (True, str(claims.get("sub") or ""))
+
+
+def read_rtc_ticket(
+    config: Any,
+    ticket: str,
+    room: str | None,
+    *,
+    revocations: Any,
+    max_age: int | None = None,
+) -> tuple[dict[str, Any] | None, str]:
+    """Claims of a valid ticket, or ``(None, reason)``."""
     from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
     secret = getattr(config, "secret", None) or ""
     if not secret:
-        return False, "no secret"
+        return None, "no secret"
     age = max_age
     if age is None:
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
@@ -508,56 +544,49 @@ def verify_rtc_ticket(
     from ux_channel.devtools.ticket_revoke import ticket_revoked
 
     if ticket_revoked(revocations, ticket):
-        return False, "ticket revoked"
+        return None, "ticket revoked"
     try:
         data = ser.loads(ticket, max_age=age)
     except SignatureExpired:
-        return False, "ticket expired"
+        return None, "ticket expired"
     except BadSignature:
-        return False, "invalid ticket"
+        return None, "invalid ticket"
     if not (data or {}).get("jti"):  # without it, two of the same second are one ticket
-        return False, "invalid ticket"
+        return None, "invalid ticket"
     if room is not None and (data or {}).get("room") != (room or DEFAULT_ROOM):
-        return False, "ticket room mismatch"
-    # Optional subject bind: if ticket was minted with sub, caller may pass expect_sub
-    return True, str((data or {}).get("sub") or "")
+        return None, "ticket room mismatch"
+    return data or {}, ""
 
 
-# Signaling rate limit (process-local)
-
-_RTC_LIMITER = None
-_RTC_LIMITER_LOCK = threading.Lock()
-
-
-def _rtc_limiter(config: Any = None):
-    """Per-process token bucket for /rtc poll+signal."""
-    global _RTC_LIMITER
-    rpm = 180.0
-    burst = 40.0
-    if config is not None:
-        rpm = float(getattr(config, "webrtc_rate_per_minute", 180) or 180)
-        burst = float(getattr(config, "webrtc_rate_burst", 40) or 40)
+def rtc_limiter_from_config(config: Any, *, redis_url: str | None = None) -> Any:
+    """One Channel's limiter for its room routes. None for a negative rate."""
+    rpm = float(getattr(config, "webrtc_rate_per_minute", 180) or 180)
+    burst = float(getattr(config, "webrtc_rate_burst", 40) or 40)
     if rpm <= 0:
         return None
-    with _RTC_LIMITER_LOCK:
-        cur = _RTC_LIMITER
-        if (
-            cur is not None
-            and getattr(cur, "_ux_rpm", None) == rpm
-            and getattr(cur, "_ux_burst", None) == burst
-        ):
-            return cur
-        from ux_channel.security.ratelimit import MemoryRateLimiter
+    if redis_url:
+        from ux_channel.redis_extra import RedisRateLimiter
 
-        lim = MemoryRateLimiter(rate_per_minute=rpm, burst=burst, max_keys=20_000)
-        lim._ux_rpm = rpm  # type: ignore[attr-defined]
-        lim._ux_burst = burst  # type: ignore[attr-defined]
-        _RTC_LIMITER = lim
-        return lim
+        # Channels may share a Redis: count per mount path, across that path's workers.
+        prefix = f"uidch:rtcrl:{getattr(config, 'path', '')}:"
+        return RedisRateLimiter(redis_url, rate_per_minute=rpm, burst=burst, prefix=prefix)
+    from ux_channel.security.ratelimit import MemoryRateLimiter
+
+    return MemoryRateLimiter(rate_per_minute=rpm, burst=burst, max_keys=20_000)
+
+
+def rtc_budget_key(ticket: str | None, client_key: str = "") -> str:
+    """Whose budget a request uses: its verified ticket's, else its client address's.
+
+    Never a room or peer id: the client picks those.
+    """
+    from ux_channel.devtools.ticket_revoke import _token_id
+
+    return f"rtc:ticket:{_token_id(ticket)}" if ticket else f"rtc:ip:{client_key or 'unknown'}"
 
 
 def allow_rtc_traffic(
-    config: Any,
+    limiter: Any,
     *,
     ticket: str | None = None,
     cost: float = 1.0,
@@ -565,17 +594,17 @@ def allow_rtc_traffic(
 ) -> tuple[bool, str]:
     """Return (True, "") if within the signaling budget of this ticket.
 
-    Pass ``ticket`` only when it was verified. Without one the client address
-    counts, never a room or peer id: the client picks those.
+    ``limiter`` is ``ch.registry.rtc_limiter``; None means no limit. Pass
+    ``ticket`` only when it was verified.
     """
-    lim = _rtc_limiter(config)
-    if lim is None:
+    if limiter is None:
         return True, ""
-    from ux_channel.devtools.ticket_revoke import _token_id
-
-    key = f"rtc:ticket:{_token_id(ticket)}" if ticket else f"rtc:ip:{client_key or 'unknown'}"
-    if lim.allow(key, cost=cost):
-        return True, ""
+    try:
+        if limiter.allow(rtc_budget_key(ticket, client_key), cost=cost):
+            return True, ""
+    except Exception:  # Redis down: refuse, like the other limiters
+        _log.exception("rtc rate limiter failed; refusing request")
+        return False, "rate limiter unavailable"
     try:
         from ux_channel.realtime.webrtc_metrics import note_auth_fail
 
@@ -601,6 +630,8 @@ def authorize_rtc(
     * ``webrtc_require_ticket`` → valid HMAC ticket for room
 
     ``room=None``: the request has not named its room yet.
+
+    Returns ``(True, sub of the required ticket)`` or ``(False, reason)``.
     """
     if room is not None:
         try:
@@ -637,82 +668,41 @@ def authorize_rtc(
             except Exception:
                 pass
             return False, detail or "invalid ticket"
-        return True, ""
+        return True, detail
     return True, ""
 
 
-# Process singleton
-
-_STORE: "MemoryRtcStore | Any | None" = None
 _STORE_LOCK = threading.Lock()
 
 
-_STORE_FP: tuple | None = None
+def rtc_store_from_config(config: Any) -> Any:
+    """A new store: Redis when the config has a URL and does not turn it off, else memory."""
+    limits = {
+        "peer_ttl_s": float(getattr(config, "webrtc_peer_ttl_s", 30) or 30),
+        "signal_ttl_s": float(getattr(config, "webrtc_signal_ttl_s", 60) or 60),
+        "max_peers": int(getattr(config, "webrtc_max_peers", 8) or 8),
+    }
+    redis_url = getattr(config, "redis_url", None)
+    if redis_url and getattr(config, "webrtc_use_redis", None) is not False:
+        try:
+            from ux_channel.redis_extra import RedisRtcStore
+
+            return RedisRtcStore(redis_url, **limits)
+        except Exception:
+            pass  # fall back to memory
+    return MemoryRtcStore(**limits)
 
 
-def _rtc_store_fingerprint(config: Any) -> tuple:
-    max_peers = 8
-    peer_ttl = 30.0
-    sig_ttl = 60.0
-    redis_url = ""
-    use_redis = False
-    if config is not None:
-        max_peers = int(getattr(config, "webrtc_max_peers", 8) or 8)
-        peer_ttl = float(getattr(config, "webrtc_peer_ttl_s", 30) or 30)
-        sig_ttl = float(getattr(config, "webrtc_signal_ttl_s", 60) or 60)
-        redis_url = str(getattr(config, "redis_url", None) or "")
-        flag = getattr(config, "webrtc_use_redis", None)
-        if flag is None:
-            use_redis = bool(redis_url)
-        else:
-            use_redis = bool(flag) and bool(redis_url)
-    kind = "redis" if (use_redis and redis_url) else "memory"
-    return (kind, max_peers, peer_ttl, sig_ttl, redis_url)
+def get_rtc_store(registry: Any, config: Any = None) -> Any:
+    """The store of this Channel's *registry*, built on first use.
 
-
-def get_rtc_store(config: Any = None) -> Any:
-    """Return process store (Memory) or Redis when configured.
-
-    Rebuilds when config fingerprint changes (max_peers / redis_url / TTLs).
-
-    Redis path (multi-worker)::
-
-        ChannelConfig(..., redis_url=os.environ["REDIS_URL"], webrtc_use_redis=True)
+    From the registry's config, else *config* (a bare ``mount_channel``).
+    Workers with the same Redis URL share rooms.
     """
-    global _STORE, _STORE_FP
-    fp = _rtc_store_fingerprint(config)
     with _STORE_LOCK:
-        if _STORE is not None and _STORE_FP == fp:
-            return _STORE
-        kind, max_peers, peer_ttl, sig_ttl, redis_url = fp
-        if kind == "redis" and redis_url:
-            try:
-                from ux_channel.redis_extra import RedisRtcStore
-
-                _STORE = RedisRtcStore(
-                    redis_url,
-                    peer_ttl_s=peer_ttl,
-                    signal_ttl_s=sig_ttl,
-                    max_peers=max_peers,
-                )
-                _STORE_FP = fp
-                return _STORE
-            except Exception:
-                pass  # fall back to memory
-        _STORE = MemoryRtcStore(
-            peer_ttl_s=peer_ttl,
-            signal_ttl_s=sig_ttl,
-            max_peers=max_peers,
-        )
-        _STORE_FP = fp
-        return _STORE
-
-
-def reset_rtc_store() -> None:
-    global _STORE, _STORE_FP
-    with _STORE_LOCK:
-        _STORE = None
-        _STORE_FP = None
+        if registry.rtc_store is None:
+            registry.rtc_store = rtc_store_from_config(getattr(registry, "config", None) or config)
+        return registry.rtc_store
 
 
 def webrtc_enabled(config: Any) -> bool:
@@ -828,16 +818,18 @@ class WebRTCPlane:
         return f"{base}/static/ux-webrtc.js"
 
     def store(self) -> Any:
-        """Advanced: process/Redis signaling store (tests/hosts)."""
-        return get_rtc_store(getattr(self.channel, "config", None))
+        """Advanced: this Channel's signaling store (tests/hosts)."""
+        return get_rtc_store(self.channel.registry, getattr(self.channel, "config", None))
 
     def script_tag(self) -> str:
         if not self.enabled:
             return ""
         return f'<script src="{self.script_src}" defer></script>'
 
-    def sign_ticket(self, room: str = DEFAULT_ROOM, *, sub: str = "") -> str:
-        return sign_rtc_ticket(self.channel.config, room, sub=sub)
+    def sign_ticket(
+        self, room: str = DEFAULT_ROOM, *, sub: str = "", publish: bool = False
+    ) -> str:
+        return sign_rtc_ticket(self.channel.config, room, sub=sub, publish=publish)
 
     def issue_membership(
         self,
@@ -1111,7 +1103,7 @@ __all__ = [
     "IceAccess",
     "RtcStore",
     "get_rtc_store",
-    "reset_rtc_store",
+    "rtc_store_from_config",
     "new_peer_id",
     "sign_rtc_ticket",
     "verify_rtc_ticket",

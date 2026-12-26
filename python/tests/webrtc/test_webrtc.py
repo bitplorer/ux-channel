@@ -8,12 +8,11 @@ from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.render.kit import attr_string, demo_button, demo_page, demo_scripts, script_tags
-from ux_channel.realtime.webrtc import MemoryRtcStore, get_rtc_store, reset_rtc_store
+from ux_channel.realtime.webrtc import MemoryRtcStore, rtc_store_from_config
 
 
 class TestMemoryRtcStore(unittest.TestCase):
     def setUp(self):
-        reset_rtc_store()
         self.store = MemoryRtcStore(max_peers=3, peer_ttl_s=60, signal_ttl_s=60)
 
     def test_poll_join_and_roster(self):
@@ -58,7 +57,6 @@ class TestMemoryRtcStore(unittest.TestCase):
 
 class TestRtcHttp(unittest.TestCase):
     def setUp(self):
-        reset_rtc_store()
         self.app = FastAPI()
         cfg = ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
@@ -129,7 +127,6 @@ class TestRtcHttp(unittest.TestCase):
 
 class TestWebrtcDisabled(unittest.TestCase):
     def test_disabled_skips_routes(self):
-        reset_rtc_store()
         app = FastAPI()
         cfg = ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
@@ -152,7 +149,6 @@ class TestWebrtcMediaClientContract(unittest.TestCase):
     """JS ships media API surface (getUserMedia path)."""
 
     def setUp(self):
-        reset_rtc_store()
         self.app = FastAPI()
         cfg = ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
@@ -191,7 +187,6 @@ class TestWebrtcMediaClientContract(unittest.TestCase):
 
 class TestWebrtcGapsFilled(unittest.TestCase):
     def setUp(self):
-        reset_rtc_store()
         self.app = FastAPI()
         self.cfg = ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
@@ -204,7 +199,7 @@ class TestWebrtcGapsFilled(unittest.TestCase):
         self.client = TestClient(self.app)
 
     def test_ice_done_kind(self):
-        store = get_rtc_store(self.cfg)
+        store = rtc_store_from_config(self.cfg)
         store.poll("r", "a", since=0)
         store.poll("r", "b", since=0)
         out = store.signal(
@@ -216,9 +211,8 @@ class TestWebrtcGapsFilled(unittest.TestCase):
         self.assertIn("ice-done", kinds)
 
     def test_ticket_auth(self):
-        from ux_channel.realtime.webrtc import sign_rtc_ticket, reset_rtc_store
+        from ux_channel.realtime.webrtc import sign_rtc_ticket
 
-        reset_rtc_store()
         app = FastAPI()
         cfg = ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
@@ -258,7 +252,6 @@ class TestWebrtcGapsFilled(unittest.TestCase):
 
 class TestIceRestartAndRedisFlag(unittest.TestCase):
     def test_js_has_restart_ice(self):
-        reset_rtc_store()
         app = FastAPI()
         ch = Channel.boot(
             app,
@@ -272,7 +265,6 @@ class TestIceRestartAndRedisFlag(unittest.TestCase):
         self.assertIn("restartIce", js)
 
     def test_diagnose_store_memory(self):
-        reset_rtc_store()
         app = FastAPI()
         ch = Channel.boot(
             app,
