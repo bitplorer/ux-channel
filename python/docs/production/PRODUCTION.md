@@ -64,7 +64,9 @@ gives each HTTP request a fresh context. It needs uvicorn 0.45 or newer.
 - uvicorn does not apply the flag to a WebSocket. Set your own `ContextVar`s
   for each connection.
 - gunicorn has no such option. Use a subclass of its uvicorn worker with
-  `CONFIG_KWARGS = {**UvicornWorker.CONFIG_KWARGS, "reset_contextvars": True}`.
+  `CONFIG_KWARGS = {**UvicornWorker.CONFIG_KWARGS, "reset_contextvars": True}`
+  (not tested). Take `UvicornWorker` from the `uvicorn-worker` package:
+  `uvicorn.workers` is deprecated.
 
 ## Environment variables
 
