@@ -26,7 +26,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
   - Register the action first: a policy on an unknown action raises `ValueError`.
   - `ch.policies.set(name, ActionPolicy())` takes off what `set` put there, not what `@ch.on` declared.
     `unregister` alone keeps it for the next handler of that name.
-  - A refusal comes before the before-hooks, so the rate limiter does not count it. Each one is a
+  - A refusal comes before the limit per visitor, which does not count it. Each one is a
     `policy_deny` security event.
   - An MCP caller is `ChannelConfig.agent_principal`, so its `scopes` and `roles` count here like anyone's.
     A session may hold fewer, never more. See [MCP_VERTICALS.md](../agents/MCP_VERTICALS.md).

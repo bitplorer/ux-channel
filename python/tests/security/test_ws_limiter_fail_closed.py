@@ -255,7 +255,7 @@ def test_a_bare_mount_shares_the_limits_through_the_redis_of_the_config(monkeypa
     monkeypatch.setattr(time, "time", lambda: now)  # stay inside one window
     cfg = ChannelConfig.development(
         secret=SECRET, ws_connect_per_minute=1, redis_url="redis://cache:6379/0",
-        webrtc_rate_per_minute=1, webrtc_rate_burst=1,  # in Redis: rate + burst per window
+        webrtc_rate_per_minute=1, webrtc_rate_burst=1,
     )
     counts, room_requests = [], []
     for _worker in "ab":
@@ -265,7 +265,7 @@ def test_a_bare_mount_shares_the_limits_through_the_redis_of_the_config(monkeypa
         counts.append(_refused_connect(client))
         room_requests += [client.get("/ux-channel/rtc/ice").status_code for _ in range(2)]
     assert counts == [1, 0]
-    assert room_requests == [200, 200, 429, 429]
+    assert room_requests == [200, 429, 429, 429]
 
 
 def test_idle_addresses_are_forgotten(monkeypatch):

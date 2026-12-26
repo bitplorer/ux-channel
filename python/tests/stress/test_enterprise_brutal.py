@@ -228,7 +228,7 @@ def test_pagination_island():
 
 def test_http_pen_missing_channel_header():
     app = FastAPI()
-    cfg = ChannelConfig.production(SECRET, allow_memory_stores=True, rate_limit_per_minute=0)
+    cfg = ChannelConfig.production(SECRET, allow_memory_stores=True, rate_limit_per_minute=0, address_limit_per_minute=0)
     ch = Channel.boot(app, config=cfg)
     # re-bind enterprise after boot with production config
     from ux_channel.devtools.enterprise import attach_enterprise

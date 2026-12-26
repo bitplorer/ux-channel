@@ -16,6 +16,7 @@ from typing import Any, Callable, Optional
 from ux_channel.host.idempotency import IdempotencyCapacityError
 from ux_channel.protocol import serde as _serde
 from ux_channel.redis_extra.resilience import run_in_forked_child
+from ux_channel.security.ratelimit import RateLimiter
 from ux_channel.transport.push import deliver, subscriber_loop
 
 logger = logging.getLogger("ux_channel.redis")
@@ -36,35 +37,38 @@ def _client(url: str | Any):
     )
 
 
-class RedisRateLimiter:
-    """
-    Token-bucket-ish rate limiter using Redis INCR + EXPIRE window.
+# The rule of MemoryRateLimiter on the clock of Redis. One number per key: the
+# microsecond at which its bucket is full again. The wait, or 0 when it fits.
+_RATE_LUA = """
+local t = redis.call('TIME')
+local now = t[1] * 1000000 + t[2]
+local per_token = 60000000 / ARGV[1]
+local full_at = math.max(tonumber(redis.call('GET', KEYS[1]) or 0), now) + ARGV[3] * per_token
+local wait = full_at - now - ARGV[2] * per_token
+if wait >= 1 then return math.ceil(wait) end -- less is a rounding error
+redis.call('SET', KEYS[1], string.format('%.0f', full_at), 'PX', math.ceil((full_at - now) / 1000))
+return 0
+"""
 
-    Simple fixed window per minute (not perfect token bucket) — good enough
-    for multi-worker API protection.
-    """
+
+class RedisRateLimiter(RateLimiter):
+    """Token buckets that all workers share. A key expires when its bucket is full."""
 
     def __init__(
         self,
         redis_url: str | Any,
         *,
-        rate_per_minute: float = 120,
-        burst: float = 30,
+        rate_per_minute: float,
+        burst: float,
         prefix: str = "uidch:rl:",
     ):
+        super().__init__(rate_per_minute=rate_per_minute, burst=burst)
         self.r = _client(redis_url)
-        self.rate = max(1, int(rate_per_minute + burst))  # window budget
         self.prefix = prefix
 
-    def allow(self, key: str, *, cost: float = 1.0) -> bool:
-        import time
-
-        window = int(time.time() // 60)
-        rkey = f"{self.prefix}{key}:{window}"
-        n = self.r.incrby(rkey, int(cost))
-        if n == int(cost):
-            self.r.expire(rkey, 120)
-        return n <= self.rate
+    def wait(self, key: str, *, cost: float = 1.0) -> float:
+        args = (self.rate_per_sec * 60, self.burst, cost)
+        return self.r.eval(_RATE_LUA, 1, f"{self.prefix}{key}", *args) / 1_000_000
 
 
 class RedisNonceStore:

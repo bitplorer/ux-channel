@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.asgi.core import handle_action_asgi
-from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.security import ratelimit
 from ux_channel.security.ratelimit import MemoryRateLimiter
 from ux_channel.transport import concurrency
@@ -22,13 +21,10 @@ RUN = {"action": "run"}
 class Site:
     def __init__(self, *, burst=4, per_minute=1, **boot):
         app = FastAPI()
-        # The registry has a limiter per action name too; only the one per address is under test.
-        cfg = ChannelConfig.development("s" * 40, require_cap=False, rate_limit_per_minute=0)
-        ch = Channel.boot(config=cfg)
-        limited = ChannelConfig.development(
-            "s" * 40, require_cap=False, rate_limit_per_minute=per_minute, rate_limit_burst=burst
+        cfg = ChannelConfig.development(
+            "s" * 40, require_cap=False, address_limit_per_minute=per_minute, address_limit_burst=burst
         )
-        mount_channel(app, ch.registry, config=limited, **boot)
+        ch = Channel.boot(app, config=cfg, **boot)
         self.registry = ch.registry
         self.runs = 0
 

@@ -34,6 +34,7 @@ from ux_channel.asgi.pipeline import (
 )
 from ux_channel.asgi.starlette import form_body, html_response
 from ux_channel.host.config import mount_path
+from ux_channel.host.factory import mount_redis_url
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     close_channel_at_shutdown,
@@ -41,7 +42,7 @@ from ux_channel.transport.push import (
     registry_push_bus,
     stream_filter_args,
 )
-from ux_channel.security.ratelimit import client_ip_from_scope
+from ux_channel.security.ratelimit import action_limiter, address_limiter, client_ip_from_scope
 from ux_channel.security.security import warn_trusted_proxy
 from ux_channel.protocol.types import Intent, Result, typed
 from ux_channel.devtools.trace import FrameKind, get_tracer
@@ -137,28 +138,17 @@ def mount_channel(
 
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
     health_list = bool(getattr(config, "health_list_actions", False))
-    ip_rpm = int(getattr(config, "rate_limit_per_minute", 0) or 0)
-    ip_burst = float(getattr(config, "rate_limit_burst", 30) or 30)
     trace_http = bool(getattr(config, "trace_http", False))
     if trusted_proxy:
         warn_trusted_proxy(True)
     warn_without_forms()
 
-    ip_limiter = None
-    if ip_rpm > 0:
-        from ux_channel.security.ratelimit import MemoryRateLimiter
-
-        ip_limiter = MemoryRateLimiter(rate_per_minute=ip_rpm, burst=ip_burst)
+    ip_limiter = address_limiter(config)
 
     limits = getattr(registry, "config", None) or config
-    # create_channel records its Redis URL on the registry; a bare mount resolves
-    # it the same way.
-    if hasattr(registry, "redis_url"):
-        redis_url = registry.redis_url
-    else:
-        from ux_channel.host.factory import resolve_redis_url
-
-        redis_url = resolve_redis_url(None, limits)
+    redis_url = mount_redis_url(registry, limits)
+    if registry.action_limiter is None:
+        registry.action_limiter = action_limiter(limits, redis_url=redis_url)
     if registry.ws_limiter is None:
         from ux_channel.transport.ws_limits import ws_limiter_from_config
 
@@ -232,7 +222,7 @@ def mount_channel(
             action=intent.action,
             detail={"path": str(request.url.path), "client": request.client.host if request.client else None},
         )
-        result = await registry.async_dispatch(intent, request=request)
+        result = await registry.async_dispatch(intent, request=request, client=ip)
         if result.meta is not None and intent.request_id:
             result.meta.setdefault("request_id", intent.request_id)
 
@@ -347,7 +337,7 @@ def mount_channel(
             )
         max_items = int(getattr(config, "max_batch_items", DEFAULT_MAX_BATCH) or DEFAULT_MAX_BATCH)
         if ip_limiter is not None:
-            max_items = min(max_items, max(1, int(ip_burst)))  # more would never fit: a 413, not a 429
+            max_items = min(max_items, int(ip_limiter.burst))  # more would never fit: a 413, not a 429
         if 1 < len(intents) <= max_items:
             fail = rate_limited(ip_limiter, ip, cost=len(intents) - 1)  # the first one is paid
             if fail is not None:
@@ -356,6 +346,7 @@ def mount_channel(
             registry,
             intents,
             request=request,
+            client=ip,
             max_items=max_items,
             may_retry=lambda: rate_limited(ip_limiter, ip) is None,
             **options,
@@ -819,10 +810,7 @@ def mount_channel(
                         await websocket.send_json(error_message("bad_intent", "action required"))
                         continue
                     try:
-                        if hasattr(registry, "async_dispatch"):
-                            result = await registry.async_dispatch(intent)
-                        else:
-                            result = await asyncio.to_thread(registry.dispatch, intent)
+                        result = await registry.async_dispatch(intent, client=client_key)
                     except Exception:
                         # Exception text can hold secrets (a Redis URL with its
                         # password); log it, send the client a generic error.
