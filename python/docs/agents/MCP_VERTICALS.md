@@ -154,6 +154,16 @@ read, or a field that is not in this table, is `400`.
 | `uid://region/{uid}` | Region HTML (allowlisted) |
 | `uid://outbox/{room}` | Outbox summary |
 
+A region is painted for the `agent_principal` itself: `ctx.principal` and `ctx.scope` are the ones a tool call of it
+gets, and `st.session` values are its own, never a visitor's. The read is refused with a message (403) for a uid that is
+not in `mcp_resource_regions`, for a region that reads a `ctx.scope["room_id"]` the agent has no claim for, and for one
+that raises `ActionError("forbidden", ...)`. `ctx.key("room_id")` gives `None` instead, so the region decides itself.
+A fault in the region's own code gives a 500 without its text; the text is in the server log.
+
+No answer to an agent holds a Cap of this Channel: they are taken out of tool results, resources and messages. So the
+agent can read a button but not press it: it runs an action only as a tool, under its own policy and confirmation. A Cap
+that your code encodes itself (base64, a compressed file) is not found; do not send one to an agent.
+
 **Quantity** remains effect authority via `Quantity.from_store` in handlers.
 Resources are observation only.
 
