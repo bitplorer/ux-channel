@@ -458,7 +458,6 @@ class RegionBook:
         toast: Optional[str] = None,
         toast_level: str = "info",
         policy: Any = None,
-        login: bool = False,
         idempotent: bool = False,
     ):
         """
@@ -478,10 +477,6 @@ class RegionBook:
             except ValueError:  # no signature at all, as for some builtins
                 sig, server = None, {"ctx": ActionContext}
             ch = self.channel
-            if login:
-                from ux_channel.host.outcomes import _auth_wrap
-
-                fn = _auth_wrap(ch, fn)
 
             def _prepare_call(args, kwargs):
                 """Build RegionContext from dispatch kwargs.

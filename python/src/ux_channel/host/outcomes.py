@@ -566,8 +566,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 revalidate=rev,
                 toast=notice,
                 toast_level=notice_level,
-                login=False,
-                policy=ActionPolicy(once=once, roles=roles or (), audit=audit),
+                policy=ActionPolicy(once=once, roles=roles or (), audit=audit, login=need_auth),
                 idempotent=idempotent,
             )(user_fn)
 
