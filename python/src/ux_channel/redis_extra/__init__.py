@@ -1,13 +1,20 @@
 """Redis backends for multi-worker production."""
 from __future__ import annotations
 
+import asyncio
+import logging
+import sys
 import threading
+import time
 import uuid
-from typing import Any, Optional
+from concurrent.futures import Future
+from typing import Any, Callable, Optional
 
 from ux_channel.host.idempotency import IdempotencyCapacityError
 from ux_channel.protocol import serde as _serde
 from ux_channel.transport.push import deliver, subscriber_loop
+
+logger = logging.getLogger("ux_channel.redis")
 
 
 def _client(url: str | Any):
@@ -19,7 +26,10 @@ def _client(url: str | Any):
         raise ImportError(
             "redis package required: pip install 'ux-channel[redis]'"
         ) from exc
-    return redis.Redis.from_url(url, decode_responses=True)
+    # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
+    return redis.Redis.from_url(
+        url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+    )
 
 
 class RedisRateLimiter:
@@ -211,6 +221,9 @@ def _idem_code(reply: Any) -> int:
     return int(reply)
 
 
+_MAX_WAITING_BYTES = 32_000_000  # Results that wait for Redis, per store
+
+
 class RedisIdempotencyStore:
     """Shared idempotency map for workers on one Redis.
 
@@ -226,7 +239,8 @@ class RedisIdempotencyStore:
     has whole-second granularity. A ZSET member whose key was removed
     outside ``release`` stays until its score passes, so the map fails
     closed. ``KEEPTTL`` needs Redis 6 or newer. A failed ``release`` leaves
-    the slot pending until its TTL.
+    the slot pending until its TTL. So does a ``claim`` whose answer is lost, or
+    a Result that Redis did not take, when this process ends before Redis answers again.
     """
 
     def __init__(
@@ -239,6 +253,10 @@ class RedisIdempotencyStore:
         self.r = _client(redis_url)
         self.prefix = prefix
         self.max_keys = max_keys
+        # token -> (what to do once Redis answers, the bytes it holds until then)
+        self._lost: dict[str, tuple[Callable[[], Any], int]] = {}
+        self._lost_lock = threading.Lock()
+        self._repairer: threading.Thread | None = None
 
     def _redis_key(self, key: str) -> str:
         # Hash tag matches ``_idem_index`` so the script stays in one slot.
@@ -263,16 +281,26 @@ class RedisIdempotencyStore:
         finish the slot.
         """
         token = uuid.uuid4().hex
-        reply = self.r.eval(
-            _IDEM_CLAIM_LUA,
-            2,
-            self._redis_key(key),
-            _idem_index(self.prefix),
-            f"{_PENDING_PREFIX}{token}",
-            str(_idem_seconds(ttl_s)),
-            str(int(self.max_keys)),
-            _PENDING_PREFIX,
-        )
+        try:
+            reply = self.r.eval(
+                _IDEM_CLAIM_LUA,
+                2,
+                self._redis_key(key),
+                _idem_index(self.prefix),
+                f"{_PENDING_PREFIX}{token}",
+                str(_idem_seconds(ttl_s)),
+                str(int(self.max_keys)),
+                _PENDING_PREFIX,
+            )
+        except Exception:
+            # Redis may have made the claim, and nobody else knows its token. A broken
+            # connection can also deliver it late, so look again for a minute.
+            looks = iter(range(60))
+            self._later(
+                token,
+                lambda: not self.release(key, token) and next(looks, None) is not None,
+            )
+            raise
         status, raw = _idem_pair(reply)
         if status == "reserved":
             return "reserved", None, token
@@ -287,15 +315,50 @@ class RedisIdempotencyStore:
             return "hit", body, None
         raise RuntimeError("idempotency claim returned an unexpected reply")
 
-    def release(self, key: str, token: str | None = None) -> None:
-        """Drop this call's in-flight reservation.
+    def _later(self, token: str, repair: Callable[[], Any], size: int = 0) -> None:
+        """Call ``repair`` every second until Redis answers and it returns nothing or False."""
+        with self._lost_lock:
+            waiting = sum(held for _, held in self._lost.values())
+            if token in self._lost or (
+                len(self._lost) < 1000 and waiting + size <= _MAX_WAITING_BYTES
+            ):
+                self._lost[token] = (repair, size)
+            else:
+                logger.warning("idempotency: too much waits for Redis, a key stays taken until its TTL")
+            if self._repairer is None:
+                self._repairer = threading.Thread(
+                    target=self._repair, name="ux-redis-idem", daemon=True
+                )
+                self._repairer.start()
+
+    def _repair(self) -> None:
+        while True:
+            time.sleep(1.0)
+            with self._lost_lock:
+                lost = list(self._lost.items())
+                if not lost:
+                    self._repairer = None
+                    return
+            for token, (repair, _) in lost:
+                try:
+                    if repair():
+                        continue
+                except RuntimeError as exc:  # Redis answered: the claim is gone
+                    logger.warning("idempotency result not stored: %s", exc)
+                except Exception:
+                    break  # still down
+                with self._lost_lock:
+                    del self._lost[token]
+
+    def release(self, key: str, token: str | None = None) -> bool:
+        """Drop this call's in-flight reservation; True if there was one.
 
         A missing or different token does not touch the slot, so a nested
         dispatch cannot release the reservation its parent still owns.
         """
         if not token:
-            return
-        self.r.eval(
+            return False
+        reply = self.r.eval(
             _IDEM_RELEASE_LUA,
             2,
             self._redis_key(key),
@@ -303,6 +366,7 @@ class RedisIdempotencyStore:
             token,
             _PENDING_PREFIX,
         )
+        return bool(_idem_code(reply))
 
     def set(
         self,
@@ -320,14 +384,29 @@ class RedisIdempotencyStore:
         replace a finished result. ``set`` without a token inserts a
         missing key. On a finished key it replaces the body and keeps the
         existing TTL and capacity score (``KEEPTTL``).
+
+        When Redis fails, this raises and stores the Result of a claim later.
         """
+        body = _serde.dumps(result, default=str)
+        try:
+            self._set(key, body, ttl_s, token)
+        except RuntimeError:
+            raise
+        except Exception:
+            if token:
+                self._later(
+                    token, lambda: self._set(key, body, ttl_s, token), sys.getsizeof(body)
+                )
+            raise
+
+    def _set(self, key: str, body: Any, ttl_s: float, token: str | None) -> None:
         reply = self.r.eval(
             _IDEM_SET_LUA,
             2,
             self._redis_key(key),
             _idem_index(self.prefix),
             token or "",
-            _serde.dumps(result, default=str),
+            body,
             str(_idem_seconds(ttl_s)),
             str(int(self.max_keys)),
             _PENDING_PREFIX,
@@ -369,12 +448,15 @@ class RedisPushBackend:
             self.r = None
         self.prefix = channel_prefix
         self._local: dict = {}  # topic -> {queue: subscriber loop}
-        self._lock = __import__("threading").Lock()
-        self._pubsub = None
+        self._lock = threading.Lock()
+        self._joined = threading.Condition(self._lock)
         self._thread: threading.Thread | None = None
-        self._started = False
         self._soft_fail = soft_fail
         self._redis_topics: set[str] = set()
+        self._unjoined: set[str] = set()  # wanted here, not subscribed on Redis yet
+        self._wake_ch = self._ch(f"wake:{uuid.uuid4().hex}")
+        # One wake-up at a time: while Redis hangs, each would hang on a connection of its own.
+        self._waking = threading.Lock()
         self._outbound_filter = None
 
     def bind_outbound_filter(self, fn) -> None:
@@ -398,8 +480,6 @@ class RedisPushBackend:
             # publish back. A second local put would deliver the push twice.
             echo = (
                 topic in self._redis_topics
-                and self._started
-                and self._pubsub is not None
                 and listener_alive
                 and int(n or 0) > 0
             )
@@ -410,14 +490,69 @@ class RedisPushBackend:
         return int(n) if n else len(subs)
 
     def subscribe_local(self, topic: str, queue):
+        """Register *queue*, and wait until Redis sends *topic* to this process.
+
+        On an event loop this does not wait: it returns a future to await
+        before the client is told that it is subscribed.
+        """
+        loop = subscriber_loop()
         with self._lock:
-            self._local.setdefault(topic, {})[queue] = subscriber_loop()
-        self._ensure_listener()
-        # subscribe redis channel
-        if self._pubsub is not None:
-            self._pubsub.subscribe(self._ch(topic))
-            with self._lock:
-                self._redis_topics.add(topic)
+            self._local.setdefault(topic, {})[queue] = loop
+            if topic in self._redis_topics:
+                return None
+            self._unjoined.add(topic)
+            if self._thread is None:
+                thread = threading.Thread(target=self._listen, name="ux-redis-push", daemon=True)
+                thread.start()
+                self._thread = thread
+        if loop is None:
+            try:
+                self._join(topic)
+            except Exception:
+                self.unsubscribe_local(topic, queue)
+                raise
+            return None
+
+        def drop_if_unjoined(joined) -> None:
+            if joined.cancelled() or joined.exception():
+                self.unsubscribe_local(topic, queue)
+
+        done: Future = Future()
+
+        def join() -> None:
+            error = None
+            try:
+                self._join(topic, done.cancelled)
+            except Exception as exc:
+                error = exc
+            if not done.set_running_or_notify_cancel():
+                return
+            if error:
+                done.set_exception(error)
+            else:
+                done.set_result(None)
+
+        # Daemon, not an executor: a process that stops must not wait for a Redis that hangs.
+        threading.Thread(target=join, name="ux-redis-join", daemon=True).start()
+        joined = asyncio.wrap_future(done, loop=loop)
+        joined.add_done_callback(drop_if_unjoined)
+        return joined
+
+    def _join(self, topic: str, given_up=lambda: False) -> None:
+        while not self._waking.acquire(timeout=1.0):
+            if given_up():  # clients that reconnect while Redis hangs must not pile up threads
+                return
+        try:
+            if topic in self._redis_topics:
+                return
+            # Ends the listener's wait, so it joins the topic now.
+            woken = self._rr.execute(lambda r: r.publish(self._wake_ch, "null"), default=None)
+        finally:
+            self._waking.release()
+        if woken is not None:  # None: Redis is down, and the listener joins when it is back
+            with self._joined:
+                # Longer than the listener's 1 s pause before it reconnects.
+                self._joined.wait_for(lambda: topic in self._redis_topics, timeout=5.0)
 
     def unsubscribe_local(self, topic: str, queue):
         with self._lock:
@@ -426,41 +561,55 @@ class RedisPushBackend:
                 if not self._local[topic]:
                     del self._local[topic]
 
-    def _ensure_listener(self):
-        if self._started:
-            return
-        self._started = True
-        import threading, json
-        try:
-            self.r = self._rr.client()
-        except Exception:
-            self._started = False
-            return
-        self._pubsub = self.r.pubsub(ignore_subscribe_messages=True)
-
-        def loop():
-            while True:
-                try:
-                    msg = self._pubsub.get_message(timeout=1.0)
-                    if not msg or msg.get("type") != "message":
-                        continue
-                    ch = msg.get("channel")
-                    if isinstance(ch, bytes):
-                        ch = ch.decode()
-                    topic = ch[len(self.prefix):] if ch and ch.startswith(self.prefix) else ch
-                    data = _serde.loads(msg["data"])
-                    filt = self._outbound_filter
-                    if callable(filt):
-                        data = filt(data)
+    def _listen(self) -> None:
+        # Only this thread touches the PubSub. redis-py reconnects inside a call,
+        # and two threads must not do that on one connection.
+        pubsub = None
+        asked: set[str] = set()  # SUBSCRIBE sent; joined once Redis confirms it
+        while True:
+            try:
+                if pubsub is None:
+                    pubsub = self._rr.client().pubsub()
+                    pubsub.subscribe(self._wake_ch)
+                with self._lock:
+                    topics = list(self._unjoined)
+                if topics:
+                    pubsub.subscribe(*map(self._ch, topics))
+                    asked.update(topics)
                     with self._lock:
-                        subs = list(self._local.get(topic, {}).items())
-                    for q, loop in subs:
-                        deliver(loop, q, data)
-                except Exception:
-                    pass
-
-        self._thread = threading.Thread(target=loop, name="ux-redis-push", daemon=True)
-        self._thread.start()
+                        self._unjoined.difference_update(topics)
+                msg = pubsub.get_message(timeout=1.0)
+            except Exception as exc:
+                logger.warning("push listener reconnect: %s", exc)
+                pubsub = None
+                with self._lock:
+                    self._unjoined |= asked
+                    self._redis_topics.clear()
+                time.sleep(1.0)
+                continue
+            if not msg or msg.get("type") not in ("message", "subscribe"):
+                continue
+            try:
+                ch = msg.get("channel")
+                if isinstance(ch, bytes):
+                    ch = ch.decode()
+                topic = ch[len(self.prefix):] if ch and ch.startswith(self.prefix) else ch
+                if msg["type"] == "subscribe":
+                    if topic in asked:
+                        with self._joined:
+                            self._redis_topics.add(topic)
+                            self._joined.notify_all()
+                    continue
+                data = _serde.loads(msg["data"])
+                filt = self._outbound_filter
+                if callable(filt):
+                    data = filt(data)
+                with self._lock:
+                    subs = list(self._local.get(topic, {}).items())
+                for q, loop in subs:
+                    deliver(loop, q, data)
+            except Exception:
+                pass
 
 
 def RedisPushBus(redis_url: str | Any, **kwargs):
@@ -706,6 +855,7 @@ class RedisRtcStore:
         uidch:rtc:seq                 → INCR signal ids
         uidch:rtc:peers:{room}        → HASH peer_id → JSON {name, last_seen}
         uidch:rtc:inbox:{room}:{peer} → LIST JSON signals (capped)
+        uidch:rtc:publisher:{room}    → "peer ticket-id" of the WHIP publisher
         pubsub uidch:rtc:fan:{room}:{peer} → live WS fanout across workers
 
     Install: ``pip install 'ux-channel[redis]'`` and set ``REDIS_URL`` /
@@ -741,17 +891,59 @@ class RedisRtcStore:
     def _ik(self, room: str, peer: str) -> str:
         return f"{self.prefix}inbox:{room}:{peer}"
 
+    def claim_publisher(self, room: str, peer_id: str, ticket_id: str = "") -> bool:
+        """Take or keep the room's one WHIP publisher slot for ``peer_ttl_s``."""
+        key = f"{self.prefix}publisher:{room}"
+
+        def take(pipe: Any) -> bool:
+            held = pipe.get(key)
+            pipe.multi()
+            mine = not held or held.partition(" ")[0] == peer_id
+            if mine:
+                pipe.set(key, f"{peer_id} {ticket_id}", px=int(self.peer_ttl_s * 1000))
+            return mine
+
+        return self.r.transaction(take, key, value_from_callable=True)
+
+    def publisher(self, room: str) -> tuple[str, str] | None:
+        """``(peer id, ticket id)`` of the room's publisher."""
+        held = self.r.get(f"{self.prefix}publisher:{room}")
+        return tuple(held.split(" ", 1)) if held else None
+
+    def release_publisher(self, room: str, held: tuple[str, str]) -> bool:
+        """Free the slot if ``held`` still has it, under that same ticket."""
+        key = f"{self.prefix}publisher:{room}"
+
+        def drop(pipe: Any) -> bool:
+            same = pipe.get(key) == " ".join(held)
+            pipe.multi()
+            if same:
+                pipe.delete(key)
+            return same
+
+        return self.r.transaction(drop, key, value_from_callable=True)
+
     def _fan_ch(self, room: str, peer: str) -> str:
         return f"{self.prefix}fan:{room}:{peer}"
 
     def _start_pubsub(self) -> None:
         import json
         
+        def messages() -> Any:
+            while True:
+                try:
+                    pub = self.r.pubsub(ignore_subscribe_messages=True)
+                    # pattern subscribe all fan channels
+                    pub.psubscribe(f"{self.prefix}fan:*")
+                    while True:
+                        # Not listen(): it ends with an error after a quiet socket_timeout.
+                        yield pub.get_message(timeout=1.0)
+                except Exception as exc:
+                    logger.warning("rtc listener reconnect: %s", exc)
+                    time.sleep(1.0)
+
         def loop() -> None:
-            pub = self.r.pubsub(ignore_subscribe_messages=True)
-            # pattern subscribe all fan channels
-            pub.psubscribe(f"{self.prefix}fan:*")
-            for msg in pub.listen():
+            for msg in messages():
                 if msg is None or msg.get("type") not in ("pmessage", "message"):
                     continue
                 try:
@@ -833,13 +1025,11 @@ class RedisRtcStore:
         since: int = 0,
         conn_id: str | None = None,
     ) -> dict[str, Any]:
-        import json
         import time
 
-        room = str(room or "default")[:64]
-        peer_id = str(peer_id or "")[:64]
-        if not peer_id:
-            raise ValueError("peer_id required")
+        from ux_channel.realtime.webrtc import rtc_name
+
+        room, peer_id = rtc_name(room or "default"), rtc_name(peer_id)
         self._gc_room(room)
         key = self._pk(room)
         now = time.time()
@@ -904,19 +1094,15 @@ class RedisRtcStore:
         kind: str,
         payload: Any,
     ) -> dict[str, Any]:
-        import json
         import time
 
-        room = str(room or "default")[:64]
-        from_peer = str(from_peer or "")[:64]
-        to_peer = str(to_peer or "")[:64]
+        from ux_channel.realtime.webrtc import rtc_name, validate_signal_payload
+
+        room = rtc_name(room or "default")
+        from_peer, to_peer = rtc_name(from_peer), rtc_name(to_peer)
         kind = (kind or "").lower().strip()
         if kind not in ("offer", "answer", "ice", "ice-done"):
             raise ValueError("kind must be offer|answer|ice|ice-done")
-        if not from_peer or not to_peer:
-            raise ValueError("from/to required")
-        from ux_channel.realtime.webrtc import validate_signal_payload
-
         payload = validate_signal_payload(kind, payload)
         sid = int(self.r.incr(f"{self.prefix}seq"))
         rec = {
@@ -1015,8 +1201,9 @@ class RedisRtcStore:
     def leave(
         self, room: str, peer_id: str, conn_id: str | None = None
     ) -> dict[str, Any]:
-        room = str(room or "default")[:64]
-        peer_id = str(peer_id or "")[:64]
+        from ux_channel.realtime.webrtc import rtc_name
+
+        room, peer_id = rtc_name(room or "default"), rtc_name(peer_id)
         key = self._pk(room)
         inbox = self._ik(room, peer_id)
         if conn_id is not None:

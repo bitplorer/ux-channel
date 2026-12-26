@@ -4,13 +4,16 @@ Starlette host adapter — security parity with FastAPI (next steps).
 
 from __future__ import annotations
 
+from ux_channel.asgi.core import limited_body
 from ux_channel.wire.negotiate import decode_http_body, encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Optional
 
+from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
+from ux_channel.security.security import warn_trusted_proxy
 from ux_channel.transport.push import stream_filter_args
 from ux_channel.transport.stream import ResultStream, format_sse
 from ux_channel.devtools.trace import FrameKind, get_tracer
@@ -43,7 +46,7 @@ class StarletteHostAdapter:
         app: Any,
         registry: ActionRegistry,
         *,
-        path: str = "/ux-channel",
+        path: Optional[str] = None,
         config: Any = None,
         **kwargs: Any,
     ) -> Any:
@@ -54,11 +57,15 @@ class StarletteHostAdapter:
 def channel_routes(
     registry: ActionRegistry,
     *,
-    path: str = "/ux-channel",
+    path: Optional[str] = None,
     config: Any = None,
     trusted_proxy: bool = False,
 ) -> list[Any]:
-    path = path.rstrip("/") or "/ux-channel"
+    path = mount_path(path, config)
+    if getattr(config, "mount_agent_mcp", False):
+        raise TypeError("mount_agent_mcp: only the FastAPI host has the agent MCP routes")
+    if trusted_proxy:
+        warn_trusted_proxy(True)
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
     health_list = bool(getattr(config, "health_list_actions", False))
     ip_rpm = int(getattr(config, "rate_limit_per_minute", 0) or 0)
@@ -71,27 +78,30 @@ def channel_routes(
 
     async def uid_action(request: Request) -> Response:
         from ux_channel.asgi.pipeline import headers_from_starlette, preflight_action
+        from ux_channel.security.ratelimit import client_ip_from_scope
 
-        ip = request.client.host if request.client else "unknown"
+        ip = client_ip_from_scope(request.scope, trusted_proxy)
         fail = preflight_action(
             headers_from_starlette(request.headers),
             config=config,
             ip_limiter=ip_limiter,
             client_ip=ip,
-            trusted_proxy=trusted_proxy,
         )
         if fail is not None:
             result, status, extra = fail
             hdrs = {k.decode(): v.decode() for k, v in extra} if extra else None
             return JSONResponse(result.to_dict(), status_code=status, headers=hdrs)
         try:
-            raw = await request.body()
-            if len(raw) > max_request:
-                return JSONResponse(
-                    Result.failure("payload_too_large", "request too large").to_dict(),
-                    status_code=413,
-                )
-            body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
+            raw = await limited_body(request, max_request)
+        except ValueError:
+            return JSONResponse(
+                Result.failure("payload_too_large", "request too large").to_dict(),
+                status_code=413,
+            )
+        try:
+            body = decode_http_body(
+                raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
+            )
             intent = Intent.from_dict(body)
         except Exception as exc:
             return JSONResponse(
@@ -104,8 +114,7 @@ def channel_routes(
             request_id=intent.request_id,
             action=intent.action,
         )
-        registry.bind_request(request)
-        result = await registry.async_dispatch(intent)
+        result = await registry.async_dispatch(intent, request=request)
         accept = (request.headers.get("accept") or "").lower()
         if "text/event-stream" in accept or intent.accept_stream:
             stream = ResultStream()
@@ -195,12 +204,10 @@ def mount_channel_starlette(
     app: Starlette,
     registry: ActionRegistry,
     *,
-    path: str = "/ux-channel",
+    path: Optional[str] = None,
     config: Any = None,
     trusted_proxy: bool = False,
 ) -> None:
-    if config is not None and getattr(config, "path", None):
-        path = str(config.path)
     app.routes.extend(
         channel_routes(registry, path=path, config=config, trusted_proxy=trusted_proxy)
     )
@@ -213,7 +220,7 @@ def mount_channel(
     app: Starlette,
     registry: ActionRegistry,
     *,
-    path: str = "/ux-channel",
+    path: Optional[str] = None,
     config: Any = None,
     trusted_proxy: bool = False,
     **kwargs: Any,

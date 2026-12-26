@@ -30,13 +30,16 @@ import os
 import secrets
 import warnings
 from dataclasses import dataclass, replace
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
 
 from ux_channel.security.limits import (
     DEFAULT_MAX_HTML_BYTES,
     DEFAULT_MAX_OPS,
     DEFAULT_MAX_RESULT_BYTES,
 )
+
+if TYPE_CHECKING:
+    from ux_channel.host.context import Principal
 
 # Reject trivial secrets in production mode
 _WEAK_SECRETS = frozenset(
@@ -52,6 +55,26 @@ _WEAK_SECRETS = frozenset(
         "x",
     }
 )
+
+
+def mount_path(path: Optional[str], config: object) -> str:
+    """Where to mount: ``path``, else the config's. ``ValueError`` when they differ."""
+
+    def clean(value: str) -> str:
+        return str(value).rstrip("/") or "/ux-channel"
+
+    configured = getattr(config, "path", None)
+    if path is None or not configured:
+        return clean(path or configured or "")
+    if clean(path) != clean(configured):
+        raise ValueError("path: config= says otherwise; set it on the ChannelConfig")
+    return clean(path)
+
+
+def check_environment(name: str) -> None:
+    """``ValueError`` for an unknown name: a misspelt "prod" must not run as development."""
+    if name not in ("development", "production"):
+        raise ValueError(f'environment must be "development" or "production", not {name!r}')
 
 
 @dataclass(frozen=True)
@@ -126,6 +149,11 @@ class ChannelConfig:
     trace_sample_rate: float = 1.0
     # Agent / MCP HTTP surface
     agent_token: Optional[str] = None
+    # Who the agent_token holder is: id, scopes and claims (roles, tenant_id).
+    # Required with agent_token. A request can narrow it, never change or widen it.
+    agent_principal: Optional["Principal"] = None
+    # Rooms that holder may read and watch (empty = none)
+    agent_rooms: tuple[str, ...] = ()
     mount_agent_mcp: bool = False
     agent_confirmation_secret: Optional[str] = None
     # MCP vertical pack ids (empty = no pack filter)
@@ -216,6 +244,9 @@ class ChannelConfig:
         """CEK **trace** correlation mode (VOCAB). ``flow`` / env ``FLOW`` are aliases."""
         return self.flow
 
+    def __post_init__(self) -> None:
+        check_environment(self.environment)
+
     def validate(self) -> "ChannelConfig":
         """Raise ValueError if config is unsafe for declared environment."""
         obs = (self.observe or "off").lower()
@@ -245,6 +276,13 @@ class ChannelConfig:
                 raise ValueError("proof_secret must be at least 16 characters")
         if self.proofs == "require" and not self.proof_secret:
             raise ValueError("proofs=require needs proof_secret (separate from cap secret)")
+        if self.agent_token and not getattr(self.agent_principal, "id", None):
+            raise ValueError(
+                "agent_token needs agent_principal=Principal(id, scopes=...): who its holder "
+                "is (UX_CHANNEL_AGENT_ID, UX_CHANNEL_AGENT_SCOPES)"
+            )
+        if isinstance(self.agent_rooms, str):
+            raise ValueError('agent_rooms must be a tuple of names, such as ("pos",)')
         if self.environment == "production":
             if self.secret in _WEAK_SECRETS or len(self.secret) < 32:
                 raise ValueError(
@@ -432,7 +470,8 @@ class ChannelConfig:
             prefix = "UX_CHANNEL_"
         if not prefix.endswith("_"):
             prefix = prefix + "_"
-        env = os.environ.get(f"{prefix}ENV", "production").lower()
+        env = (os.environ.get(f"{prefix}ENV") or "production").lower()
+        check_environment(env)
         secret = os.environ.get(f"{prefix}SECRET", "")
         if not secret and env == "development":
             return cls.development()
@@ -447,8 +486,14 @@ class ChannelConfig:
             raw = os.environ.get(f"{prefix}{name}")
             return float(raw) if raw else default
 
-        origins = os.environ.get(f"{prefix}ALLOWED_ORIGINS", "")
-        origin_t = tuple(o.strip() for o in origins.split(",") if o.strip())
+        def _names(name: str) -> tuple[str, ...]:
+            raw = os.environ.get(f"{prefix}{name}", "")
+            return tuple(n.strip() for n in raw.split(",") if n.strip())
+
+        from ux_channel.host.context import Principal
+
+        origin_t = _names("ALLOWED_ORIGINS")
+        agent_id = os.environ.get(f"{prefix}AGENT_ID", "").strip()
 
         base = {
             "secret": secret,
@@ -467,7 +512,7 @@ class ChannelConfig:
             "rate_limit_burst": _int("RATE_LIMIT_BURST", 30),
             "health_list_actions": os.environ.get(f"{prefix}HEALTH_LIST_ACTIONS", "0")
             in ("1", "true"),
-            "environment": env if env in ("production", "development") else "production",
+            "environment": env,
             "trace_enabled": os.environ.get(f"{prefix}TRACE", "0") in ("1", "true"),
             "trace_http": os.environ.get(f"{prefix}TRACE_HTTP", "0") in ("1", "true"),
             "trace_capture_payloads": os.environ.get(f"{prefix}TRACE_PAYLOADS", "1")
@@ -475,6 +520,10 @@ class ChannelConfig:
             "trace_token": os.environ.get(f"{prefix}TRACE_TOKEN") or None,
             "trace_sample_rate": float(os.environ.get(f"{prefix}TRACE_SAMPLE", "1") or 1),
             "agent_token": os.environ.get(f"{prefix}AGENT_TOKEN") or None,
+            "agent_principal": Principal(id=agent_id, scopes=_names("AGENT_SCOPES"))
+            if agent_id
+            else None,
+            "agent_rooms": _names("AGENT_ROOMS"),
             "mount_agent_mcp": os.environ.get(f"{prefix}MOUNT_AGENT_MCP", "0") in ("1", "true"),
             "mcp_verticals": tuple(
                 x.strip() for x in (os.environ.get(f"{prefix}MCP_VERTICALS") or "").split(",") if x.strip()

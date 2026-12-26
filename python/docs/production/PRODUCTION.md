@@ -55,7 +55,7 @@ ch = Channel.boot(app, config=cfg)
 | `UX_CHANNEL_SECRET` | **Required** HMAC secret (≥32) |
 | `UX_CHANNEL_ENV` | `production` / `development` |
 | `UX_CHANNEL_PATH` | Control-plane mount (default **`/ux-channel`**; not `/_uid`) |
-| `UX_CHANNEL_MAX_REQUEST_BYTES` | Body cap |
+| `UX_CHANNEL_MAX_REQUEST_BYTES` | Largest body of any POST route, forms and MCP calls included (default 256000). Counted while it arrives; more is a 413. It does not cover a form or stream that your own middleware or dependency reads first, nor how long a slow body may take: limit those in your proxy |
 | `UX_CHANNEL_ACTION_TIMEOUT_S` | Handler timeout |
 | `UX_CHANNEL_RATE_LIMIT_PER_MINUTE` | Rate limit |
 | `UX_CHANNEL_ALLOWED_ORIGINS` | Comma-separated origins |
@@ -80,7 +80,7 @@ ch = Channel.boot(app, config=cfg)
 <body data-channel-endpoint="/ux-channel/action">
 ```
 
-Prefer `ch.body_attr_string()` / `ch.scripts()`.
+Prefer `ch.body_attrs()` / `ch.runtime().scripts`.
 
 ## With ux-dom
 

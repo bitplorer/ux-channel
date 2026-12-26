@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
 from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel import ActionRegistry, Result, toast
 from ux_channel.agent_runtime import (
@@ -25,7 +26,6 @@ from ux_channel.mcp import (
     VerticalPack,
 )
 from ux_channel.mcp.confirm import mint_confirm_token, verify_confirm_token, args_hash
-from ux_channel.mcp.sessions import McpSessionStore, set_session_store, get_session_store
 from ux_channel.mcp.verticals import clear_verticals, filter_tools_by_verticals
 from ux_channel.protocol.ops import morph
 
@@ -190,7 +190,6 @@ def test_mcp_adapter_effects_envelope():
 def test_http_mcp_session_and_resources():
     clear_verticals()
     register_builtin_verticals(replace=True)
-    set_session_store(McpSessionStore())
 
     app = FastAPI()
     cfg = ChannelConfig.development(
@@ -198,6 +197,8 @@ def test_http_mcp_session_and_resources():
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token="dev-token",
+        agent_principal=Principal(id="bot-1", scopes=("pos",)),
+        agent_rooms=("pos",),
         agent_confirmation_secret=SECRET,
         mcp_verticals=("pos",),
         mcp_resource_regions=("cart",),

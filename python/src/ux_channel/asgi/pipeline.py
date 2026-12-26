@@ -98,7 +98,6 @@ def preflight_action(
     config: Any = None,
     ip_limiter: Any = None,
     client_ip: str = "unknown",
-    trusted_proxy: bool = False,
 ) -> Optional[PreflightFail]:
     """
     Run shared action preflight. Return ``None`` if the request may proceed.
@@ -174,8 +173,6 @@ def preflight_action(
 
     if ip_limiter is not None:
         ip = client_ip or "unknown"
-        if trusted_proxy and h.get("x-forwarded-for"):
-            ip = h["x-forwarded-for"].split(",")[0].strip()
         if not ip_limiter.allow(f"ip:{ip}"):
             try:
                 from ux_channel.security.security_events import emit_security
