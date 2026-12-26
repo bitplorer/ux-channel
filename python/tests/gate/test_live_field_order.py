@@ -48,9 +48,9 @@ const win = new JSDOM(`<!doctype html><body>
 let now = 0, timers = [], calls = [];
 win.setTimeout = (fn, ms) => { timers.push({ fn, at: now + (ms || 0) }); return timers[timers.length - 1]; };
 win.clearTimeout = (t) => { timers = timers.filter((x) => x !== t); };
-win.fetch = (url, init) => new Promise((resolve) => {
+win.fetch = (url, init) => new Promise((resolve, reject) => {
   const body = JSON.parse(init.body);
-  calls.push({ text: body.action + " " + JSON.stringify(body.form || body.args), at: now, keepalive: init.keepalive, answer: () => resolve({
+  calls.push({ text: body.action + " " + JSON.stringify(body.form || body.args), at: now, keepalive: init.keepalive, fail: () => reject(new Error("down")), answer: () => resolve({
     ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ v: "1", ok: true, ops: win.OPS || [] }),
   }) });
 });
@@ -219,6 +219,98 @@ def test_a_blur_call_survives_leaving_the_page():
         t.type(t.el("leave"), "abc"); t.el("leave").blur(); await t.settle();
         return [t.sent(), t.calls[0].keepalive];
     """) == [['leave {"leave":"abc"}'], True]
+
+
+BLUR = """
+        const field = t.win.document.querySelector(".left");
+        const leave = (text) => { field.focus(); field.value = text; field.blur(); return t.settle(); };
+"""
+
+
+def test_text_left_while_the_field_saves_goes_out_after_the_answer():
+    during, after, end = _run(BLUR + """
+        await leave("1"); await leave("2"); await leave("3");
+        const during = t.sent();
+        field.value = "1"; // the first answer sets the field back
+        await t.answerAll();
+        const after = t.sent();
+        await t.answerAll(); await t.wait(2000);
+        return [during, after, t.sent()];
+    """)
+    assert during == ['left {"a":"1"}']
+    assert after == end == ['left {"a":"1"}', 'left {"a":"3"}']
+
+
+def test_text_the_running_call_already_has_is_not_sent_again():
+    assert _run(BLUR + """
+        await leave("1"); await leave("2"); await leave("1");
+        await t.answerAll(); await t.wait(2000);
+        return t.sent();
+    """) == ['left {"a":"1"}']
+
+
+def test_the_waiting_text_goes_out_after_an_error_too():
+    assert _run(BLUR + """
+        await leave("1"); await leave("2");
+        t.calls[0].fail(); await t.settle(); await t.settle();
+        return t.sent();
+    """) == ['left {"a":"1"}', 'left {"a":"2"}']
+
+
+def test_text_left_while_the_answer_is_applied_goes_out_at_once():
+    assert _run(BLUR + """
+        t.win.uxBridge = { apply: () => new Promise(() => {}), scan() {} };
+        t.win.OPS = [{ op: "bridge.mount", id: "x", package: "slow" }];
+        await leave("1"); await t.answerAll(); await leave("2");
+        return t.sent();
+    """) == ['left {"a":"1"}', 'left {"a":"2"}']
+
+
+LEAVE = """
+        const field = t.el("leave");
+        const leave = (text) => { field.focus(); field.value = text; field.blur(); return t.settle(); };
+"""
+
+
+def test_an_action_waits_for_the_waiting_text():
+    one, two, three = _run(LEAVE + """
+        await leave("1"); await leave("2"); t.el("publish").click(); await t.settle();
+        const seen = [t.sent()];
+        for (const _ of "12") { await t.answerAll(); seen.push(t.sent()); }
+        return seen;
+    """)
+    first, second = 'leave {"leave":"1"}', 'leave {"leave":"2"}'
+    assert (one, two, three) == ([first], [first, second], [first, second, "publish {}"])
+
+
+def test_leaving_the_page_sends_the_waiting_text_at_once():
+    """Also when three calls run already, as many as run at once."""
+    sent, keepalive = _run(BLUR + """
+        t.el("other").click(); t.el("publish").click();
+        await leave("1"); await leave("2");
+        t.win.dispatchEvent(new t.win.Event("pagehide")); await t.settle();
+        return [t.sent(), t.calls[t.calls.length - 1].keepalive];
+    """)
+    assert sent == ["other {}", "publish {}", 'left {"a":"1"}', 'left {"a":"2"}']
+    assert keepalive is True
+
+
+def test_text_typed_later_replaces_the_waiting_text():
+    assert _run(LEAVE + """
+        await leave("1"); await leave("2");
+        t.type(field, "3"); await t.wait(300);
+        await t.answerAll(); await t.answerAll(); await t.wait(2000);
+        return t.sent();
+    """) == ['leave {"leave":"1"}', 'leave {"leave":"3"}']
+
+
+def test_two_fields_that_both_have_waiting_text_do_not_block_each_other():
+    assert _run("""
+        const fields = [...t.win.document.querySelectorAll(".left")];
+        for (const text of "12") for (const f of fields) { f.focus(); f.value = text; f.blur(); await t.settle(); }
+        for (const _ of "1234") await t.answerAll();
+        return t.sent().sort();
+    """) == ['left {"a":"1"}', 'left {"a":"2"}', 'left {"b":"1"}', 'left {"b":"2"}']
 
 
 def test_two_blur_fields_that_wait_for_each_other_both_send():
