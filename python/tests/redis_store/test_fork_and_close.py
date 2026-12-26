@@ -217,7 +217,8 @@ def test_the_app_closes_its_rtc_store(client, monkeypatch, make, mount, own) -> 
     for n in (1, 2):  # the second time, the listener starts again
         with TestClient(app):
             store.subscribe("room", "bob", inbox)
-            _until(lambda: client.pubsub_numpat() == 1)
+            # Not numpat: fakeredis still counts the pattern of the listener that ended.
+            _until(lambda: client.publish(store._fan_ch("room", "nobody"), "{}") == 1)
             store._publish("room", "bob", {"n": n})
             assert inbox.get(timeout=HANG) == {"n": n}
             store.unsubscribe("room", "bob", inbox)
