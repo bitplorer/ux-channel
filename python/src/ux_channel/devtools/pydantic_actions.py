@@ -33,7 +33,7 @@ def pydantic_action(
         sig = action_signature(fn)
         server = server_params(sig)
 
-        async def wrapper(**kwargs: Any) -> Any:
+        def prepare(kwargs: dict[str, Any]) -> dict[str, Any]:
             # The model sees client data only.
             given = {k: kwargs.pop(k) for k in ("principal", *server) if k in kwargs}
             try:
@@ -58,10 +58,15 @@ def pydantic_action(
                 call.pop(k, None)
                 if k in given:
                     call[k] = given[k]
+            return call
+
+        async def wrapper(**call: Any) -> Any:
             if inspect.iscoroutinefunction(fn):
                 return await fn(**call)
             return fn(**call)
 
+        # The registry calls it before it spends a once-Cap.
+        wrapper._prepare_args = prepare  # type: ignore[attr-defined]
         # preserve name for registry
         wrapper.__name__ = fn.__name__
         wrapper.__annotations__ = {"return": Any}

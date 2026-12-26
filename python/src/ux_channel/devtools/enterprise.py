@@ -27,12 +27,14 @@ class ActionPolicy:
     ``once``: a single-use Cap. ``roles``: any one of them. ``scopes``: all of
     them, held by the authenticated principal, never read from the Cap.
     ``audit``: record each call whose handler returned in the audit log.
+    ``login``: a principal with an id.
     """
 
     once: bool = False
     roles: tuple[str, ...] = ()
     scopes: tuple[str, ...] = ()
     audit: bool = False
+    login: bool = False
 
     def __post_init__(self) -> None:
         for name in ("roles", "scopes"):
@@ -151,7 +153,8 @@ class PolicyRegistry:
         for policy in self.get(action):
             if policy.once and not (claims and claims.get("once")):
                 return Result.failure("unauthorized", "action needs a single-use (once) capability")
-            if (policy.roles or policy.scopes) and principal is None:
+            signed_in = principal is not None and (principal.id or not policy.login)
+            if (policy.login or policy.roles or policy.scopes) and not signed_in:
                 return Result.failure("unauthorized", "Please sign in")
             if policy.roles and roles_of(principal).isdisjoint(policy.roles):
                 return Result.failure("forbidden", "insufficient role")
