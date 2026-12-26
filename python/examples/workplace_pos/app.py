@@ -22,7 +22,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from ux_channel import Channel, ChannelConfig, attach_audit, state
-from ux_channel.render.kit import script_tags
+from ux_channel.render.kit import attr_string, demo_scripts
 from ux_channel.io_adapters import ScannerAdapter
 from ux_channel.foundations.quantity import Quantity
 from ux_channel.workplace import (
@@ -86,19 +86,23 @@ def _mint_membership(sub: str = "clerk-1") -> MeshMembership:
         ch,
         "pos-desk",
         sub=sub,
-        scopes=["pos", "add", "scan", "pay", "clear", "cart"],
+        scopes=["pos", "add", "scan", "scanner_scan", "pay", "clear", "cart"],
         trust={"station": "front"},
         max_age=600,
     )
 
 
-RUNTIME["membership"] = _mint_membership(
-    os.environ.get("UID_POS_CLERK", "clerk-1")
-)
-RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["membership"]).allow(scanner)
+def _join(sub: str) -> None:
+    RUNTIME["membership"] = _mint_membership(sub)
+    RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["membership"]).allow(scanner)
+
+
+_join(os.environ.get("UID_POS_CLERK", "clerk-1"))
 
 
 def wp():
+    if not RUNTIME["wp"].claim.alive():  # no login here: the server renews its own desk
+        _join(RUNTIME["membership"].sub)
     return RUNTIME["wp"]
 
 
@@ -122,7 +126,7 @@ def _check_channel_header(x_ux_channel: Optional[str]) -> None:
 def add_line(sku: str = "") -> Any:
     code = (sku or "").strip()
     if code not in PRICES:
-        return ch.fail.validation(f"unknown sku {code!r}")
+        return ch.fail.code("validation", f"unknown sku {code!r}")
     CART[code] = CART.get(code, 0) + 1
     return ch.done(notice=f"added {code}", refresh=["cart", "desk"])
 
@@ -136,7 +140,7 @@ def clear_cart() -> Any:
 @ch.on
 def pay_cart() -> Any:
     if not CART:
-        return ch.fail.validation("cart empty")
+        return ch.fail.code("validation", "cart empty")
     total = Decimal("0")
     lines = []
     for sku, n in CART.items():
@@ -212,10 +216,8 @@ async def api_membership(
     except Exception:
         body = {}
     sub = str((body or {}).get("sub") or RUNTIME["membership"].sub)[:64]
-    mem = _mint_membership(sub)
-    RUNTIME["membership"] = mem
-    RUNTIME["wp"] = workplace_from_membership(ch, mem).allow(scanner)
-    return JSONResponse(mem.to_dict() | {"workplace": RUNTIME["wp"].snapshot()})
+    _join(sub)
+    return JSONResponse(RUNTIME["membership"].to_dict() | {"workplace": RUNTIME["wp"].snapshot()})
 
 
 @app.get("/api/situation")
@@ -271,12 +273,12 @@ def index() -> HTMLResponse:
 <html lang="en"><head>
 <meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Workplace POS</title>
-{script_tags(ch)}
+{demo_scripts(ch)}
 <style>{css}</style>
 <script>
 window.__UX_CHANNEL_HEADERS = Object.assign(window.__UX_CHANNEL_HEADERS||{{}}, {{"X-Channel":"1"}});
 </script>
-</head><body {ch.body_attr_string()}>
+</head><body {attr_string(ch.body_attrs())}>
 <main>
   {desk_region(None)}
   {cart_region(None)}

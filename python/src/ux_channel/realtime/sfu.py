@@ -210,6 +210,7 @@ def handle_sfu_token(
     host: str | None = None,
     client_key: str = "",
     revocations: Any = None,
+    limiter: Any = None,
 ) -> tuple[int, dict[str, Any]]:
     """
     Production-safe SFU join-token mint.
@@ -228,7 +229,13 @@ def handle_sfu_token(
     if provider in ("", "none", "mesh"):
         return 501, {"ok": False, "error": "sfu not configured"}
 
-    room = str(body.get("room") or "default").strip() or "default"
+    room = str(body.get("room") or "default")
+    try:
+        ttl_s = int(body.get("ttl_s") or 3600)
+    except (TypeError, ValueError, OverflowError):
+        return 400, {"ok": False, "error": "ttl_s must be a number of seconds"}
+    # The room ticket may expire at any moment; its token does at most one ticket age later.
+    ttl_s = max(1, min(ttl_s, int(getattr(config, "webrtc_ticket_max_age", 300) or 300)))
     identity = str(body.get("identity") or "").strip()
     name = str(body.get("name") or identity)
     env = str(getattr(config, "environment", "development") or "development")
@@ -239,7 +246,7 @@ def handle_sfu_token(
         identity = identity or "anon"
 
     # Reuse RTC origin/ticket gate (media join is as sensitive as mesh)
-    from ux_channel.realtime.webrtc import authorize_rtc, allow_rtc_traffic, _sanitize_id
+    from ux_channel.realtime.webrtc import authorize_rtc, allow_rtc_traffic
 
     require_ticket = bool(
         getattr(config, "sfu_require_ticket", None)
@@ -273,10 +280,7 @@ def handle_sfu_token(
         if not ok_t:
             return 403, {"ok": False, "error": reason_t or "invalid ticket"}
 
-    peer_key = _sanitize_id(identity) or "anon"
-    allowed, why = allow_rtc_traffic(
-        config, peer=peer_key, room=room, cost=3.0, client_key=client_key
-    )
+    allowed, why = allow_rtc_traffic(limiter, ticket=tok, cost=3.0, client_key=client_key)
     if not allowed:
         return 429, {"ok": False, "error": why or "rate limited"}
 
@@ -288,7 +292,7 @@ def handle_sfu_token(
             name=name,
             can_publish=bool(body.get("can_publish", True)),
             can_subscribe=bool(body.get("can_subscribe", True)),
-            ttl_s=int(body.get("ttl_s") or 3600),
+            ttl_s=ttl_s,
         )
         return 200, {
             "ok": True,

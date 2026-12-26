@@ -72,10 +72,10 @@ def test_forked_sync_buses_get_each_others_messages(client) -> None:
 
 def test_a_forked_idempotency_store_leaves_lost_claims_to_the_parent(client) -> None:
     store = RedisIdempotencyStore(client)
-    store._releaser = threading.current_thread()  # runs in the parent only
-    store._lost["token"] = "key"
+    store._repairer = threading.current_thread()  # runs in the parent only
+    store._lost["token"] = (lambda: None, 0)
     store._start_fresh()
-    assert store._lost == {} and store._releaser is None
+    assert store._lost == {} and store._repairer is None
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")

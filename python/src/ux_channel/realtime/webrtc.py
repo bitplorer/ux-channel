@@ -12,12 +12,15 @@ from __future__ import annotations
 from ux_channel.protocol import serde as _serde
 
 import asyncio
+import logging
 import queue as queue_mod
 import secrets
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+_log = logging.getLogger(__name__)
 
 DEFAULT_ROOM = "default"
 MAX_PAYLOAD_BYTES = 32_768
@@ -96,6 +99,21 @@ def _sanitize_id(value: str | None) -> str:
         cleaned = cleaned.replace("..", ".")
     cleaned = cleaned.strip(".")
     return cleaned
+
+
+def rtc_name(value: Any) -> str:
+    """A room or peer id, unchanged; ``ValueError`` for one that would need cleaning.
+
+    Cleaning would let two names meet: ``org1:23`` and ``org12:3``.
+    """
+    name = str(value or "")
+    if not name or _sanitize_id(name) != name:
+        raise ValueError(
+            "room and peer ids use only letters, digits and . _ - (1 to 64), no '..', no dot "
+            "at either end and no combining marks (separate accents, or the vowel signs of "
+            "Hindi, Thai, Tamil or Bengali): use an id, not a display name"
+        )
+    return name
 
 
 def _peer_id_ok(peer_id: str, config: Any = None) -> bool:
@@ -194,6 +212,32 @@ class MemoryRtcStore:
         self._seq = 0
         # room -> peer_id -> list of queue.Queue (WS waiters)
         self._subs: dict[str, dict[str, list[Any]]] = {}
+        self._publishers: dict[str, tuple[str, str, float]] = {}  # room -> peer, ticket id, until
+
+    def claim_publisher(self, room: str, peer_id: str, ticket_id: str = "") -> bool:
+        """Take or keep the room's one WHIP publisher slot for ``peer_ttl_s``."""
+        now = _now()
+        with self._lock:
+            self._publishers = {r: p for r, p in self._publishers.items() if p[2] > now}
+            held = self._publishers.get(room)
+            if held and held[0] != peer_id:
+                return False
+            self._publishers[room] = (peer_id, ticket_id, now + self.peer_ttl_s)
+            return True
+
+    def publisher(self, room: str) -> tuple[str, str] | None:
+        """``(peer id, ticket id)`` of the room's publisher."""
+        with self._lock:
+            held = self._publishers.get(room)
+            return held[:2] if held and held[2] > _now() else None
+
+    def release_publisher(self, room: str, held: tuple[str, str]) -> bool:
+        """Free the slot if ``held`` still has it, under that same ticket."""
+        with self._lock:
+            if self.publisher(room) != held:
+                return False
+            del self._publishers[room]
+            return True
 
     def _gc(self) -> None:
         now = _now()
@@ -257,10 +301,7 @@ class MemoryRtcStore:
         since: int = 0,
         conn_id: str | None = None,
     ) -> dict[str, Any]:
-        room = _sanitize_id(room) or DEFAULT_ROOM
-        peer_id = _sanitize_id(peer_id)
-        if not peer_id:
-            raise ValueError("peer_id required")
+        room, peer_id = rtc_name(room or DEFAULT_ROOM), rtc_name(peer_id)
         with self._lock:
             self._gc()
             self._admit_peer(room, peer_id, name=name, conn_id=conn_id)
@@ -289,7 +330,7 @@ class MemoryRtcStore:
                 from ux_channel.realtime.webrtc_metrics import note_poll, note_room_size
 
                 note_poll()
-                note_room_size(room, len(roster))
+                note_room_size(len(roster))
             except Exception:
                 pass
             return {
@@ -310,14 +351,11 @@ class MemoryRtcStore:
         kind: str,
         payload: Any,
     ) -> dict[str, Any]:
-        room = _sanitize_id(room) or DEFAULT_ROOM
-        from_peer = _sanitize_id(from_peer)
-        to_peer = _sanitize_id(to_peer)
+        room = rtc_name(room or DEFAULT_ROOM)
+        from_peer, to_peer = rtc_name(from_peer), rtc_name(to_peer)
         kind = (kind or "").lower().strip()
         if kind not in SIGNAL_KINDS:
             raise ValueError(f"kind must be one of {sorted(SIGNAL_KINDS)}")
-        if not from_peer or not to_peer:
-            raise ValueError("from/to required")
         payload = validate_signal_payload(kind, payload)
         if kind != "ice-done" and _json_size(payload) > MAX_PAYLOAD_BYTES:
             raise ValueError("payload too large")
@@ -347,7 +385,7 @@ class MemoryRtcStore:
                 from ux_channel.realtime.webrtc_metrics import note_signal, note_room_size
 
                 note_signal(kind)
-                note_room_size(room, len(self._peers.get(room) or {}))
+                note_room_size(len(self._peers.get(room) or {}))
             except Exception:
                 pass
             return {"ok": True, "id": rec.id}
@@ -355,8 +393,7 @@ class MemoryRtcStore:
     def leave(
         self, room: str, peer_id: str, conn_id: str | None = None
     ) -> dict[str, Any]:
-        room = _sanitize_id(room) or DEFAULT_ROOM
-        peer_id = _sanitize_id(peer_id)
+        room, peer_id = rtc_name(room or DEFAULT_ROOM), rtc_name(peer_id)
         with self._lock:
             peers = self._peers.get(room)
             rec = peers.get(peer_id) if peers else None
@@ -384,14 +421,10 @@ class MemoryRtcStore:
             return {"ok": True}
 
     def subscribe(self, room: str, peer_id: str, q: Any) -> None:
-        room = _sanitize_id(room) or DEFAULT_ROOM
-        peer_id = _sanitize_id(peer_id)
         with self._lock:
             self._subs.setdefault(room, {}).setdefault(peer_id, []).append(q)
 
     def unsubscribe(self, room: str, peer_id: str, q: Any) -> None:
-        room = _sanitize_id(room) or DEFAULT_ROOM
-        peer_id = _sanitize_id(peer_id)
         with self._lock:
             lst = (self._subs.get(room) or {}).get(peer_id) or []
             if q in lst:
@@ -437,37 +470,63 @@ def sign_rtc_ticket(
     room: str,
     *,
     sub: str = "",
+    publish: bool = False,
     max_age: int | None = None,
 ) -> str:
-    """Mint short-lived ticket bound to room (+ optional subject)."""
+    """Mint short-lived ticket bound to room (+ optional subject). No two are alike.
+
+    ``sub`` owns the holder's peer ids, so use one that is unique per person.
+    ``publish=True`` lets the holder send to ``POST /whip/{room}``.
+    """
     from itsdangerous import URLSafeTimedSerializer
 
     secret = getattr(config, "secret", None) or ""
     if not secret:
         raise ValueError("config.secret required to sign RTC tickets")
+    room_s = rtc_name(room or DEFAULT_ROOM)
     age = max_age
     if age is None:
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
     ser = URLSafeTimedSerializer(str(secret), salt=RTC_TICKET_SALT)
-    room_s = _sanitize_id(room) or DEFAULT_ROOM
-    sub_s = str(sub or "")[:128]
-    return ser.dumps({"room": room_s, "sub": sub_s, "v": 1})
+    sub_s = str(sub or "")
+    if len(sub_s) > 128:  # cutting it would make one owner of two people
+        raise ValueError("sub is longer than 128 characters")
+    claims = {"room": room_s, "sub": sub_s, "jti": secrets.token_urlsafe(16), "v": 1}
+    if publish:
+        claims["publish"] = True
+    return ser.dumps(claims)
 
 
 def verify_rtc_ticket(
     config: Any,
     ticket: str,
-    room: str,
+    room: str | None,
     *,
     revocations: Any,
     max_age: int | None = None,
 ) -> tuple[bool, str]:
-    """Return (ok, reason). ``revocations`` is ``ch.registry.revocations``."""
+    """Return (True, sub) or (False, reason). ``revocations`` is ``ch.registry.revocations``.
+
+    ``room=None`` checks all but the room.
+    """
+    claims, why = read_rtc_ticket(config, ticket, room, revocations=revocations, max_age=max_age)
+    return (False, why) if claims is None else (True, str(claims.get("sub") or ""))
+
+
+def read_rtc_ticket(
+    config: Any,
+    ticket: str,
+    room: str | None,
+    *,
+    revocations: Any,
+    max_age: int | None = None,
+) -> tuple[dict[str, Any] | None, str]:
+    """Claims of a valid ticket, or ``(None, reason)``."""
     from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
     secret = getattr(config, "secret", None) or ""
     if not secret:
-        return False, "no secret"
+        return None, "no secret"
     age = max_age
     if age is None:
         age = int(getattr(config, "webrtc_ticket_max_age", 300) or 300)
@@ -475,72 +534,67 @@ def verify_rtc_ticket(
     from ux_channel.devtools.ticket_revoke import ticket_revoked
 
     if ticket_revoked(revocations, ticket):
-        return False, "ticket revoked"
+        return None, "ticket revoked"
     try:
         data = ser.loads(ticket, max_age=age)
     except SignatureExpired:
-        return False, "ticket expired"
+        return None, "ticket expired"
     except BadSignature:
-        return False, "invalid ticket"
-    want = _sanitize_id(room) or DEFAULT_ROOM
-    got = _sanitize_id(str((data or {}).get("room") or ""))
-    if got != want:
-        return False, "ticket room mismatch"
-    # Optional subject bind: if ticket was minted with sub, caller may pass expect_sub
-    return True, str((data or {}).get("sub") or "")
+        return None, "invalid ticket"
+    if not (data or {}).get("jti"):  # without it, two of the same second are one ticket
+        return None, "invalid ticket"
+    if room is not None and (data or {}).get("room") != (room or DEFAULT_ROOM):
+        return None, "ticket room mismatch"
+    return data or {}, ""
 
 
-# Signaling rate limit (process-local)
-
-_RTC_LIMITER = None
-_RTC_LIMITER_LOCK = threading.Lock()
-
-
-def _rtc_limiter(config: Any = None):
-    """Per-process token bucket for /rtc poll+signal."""
-    global _RTC_LIMITER
-    rpm = 180.0
-    burst = 40.0
-    if config is not None:
-        rpm = float(getattr(config, "webrtc_rate_per_minute", 180) or 180)
-        burst = float(getattr(config, "webrtc_rate_burst", 40) or 40)
+def rtc_limiter_from_config(config: Any, *, redis_url: str | None = None) -> Any:
+    """One Channel's limiter for its room routes. None for a negative rate."""
+    rpm = float(getattr(config, "webrtc_rate_per_minute", 180) or 180)
+    burst = float(getattr(config, "webrtc_rate_burst", 40) or 40)
     if rpm <= 0:
         return None
-    with _RTC_LIMITER_LOCK:
-        cur = _RTC_LIMITER
-        if (
-            cur is not None
-            and getattr(cur, "_ux_rpm", None) == rpm
-            and getattr(cur, "_ux_burst", None) == burst
-        ):
-            return cur
-        from ux_channel.security.ratelimit import MemoryRateLimiter
+    if redis_url:
+        from ux_channel.redis_extra import RedisRateLimiter
 
-        lim = MemoryRateLimiter(rate_per_minute=rpm, burst=burst, max_keys=20_000)
-        lim._ux_rpm = rpm  # type: ignore[attr-defined]
-        lim._ux_burst = burst  # type: ignore[attr-defined]
-        _RTC_LIMITER = lim
-        return lim
+        # Channels may share a Redis: count per mount path, across that path's workers.
+        prefix = f"uidch:rtcrl:{getattr(config, 'path', '')}:"
+        return RedisRateLimiter(redis_url, rate_per_minute=rpm, burst=burst, prefix=prefix)
+    from ux_channel.security.ratelimit import MemoryRateLimiter
+
+    return MemoryRateLimiter(rate_per_minute=rpm, burst=burst, max_keys=20_000)
+
+
+def rtc_budget_key(ticket: str | None, client_key: str = "") -> str:
+    """Whose budget a request uses: its verified ticket's, else its client address's.
+
+    Never a room or peer id: the client picks those.
+    """
+    from ux_channel.devtools.ticket_revoke import _token_id
+
+    return f"rtc:ticket:{_token_id(ticket)}" if ticket else f"rtc:ip:{client_key or 'unknown'}"
 
 
 def allow_rtc_traffic(
-    config: Any,
+    limiter: Any,
     *,
-    peer: str,
-    room: str = "",
+    ticket: str | None = None,
     cost: float = 1.0,
     client_key: str = "",
 ) -> tuple[bool, str]:
-    """Return (True, "") if within per-peer signaling budget."""
-    lim = _rtc_limiter(config)
-    if lim is None:
+    """Return (True, "") if within the signaling budget of this ticket.
+
+    ``limiter`` is ``ch.registry.rtc_limiter``; None means no limit. Pass
+    ``ticket`` only when it was verified.
+    """
+    if limiter is None:
         return True, ""
-    peer_s = _sanitize_id(peer) or "unknown"
-    room_s = _sanitize_id(room) or DEFAULT_ROOM
-    ck = _sanitize_id(client_key) if client_key else ""
-    key = f"rtc:{(ck + ':') if ck else ''}{room_s}:{peer_s}"
-    if lim.allow(key, cost=cost):
-        return True, ""
+    try:
+        if limiter.allow(rtc_budget_key(ticket, client_key), cost=cost):
+            return True, ""
+    except Exception:  # Redis down: refuse, like the other limiters
+        _log.exception("rtc rate limiter failed; refusing request")
+        return False, "rate limiter unavailable"
     try:
         from ux_channel.realtime.webrtc_metrics import note_auth_fail
 
@@ -552,7 +606,7 @@ def allow_rtc_traffic(
 
 def authorize_rtc(
     config: Any,
-    room: str,
+    room: str | None,
     *,
     ticket: str | None = None,
     origin: str | None = None,
@@ -564,7 +618,16 @@ def authorize_rtc(
 
     * ``webrtc_require_origin`` → same origin policy as actions
     * ``webrtc_require_ticket`` → valid HMAC ticket for room
+
+    ``room=None``: the request has not named its room yet.
+
+    Returns ``(True, sub of the required ticket)`` or ``(False, reason)``.
     """
+    if room is not None:
+        try:
+            rtc_name(room)
+        except ValueError as exc:
+            return False, str(exc)
     if config is None:
         return True, ""
     if getattr(config, "webrtc_require_origin", False):
@@ -595,7 +658,7 @@ def authorize_rtc(
             except Exception:
                 pass
             return False, detail or "invalid ticket"
-        return True, ""
+        return True, detail
     return True, ""
 
 
@@ -794,8 +857,10 @@ class WebRTCPlane:
             return ""
         return f'<script src="{self.script_src}" defer></script>'
 
-    def sign_ticket(self, room: str = DEFAULT_ROOM, *, sub: str = "") -> str:
-        return sign_rtc_ticket(self.channel.config, room, sub=sub)
+    def sign_ticket(
+        self, room: str = DEFAULT_ROOM, *, sub: str = "", publish: bool = False
+    ) -> str:
+        return sign_rtc_ticket(self.channel.config, room, sub=sub, publish=publish)
 
     def issue_membership(
         self,
@@ -935,7 +1000,7 @@ class WebRTCPlane:
             return {}
         attrs = {
             "data-channel-webrtc-rtc": self.path,
-            "data-channel-webrtc-room": _sanitize_id(room) or DEFAULT_ROOM,
+            "data-channel-webrtc-room": rtc_name(room or DEFAULT_ROOM),
         }
         if prefer_ws:
             attrs["data-channel-webrtc-ws"] = self.ws_path

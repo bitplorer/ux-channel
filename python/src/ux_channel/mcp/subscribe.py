@@ -34,7 +34,7 @@ def resource_topic_for_session(session_id: str) -> str:
 
 def subscribe_info(
     *,
-    room: str = "",
+    rooms: Sequence[str] = (),
     session_id: str = "",
     uris: Sequence[str] = (),
     sse_path_prefix: str = "/ux-channel",
@@ -45,13 +45,9 @@ def subscribe_info(
     Actual stream: GET {sse_path_prefix}/mcp/resources/subscribe?topic=...
     (also works with GET {sse_path_prefix}/push/{topic} when auth allows).
     """
-    topics = []
-    if room:
-        topics.append(resource_topic_for_room(room))
+    topics = [resource_topic_for_room(room) for room in rooms]
     if session_id:
         topics.append(resource_topic_for_session(session_id))
-    if not topics:
-        topics.append("mcp.resource.global")
     return {
         "uris": list(uris),
         "topics": topics,
