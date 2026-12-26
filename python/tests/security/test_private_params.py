@@ -95,7 +95,7 @@ def test_it_keeps_its_default(way, place):
     fields = {"n": 1, "_own": "client"}
     intent = {"action": "act", "form" if place == "form" else "args": fields}
     route, body = ("batch", {"intents": [intent]}) if place == "batch" else ("action", intent)
-    assert http.post(f"/ux-channel/{route}", json=body, headers={"x-ux-channel": "1"}).status_code == 200
+    assert http.post(f"/ux-channel/{route}", json=body, headers={"x-channel": "1"}).status_code == 200
     assert seen == [(1, "server")]
 
 
