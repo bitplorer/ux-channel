@@ -110,6 +110,7 @@ from ux_channel.protocol.types import Intent, Result
 if TYPE_CHECKING:
     from ux_channel.devtools.enterprise import ActionPolicy
     from ux_channel.host.config import ChannelConfig
+    from ux_channel.security.ratelimit import RateLimiter
     from ux_channel.transport.ws_limits import WsRateLimiter
 
 ActionHandler = Callable[..., Any]
@@ -276,6 +277,9 @@ class ActionRegistry:
         self.require_principal = require_principal
         # /ws connect and message limits; create_channel(config=...) sets it.
         self.ws_limiter: Optional["WsRateLimiter"] = None
+        # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
+        # Channel does not load the WebRTC module.
+        self.rtc_limiter: Optional["RateLimiter"] = None
         # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
         self.mcp_sessions: Any = None
         from ux_channel.devtools.ticket_revoke import revocations_from_config
