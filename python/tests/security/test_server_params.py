@@ -282,7 +282,7 @@ def test_a_guest_gives_none_only_when_that_is_the_default(way):
 )
 def test_a_server_type_in_an_unknown_form_fails_at_registration(way, ann):
     ch, _ = boot()
-    with pytest.raises(TypeError, match="'who' has a type that only the server fills"):
+    with pytest.raises(TypeError, match="'who' is refused: it has .* only the server fills"):
         way(ch, [], ann)
     assert "act" not in ch.registry.names()
 
