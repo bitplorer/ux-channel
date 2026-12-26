@@ -37,8 +37,8 @@ def _session(ch, key="ui", default=None):
     return state(ch).session(key, default)
 
 
-def _edit(ch, value):
-    with ch.draft.edit("k") as slot:
+def _edit(ch, value, key="k"):
+    with ch.draft.edit(key) as slot:
         slot.value = value
 
 
@@ -106,3 +106,15 @@ def test_a_value_that_holds_itself_does_not_hang():
     loop.append(Q)
     with pytest.raises(QuantityError):
         refuse_session_quantity("k", loop)
+
+
+def test_the_error_names_the_slot_and_not_the_visitor(ch):
+    """The message lands in the log; the store key holds the visitor's id."""
+    with as_visitor("ann@example.com"):
+        cart = _session(ch, "cart")
+        full = cart._write_key()
+        for write in (cart.set, lambda v: _edit(ch, v, full)):
+            with pytest.raises(QuantityError) as err:
+                write(Q)
+            assert "'cart'" in str(err.value)
+            assert "ann" not in str(err.value)

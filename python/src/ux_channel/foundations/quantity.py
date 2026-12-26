@@ -23,7 +23,6 @@ __all__ = [
     "Quantity",
     "QuantityError",
     "QuantityBudget",
-    "as_quantity",
     "refuse_client_quantity",
     "refuse_session_quantity",
     "path_looks_like_quantity",
@@ -99,26 +98,6 @@ class QuantityBudget:
         return Decimal(str(quantity.magnitude)) <= Decimal(str(self.max_magnitude))
 
 
-def as_quantity(value: Any) -> Optional[Quantity]:
-    """Coerce Quantity or dict payload; else None."""
-    if isinstance(value, Quantity):
-        return value
-    if isinstance(value, dict) and "magnitude" in value and "unit" in value:
-        prov = value.get("provenance") or {}
-        if not isinstance(prov, dict) or not prov.get("source"):
-            return None
-        return Quantity(
-            magnitude=Decimal(str(value["magnitude"])),
-            unit=str(value["unit"]),
-            provenance=Provenance(
-                source=str(prov["source"]),
-                revision=prov.get("revision", 0),
-                principal=prov.get("principal"),
-            ),
-        )
-    return None
-
-
 def path_looks_like_quantity(path: str) -> bool:
     """True when a state/client path looks like durable measure authority."""
     from ux_channel.host.state_planes import path_is_risky
@@ -140,8 +119,9 @@ def refuse_session_quantity(key: str, value: Any) -> None:
         if type(v) in _SCALAR_TYPES or id(v) in seen:
             continue
         if isinstance(v, Quantity):
+            slot = key.rpartition("/")[2]  # what is before it names the visitor, and this gets logged
             raise QuantityError(
-                f"a Quantity must not be stored under {key!r}: keep its id and "
+                f"a Quantity must not be stored under {slot!r}: keep its id and "
                 "load the Quantity from the durable store when you need it"
             )
         if isinstance(v, _CONTAINERS):

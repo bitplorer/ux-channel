@@ -93,9 +93,12 @@ through to step 3, then step 4.
 
 | Kind | Holds | Must not hold |
 |------|--------|----------------|
-| session | ids, steps, counters, wizard chrome | `Quantity` objects, the amount to charge |
+| session | ids, steps, counters, wizard chrome | `Quantity` objects, the amount to charge, passwords, tokens |
 | client | theme, UI prefs (allowlisted) | durable quantity paths / `Quantity` type |
 | db guards | validation only | your data — **you** load from store |
+
+Use `st.session` or `ch.draft`: they refuse a `Quantity`. A direct `ch.state.set`,
+`change` or `merge` is not checked.
 
 | Prefer | Avoid |
 |--------|--------|
