@@ -19,8 +19,9 @@ import logging
 import threading
 import time
 import weakref
+from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, Mapping, Optional, Sequence, TYPE_CHECKING
+from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, TYPE_CHECKING
 
 from ux_channel.protocol.capability import CapError, CapService
 from ux_channel.host.context import (
@@ -35,7 +36,10 @@ from ux_channel.host.context import (
     _principal_override,
     _request_var,
     _verified,
+    action_signature,
     cap_subject,
+    check_signature,
+    server_params,
 )
 from ux_channel.protocol.navigate_markers import Navigate
 from ux_channel.protocol.errors import ActionError
@@ -110,6 +114,7 @@ from ux_channel.protocol.types import Intent, Result
 if TYPE_CHECKING:
     from ux_channel.devtools.enterprise import ActionPolicy
     from ux_channel.host.config import ChannelConfig
+    from ux_channel.security.ratelimit import RateLimiter
     from ux_channel.transport.ws_limits import WsRateLimiter
 
 ActionHandler = Callable[..., Any]
@@ -247,6 +252,7 @@ class ActionRegistry:
         from ux_channel.devtools.enterprise import AuditLog, PolicyRegistry
 
         self._actions: dict[str, ActionHandler] = {}
+        self._signatures: dict[str, Any] = {}  # name -> check_signature(handler)
         self._action_meta: dict[str, dict[str, Any]] = {}
         self.policies = PolicyRegistry(self)
         self.audit_log = AuditLog()
@@ -274,8 +280,11 @@ class ActionRegistry:
         self.idempotency_store = idempotency_store
         self.auth_resolver = auth_resolver
         self.require_principal = require_principal
-        # /ws connect and message limits; create_channel(config=...) sets it.
+        # /ws connect and message limits; mount_channel builds it from the config.
         self.ws_limiter: Optional["WsRateLimiter"] = None
+        # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
+        # Channel does not load the WebRTC module.
+        self.rtc_limiter: Optional["RateLimiter"] = None
         # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
         self.mcp_sessions: Any = None
         from ux_channel.devtools.ticket_revoke import revocations_from_config
@@ -438,12 +447,14 @@ class ActionRegistry:
         **extra_meta: Any,
     ) -> None:
         name = validate_action_name(name)
+        checked = check_signature(fn)
         if name in self._actions:
             raise ValueError(f"action already registered: {name}")
         meta = {"idempotent": bool(idempotent) or bool(getattr(fn, "idempotent", False))}
         meta.update(_checked_meta(extra_meta))
         # Before the handler: a live registry never runs it without its policy.
         self._action_meta[name] = meta
+        self._signatures[name] = checked
         self._actions[name] = fn
         try:
             setattr(fn, "idempotent", meta["idempotent"])
@@ -459,6 +470,7 @@ class ActionRegistry:
         **extra_meta: Any,
     ) -> None:
         name = validate_action_name(name)
+        checked = check_signature(fn)
         prev = dict(self._action_meta.get(name, {}))
         flag = (
             bool(idempotent)
@@ -468,6 +480,7 @@ class ActionRegistry:
         prev["idempotent"] = flag
         prev.update(_checked_meta(extra_meta))
         self._action_meta[name] = prev
+        self._signatures[name] = checked
         self._actions[name] = fn
         try:
             setattr(fn, "idempotent", flag)
@@ -483,6 +496,7 @@ class ActionRegistry:
 
     def unregister(self, name: str) -> None:
         self._actions.pop(name, None)
+        self._signatures.pop(name, None)
         self._action_meta.pop(name, None)
 
     def is_idempotent(self, name: str) -> bool:
@@ -546,26 +560,38 @@ class ActionRegistry:
     def mint_loose(self, action: str, **claims: Any) -> str:
         return self.mint(action, {}, **claims)
 
-    def bind_request(self, request: Any) -> None:
-        """Host calls this before dispatch so auth_resolver can read the request.
+    @contextmanager
+    def _dispatching(self, principal: Optional[Principal], request: Any) -> Iterator[None]:
+        """One dispatch, and who it is for. All of it ends here, before the host sends the answer.
 
-        Uses a ContextVar so concurrent ASGI tasks do not clobber each other.
+        A server can start the next request from inside the task that sends an
+        answer, with a copy of its context (uvicorn does), so nothing may stay bound.
         """
-        _bind_identity(_request_var, request)
+        ops = ClientOps()
+        ops.parent = _client_ops.get()
+        bound = [(_client_ops, _client_ops.set(ops))]
+        if principal is not None or request is not None:
+            # A request of its own also replaces the principal of the dispatch around this one.
+            bound.append((_principal_override, _bind_identity(_principal_override, principal)))
+        if request is not None:
+            bound.append((_request_var, _bind_identity(_request_var, request)))
+        try:
+            yield
+        finally:
+            # A task the action spawned keeps this list; closed, it drops.
+            ops.close()
+            for var, token in bound:
+                var.reset(token)
 
     def dispatch(
         self,
         intent: Intent | Mapping[str, Any],
         *,
         principal: Optional[Principal] = None,
+        request: Any = None,
     ) -> Result:
-        ops = ClientOps()
-        ops.parent = _client_ops.get()
-        ops_token = _client_ops.set(ops)
-        token = None
-        if principal is not None:
-            token = _bind_identity(_principal_override, principal)
-        try:
+        """Run an Intent. ``request`` is what ``auth_resolver`` reads, if there is no ``principal``."""
+        with self._dispatching(principal, request):
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
@@ -574,34 +600,17 @@ class ActionRegistry:
                 "ActionRegistry.dispatch() called from a running event loop; "
                 "use await registry.async_dispatch(intent) instead"
             )
-        finally:
-            # A task the action spawned keeps this list; closed, it drops.
-            ops.close()
-            _client_ops.reset(ops_token)
-            if token is not None:
-                _principal_override.reset(token)
 
     async def async_dispatch(
         self,
         intent: Intent | Mapping[str, Any],
         *,
         principal: Optional[Principal] = None,
+        request: Any = None,
     ) -> Result:
         """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
-        ops = ClientOps()
-        ops.parent = _client_ops.get()
-        ops_token = _client_ops.set(ops)
-        token = None
-        if principal is not None:
-            token = _bind_identity(_principal_override, principal)
-        try:
+        with self._dispatching(principal, request):
             return await self._async_dispatch(intent)
-        finally:
-            # A task the action spawned keeps this list; closed, it drops.
-            ops.close()
-            _client_ops.reset(ops_token)
-            if token is not None:
-                _principal_override.reset(token)
 
     dispatch_async = async_dispatch
 
@@ -1118,30 +1127,25 @@ class ActionRegistry:
         args: Mapping[str, Any],
         ctx: Optional[ActionContext] = None,
     ) -> dict[str, Any]:
-        sig = inspect.signature(handler)
+        checked = self._signatures.get(ctx.action) if ctx is not None else None
+        if checked and checked[0] is handler:  # it can be replaced during a dispatch
+            _, sig, server = checked
+        else:
+            sig = action_signature(handler)
+            server = server_params(sig)
         accepts_var_kw = any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         )
         bound: dict[str, Any] = {}
         for name, param in sig.parameters.items():
-            # inject ActionContext by name or annotation
-            ann = param.annotation
-            wants_ctx = name == "ctx" or (
-                ann is not inspect.Parameter.empty
-                and (ann is ActionContext or getattr(ann, "__name__", "") == "ActionContext")
-            )
-            if wants_ctx and ctx is not None:
-                bound[name] = ctx
-                continue
-            # inject Principal when handler asks for it
-            wants_principal = name == "principal" or (
-                ann is not inspect.Parameter.empty
-                and (ann is Principal or getattr(ann, "__name__", "") == "Principal")
-            )
-            if wants_principal:
+            if name in server:
                 # Never bound from args: a client-sent "principal" is not one.
-                if ctx is not None and ctx.principal is not None:
-                    bound[name] = ctx.principal
+                # A RegionContext is made further in, by RegionBook.command.
+                value = {ActionContext: ctx, Principal: ctx and ctx.principal}.get(server[name])
+                if value is not None:
+                    bound[name] = value
+                elif server[name] is Principal and param.default is inspect.Parameter.empty:
+                    raise ActionError("unauthorized", "Please sign in")
                 continue
             if name in args:
                 bound[name] = args[name]
@@ -1153,20 +1157,26 @@ class ActionRegistry:
             ):
                 continue
             else:
-                raise TypeError(f"missing required argument: {name}")
+                raise ActionError("bad_request", f"invalid action arguments: missing required argument: {name}")
+        if not accepts_var_kw and (unknown := args.keys() - sig.parameters.keys()):
+            logger.debug("action %s has no parameter for %a", ctx and ctx.action, list(unknown))
         if accepts_var_kw:
             for k, v in args.items():
-                if k != "principal":
+                if k not in server and k not in ("ctx", "principal"):
                     bound.setdefault(k, v)
             # region wrappers expect principal in kwargs
             if ctx is not None and ctx.principal is not None:
                 bound["principal"] = ctx.principal
+        try:
+            sig.bind_partial(**bound)  # a RegionContext is still missing
+        except TypeError as exc:
+            raise ActionError("bad_request", f"invalid action arguments: {exc}") from exc
         hints = {}
         try:
             hints = {
                 k: v
                 for k, v in getattr(handler, "__annotations__", {}).items()
-                if k not in ("return", "ctx")
+                if k != "return" and k not in server
             }
         except Exception:
             hints = {}
@@ -1175,7 +1185,10 @@ class ActionRegistry:
                 continue
             ann = hints.get(k)
             if ann is int and isinstance(v, str) and v.lstrip("-").isdigit():
-                bound[k] = int(v)
+                try:
+                    bound[k] = int(v)
+                except ValueError:
+                    pass
             elif ann is float and isinstance(v, str):
                 try:
                     bound[k] = float(v)
@@ -1627,16 +1640,6 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            except TypeError as exc:
-                return self._finalize(
-                    intent,
-                    Result.failure(
-                        "bad_request",
-                        f"invalid action arguments: {exc}",
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
             except (asyncio.TimeoutError, TimeoutError):
                 logger.error("action_timeout action=%s", intent.action)
                 return self._finalize(
@@ -1850,16 +1853,6 @@ class ActionRegistry:
                         "timeout",
                         str(exc),
                         retryable=True,
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
-            except TypeError as exc:
-                return await self._finalize_async(
-                    intent,
-                    Result.failure(
-                        "bad_request",
-                        f"invalid action arguments: {exc}",
                         **{k: v for k, v in meta.items() if v is not None},
                     ),
                     t0,

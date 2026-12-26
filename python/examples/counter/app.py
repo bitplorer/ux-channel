@@ -22,9 +22,9 @@ def counter_html(n: int) -> str:
     cap_inc = reg.mint("Counter.inc", {"n": n})
     cap_dec = reg.mint("Counter.dec", {"n": n})
     return f"""<div data-channel-id="Counter:root" class="counter" style="display:flex;gap:.75rem;align-items:center;font:20px system-ui">
-  <button type="button" {action_attrs("Counter.dec", args={"n": n}, cap=cap_dec, target=target)}>−</button>
+  <button type="button" {action_attrs("Counter.dec", trust={"n": n}, cap=cap_dec, target=target)}>−</button>
   <span style="min-width:2rem;text-align:center">{n}</span>
-  <button type="button" {action_attrs("Counter.inc", args={"n": n}, cap=cap_inc, target=target)}>+</button>
+  <button type="button" {action_attrs("Counter.inc", trust={"n": n}, cap=cap_inc, target=target)}>+</button>
 </div>"""
 
 
@@ -85,7 +85,7 @@ def index() -> str:
   <p>Intent → Action → Result(ops) · server-driven UI</p>
   {counter_html(0)}
   <p style="margin-top:1rem">
-    <button type="button" {action_attrs("Counter.reset", args={{}}, cap=reset_cap)}>Reset</button>
+    <button type="button" {action_attrs("Counter.reset", cap=reset_cap)}>Reset</button>
   </p>
   <p class="hint">Click ± — no full page reload. Dev strip shows action latency.</p>
 </body>

@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import json
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 
 import pytest
 
@@ -195,9 +197,7 @@ def _start(ch, body, *, wait):
                 go.set()
                 await tasks[0]
 
-        ch.registry.bind_request("alice")
-        cap = ch.registry.mint("start", {}, sub="alice")
-        result = await ch.registry.async_dispatch(Intent(action="start", args={}, cap=cap))
+        result = await ch.registry.async_dispatch(_intent(ch, "start", "alice"), request="alice")
         go.set()
         await tasks[0]
         return result
@@ -237,12 +237,12 @@ def test_a_late_task_names_the_principal_itself(who):
     assert _who(_start(who, body, wait=False)) == "alice"
 
 
-def test_a_request_bound_by_the_late_task_counts(who):
+@pytest.mark.parametrize("wait", [True, False], ids=["awaited", "late"])
+def test_a_dispatch_with_a_request_of_its_own_runs_for_that_request(who, wait):
     async def body():
-        who.registry.bind_request("bob")
-        return await who.registry.async_dispatch(_unnamed(who, "whoami"))
+        return await who.registry.async_dispatch(_unnamed(who, "whoami"), request="bob")
 
-    assert _who(_start(who, body, wait=False)) == "bob"
+    assert _who(_start(who, body, wait=wait)) == "bob"
 
 
 def test_a_late_job_on_the_same_thread_dispatches_as_nobody(who):
@@ -262,12 +262,10 @@ def test_a_late_job_on_the_same_thread_dispatches_as_nobody(who):
     assert _who(late) is None
 
 
-def test_the_next_dispatch_of_the_same_request_keeps_its_identity(who):
-    async def main():
-        who.registry.bind_request("alice")
-        return [await who.registry.async_dispatch(_unnamed(who, "whoami")) for _ in range(2)]
-
-    assert [_who(result) for result in asyncio.run(main())] == ["alice", "alice"]
+def test_a_request_ends_with_its_dispatch(who):
+    calls = [{"request": "alice"}, {"request": "alice"}, {}]
+    results = [who.registry.dispatch(_unnamed(who, "whoami"), **call) for call in calls]
+    assert [_who(result) for result in results] == ["alice", "alice", None]
 
 
 @pytest.fixture
@@ -519,7 +517,7 @@ def test_a_generator_finished_outside_its_block_reads_defaults(notes):
     assert next(chunks) == "none"
 
 
-def test_a_request_bound_inside_a_handler_ends_with_its_dispatch(who):
+def test_a_request_given_inside_a_handler_ends_with_its_dispatch(who):
     seen = []
 
     async def main():
@@ -531,8 +529,7 @@ def test_a_request_bound_inside_a_handler_ends_with_its_dispatch(who):
 
         @who.on("start")
         async def start():
-            who.registry.bind_request("alice")
-            seen.append(_who(await who.registry.async_dispatch(_unnamed(who, "whoami"))))
+            seen.append(_who(await who.registry.async_dispatch(_unnamed(who, "whoami"), request="alice")))
             tasks.append(asyncio.create_task(late()))
 
         assert (await who.registry.async_dispatch(_unnamed(who, "start"))).ok
@@ -541,3 +538,119 @@ def test_a_request_bound_inside_a_handler_ends_with_its_dispatch(who):
 
     asyncio.run(main())
     assert seen == ["alice", None]
+
+
+HOSTS = ["fastapi", "fastapi batch", "starlette", "core"]
+
+
+def _host(ch, kind):
+    """The ASGI app of a host, with a page of its own on FastAPI."""
+    if kind == "core":
+        from ux_channel.asgi.core import handle_action_asgi
+
+        return lambda *asgi: handle_action_asgi(*asgi, ch.registry, config=ch.config)
+    if kind == "starlette":
+        applications = pytest.importorskip("starlette.applications")
+        from ux_channel.asgi.starlette import mount_channel_starlette
+
+        app = applications.Starlette()
+        mount_channel_starlette(app, ch.registry, config=ch.config)
+        return app
+    fastapi = pytest.importorskip("fastapi")
+    from ux_channel.asgi.fastapi import mount_channel
+
+    app = fastapi.FastAPI()
+    mount_channel(app, ch.registry, config=ch.config)
+
+    async def page(request):
+        await ch.registry.async_dispatch(_unnamed(ch, "see"), request=request)
+        assert request.headers["x-user"] == "alice"
+        await ch.registry.async_dispatch(_unnamed(ch, "see"), request=request)
+        return fastapi.Response()
+
+    app.add_route("/page", page, methods=["POST"])
+    return app
+
+
+def _alice_then_nobody(ch, app, path, intent, accept="application/json"):
+    """Alice's request. Then a dispatch without a request, in a task started where uvicorn starts
+    the next request of the connection: in the task that sends Alice's answer, once it is complete.
+    """
+    seen, status = [], []
+    ch.registry.auth_resolver = lambda r: Principal(id=r.headers.get("x-user")) if r else None
+
+    def note(ctx):
+        seen.append(ctx.principal and ctx.principal.id)
+
+    ch.on("see")(note)
+
+    @ch.on("boom")
+    async def boom(ctx):
+        note(ctx)
+        raise RuntimeError("boom")
+
+    @ch.on("cancelled")
+    async def cancelled(ctx):
+        note(ctx)
+        raise asyncio.CancelledError
+
+    async def main():
+        following = []
+
+        def start_next():
+            following.append(asyncio.create_task(ch.registry.async_dispatch(_unnamed(ch, "see"))))
+
+        body = _unnamed(ch, intent).to_dict()
+        body = json.dumps({"batch": [body, body]} if path.endswith("batch") else body).encode()
+
+        messages = [{"type": "http.request", "body": body, "more_body": False}]
+
+        async def receive():
+            if not messages:  # the client stays connected
+                await asyncio.Event().wait()
+            return messages.pop()
+
+        async def send(message):
+            if message["type"] == "http.response.start":
+                status.append(message["status"])
+            elif not message.get("more_body"):
+                start_next()
+
+        headers = {"x-user": "alice", "x-channel": "1", "content-type": "application/json", "accept": accept}
+        scope = {
+            "type": "http", "http_version": "1.1", "method": "POST", "scheme": "http", "path": path,
+            "raw_path": path.encode(), "root_path": "", "query_string": b"", "client": ("127.0.0.1", 1),
+            "server": ("app.test", 80), "headers": [(k.encode(), v.encode()) for k, v in headers.items()],
+        }
+        with suppress(asyncio.CancelledError):
+            await app(scope, receive, send)
+        if not following:  # no answer: the call was cancelled
+            start_next()
+        (task,) = following
+        assert (await task).ok
+
+    asyncio.run(main())
+    return seen, status
+
+
+@pytest.mark.parametrize("accept", ["application/json", "text/event-stream", "text/html"])
+@pytest.mark.parametrize("host", HOSTS)
+def test_the_next_request_of_the_connection_does_not_get_the_caller(ch, host, accept):
+    path = "/ux-channel/batch" if host == "fastapi batch" else "/ux-channel/action"
+    seen, status = _alice_then_nobody(ch, _host(ch, host), path, "see", accept)
+    assert status == [200]
+    assert seen == ["alice"] * (2 if host == "fastapi batch" else 1) + [None]
+
+
+@pytest.mark.parametrize("ending", ["boom", "cancelled"])
+@pytest.mark.parametrize("host", HOSTS)
+def test_nor_after_an_error_or_a_cancelled_call(ch, host, ending):
+    path = "/ux-channel/batch" if host == "fastapi batch" else "/ux-channel/action"
+    seen, status = _alice_then_nobody(ch, _host(ch, host), path, ending)
+    assert status == ([] if ending == "cancelled" else [500])
+    assert set(seen[:-1]) == {"alice"} and seen[-1] is None
+
+
+def test_nor_after_a_page_that_dispatches_and_reads_its_request(ch):
+    seen, status = _alice_then_nobody(ch, _host(ch, "fastapi"), "/page", "see")
+    assert (seen, status) == (["alice", "alice", None], [200])

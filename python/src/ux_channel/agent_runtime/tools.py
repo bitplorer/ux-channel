@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
 from ux_channel.host.action_catalog import action_catalog
+from ux_channel.host.context import action_signature, server_params
 from ux_channel.host.registry import ActionRegistry
 
 
@@ -90,10 +91,11 @@ def tool_meta(fn: Any) -> Optional[ToolMeta]:
 def _schema_from_signature(fn: Callable[..., Any]) -> dict[str, Any]:
     props: dict[str, Any] = {}
     required: list[str] = []
-    sig = inspect.signature(fn)
+    sig = action_signature(fn)
+    server = server_params(sig)
     hints = getattr(fn, "__annotations__", {})
     for name, param in sig.parameters.items():
-        if name == "ctx":
+        if name in server:
             continue
         if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
             continue
