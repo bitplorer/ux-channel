@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import atexit
+import json
 import logging
 import queue as queues
 import sys
@@ -15,6 +16,7 @@ from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
 from ux_channel.host.idempotency import IdempotencyCapacityError, caller_limit
+from ux_channel.host.stores import dump_value
 from ux_channel.protocol import serde as _serde
 from ux_channel.redis_extra.resilience import run_in_forked_child
 from ux_channel.security.ratelimit import RateLimiter
@@ -847,18 +849,15 @@ class RedisStateStore:
         return f"{self.prefix}{key}"
 
     def get(self, key: str, default: Any = None) -> Any:
-        import json
         import copy
 
         raw = self.r.get(self._k(key))
         if raw is None:
             return copy.deepcopy(default)
-        return _serde.loads(raw)
+        return json.loads(raw)
 
     def set(self, key: str, value: Any) -> None:
-        import json
-
-        payload = _serde.dumps(value, default=str)
+        payload = dump_value(key, value)
         if self.default_ttl_s > 0:
             self.r.set(self._k(key), payload, ex=self.default_ttl_s)
         else:
@@ -873,7 +872,7 @@ class RedisStateStore:
 
     def set_if_absent(self, key: str, value: Any, *, ttl_s: float) -> bool:
         """``SET NX EX``: write *key* expiring in ``ttl_s`` only if absent. Atomic."""
-        payload = _serde.dumps(value, default=str)
+        payload = dump_value(key, value)
         return bool(self.r.set(self._k(key), payload, nx=True, ex=max(1, int(ttl_s))))
 
     def patch(self, key: str, updates: dict, *, default: Any = None) -> Any:
@@ -905,7 +904,7 @@ class RedisStateStore:
 
         k = self._k(key)
         expected = self.r.get(k)
-        value = copy.deepcopy(default) if expected is None else _serde.loads(expected)
+        value = copy.deepcopy(default) if expected is None else json.loads(expected)
 
         store = self
 
@@ -942,12 +941,12 @@ class RedisStateStore:
         import copy
 
         def step(raw: Any) -> Any:
-            return mutator(copy.deepcopy(default) if raw is None else _serde.loads(raw))
+            return mutator(copy.deepcopy(default) if raw is None else json.loads(raw))
 
-        return copy.deepcopy(self._write_from(key, step))
+        return json.loads(self._write_from(key, step))
 
-    def _write_from(self, key: str, step: Any) -> Any:
-        """Write ``step(raw value)`` only if *key* did not change since the read.
+    def _write_from(self, key: str, step: Any) -> str:
+        """Write ``step(raw value)`` only if *key* did not change since the read; the text written.
 
         A connection that breaks raises redis's own error and is never retried:
         the write may already be done.
@@ -968,15 +967,15 @@ class RedisStateStore:
             for attempt in range(_WRITE_TRIES):
                 try:
                     pipe.watch(k)
-                    new = step(pipe.get(k))
+                    payload = dump_value(key, step(pipe.get(k)))
                     pipe.multi()
                     pipe.set(
                         k,
-                        _serde.dumps(new, default=str),
+                        payload,
                         ex=self.default_ttl_s if self.default_ttl_s > 0 else None,
                     )
                     pipe.execute()
-                    return new
+                    return payload
                 except WatchError as exc:
                     # redis-py also raises WatchError while handling a broken connection.
                     if exc.__context__ is not handling:

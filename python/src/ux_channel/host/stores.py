@@ -13,6 +13,9 @@ Under concurrency use atomic APIs::
 
 Bare get+set races. See docs/COURSE.md and draft RMW notes in SECURITY_AUDIT.
 
+Values: what comes back is equal to what went in, but a tuple comes back as a
+list. A write of anything else raises ``TypeError`` (``dump_value``).
+
 Expiry: a store may offer ``expire(key, ttl_s)``. Any write clears a key's
 expiry (as Redis ``SET`` does); ``expire`` sets it again. An expired key
 reads as missing and is deleted by a sweep, so per-visitor session values
@@ -32,13 +35,41 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Callable, Iterator, Mapping, Protocol, runtime_checkable
 
-from ux_channel.foundations.quantity import refuse_session_quantity
-
 Mutator = Callable[[Any], Any]
 
 # Sweep expired keys once this many ``expire`` calls have run (or half the
 # expiring keys, when that is more): amortized O(1) per write.
 _SWEEP_EVERY = 256
+
+
+_SCALARS = frozenset({str, int, float, bool, type(None)})
+
+
+def dump_value(key: str, value: Any) -> str:
+    """``value`` as the JSON text that a store keeps, ``json.loads`` reads it.
+
+    ``TypeError`` if what comes back would not be equal to ``value``. A tuple is
+    the exception: it comes back as a list.
+    """
+    try:
+        text = json.dumps(value, allow_nan=False, separators=(",", ":"))
+        todo = [value]
+        for v in todo:  # grows while it runs; json.dumps has refused a value that holds itself
+            if isinstance(v, dict):
+                "".join(v)  # raises for a key that is not text; json.dumps writes 1 as "1"
+                v = v.values()
+            elif not isinstance(v, (list, tuple)):
+                continue
+            if not _SCALARS.issuperset(map(type, v)):
+                todo += [x for x in v if type(x) not in _SCALARS]
+        return text
+    except (TypeError, ValueError, RecursionError) as exc:
+        slot = key.rpartition("/")[2]  # what is before it names the visitor, and this gets logged
+        # from None: json's notes on its error hold dict keys, which can name a visitor too.
+        raise TypeError(
+            f"state {slot!r} cannot keep this value: {exc}. Store text, numbers, True, False, "
+            "None, lists, and dicts whose keys are text"
+        ) from None
 
 
 class StateConflict(RuntimeError):
@@ -47,7 +78,12 @@ class StateConflict(RuntimeError):
 
 @runtime_checkable
 class StateStore(Protocol):
-    """Minimal durable-enough state port for channel regions / drafts."""
+    """Minimal durable-enough state port for channel regions / drafts.
+
+    What ``get`` gives back is equal to what was written, but a tuple comes back as
+    a list. A write that cannot keep this raises and writes nothing. A store of your
+    own keeps the rule with ``dump_value``.
+    """
 
     def get(self, key: str, default: Any = None) -> Any: ...
 
@@ -113,7 +149,6 @@ class EditSlot:
     def __exit__(self, exc_type, exc, tb) -> None:
         if exc_type is not None:
             return None  # discard on error
-        refuse_session_quantity(self.key, self.value)
         self._commit()
         return None
 
@@ -123,7 +158,6 @@ class EditSlot:
     async def __aexit__(self, exc_type, exc, tb) -> None:
         if exc_type is not None:
             return None
-        refuse_session_quantity(self.key, self.value)
         # Prefer async CAS when the store provides it (Redis); else sync.
         commit = getattr(self._store, "_acas_set", None)
         if commit is not None:
@@ -146,7 +180,7 @@ class MemoryStateStore:
     """
 
     def __init__(self) -> None:
-        self._data: dict[str, Any] = {}
+        self._data: dict[str, str] = {}  # JSON text
         self._ver: dict[str, int] = {}
         # One sequence for the store, never reset: a key deleted and set again
         # gets a version no ``edit`` slot has seen (no ABA).
@@ -189,11 +223,12 @@ class MemoryStateStore:
         with self._lock:
             if not self._live(key):
                 return copy.deepcopy(default)
-            return copy.deepcopy(self._data[key])
+            return json.loads(self._data[key])
 
     def set(self, key: str, value: Any) -> None:
+        payload = dump_value(key, value)
         with self._lock:
-            self._data[key] = copy.deepcopy(value)
+            self._data[key] = payload
             self._bump(key)
 
     def _bump(self, key: str) -> None:
@@ -209,10 +244,11 @@ class MemoryStateStore:
     def _snapshot(self, key: str, default: Any) -> tuple[Any, int]:
         with self._lock:
             if self._live(key):
-                return copy.deepcopy(self._data[key]), self._ver.get(key, 0)
+                return json.loads(self._data[key]), self._ver.get(key, 0)
             return copy.deepcopy(default), self._ver.get(key, 0)
 
     def _cas_set(self, key: str, expected_ver: int, value: Any) -> None:
+        payload = dump_value(key, value)
         with self._lock:
             cur = self._ver.get(key, 0)
             if cur != expected_ver:
@@ -220,7 +256,7 @@ class MemoryStateStore:
                     f"state key {key!r} changed during edit "
                     f"(expected ver={expected_ver}, now={cur}); retry the with-block"
                 )
-            self._data[key] = copy.deepcopy(value)
+            self._data[key] = payload
             self._bump(key)
 
     def edit(self, key: str, *, default: Any = None) -> EditSlot:
@@ -261,7 +297,7 @@ class MemoryStateStore:
             try:
                 with self.edit(key, default=default) as slot:
                     slot.value = fn(slot.value)
-                return copy.deepcopy(slot.value)
+                return json.loads(dump_value(key, slot.value))
             except StateConflict as exc:
                 last = exc
                 continue
@@ -273,13 +309,13 @@ class MemoryStateStore:
         """Hold lock for entire ``mutator(current)`` → store (best for pure transforms)."""
         with self._lock:
             if self._live(key):
-                current = copy.deepcopy(self._data[key])
+                current = json.loads(self._data[key])
             else:
                 current = copy.deepcopy(default)
-            new = mutator(current)
-            self._data[key] = copy.deepcopy(new)
+            payload = dump_value(key, mutator(current))
+            self._data[key] = payload
             self._bump(key)
-            return copy.deepcopy(new)
+        return json.loads(payload)
 
     def merge(self, key: str, updates: Mapping[str, Any], *, default: Any = None) -> Any:
         def _mut(base: Any) -> Any:
@@ -324,21 +360,10 @@ class MemoryStateStore:
             return [k for k in list(self._data) if self._live(k)]
 
 
-def _json_dump(value: Any) -> str:
-    return json.dumps(value, default=str, separators=(",", ":"))
-
-
-def _json_load(raw: str | bytes) -> Any:
-    if isinstance(raw, bytes):
-        raw = raw.decode("utf-8")
-    return json.loads(raw)
-
-
 class FileStateStore:
     """Sqlite StateStore for multi-process serve-dev (no Redis).
 
-    JSON values — same domain as ``RedisStateStore`` (``default=str``).
-    Not pickle. Compose serve-dev prepares the path and exports
+    JSON values, not pickle. Compose serve-dev prepares the path and exports
     ``UXCOMPOSE_STATE_STORE``. ``Channel.boot`` opens this store when
     that env is set and no Redis store is attached. The order is ``state=`` >
     Redis (``redis_url=`` > ``config.redis_url`` > env
@@ -521,7 +546,7 @@ class FileStateStore:
         One write transaction, so of two processes racing exactly one gets
         True. Once-Cap use is recorded this way.
         """
-        payload = _json_dump(copy.deepcopy(value))
+        payload = dump_value(key, value)
         now = time.time()
         with self._tx():
             row = self._conn.execute(
@@ -545,10 +570,10 @@ class FileStateStore:
             ).fetchone()
         if row is None:
             return copy.deepcopy(default)
-        return copy.deepcopy(_json_load(row[0]))
+        return json.loads(row[0])
 
     def set(self, key: str, value: Any) -> None:
-        payload = _json_dump(copy.deepcopy(value))
+        payload = dump_value(key, value)
         with self._tx():
             self._put(key, payload)
 
@@ -566,10 +591,10 @@ class FileStateStore:
         if row[2] is not None and row[2] <= time.time():
             # Expired: reads as missing, but keep its version so CAS still holds.
             return copy.deepcopy(default), int(row[1])
-        return copy.deepcopy(_json_load(row[0])), int(row[1])
+        return json.loads(row[0]), int(row[1])
 
     def _cas_set(self, key: str, expected_ver: int, value: Any) -> None:
-        payload = _json_dump(copy.deepcopy(value))
+        payload = dump_value(key, value)
         with self._tx():
             row = self._conn.execute(
                 "SELECT ver FROM kv WHERE k = ?", (key,)
@@ -601,7 +626,7 @@ class FileStateStore:
             try:
                 with self.edit(key, default=default) as slot:
                     slot.value = fn(slot.value)
-                return copy.deepcopy(slot.value)
+                return json.loads(dump_value(key, slot.value))
             except StateConflict as exc:
                 last = exc
                 continue
@@ -624,10 +649,10 @@ class FileStateStore:
             if row is None:
                 current = copy.deepcopy(default)
             else:
-                current = copy.deepcopy(_json_load(row[0]))
-            new = mutator(current)
-            self._put(key, _json_dump(copy.deepcopy(new)))
-        return copy.deepcopy(new)
+                current = json.loads(row[0])
+            payload = dump_value(key, mutator(current))
+            self._put(key, payload)
+        return json.loads(payload)
 
     def merge(self, key: str, updates: Mapping[str, Any], *, default: Any = None) -> Any:
         def _mut(base: Any) -> Any:
