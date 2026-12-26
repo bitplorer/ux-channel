@@ -45,29 +45,32 @@ TOPIC_CONTROLS = "public.ws.controls"
 TOPIC_PRIVATE = "shop.ws.pulse"
 
 
+_START: dict[str, Any] = {
+    "running": True,
+    "gold": 7450.0,
+    "silver": 92.5,
+    "ticks": 0,
+    "shouts": [],
+    "last_event": "boot",
+    "conn_hint": "WebSocket duplex — multi-topic + actions",
+    "private_n": 0,
+    "history_g": [7450.0] * 16,
+    "history_s": [92.5] * 16,
+}
+
+
 def _state() -> dict[str, Any]:
-    s = ch.draft.get("ws_demo")
-    if not s:
-        gold, silver = 7450.0, 92.5
-        s = {
-            "running": True,
-            "gold": gold,
-            "silver": silver,
-            "ticks": 0,
-            "shouts": [],
-            "last_event": "boot",
-            "conn_hint": "WebSocket duplex — multi-topic + actions",
-            "private_n": 0,
-            "history_g": [gold] * 16,
-            "history_s": [silver] * 16,
-        }
-        ch.draft.set("ws_demo", s)
-    return s
+    return ch.draft.get("ws_demo", _START)
 
 
-def _save(s: dict[str, Any]) -> None:
-    """Persist draft snapshot (replace whole blob — avoid lost concurrent keys)."""
-    ch.draft.set("ws_demo", s)
+def _change(edit: Any) -> dict[str, Any]:
+    """Edit the saved state in one step, so two actions at once both count."""
+
+    def run(s: dict[str, Any]) -> dict[str, Any]:
+        edit(s)
+        return s
+
+    return ch.draft.change("ws_demo", run, default=_START)
 
 
 def _inr(n: float) -> str:
@@ -243,47 +246,52 @@ class Controls(Region):
 
     @Region.action(refresh=["ws.ticker", "ws.status", "ws.tape", "ws.controls"])
     def toggle(self):
-        s = dict(_state())
-        s["running"] = not s.get("running", True)
-        s["last_event"] = "resume" if s["running"] else "pause"
-        s["conn_hint"] = "Feeder " + ("running" if s["running"] else "paused") + " via Intent"
-        _save(s)
+        def edit(s):
+            s["running"] = not s.get("running", True)
+            s["last_event"] = "resume" if s["running"] else "pause"
+            s["conn_hint"] = "Feeder " + ("running" if s["running"] else "paused") + " via Intent"
+
+        _change(edit)
         _push("ws.ticker", "ws.status", "ws.tape", "ws.controls")
 
     @Region.action(refresh=["ws.ticker", "ws.tape", "ws.status"])
     def bump(self):
-        s = dict(_state())
-        s["gold"] = round(float(s["gold"]) + 10, 2)
-        hist = list(s.get("history_g") or [])
-        hist.append(s["gold"])
-        s["history_g"] = hist[-16:]
-        s["last_event"] = "bump +10"
-        s["shouts"] = [
-            {"t": datetime.now().strftime("%H:%M:%S"), "msg": "manual bump gold +10"}
-        ] + list(s.get("shouts") or [])
-        s["shouts"] = s["shouts"][:20]
-        _save(s)
+        def edit(s):
+            s["gold"] = round(float(s["gold"]) + 10, 2)
+            hist = list(s.get("history_g") or [])
+            hist.append(s["gold"])
+            s["history_g"] = hist[-16:]
+            s["last_event"] = "bump +10"
+            s["shouts"] = [
+                {"t": datetime.now().strftime("%H:%M:%S"), "msg": "manual bump gold +10"}
+            ] + list(s.get("shouts") or [])
+            s["shouts"] = s["shouts"][:20]
+
+        _change(edit)
         _push("ws.ticker", "ws.tape", "ws.status")
 
     @Region.action(refresh=["ws.tape", "ws.status"])
     def shout(self, msg: str = "hello"):
         # Store plain text — ux-dom escapes on paint (pre-escape caused &lt; bugs)
         plain = str(msg)[:80]
-        s = dict(_state())
-        s["shouts"] = [
-            {"t": datetime.now().strftime("%H:%M:%S"), "msg": plain}
-        ] + list(s.get("shouts") or [])
-        s["shouts"] = s["shouts"][:20]
-        s["last_event"] = f"shout:{plain}"
-        _save(s)
+
+        def edit(s):
+            s["shouts"] = [
+                {"t": datetime.now().strftime("%H:%M:%S"), "msg": plain}
+            ] + list(s.get("shouts") or [])
+            s["shouts"] = s["shouts"][:20]
+            s["last_event"] = f"shout:{plain}"
+
+        _change(edit)
         _push("ws.tape", "ws.status")
 
     @Region.action(refresh=["ws.private", "ws.status", "ws.controls"])
     def pulse_private(self):
-        s = dict(_state())
-        s["private_n"] = int(s.get("private_n") or 0) + 1
-        s["last_event"] = "private pulse"
-        _save(s)
+        def edit(s):
+            s["private_n"] = int(s.get("private_n") or 0) + 1
+            s["last_event"] = "private pulse"
+
+        _change(edit)
         _push("ws.private", "ws.status")
 
 
@@ -293,31 +301,31 @@ class Controls(Region):
 async def _feeder() -> None:
     while True:
         try:
-            s = dict(_state())
             await asyncio.sleep(1.4)
-            # re-read after sleep so pause/toggle is not stale
-            s = dict(_state())
-            if not s.get("running", True):
+            if not _state().get("running", True):
                 continue
-            s["gold"] = round(float(s["gold"]) + random.uniform(-8, 8), 2)
-            s["silver"] = round(max(1.0, float(s["silver"]) + random.uniform(-0.4, 0.4)), 2)
-            s["ticks"] = int(s.get("ticks") or 0) + 1
-            s["last_event"] = f"tick #{s['ticks']}"
-            hg = list(s.get("history_g") or [s["gold"]] * 16)
-            hs = list(s.get("history_s") or [s["silver"]] * 16)
-            hg.append(s["gold"])
-            hs.append(s["silver"])
-            s["history_g"] = hg[-16:]
-            s["history_s"] = hs[-16:]
-            if s["ticks"] % 5 == 0:
-                s["shouts"] = [
-                    {
-                        "t": datetime.now().strftime("%H:%M:%S"),
-                        "msg": f"auto tick {s['ticks']} gold={_inr(s['gold'])}",
-                    }
-                ] + list(s.get("shouts") or [])
-                s["shouts"] = s["shouts"][:20]
-            _save(s)
+
+            def edit(s):
+                s["gold"] = round(float(s["gold"]) + random.uniform(-8, 8), 2)
+                s["silver"] = round(max(1.0, float(s["silver"]) + random.uniform(-0.4, 0.4)), 2)
+                s["ticks"] = int(s.get("ticks") or 0) + 1
+                s["last_event"] = f"tick #{s['ticks']}"
+                hg = list(s.get("history_g") or [s["gold"]] * 16)
+                hs = list(s.get("history_s") or [s["silver"]] * 16)
+                hg.append(s["gold"])
+                hs.append(s["silver"])
+                s["history_g"] = hg[-16:]
+                s["history_s"] = hs[-16:]
+                if s["ticks"] % 5 == 0:
+                    s["shouts"] = [
+                        {
+                            "t": datetime.now().strftime("%H:%M:%S"),
+                            "msg": f"auto tick {s['ticks']} gold={_inr(s['gold'])}",
+                        }
+                    ] + list(s.get("shouts") or [])
+                    s["shouts"] = s["shouts"][:20]
+
+            s = _change(edit)
             bus = get_push_bus()
             bus.publish(TOPIC_TICKER, ch.refresh("ws.ticker"))
             bus.publish(TOPIC_STATUS, ch.refresh("ws.status"))
