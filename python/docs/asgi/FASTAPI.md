@@ -72,9 +72,8 @@ Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel.boot(ap
 Behind a reverse proxy that **overwrites** `X-Forwarded-For`, pass
 `Channel.boot(app, config=cfg, trusted_proxy=True)`. A proxy that only appends to the
 header is not enough: the first address counts, and the client can write that one. It
-would then get a new rate limit with every request. Today the option covers the
-per-address limit of `POST /action`; `/ws` and the other routes still see the proxy's
-address.
+would then get a new rate limit with every request. The option covers every per-address
+limit: `POST /action`, `/ws` and the WebRTC routes.
 
 `static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.
 `mount_agent_mcp=False` turns the routes off even if the config turns them on.

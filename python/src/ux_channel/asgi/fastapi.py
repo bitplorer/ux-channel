@@ -148,6 +148,25 @@ def mount_channel(
 
         ip_limiter = MemoryRateLimiter(rate_per_minute=ip_rpm, burst=ip_burst)
 
+    limits = getattr(registry, "config", None) or config
+    # create_channel records its Redis URL on the registry; a bare mount resolves
+    # it the same way.
+    if hasattr(registry, "redis_url"):
+        redis_url = registry.redis_url
+    else:
+        from ux_channel.host.factory import resolve_redis_url
+
+        redis_url = resolve_redis_url(None, limits)
+    if registry.ws_limiter is None:
+        from ux_channel.transport.ws_limits import ws_limiter_from_config
+
+        # One that cannot be built fails the mount; /ws never runs unlimited.
+        registry.ws_limiter = ws_limiter_from_config(limits, redis_url=redis_url)
+    if registry.rtc_limiter is None:
+        from ux_channel.realtime.webrtc import rtc_limiter_from_config
+
+        registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=redis_url)
+
     ensure_registry_push_bus(registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
 
@@ -574,7 +593,7 @@ def mount_channel(
             await websocket.close(code=1008, reason=(why_o or "origin")[:120])
             return
 
-        # Wave 1: connect rate limit (client host / IP key). A limiter that
+        # Wave 1: connect rate limit per client address. A limiter that
         # raises (Redis down) refuses the socket, like the HTTP limiters.
         client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
         lim = registry.ws_limiter
@@ -986,17 +1005,9 @@ def mount_channel(
             pass
 
         # P7: prefer Redis session store when redis_url set
-        # Same URL as state / nonce: create_channel records it on the registry;
-        # a bare mount_channel resolves it the same way.
-        if hasattr(registry, "redis_url"):
-            _ru = registry.redis_url
-        else:
-            from ux_channel.host.factory import resolve_redis_url
-
-            _ru = resolve_redis_url(None, config)
         if registry.mcp_sessions is None:
             registry.mcp_sessions = build_session_store(
-                _ru, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
+                redis_url, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
             )
 
         def _auth(request: Request):
@@ -1262,12 +1273,6 @@ def mount_channel(
             return await limited_body(request, max_request), None
         except ValueError:
             return b"", JSONResponse({"ok": False, "error": "request too large"}, status_code=413)
-
-    if registry.rtc_limiter is None:
-        from ux_channel.realtime.webrtc import rtc_limiter_from_config
-
-        shared = getattr(registry, "redis_url", None)  # only create_channel sets it
-        registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=shared)
 
 # WebRTC signaling (HTTP poll + WebSocket trickle)
     if config is None or getattr(config, "webrtc_enabled", True):
