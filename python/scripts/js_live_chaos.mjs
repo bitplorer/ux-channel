@@ -36,7 +36,7 @@ try {
 
   // JS globals present
   const client = await page.evaluate(() => {
-    const u = window.uidChannel || window.UxChannel || null;
+    const u = window.uxChannel || null;
     return {
       hasUxChannel: !!u,
       version: u && (u.version || u.VERSION) || null,
@@ -49,18 +49,18 @@ try {
   let intentHeaders = null;
   let intentStatus = null;
   page.on("request", (req) => {
-    if (req.method() === "POST" && req.url().includes("/_uid/action")) {
+    if (req.method() === "POST" && req.url().includes("/ux-channel/action")) {
       intentHeaders = req.headers();
     }
   });
   page.on("response", async (res) => {
-    if (res.request().method() === "POST" && res.url().includes("/_uid/action")) {
+    if (res.request().method() === "POST" && res.url().includes("/ux-channel/action")) {
       intentStatus = res.status();
     }
   });
 
-  const btn = page.locator("[data-ux-action]").first();
-  const btnCount = await page.locator("[data-ux-action]").count();
+  const btn = page.locator("[data-channel-action]").first();
+  const btnCount = await page.locator("[data-channel-action]").count();
   if (btnCount === 0) {
     console.log(JSON.stringify({ ok: false, stage: "no-controls", client }, null, 2));
     process.exit(3);
@@ -71,7 +71,7 @@ try {
 
   // Chaos: 20 rapid concurrent clicks
   await page.evaluate(async () => {
-    const el = document.querySelector("[data-ux-action]");
+    const el = document.querySelector("[data-channel-action]");
     if (!el) return;
     const n = 20;
     const clicks = [];
@@ -114,7 +114,7 @@ try {
   };
 
   const problems = [];
-  if (!client.hasUxChannel) problems.push("uidChannel global missing");
+  if (!client.hasUxChannel) problems.push("uxChannel global missing");
   if (channelHdr !== "1") problems.push(`X-Channel missing/wrong: ${channelHdr}`);
   if (!clientVer) problems.push("X-Channel-Client-Version missing");
   if (intentStatus && intentStatus >= 400) problems.push(`intent HTTP ${intentStatus}`);

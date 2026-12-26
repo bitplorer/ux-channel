@@ -342,31 +342,7 @@ def _btn_html(label: str, action, *, primary: bool = False) -> str:
 @app.get("/", response_class=HTMLResponse)
 def index():
     scripts = str(demo_scripts(ch, bridge=True))
-    extra = (
-        '<script src="/demo-static/threejs-adapter.js" defer></script>'
-        """
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-  function mountScene() {
-    if (!window.uxBridge) return setTimeout(mountScene, 40);
-    var host = document.querySelector('[data-channel-bridge-id="scene-3d"]');
-    if (!host) return;
-    var raw = host.getAttribute('data-channel-bridge-props');
-    var props = {};
-    try { props = raw ? JSON.parse(raw) : {}; } catch (e) {}
-    uxBridge.apply({
-      op: 'bridge.mount',
-      id: 'scene-3d',
-      package: 'three',
-      props: props,
-      target: '[data-channel-bridge-id="scene-3d"]'
-    });
-  }
-  mountScene();
-});
-</script>
-"""
-    )
+    extra = '<script src="/demo-static/threejs-adapter.js" defer></script>'
 
     try:
         from ux_dom import Document

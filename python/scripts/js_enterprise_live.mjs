@@ -35,16 +35,16 @@ try {
 
   // Globals
   const globals = await page.evaluate(() => ({
-    channel: !!(window.uidChannel && window.uidChannel.version),
-    bridge: !!(window.uidBridge && window.uidBridge.register),
-    instances: Object.keys((window.uidBridge && window.uidBridge.instances) || {}),
+    channel: !!(window.uxChannel && window.uxChannel.version),
+    bridge: !!(window.uxBridge && window.uxBridge.register),
+    instances: Object.keys((window.uxBridge && window.uxBridge.instances) || {}),
     inspector: !!window.uidInspector,
     webrtc: !!window.UxWebRTC,
     scripts: [...document.scripts].map((s) => (s.src || "").split("/").pop()).filter(Boolean),
   }));
   report.phases.globals = globals;
-  if (!globals.channel) fail("uidChannel missing");
-  if (!globals.bridge) fail("uidBridge missing");
+  if (!globals.channel) fail("uxChannel missing");
+  if (!globals.bridge) fail("uxBridge missing");
   if (!globals.instances.includes("fx1") || !globals.instances.includes("cu1")) {
     fail("bridge instances not mounted: " + JSON.stringify(globals.instances));
   }
@@ -93,7 +93,7 @@ try {
   // outer C val may stay 0 until bump_all — intentional nested partial refresh
   if (vC.a !== "1" || vC.b !== "1") fail("A/B disturbed by C note refresh");
 
-  // ── Concurrent stress on A ─────────────────────────────────────────
+  // ── Concurrent stress on A: clicks during an in-flight click drop ──
   await page.evaluate(() => {
     const el = document.querySelector("#ba");
     for (let i = 0; i < 25; i++) el.click();
@@ -102,7 +102,7 @@ try {
   const vStress = await vals();
   report.phases.stressA = vStress;
   const aN = parseInt(vStress.a, 10);
-  if (!(aN >= 20)) fail(`stress A expected ~26 got ${vStress.a}`);
+  if (aN !== 2) fail(`stress A expected 2 got ${vStress.a}`);
   if (vStress.b !== "1") fail(`B changed during A stress: ${vStress.b}`);
   if (vStress.keep !== 3) fail("siblings lost under stress");
 
@@ -121,27 +121,27 @@ try {
   const vMix = await vals();
   report.phases.mixed = vMix;
   if (parseInt(vMix.a, 10) <= aN) fail("mixed: A did not advance");
-  if (parseInt(vMix.b, 10) < 5) fail("mixed: B did not advance enough");
+  if (parseInt(vMix.b, 10) <= 1) fail("mixed: B did not advance enough");
   if (vMix.keep !== 3) fail("mixed: siblings damaged");
 
   // ── Bridge still alive ─────────────────────────────────────────────
   await page.locator("#boom").click();
   await page.waitForTimeout(400);
-  const inst = await page.evaluate(() => Object.keys(window.uidBridge.instances || {}));
+  const inst = await page.evaluate(() => Object.keys(window.uxBridge.instances || {}));
   report.phases.bridgeAfter = inst;
   if (!inst.includes("fx1")) fail("fx1 destroyed unexpectedly");
 
   // ── Server state consistency ───────────────────────────────────────
   const server = await page.evaluate(async () => (await fetch("/api/state")).json());
   report.phases.server = server;
-  if (server.hits < 30) fail(`hits too low: ${server.hits}`);
+  if (server.hits < 8) fail(`hits too low: ${server.hits}`);
 
   // ── Rapid reload stability ─────────────────────────────────────────
   for (let i = 0; i < 3; i++) {
     await page.reload({ waitUntil: "networkidle" });
     await page.waitForTimeout(300);
   }
-  const afterReload = await page.evaluate(() => !!(window.uidChannel && window.uidBridge));
+  const afterReload = await page.evaluate(() => !!(window.uxChannel && window.uxBridge));
   report.phases.reload = { afterReload, consoleErrors: consoleErrors.slice(0, 10), pageErrors };
   if (!afterReload) fail("globals missing after reload");
 
