@@ -22,6 +22,8 @@ from typing import Any, Optional, Union
 from urllib.parse import quote
 
 from ux_channel.asgi.core import limited_body
+from ux_channel.asgi.pipeline import is_form, warn_without_forms
+from ux_channel.asgi.starlette import form_body, html_response
 from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
@@ -54,7 +56,7 @@ def _rtc_store_error(exc: Exception) -> str:
 
 try:
     from fastapi import APIRouter, FastAPI, Request, Response, WebSocket
-    from fastapi.responses import HTMLResponse, JSONResponse
+    from fastapi.responses import JSONResponse
     from fastapi.staticfiles import StaticFiles
 except ImportError as exc:  # pragma: no cover
     raise ImportError(
@@ -139,6 +141,7 @@ def mount_channel(
     require_ch = bool(getattr(config, "require_channel_header", True))
     if trusted_proxy:
         warn_trusted_proxy(True)
+    warn_without_forms()
 
     ip_limiter = None
     if ip_rpm > 0:
@@ -175,7 +178,6 @@ def mount_channel(
 
         accept = (request.headers.get("accept") or "").lower()
         want_html = "text/html" in accept and CHANNEL_JSON not in accept
-        ctype = (request.headers.get("content-type") or "").lower()
 
         try:
             raw = await limited_body(request, max_request)
@@ -186,32 +188,14 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         try:
-            if "application/x-www-form-urlencoded" in ctype or "multipart/form-data" in ctype:
-                form = await request.form()
-                action = form.get("_ux_action") or form.get("action")
-                if not action:
-                    return JSONResponse(
-                        Result.failure(
-                            "bad_request", "missing _ux_action in form"
-                        ).to_dict(),
-                        status_code=400,
-                        media_type=CHANNEL_JSON,
-                    )
-                form_obj = {k: v for k, v in form.items() if not str(k).startswith("_")}
-                body = {
-                    "v": "1",
-                    "action": str(action),
-                    "form": form_obj,
-                    "cap": form.get("_ux_cap") or form.get("cap"),
-                    "target": form.get("_ux_target") or form.get("target"),
-                }
+            ctype = request.headers.get("content-type")
+            if is_form(ctype):
+                body = await form_body(request)
             else:
-                body = decode_http_body(
-                    raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
-                )
-        except Exception:
+                body = decode_http_body(raw or b"{}", content_type=ctype, max_bytes=max_request)
+        except Exception as exc:
             return JSONResponse(
-                Result.failure("bad_request", "invalid request body").to_dict(),
+                Result.failure("bad_request", f"invalid request body: {exc}").to_dict(),
                 status_code=400,
                 media_type=CHANNEL_JSON,
             )
@@ -233,8 +217,7 @@ def mount_channel(
             action=intent.action,
             detail={"path": str(request.url.path), "client": request.client.host if request.client else None},
         )
-        registry.bind_request(request)
-        result = await registry.async_dispatch(intent)
+        result = await registry.async_dispatch(intent, request=request)
         if result.meta is not None and intent.request_id:
             result.meta.setdefault("request_id", intent.request_id)
 
@@ -263,9 +246,7 @@ def mount_channel(
             return StreamingResponse(gen(), media_type="text/event-stream")
 
         if want_html:
-            html = _primary_html(result)
-            status = 200 if result.ok else 422
-            return HTMLResponse(html or "", status_code=status)
+            return html_response(result)
 
         status = _status_for(result)
         headers: dict[str, str] = {}
@@ -372,10 +353,10 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         max_items = int(getattr(config, "max_batch_items", DEFAULT_MAX_BATCH) or DEFAULT_MAX_BATCH)
-        registry.bind_request(request)
         out = await dispatch_batch_async(
             registry,
             items,
+            request=request,
             max_items=max_items,
             merge_ops=bool(body.get("merge_ops", True)),
             stop_on_error=bool(body.get("stop_on_error", False)),
@@ -1847,12 +1828,3 @@ def _retry_after_header(result: Result, status: int) -> str | None:
     if status == 429:
         return "5"
     return None
-
-
-def _primary_html(result: Result) -> str:
-    for op in result.ops:
-        if op.get("op") in ("morph", "swap") and "html" in op:
-            return str(op["html"])
-    if not result.ok and result.error:
-        return f"<pre>{result.error.code}: {result.error.message}</pre>"
-    return ""
