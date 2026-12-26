@@ -44,6 +44,13 @@ ux-compose does both with its visitor cookie.
 | Action whose Cap has `sub=` | that subject's value | that subject's value |
 | Page GET inside `reading_as(subject)` | that subject's value | `NoSessionSubject` |
 | No subject (Cap without `sub=` and no `reading_as`; a topic push) | the default | `NoSessionSubject` |
+| A task an action started, after that action's dispatch has ended | the default | `NoSessionSubject` |
+| A task started inside `reading_as(subject)`, after that block has ended | the default | `NoSessionSubject` |
+
+End the `reading_as` block before the answer is sent, if you can. A block that
+stays open for a streamed body or a background task can reach the next request
+of the same connection, because uvicorn may start that one from inside the task
+of the first. Run uvicorn with `reset_contextvars=True` to rule that out.
 
 A topic push paints for no visitor when the framework renders it:
 `ch.live.publish(topic, *uids)`, `@Region.action(broadcast=...)`,
@@ -64,7 +71,9 @@ the same value. Use it only for state that really is global.
    env `REDIS_URL`. Nonce, idempotency, push and MCP sessions use the same URL
    (`ux_channel.host.factory.resolve_redis_url`). `boot(..., auto_redis=False)`
    turns off all of this automatic Redis wiring, the state store included,
-   even when `config.redis_url` is set.
+   even when `config.redis_url` is set. Production then starts only if you pass
+   a shared `nonce_store=` and `idempotency_store=` yourself: a URL alone does
+   not count.
 3. `FileStateStore` on env `UXCOMPOSE_STATE_STORE` (serve-dev's shared sqlite).
 4. `MemoryStateStore`, one per process.
 

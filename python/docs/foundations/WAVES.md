@@ -19,7 +19,7 @@ vary.
 | Ticket revoke (push, WS, RTC, workplace) | `ch.revoke_ticket`; needs Redis or a shared state store to reach other workers and survive a restart |
 | Navigate host allowlist | `navigate_allowed_hosts` / `with_navigate_hosts` |
 | WS connect/message rate limits | configured on boot |
-| Morph id stability | client copy + `ch.multi` wrap |
+| Morph id stability | client copy + server wrap |
 | WS reconnect resubscribe | tracks topics; resends `subscribe` on open |
 | HTTP security events | `http_origin_deny`, `http_csrf_deny` |
 | Redis backends (tested) | fakeredis suite `test_redis_backends` |

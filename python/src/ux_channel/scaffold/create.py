@@ -472,6 +472,7 @@ def get_channel_config() -> ChannelConfig:
     sfu_provider = "livekit" if sfu_url and sfu_key and sfu_secret else "none"
 
     return ChannelConfig.development(
+        environment=env,  # any other name raises
         secret=secret,
         allow_memory_stores=True,
         enforce_same_origin=False,

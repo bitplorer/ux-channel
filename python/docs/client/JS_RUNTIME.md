@@ -99,7 +99,7 @@ Modifiers bind to the **preceding** signal:
 </div>
 ```
 
-Defaults when a modifier is omitted: `input`/`change` → `delay:180`;
+Defaults when a modifier is omitted: `input` → `delay:300`; `change` → `delay:180`;
 `longpress` → `delay:520`; swipe synthesizer → `threshold:48`.
 
 ### Value path
@@ -117,8 +117,22 @@ Implements: `static/ux-channel.js`
 `input` / `change` on the same control are latest-wins: a later signal
 aborts the in-flight fetch (the `AbortController` already on
 `postIntent`). The replaced Result does not morph and does not toast.
-Click, swipe, and longpress still drop while in-flight (no double submit).
+Click, swipe, and longpress still drop while in-flight (no double submit),
+and for 280 ms after the answer (`SIGNAL_COOLDOWN_MS`). A `blur` that
+comes while the call of the field runs waits for its answer, also for an error, and then
+sends the newest text, unless that call already had it.
 `delay:` is still the debounce before the first fire.
+
+Text that still waits for its `delay:` goes out at once, and only once, when the
+visitor presses Enter, leaves the field, submits a form, uses another control, or
+leaves the page. An action waits for the answers of the live fields in its
+component (nearest `data-channel-id`, else the page), so the server gets the text
+first. The calls of live fields use `keepalive` and survive leaving the page, up
+to 60 KB for all that run at once; what is over that can be lost there.
+
+Give live fields an `id`. Without one the client tells them apart by region,
+`name`, action and args, so two rows that differ only in a hidden field share one
+wait and only the last text is sent.
 
 
 

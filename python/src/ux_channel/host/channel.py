@@ -18,7 +18,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F4
 
 from ux_channel.host.config import ChannelConfig
 from ux_channel.protocol.navigate_markers import Go
-from ux_channel.host.factory import create_channel, resolve_redis_url
+from ux_channel.host.factory import _MOUNT_OPTIONS, create_channel, resolve_redis_url
 from ux_channel.render.html_safe import esc
 from ux_channel.protocol.ops import (
     Op,
@@ -322,6 +322,7 @@ class Channel:
         path: str = "/ux-channel",
         state: Any = None,
     ):
+        registry.check_stores(config)  # before attach_enterprise fills in memory stores
         self.registry = registry
         self.config = config
         self.hub = hub
@@ -391,10 +392,10 @@ class Channel:
         secret: str | None = None,
         config: ChannelConfig | None = None,
         host: str = "fastapi",
-        path: str = "/ux-channel",
-        environment: str = "development",
+        path: str | None = None,
+        environment: str | None = None,
         redis_url: str | None = None,
-        require_cap: bool = True,
+        require_cap: bool | None = None,
         state: Any = None,
         **kwargs: Any,
     ) -> "Channel":
@@ -404,14 +405,18 @@ class Channel:
         ::
 
             ch = Channel.boot(app, secret="dev-secret-key-32chars-minimum!!!!")
+
+        The other keywords are those of ``create_channel``, such as
+        ``trusted_proxy=True`` behind a proxy that rewrites ``X-Forwarded-For``.
+        One that cannot be used, or that contradicts ``config=``, raises.
         """
-        if config is None and secret is None:
-            config = ChannelConfig.development()
-        elif config is None and secret is not None and environment == "development":
+        if config is None and environment in (None, "development"):
+            # trace: development() takes it as another name for flow
+            fields = {*ChannelConfig.__dataclass_fields__, "trace"} - set(_MOUNT_OPTIONS)
+            given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
+            given.update(secret=secret, path=path, require_cap=require_cap)
             config = ChannelConfig.development(
-                secret=secret,
-                path=path,
-                require_cap=require_cap,
+                **{k: v for k, v in given.items() if v is not None}
             )
         # One URL for nonce / idempotency / push / MCP sessions (create_channel)
         # and state. auto_redis=False turns all of that automatic wiring off.
@@ -428,7 +433,7 @@ class Channel:
             require_cap=require_cap,
             **kwargs,
         )
-        mount_path = getattr(config, "path", path) if config else path
+        mount_path = getattr(config, "path", path) if config else path or "/ux-channel"
         ch = cls(reg, config=config, hub=hub, path=mount_path, state=state)
         # Precedence: state= > Redis (redis_url= > config.redis_url > env
         # REDIS_URL; none with auto_redis=False) > File (UXCOMPOSE_STATE_STORE)
@@ -450,18 +455,24 @@ class Channel:
                 from ux_channel.host.stores import FileStateStore
 
                 ch.state = FileStateStore(file_path)
-        # A shared store (File / Redis) also records once-Cap use, so a
-        # once-Cap is not replayable per worker or after a restart (ADR 0006).
-        # Memory has no set_if_absent: the Host keeps its memory once set.
-        from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
+        # Without a shared nonce store, a shared state store (File / Redis)
+        # records once-Cap use, so a once-Cap is not replayable per worker or
+        # after a restart (ADR 0006). Memory has no set_if_absent: the Host
+        # keeps its memory once set.
+        from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore, is_shared
         from ux_channel.host.stores import MemoryStateStore
 
-        if hasattr(ch.state, "set_if_absent") and isinstance(
-            reg.nonce_store, (MemoryNonceStore, type(None))
+        host_shares = is_shared(reg.nonce_store)  # create_channel gave the Host this store
+        # By type: a subclass is the app's own store.
+        if hasattr(ch.state, "set_if_absent") and type(reg.nonce_store) in (
+            MemoryNonceStore,
+            type(None),
         ):
             reg.nonce_store = StateNonceStore(ch.state)
         use_once_store = getattr(reg._caps, "use_once_store", None)
-        if use_once_store is not None and hasattr(ch.state, "set_if_absent"):
+        if host_shares:
+            pass
+        elif use_once_store is not None and hasattr(ch.state, "set_if_absent"):
             use_once_store(ch.state)
         elif use_once_store is not None and not isinstance(ch.state, MemoryStateStore):
             env = getattr(config, "environment", environment) if config else environment
@@ -529,14 +540,13 @@ class Channel:
             _blog.exception("inspect helper bind failed")
         # Optional enhancement plane (handshake / continuations / recorder)
         try:
-            if cfg is None or getattr(cfg, "enhance", True) is not False:
-                from ux_channel.enhance.attach import attach_enhance
+            from ux_channel.enhance.attach import attach_enhance
 
-                attach_enhance(ch)
-                try:
-                    ch.registry.channel = ch  # type: ignore[attr-defined]
-                except Exception:
-                    pass
+            attach_enhance(ch)
+            try:
+                ch.registry.channel = ch  # type: ignore[attr-defined]
+            except Exception:
+                pass
         except Exception:
             _blog.exception("enhance plane attach failed (non-fatal)")
         return ch

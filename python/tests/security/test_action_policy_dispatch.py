@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import functools
+import gc
 import threading
+from types import SimpleNamespace
 
 import pytest
 from fastapi import FastAPI
@@ -319,7 +322,9 @@ CALLERS = {
 @pytest.mark.parametrize("cek", ["require", "off"])
 @pytest.mark.parametrize("caller", CALLERS)
 def test_callers_that_mint_run_a_once_action_on_an_open_registry(cek, caller):
-    ch = make(cek, require_cap=False, mount_agent_mcp=True, agent_token="agent-token")
+    ch = make(
+        cek, require_cap=False, mount_agent_mcp=True, agent_token="agent-token", agent_principal=WRITER
+    )
     ch.policies.set("add_line", ActionPolicy(once=True))
     for ran in (1, 2):
         result = CALLERS[caller](ch)
@@ -485,15 +490,67 @@ def test_a_cancelled_caller_does_not_wait_for_the_sink_or_lose_the_record(ch, ha
     assert ch.ran == ["paid"] and ch.audit_log.got == ["Pay.go"]
 
 
-def test_an_async_emit_is_refused(ch):
-    class Siem:
-        async def emit(self, action, **detail):
-            pass
+async def _send(*args, **detail):
+    raise AssertionError("never awaited")
 
-    before = ch.audit_log
-    with pytest.raises(TypeError, match="emit"):
-        ch.audit_log = Siem()
-    assert ch.audit_log is before
+
+class AsyncCall:
+    async def __call__(self, *args, **detail):
+        await _send()
+
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
+@PATHS
+@pytest.mark.parametrize(
+    "emit",
+    [_send, lambda *args, **detail: _send(), functools.partial(_send), AsyncCall()],
+    ids=["async def", "lambda", "partial", "async __call__"],
+)
+def test_an_emit_that_returns_an_awaitable_is_reported(ch, dispatch, handler, emit):
+    """Nothing awaits it, so the record is lost; that used to leave no trace."""
+    intent = _audited_pay(ch, handler)
+    ch.audit_log = SimpleNamespace(emit=emit)
+    seen = len(ch.security_events(500, kind="audit_failed"))
+    if dispatch == "async":
+        result = asyncio.run(ch.registry.async_dispatch(intent(), principal=WRITER))
+    else:
+        result = ch.registry.dispatch(intent(), principal=WRITER)
+    gc.collect()  # an unclosed coroutine would warn here
+    assert result.ok and ch.ran == ["paid"]
+    (event,) = ch.security_events(500, kind="audit_failed")[seen:]
+    assert (event["action"], event["reason"]) == ("Pay.go", "TypeError")
+
+
+def _siem_down(*args, **detail):
+    raise ConnectionError("siem is down")
+
+
+@pytest.mark.filterwarnings("error::pytest.PytestUnraisableExceptionWarning")
+@pytest.mark.parametrize("emit, error", [(_send, TypeError), (_siem_down, ConnectionError)])
+def test_a_record_that_ch_audit_loses_is_reported(ch, emit, error):
+    ch.audit_log = SimpleNamespace(emit=emit)
+    seen = len(ch.security_events(500, kind="audit_failed"))
+    with pytest.raises(error):
+        ch.audit("mine", actor="ann", order="o1")
+    gc.collect()  # an unclosed coroutine would warn here
+    (event,) = ch.security_events(500, kind="audit_failed")[seen:]
+    assert (event["action"], event["principal"], event["reason"]) == ("mine", "ann", error.__name__)
+
+
+@pytest.mark.parametrize("send", [_sync, _async])
+def test_an_action_unregistered_while_it_runs_is_recorded(ch, send):
+    def last(sku):
+        ch.registry.unregister("Last.run")
+
+    ch.registry.register("Last.run", last, policy=ActionPolicy(audit=True))
+    ch.audit_log = Sink()
+    cap = ch.mint("Last.run", ARGS)
+    intent = Intent(action="Last.run", args=ARGS, cap=cap)
+    if send is _sync:
+        assert ch.registry.dispatch(intent).ok
+    else:
+        assert asyncio.run(ch.registry.async_dispatch(intent)).ok
+    assert ch.audit_log.got == ["Last.run"]
 
 
 @pytest.mark.parametrize("error", [ConnectionError, asyncio.CancelledError])

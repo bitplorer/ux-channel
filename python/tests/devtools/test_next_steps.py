@@ -37,6 +37,7 @@ def test_trace_requires_token_in_production():
     sec = secrets.token_urlsafe(48)
     cfg = ChannelConfig.production(
         sec,
+        allow_memory_stores=True,
         enforce_same_origin=False,
         rate_limit_per_minute=0,
         trace_enabled=True,
@@ -67,6 +68,7 @@ def test_trace_denied_production_without_token():
     sec = secrets.token_urlsafe(48)
     cfg = ChannelConfig.production(
         sec,
+        allow_memory_stores=True,
         enforce_same_origin=False,
         rate_limit_per_minute=0,
         trace_enabled=True,

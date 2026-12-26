@@ -1,13 +1,25 @@
 """Redis backends for multi-worker production."""
 from __future__ import annotations
 
+import asyncio
+import atexit
+import logging
+import queue as queues
+import sys
 import threading
+import time
 import uuid
-from typing import Any, Optional
+import weakref
+from concurrent.futures import Future
+from typing import Any, Callable, Optional
 
 from ux_channel.host.idempotency import IdempotencyCapacityError
 from ux_channel.protocol import serde as _serde
+from ux_channel.redis_extra.resilience import run_in_forked_child
+from ux_channel.security.ratelimit import RateLimiter
 from ux_channel.transport.push import deliver, subscriber_loop
+
+logger = logging.getLogger("ux_channel.redis")
 
 
 def _client(url: str | Any):
@@ -19,38 +31,44 @@ def _client(url: str | Any):
         raise ImportError(
             "redis package required: pip install 'ux-channel[redis]'"
         ) from exc
-    return redis.Redis.from_url(url, decode_responses=True)
+    # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
+    return redis.Redis.from_url(
+        url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+    )
 
 
-class RedisRateLimiter:
-    """
-    Token-bucket-ish rate limiter using Redis INCR + EXPIRE window.
+# The rule of MemoryRateLimiter on the clock of Redis. One number per key: the
+# microsecond at which its bucket is full again. The wait, or 0 when it fits.
+_RATE_LUA = """
+local t = redis.call('TIME')
+local now = t[1] * 1000000 + t[2]
+local per_token = 60000000 / ARGV[1]
+local full_at = math.max(tonumber(redis.call('GET', KEYS[1]) or 0), now) + ARGV[3] * per_token
+local wait = full_at - now - ARGV[2] * per_token
+if wait >= 1 then return math.ceil(wait) end -- less is a rounding error
+redis.call('SET', KEYS[1], string.format('%.0f', full_at), 'PX', math.ceil((full_at - now) / 1000))
+return 0
+"""
 
-    Simple fixed window per minute (not perfect token bucket) — good enough
-    for multi-worker API protection.
-    """
+
+class RedisRateLimiter(RateLimiter):
+    """Token buckets that all workers share. A key expires when its bucket is full."""
 
     def __init__(
         self,
         redis_url: str | Any,
         *,
-        rate_per_minute: float = 120,
-        burst: float = 30,
+        rate_per_minute: float,
+        burst: float,
         prefix: str = "uidch:rl:",
     ):
+        super().__init__(rate_per_minute=rate_per_minute, burst=burst)
         self.r = _client(redis_url)
-        self.rate = max(1, int(rate_per_minute + burst))  # window budget
         self.prefix = prefix
 
-    def allow(self, key: str, *, cost: float = 1.0) -> bool:
-        import time
-
-        window = int(time.time() // 60)
-        rkey = f"{self.prefix}{key}:{window}"
-        n = self.r.incrby(rkey, int(cost))
-        if n == int(cost):
-            self.r.expire(rkey, 120)
-        return n <= self.rate
+    def wait(self, key: str, *, cost: float = 1.0) -> float:
+        args = (self.rate_per_sec * 60, self.burst, cost)
+        return self.r.eval(_RATE_LUA, 1, f"{self.prefix}{key}", *args) / 1_000_000
 
 
 class RedisNonceStore:
@@ -211,6 +229,9 @@ def _idem_code(reply: Any) -> int:
     return int(reply)
 
 
+_MAX_WAITING_BYTES = 32_000_000  # Results that wait for Redis, per store
+
+
 class RedisIdempotencyStore:
     """Shared idempotency map for workers on one Redis.
 
@@ -226,7 +247,8 @@ class RedisIdempotencyStore:
     has whole-second granularity. A ZSET member whose key was removed
     outside ``release`` stays until its score passes, so the map fails
     closed. ``KEEPTTL`` needs Redis 6 or newer. A failed ``release`` leaves
-    the slot pending until its TTL.
+    the slot pending until its TTL. So does a ``claim`` whose answer is lost, or
+    a Result that Redis did not take, when this process ends before Redis answers again.
     """
 
     def __init__(
@@ -239,6 +261,15 @@ class RedisIdempotencyStore:
         self.r = _client(redis_url)
         self.prefix = prefix
         self.max_keys = max_keys
+        self._start_fresh()
+        run_in_forked_child(self._start_fresh)
+
+    def _start_fresh(self) -> None:
+        # token -> (what to do once Redis answers, the bytes it holds until then).
+        # A forked child starts without: the parent repairs its own.
+        self._lost: dict[str, tuple[Callable[[], Any], int]] = {}
+        self._lost_lock = threading.Lock()
+        self._repairer: threading.Thread | None = None
 
     def _redis_key(self, key: str) -> str:
         # Hash tag matches ``_idem_index`` so the script stays in one slot.
@@ -263,16 +294,26 @@ class RedisIdempotencyStore:
         finish the slot.
         """
         token = uuid.uuid4().hex
-        reply = self.r.eval(
-            _IDEM_CLAIM_LUA,
-            2,
-            self._redis_key(key),
-            _idem_index(self.prefix),
-            f"{_PENDING_PREFIX}{token}",
-            str(_idem_seconds(ttl_s)),
-            str(int(self.max_keys)),
-            _PENDING_PREFIX,
-        )
+        try:
+            reply = self.r.eval(
+                _IDEM_CLAIM_LUA,
+                2,
+                self._redis_key(key),
+                _idem_index(self.prefix),
+                f"{_PENDING_PREFIX}{token}",
+                str(_idem_seconds(ttl_s)),
+                str(int(self.max_keys)),
+                _PENDING_PREFIX,
+            )
+        except Exception:
+            # Redis may have made the claim, and nobody else knows its token. A broken
+            # connection can also deliver it late, so look again for a minute.
+            looks = iter(range(60))
+            self._later(
+                token,
+                lambda: not self.release(key, token) and next(looks, None) is not None,
+            )
+            raise
         status, raw = _idem_pair(reply)
         if status == "reserved":
             return "reserved", None, token
@@ -287,15 +328,50 @@ class RedisIdempotencyStore:
             return "hit", body, None
         raise RuntimeError("idempotency claim returned an unexpected reply")
 
-    def release(self, key: str, token: str | None = None) -> None:
-        """Drop this call's in-flight reservation.
+    def _later(self, token: str, repair: Callable[[], Any], size: int = 0) -> None:
+        """Call ``repair`` every second until Redis answers and it returns nothing or False."""
+        with self._lost_lock:
+            waiting = sum(held for _, held in self._lost.values())
+            if token in self._lost or (
+                len(self._lost) < 1000 and waiting + size <= _MAX_WAITING_BYTES
+            ):
+                self._lost[token] = (repair, size)
+            else:
+                logger.warning("idempotency: too much waits for Redis, a key stays taken until its TTL")
+            if self._repairer is None:
+                self._repairer = threading.Thread(
+                    target=self._repair, name="ux-redis-idem", daemon=True
+                )
+                self._repairer.start()
+
+    def _repair(self) -> None:
+        while True:
+            time.sleep(1.0)
+            with self._lost_lock:
+                lost = list(self._lost.items())
+                if not lost:
+                    self._repairer = None
+                    return
+            for token, (repair, _) in lost:
+                try:
+                    if repair():
+                        continue
+                except RuntimeError as exc:  # Redis answered: the claim is gone
+                    logger.warning("idempotency result not stored: %s", exc)
+                except Exception:
+                    break  # still down
+                with self._lost_lock:
+                    del self._lost[token]
+
+    def release(self, key: str, token: str | None = None) -> bool:
+        """Drop this call's in-flight reservation; True if there was one.
 
         A missing or different token does not touch the slot, so a nested
         dispatch cannot release the reservation its parent still owns.
         """
         if not token:
-            return
-        self.r.eval(
+            return False
+        reply = self.r.eval(
             _IDEM_RELEASE_LUA,
             2,
             self._redis_key(key),
@@ -303,6 +379,7 @@ class RedisIdempotencyStore:
             token,
             _PENDING_PREFIX,
         )
+        return bool(_idem_code(reply))
 
     def set(
         self,
@@ -320,14 +397,29 @@ class RedisIdempotencyStore:
         replace a finished result. ``set`` without a token inserts a
         missing key. On a finished key it replaces the body and keeps the
         existing TTL and capacity score (``KEEPTTL``).
+
+        When Redis fails, this raises and stores the Result of a claim later.
         """
+        body = _serde.dumps(result, default=str)
+        try:
+            self._set(key, body, ttl_s, token)
+        except RuntimeError:
+            raise
+        except Exception:
+            if token:
+                self._later(
+                    token, lambda: self._set(key, body, ttl_s, token), sys.getsizeof(body)
+                )
+            raise
+
+    def _set(self, key: str, body: Any, ttl_s: float, token: str | None) -> None:
         reply = self.r.eval(
             _IDEM_SET_LUA,
             2,
             self._redis_key(key),
             _idem_index(self.prefix),
             token or "",
-            _serde.dumps(result, default=str),
+            body,
             str(_idem_seconds(ttl_s)),
             str(int(self.max_keys)),
             _PENDING_PREFIX,
@@ -359,23 +451,44 @@ class RedisPushBackend:
         channel_prefix: str = "uidch:push:",
         soft_fail: bool = True,
     ):
-        from ux_channel.redis_extra.resilience import ResilientRedis
-
-        self._rr = ResilientRedis(redis_url, soft_fail=soft_fail)
+        self._url = redis_url
+        self._soft_fail = soft_fail
+        self.prefix = channel_prefix
+        self._local: dict = {}  # topic -> {queue: subscriber loop}
+        self._wait_s = 10.0  # a push off the loop waits at most this long
+        self._outbound_filter = None
+        self._start_fresh()
         self.r = None  # filled on first use
         try:
             self.r = self._rr.client()
         except Exception:
             self.r = None
-        self.prefix = channel_prefix
-        self._local: dict = {}  # topic -> {queue: subscriber loop}
-        self._lock = __import__("threading").Lock()
-        self._pubsub = None
+        run_in_forked_child(self._start_fresh)
+
+    def _start_fresh(self) -> None:
+        """What a process has for itself. A forked child gets its own.
+
+        A fork copies no thread, but it copies locks that one held, pushes that the
+        parent still sends, and the sender id, under which readers would drop the
+        pushes of all but one worker.
+        """
+        from ux_channel.redis_extra.resilience import ResilientRedis
+
+        self._rr = ResilientRedis(self._url, soft_fail=self._soft_fail)
+        self._lock = threading.Lock()
+        self._joined = threading.Condition(self._lock)
         self._thread: threading.Thread | None = None
-        self._started = False
-        self._soft_fail = soft_fail
         self._redis_topics: set[str] = set()
-        self._outbound_filter = None
+        self._unjoined: set[str] = set(self._local)  # wanted here, not subscribed on Redis yet
+        self._id = uuid.uuid4().hex
+        self._count = 0  # pushes sent, only the publisher thread counts
+        self._newest: dict[str, dict[str, int]] = {}  # topic -> {sender: count}
+        self._wake_ch = self._ch(f"wake:{self._id}")
+        # One wake-up at a time: while Redis hangs, each would hang on a connection of its own.
+        self._waking = threading.Lock()
+        self._outgoing: queues.Queue = queues.Queue(maxsize=10_000)  # more waits only while Redis hangs
+        self._publisher: threading.Thread | None = None
+        self._stop = False  # asks the listener to end once there is no reader
 
     def bind_outbound_filter(self, fn) -> None:
         """Filter messages that arrive on Redis before a local queue sees them."""
@@ -385,12 +498,105 @@ class RedisPushBackend:
         return f"{self.prefix}{topic}"
 
     def publish(self, topic: str, payload: dict) -> int:
-        import json
+        """Send to every worker; the pushes of this process keep their order.
 
-        def _pub(r: Any) -> int:
-            return int(r.publish(self._ch(topic), _serde.dumps(payload, default=str)) or 0)
+        On an event loop this does not wait for Redis: it returns the number of
+        readers in this process. A push that fails is logged.
+        """
+        data = _serde.dumps(payload, default=str)
+        sent: Future = Future()
+        on_loop = subscriber_loop() is not None
+        try:
+            with self._lock:
+                if self._publisher is None:
+                    # Daemon, so a Redis that hangs does not keep the process; at exit
+                    # the last pushes get 2 s.
+                    thread = threading.Thread(target=self._send, name="ux-redis-publish", daemon=True)
+                    thread.start()
+                    self._publisher = thread  # only once it runs: after an error the next push tries again
+                    atexit.register(self._flush, 2.0)
+                self._outgoing.put_nowait((topic, data, sent))  # with the lock, or the thread may just end
+            if not on_loop:
+                # Ends also for a client of the app that has no time limit.
+                return sent.result(self._wait_s)
+        except (queues.Full, TimeoutError):
+            # Taken back if it still waits: a caller that tries again must not send it twice.
+            late = "" if sent.cancel() else ", and it may still arrive"
+            logger.warning("push publish failed topic=%s: Redis is too slow%s", topic, late)
+            if on_loop or self._soft_fail:
+                return 0
+            raise
+        with self._lock:
+            return len(self._local.get(topic, {}))
 
-        n = self._rr.execute(_pub, default=0)
+    def _send(self) -> None:
+        while True:
+            topic, data, sent = self._outgoing.get()
+            if not sent.set_running_or_notify_cancel():
+                continue
+            if topic is None:  # from _flush
+                with self._lock:
+                    ends = self._outgoing.empty()
+                    if ends:
+                        self._publisher = None
+                sent.set_result(0)
+                if ends:
+                    return
+                continue
+            try:
+                sent.set_result(self._publish(topic, data))
+            except Exception as exc:
+                logger.warning("push publish failed topic=%s: %s", topic, exc)
+                sent.set_exception(exc)
+
+    def _flush(self, timeout: float) -> None:
+        """Send what waits, and end the publisher thread."""
+        sent: Future = Future()
+        try:
+            with self._lock:
+                if self._publisher is None:
+                    return
+                self._outgoing.put_nowait((None, None, sent))
+            sent.result(timeout)
+        except (queues.Full, TimeoutError):
+            logger.warning("push: Redis did not take the last pushes before exit")
+
+    def close(self, timeout: float = 2.0) -> None:
+        """Send the waiting pushes, for at most *timeout* seconds, and end the threads.
+
+        The listener ends within about a second, or once the last reader of this
+        process has left. The next push or reader starts the threads again.
+        """
+        with self._lock:
+            self._stop = self._thread is not None
+        self._flush(timeout)
+        with self._lock:
+            if self._publisher is None:  # else it still sends, and needs its time at exit
+                atexit.unregister(self._flush)
+
+    def _is_newer(self, topic: str, sender: str, count: int) -> bool:
+        """False for a push that a stalled Redis ran late, or that readers here already got.
+
+        Call with the lock held, for a topic with readers. The numbers outlive the
+        last reader: people reload a page that seems stuck.
+        """
+        newest = self._newest[topic] = self._newest.pop(topic, {})
+        if len(self._newest) > 4096:
+            del self._newest[next(iter(self._newest))]
+        last = newest.pop(sender, 0)
+        newest[sender] = max(last, count)
+        if len(newest) > 64:  # each restart is a new sender; forget the quietest
+            del newest[next(iter(newest))]
+        if count <= last:
+            logger.debug("push dropped topic=%s sender=%s: number %s after %s", topic, sender, count, last)
+        return count > last
+
+    def _publish(self, topic: str, data: Any) -> int:
+        self._count += 1
+        message = f'["{self._id}",{self._count},{data}]'
+        n = self._rr.execute(lambda r: int(r.publish(self._ch(topic), message) or 0), default=None)
+        if n is None:
+            logger.warning("push publish failed topic=%s: Redis is down, other workers miss it", topic)
         with self._lock:
             subs = list(self._local.get(topic, {}).items())
             listener_alive = self._thread is not None and self._thread.is_alive()
@@ -398,26 +604,83 @@ class RedisPushBackend:
             # publish back. A second local put would deliver the push twice.
             echo = (
                 topic in self._redis_topics
-                and self._started
-                and self._pubsub is not None
                 and listener_alive
                 and int(n or 0) > 0
             )
+            newer = not echo and bool(subs) and self._is_newer(topic, self._id, self._count)
         if echo:
             return int(n)
-        for q, loop in subs:
-            deliver(loop, q, payload)
+        if newer:
+            payload = _serde.loads(data)  # as it was when publish was called
+            for q, loop in subs:
+                deliver(loop, q, payload)
         return int(n) if n else len(subs)
 
     def subscribe_local(self, topic: str, queue):
+        """Register *queue*, and wait until Redis sends *topic* to this process.
+
+        On an event loop this does not wait: it returns a future to await
+        before the client is told that it is subscribed.
+        """
+        loop = subscriber_loop()
         with self._lock:
-            self._local.setdefault(topic, {})[queue] = subscriber_loop()
-        self._ensure_listener()
-        # subscribe redis channel
-        if self._pubsub is not None:
-            self._pubsub.subscribe(self._ch(topic))
-            with self._lock:
-                self._redis_topics.add(topic)
+            self._local.setdefault(topic, {})[queue] = loop
+            self._stop = False
+            if topic in self._redis_topics:
+                return None
+            self._unjoined.add(topic)
+            if self._thread is None:
+                thread = threading.Thread(target=self._listen, name="ux-redis-push", daemon=True)
+                thread.start()
+                self._thread = thread
+        if loop is None:
+            try:
+                self._join(topic)
+            except Exception:
+                self.unsubscribe_local(topic, queue)
+                raise
+            return None
+
+        def drop_if_unjoined(joined) -> None:
+            if joined.cancelled() or joined.exception():
+                self.unsubscribe_local(topic, queue)
+
+        done: Future = Future()
+
+        def join() -> None:
+            error = None
+            try:
+                self._join(topic, done.cancelled)
+            except Exception as exc:
+                error = exc
+            if not done.set_running_or_notify_cancel():
+                return
+            if error:
+                done.set_exception(error)
+            else:
+                done.set_result(None)
+
+        # Daemon, not an executor: a process that stops must not wait for a Redis that hangs.
+        threading.Thread(target=join, name="ux-redis-join", daemon=True).start()
+        joined = asyncio.wrap_future(done, loop=loop)
+        joined.add_done_callback(drop_if_unjoined)
+        return joined
+
+    def _join(self, topic: str, given_up=lambda: False) -> None:
+        while not self._waking.acquire(timeout=1.0):
+            if given_up():  # clients that reconnect while Redis hangs must not pile up threads
+                return
+        try:
+            if topic in self._redis_topics:
+                return
+            # Ends the listener's wait, so it joins the topic now.
+            woken = self._rr.execute(lambda r: r.publish(self._wake_ch, "null"), default=None)
+        finally:
+            self._waking.release()
+        if woken is not None:  # None: Redis is down, and the listener joins when it is back
+            with self._joined:
+                # Longer than the listener's 1 s pause before it reconnects.
+                self._joined.wait_for(lambda: topic in self._redis_topics, timeout=5.0)
 
     def unsubscribe_local(self, topic: str, queue):
         with self._lock:
@@ -426,41 +689,69 @@ class RedisPushBackend:
                 if not self._local[topic]:
                     del self._local[topic]
 
-    def _ensure_listener(self):
-        if self._started:
-            return
-        self._started = True
-        import threading, json
-        try:
-            self.r = self._rr.client()
-        except Exception:
-            self._started = False
-            return
-        self._pubsub = self.r.pubsub(ignore_subscribe_messages=True)
-
-        def loop():
-            while True:
-                try:
-                    msg = self._pubsub.get_message(timeout=1.0)
-                    if not msg or msg.get("type") != "message":
-                        continue
-                    ch = msg.get("channel")
-                    if isinstance(ch, bytes):
-                        ch = ch.decode()
-                    topic = ch[len(self.prefix):] if ch and ch.startswith(self.prefix) else ch
-                    data = _serde.loads(msg["data"])
-                    filt = self._outbound_filter
-                    if callable(filt):
-                        data = filt(data)
+    def _listen(self) -> None:
+        # Only this thread touches the PubSub. redis-py reconnects inside a call,
+        # and two threads must not do that on one connection.
+        pubsub = None
+        asked: set[str] = set()  # SUBSCRIBE sent; joined once Redis confirms it
+        while True:
+            with self._lock:
+                stop = self._stop and not self._local
+                if stop:
+                    self._thread = None
+                    self._redis_topics.clear()
+                    self._unjoined.clear()
+            if stop:
+                if pubsub is not None:
+                    pubsub.close()
+                return
+            try:
+                if pubsub is None:
+                    pubsub = self._rr.client().pubsub()
+                    pubsub.subscribe(self._wake_ch)
+                with self._lock:
+                    topics = list(self._unjoined)
+                if topics:
+                    pubsub.subscribe(*map(self._ch, topics))
+                    asked.update(topics)
                     with self._lock:
-                        subs = list(self._local.get(topic, {}).items())
-                    for q, loop in subs:
-                        deliver(loop, q, data)
-                except Exception:
-                    pass
-
-        self._thread = threading.Thread(target=loop, name="ux-redis-push", daemon=True)
-        self._thread.start()
+                        self._unjoined.difference_update(topics)
+                msg = pubsub.get_message(timeout=1.0)
+            except Exception as exc:
+                logger.warning("push listener reconnect: %s", exc)
+                pubsub = None
+                with self._lock:
+                    self._unjoined |= asked
+                    self._redis_topics.clear()
+                time.sleep(1.0)
+                continue
+            if not msg or msg.get("type") not in ("message", "subscribe"):
+                continue
+            try:
+                ch = msg.get("channel")
+                if isinstance(ch, bytes):
+                    ch = ch.decode()
+                topic = ch[len(self.prefix):] if ch and ch.startswith(self.prefix) else ch
+                if msg["type"] == "subscribe":
+                    if topic in asked:
+                        with self._joined:
+                            self._redis_topics.add(topic)
+                            self._joined.notify_all()
+                    continue
+                data = _serde.loads(msg["data"])
+                with self._lock:
+                    subs = list(self._local.get(topic, {}).items())
+                    if isinstance(data, list):  # a bare dict has no sender, it always counts
+                        sender, count, data = data
+                        if subs and not self._is_newer(topic, sender, count):
+                            continue
+                filt = self._outbound_filter
+                if callable(filt):
+                    data = filt(data)
+                for q, loop in subs:
+                    deliver(loop, q, data)
+            except Exception:
+                pass
 
 
 def RedisPushBus(redis_url: str | Any, **kwargs):
@@ -657,24 +948,6 @@ class RedisStateStore:
 # WebRTC multi-worker signaling
 
 
-_ADMIT_PEER_LUA = """
-local key = KEYS[1]
-local peer = ARGV[1]
-local maxp = tonumber(ARGV[2])
-local payload = ARGV[3]
-local ttl = tonumber(ARGV[4])
-if redis.call('HEXISTS', key, peer) == 0 then
-  if redis.call('HLEN', key) >= maxp then
-    return 0
-  end
-end
-redis.call('HSET', key, peer, payload)
-if ttl ~= nil and ttl > 0 then
-  redis.call('EXPIRE', key, ttl)
-end
-return 1
-"""
-
 # Compare-and-delete one peer. KEYS: peers hash, inbox list.
 # ARGV: peer id, conn id. Optional whitespace around the JSON colon so both
 # compact and spaced engines match. Returns 1 when this conn deleted the peer.
@@ -697,6 +970,32 @@ return 1
 """
 
 
+def _rtc_listen(
+    store_ref: Callable[[], Any], stopped: threading.Event, client: Any, pattern: str
+) -> None:
+    """Feed a RedisRtcStore from pub/sub until it is closed or nobody holds it any more."""
+    while True:
+        try:
+            with client.pubsub(ignore_subscribe_messages=True) as pub:
+                # pattern subscribe all fan channels
+                pub.psubscribe(pattern)
+                while True:
+                    store = None  # do not keep it alive while waiting
+                    # Not listen(): a quiet socket_timeout would end that.
+                    msg = pub.get_message(timeout=1.0)
+                    store = store_ref()
+                    if store is None or stopped.is_set():
+                        return
+                    store._fan_in(msg)
+        except Exception as exc:
+            store = store_ref()
+            if store is None or stopped.is_set():
+                return
+            store = None
+            logger.warning("rtc listener reconnect: %s", exc)
+            time.sleep(1.0)
+
+
 class RedisRtcStore:
     """
     Shared WebRTC signaling store for multi-worker deploys.
@@ -706,6 +1005,7 @@ class RedisRtcStore:
         uidch:rtc:seq                 → INCR signal ids
         uidch:rtc:peers:{room}        → HASH peer_id → JSON {name, last_seen}
         uidch:rtc:inbox:{room}:{peer} → LIST JSON signals (capped)
+        uidch:rtc:publisher:{room}    → "peer ticket-id" of the WHIP publisher
         pubsub uidch:rtc:fan:{room}:{peer} → live WS fanout across workers
 
     Install: ``pip install 'ux-channel[redis]'`` and set ``REDIS_URL`` /
@@ -731,9 +1031,24 @@ class RedisRtcStore:
         self.inbox_max = inbox_max
         # local WS queues still process-local; redis pubsub bridges workers
         self._subs: dict[str, dict[str, list]] = {}
-        self._lock = __import__("threading").RLock()
-        self._pubsub_thread: threading.Thread | None = None
-        self._start_pubsub()
+        self._own_client = isinstance(redis_url, str)
+        self._start_fresh()
+        run_in_forked_child(self._start_fresh)
+
+    def _start_fresh(self) -> None:
+        self._lock = threading.RLock()
+        self._listen()
+
+    def _listen(self) -> None:
+        # An event for each listener: one that is still ending must not go on with the next.
+        self._stopped = threading.Event()
+        self._pubsub_thread = threading.Thread(
+            target=_rtc_listen,
+            args=(weakref.ref(self), self._stopped, self.r, f"{self.prefix}fan:*"),
+            name="ux-redis-rtc",
+            daemon=True,
+        )
+        self._pubsub_thread.start()
 
     def _pk(self, room: str) -> str:
         return f"{self.prefix}peers:{room}"
@@ -741,51 +1056,65 @@ class RedisRtcStore:
     def _ik(self, room: str, peer: str) -> str:
         return f"{self.prefix}inbox:{room}:{peer}"
 
+    def claim_publisher(self, room: str, peer_id: str, ticket_id: str = "") -> bool:
+        """Take or keep the room's one WHIP publisher slot for ``peer_ttl_s``."""
+        key = f"{self.prefix}publisher:{room}"
+
+        def take(pipe: Any) -> bool:
+            held = pipe.get(key)
+            pipe.multi()
+            mine = not held or held.partition(" ")[0] == peer_id
+            if mine:
+                pipe.set(key, f"{peer_id} {ticket_id}", px=int(self.peer_ttl_s * 1000))
+            return mine
+
+        return self.r.transaction(take, key, value_from_callable=True)
+
+    def publisher(self, room: str) -> tuple[str, str] | None:
+        """``(peer id, ticket id)`` of the room's publisher."""
+        held = self.r.get(f"{self.prefix}publisher:{room}")
+        return tuple(held.split(" ", 1)) if held else None
+
+    def release_publisher(self, room: str, held: tuple[str, str]) -> bool:
+        """Free the slot if ``held`` still has it, under that same ticket."""
+        key = f"{self.prefix}publisher:{room}"
+
+        def drop(pipe: Any) -> bool:
+            same = pipe.get(key) == " ".join(held)
+            pipe.multi()
+            if same:
+                pipe.delete(key)
+            return same
+
+        return self.r.transaction(drop, key, value_from_callable=True)
+
     def _fan_ch(self, room: str, peer: str) -> str:
         return f"{self.prefix}fan:{room}:{peer}"
 
-    def _start_pubsub(self) -> None:
-        import json
-        
-        def loop() -> None:
-            pub = self.r.pubsub(ignore_subscribe_messages=True)
-            # pattern subscribe all fan channels
-            pub.psubscribe(f"{self.prefix}fan:*")
-            for msg in pub.listen():
-                if msg is None or msg.get("type") not in ("pmessage", "message"):
-                    continue
+    def close(self) -> None:
+        """End the listener, and the client if it was made here from a URL.
+
+        The next ``subscribe`` starts them again.
+        """
+        self._stopped.set()
+        if self._own_client:
+            self.r.close()
+
+    def _fan_in(self, msg: Any) -> None:
+        if msg is None or msg.get("type") not in ("pmessage", "message"):
+            return
+        try:
+            data = _serde.loads(msg["data"])
+            room = data.get("room") or ""
+            peer = data.get("to") or data.get("peer") or ""
+        except Exception:
+            return
+        with self._lock:
+            for q in list((self._subs.get(room) or {}).get(peer) or []):
                 try:
-                    data = _serde.loads(msg["data"])
+                    q.put_nowait(data.get("message") or data)
                 except Exception:
-                    continue
-                room = data.get("room") or ""
-                peer = data.get("to") or data.get("peer") or ""
-                with self._lock:
-                    for q in list((self._subs.get(room) or {}).get(peer) or []):
-                        try:
-                            q.put_nowait(data.get("message") or data)
-                        except Exception:
-                            pass
-
-        self._pubsub_thread = threading.Thread(
-            target=loop, name="ux-redis-rtc", daemon=True
-        )
-        self._pubsub_thread.start()
-
-    def _gc_room(self, room: str) -> None:
-        import json
-        import time
-
-        now = time.time()
-        key = self._pk(room)
-        raw = self.r.hgetall(key) or {}
-        for pid, blob in list(raw.items()):
-            try:
-                rec = _serde.loads(blob)
-                if now - float(rec.get("last_seen") or 0) > self.peer_ttl_s:
-                    self.r.hdel(key, pid)
-            except Exception:
-                self.r.hdel(key, pid)
+                    pass
 
     def _roster(self, room: str) -> list[dict[str, str]]:
         import json
@@ -801,28 +1130,39 @@ class RedisRtcStore:
         out.sort(key=lambda x: x["id"])
         return out
 
-    def _admit_peer(self, key: str, peer_id: str, payload: str, ttl_s: int) -> bool:
-        """Atomic check-and-set. False when admitting a new peer would exceed max."""
-        try:
-            ok = self.r.eval(
-                _ADMIT_PEER_LUA,
-                1,
-                key,
-                peer_id,
-                str(int(self.max_peers)),
-                payload,
-                str(int(ttl_s)),
-            )
-            return int(ok) == 1
-        except Exception:
-            with self._lock:
-                exists = bool(self.r.hexists(key, peer_id))
-                if not exists and int(self.r.hlen(key) or 0) >= self.max_peers:
-                    return False
-                self.r.hset(key, peer_id, payload)
-                if ttl_s > 0:
-                    self.r.expire(key, int(ttl_s))
-                return True
+    def _join(self, room: str, peer_id: str, name: str, conn_id: str | None) -> None:
+        """Drop expired peers and write this one. Starts over if another worker writes the room."""
+        import time
+
+        key = self._pk(room)
+
+        def write(pipe: Any) -> None:
+            now, live, gone = time.time(), {}, []
+            for pid, blob in pipe.hgetall(key).items():
+                try:
+                    rec = _serde.loads(blob)
+                    expired = now - float(rec.get("last_seen") or 0) > self.peer_ttl_s
+                except Exception:
+                    expired = True
+                if expired:
+                    gone.append(pid)
+                else:
+                    live[pid] = rec
+            if peer_id not in live and len(live) >= self.max_peers:
+                raise OverflowError(f"room full (max {self.max_peers} peers)")
+            prev = live.get(peer_id, {})
+            rec = {
+                "name": (name or prev.get("name") or "")[:64],
+                "last_seen": now,
+                "conn_id": conn_id if conn_id is not None else prev.get("conn_id") or "",
+            }
+            pipe.multi()
+            if gone:
+                pipe.hdel(key, *gone)
+            pipe.hset(key, peer_id, _serde.dumps(rec))
+            pipe.expire(key, max(1, int(self.peer_ttl_s * 3)))
+
+        self.r.transaction(write, key)
 
     def poll(
         self,
@@ -833,31 +1173,12 @@ class RedisRtcStore:
         since: int = 0,
         conn_id: str | None = None,
     ) -> dict[str, Any]:
-        import json
         import time
 
-        room = str(room or "default")[:64]
-        peer_id = str(peer_id or "")[:64]
-        if not peer_id:
-            raise ValueError("peer_id required")
-        self._gc_room(room)
-        key = self._pk(room)
-        now = time.time()
-        prev = {}
-        if self.r.hexists(key, peer_id):
-            try:
-                prev = _serde.loads(self.r.hget(key, peer_id) or "{}")
-            except Exception:
-                prev = {}
-        kept_conn = prev.get("conn_id") or ""
-        rec = {
-            "name": (name or prev.get("name") or "")[:64],
-            "last_seen": now,
-            "conn_id": conn_id if conn_id is not None else kept_conn,
-        }
-        ttl = int(self.peer_ttl_s * 3)
-        if not self._admit_peer(key, peer_id, _serde.dumps(rec), ttl):
-            raise OverflowError(f"room full (max {self.max_peers} peers)")
+        from ux_channel.realtime.webrtc import rtc_name
+
+        room, peer_id = rtc_name(room or "default"), rtc_name(peer_id)
+        self._join(room, peer_id, name, conn_id)
         roster = self._roster(room)
         # drain inbox after since
         ik = self._ik(room, peer_id)
@@ -892,7 +1213,7 @@ class RedisRtcStore:
             "peer": peer_id,
             "peers": roster,
             "signals": inbox,
-            "server_time": now,
+            "server_time": time.time(),
         }
 
     def signal(
@@ -904,32 +1225,36 @@ class RedisRtcStore:
         kind: str,
         payload: Any,
     ) -> dict[str, Any]:
-        import json
         import time
 
-        room = str(room or "default")[:64]
-        from_peer = str(from_peer or "")[:64]
-        to_peer = str(to_peer or "")[:64]
+        from ux_channel.realtime.webrtc import rtc_name, validate_signal_payload
+
+        room = rtc_name(room or "default")
+        from_peer, to_peer = rtc_name(from_peer), rtc_name(to_peer)
         kind = (kind or "").lower().strip()
         if kind not in ("offer", "answer", "ice", "ice-done"):
             raise ValueError("kind must be offer|answer|ice|ice-done")
-        if not from_peer or not to_peer:
-            raise ValueError("from/to required")
-        from ux_channel.realtime.webrtc import validate_signal_payload
-
         payload = validate_signal_payload(kind, payload)
-        sid = int(self.r.incr(f"{self.prefix}seq"))
-        rec = {
-            "id": sid,
-            "from": from_peer,
-            "kind": kind,
-            "payload": payload,
-            "ts": time.time(),
-        }
         ik = self._ik(room, to_peer)
-        self.r.rpush(ik, _serde.dumps(rec, default=str))
-        self.r.ltrim(ik, -self.inbox_max, -1)
-        self.r.expire(ik, int(self.signal_ttl_s * 2))
+
+        def push(pipe: Any) -> int:
+            # The id is taken under WATCH, so ids rise within an inbox: a poller that
+            # has seen a higher one never misses this signal.
+            sid = int(pipe.incr(f"{self.prefix}seq"))
+            rec = {
+                "id": sid,
+                "from": from_peer,
+                "kind": kind,
+                "payload": payload,
+                "ts": time.time(),
+            }
+            pipe.multi()
+            pipe.rpush(ik, _serde.dumps(rec, default=str))
+            pipe.ltrim(ik, -self.inbox_max, -1)
+            pipe.expire(ik, int(self.signal_ttl_s * 2))
+            return sid
+
+        sid = self.r.transaction(push, ik, value_from_callable=True)
         msg = {
             "type": "signal",
             "id": sid,
@@ -1015,8 +1340,9 @@ class RedisRtcStore:
     def leave(
         self, room: str, peer_id: str, conn_id: str | None = None
     ) -> dict[str, Any]:
-        room = str(room or "default")[:64]
-        peer_id = str(peer_id or "")[:64]
+        from ux_channel.realtime.webrtc import rtc_name
+
+        room, peer_id = rtc_name(room or "default"), rtc_name(peer_id)
         key = self._pk(room)
         inbox = self._ik(room, peer_id)
         if conn_id is not None:
@@ -1043,6 +1369,8 @@ class RedisRtcStore:
 
     def subscribe(self, room: str, peer_id: str, q: Any) -> None:
         with self._lock:
+            if self._stopped.is_set():
+                self._listen()
             self._subs.setdefault(room, {}).setdefault(peer_id, []).append(q)
 
     def unsubscribe(self, room: str, peer_id: str, q: Any) -> None:

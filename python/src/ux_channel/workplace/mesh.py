@@ -91,7 +91,7 @@ def issue_mesh_membership(
     cfg = getattr(channel, "config", None)
     if cfg is None:
         raise WorkplaceTicketError("channel has no config")
-    sub_s = str(sub or "")[:128]
+    sub_s = str(sub or "")
     room_s = str(room).strip() or "default"
     sc = tuple(str(s) for s in scopes)
     trust_m = {str(k): str(v) for k, v in dict(trust or {}).items()}
@@ -107,9 +107,7 @@ def issue_mesh_membership(
 
     age = max_age
     if age is None:
-        age = int(getattr(cfg, "workplace_ticket_max_age", None)
-                  or getattr(cfg, "webrtc_ticket_max_age", 300)
-                  or 300)
+        age = int(getattr(cfg, "webrtc_ticket_max_age", None) or 300)
 
     wp_tok = sign_workplace_ticket(
         cfg,

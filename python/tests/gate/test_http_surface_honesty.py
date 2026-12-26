@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from ux_channel.asgi.pipeline import health_payload, http_action_content_type_ok, preflight_action
+from ux_channel.asgi.pipeline import content_type_error, health_payload, preflight_action
 from ux_channel.host.config import ChannelConfig
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.protocol.capability import CapService
@@ -13,15 +13,14 @@ SECRET = "http-surface-honesty-secret-32ch!!"
 
 def test_http_action_content_type_json_or_form_only():
     # Empty / missing is not a format (health.formats lists JSON; clients declare).
-    assert http_action_content_type_ok(None) is False
-    assert http_action_content_type_ok("") is False
-    assert http_action_content_type_ok("   ") is False
-    assert http_action_content_type_ok("application/json") is True
-    assert http_action_content_type_ok("application/ux-channel+json; charset=utf-8") is True
-    assert http_action_content_type_ok("application/x-www-form-urlencoded") is True
-    assert http_action_content_type_ok("multipart/form-data; boundary=x") is True
-    assert http_action_content_type_ok("application/ux-channel+cxb") is False
-    assert http_action_content_type_ok("application/cbor") is False
+    for refused in (None, "", "   ", "application/ux-channel+cxb", "application/cbor"):
+        assert "JSON or form" in content_type_error(refused, "/action", forms=True)
+    for json_type in ("application/json", "application/ux-channel+json; charset=utf-8"):
+        assert content_type_error(json_type, "/action", forms=True) == ""
+        assert content_type_error(json_type, "/batch") == ""
+    for form in ("application/x-www-form-urlencoded", "multipart/form-data; boundary=x"):
+        assert content_type_error(form, "/action", forms=True) == ""
+        assert "/batch requires a JSON Content-Type" in content_type_error(form, "/batch")
 
 
 def test_preflight_rejects_missing_content_type():
