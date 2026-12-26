@@ -75,7 +75,7 @@ class WsRateLimiter:
 
 
 def ws_limiter_from_config(config: Any, *, redis_url: Optional[str] = None) -> WsRateLimiter:
-    from ux_channel.host.config import redis_prefix
+    from ux_channel.host.factory import redis_prefix
 
     return WsRateLimiter(
         max_connect_per_minute=int(getattr(config, "ws_connect_per_minute", 60) or 60),

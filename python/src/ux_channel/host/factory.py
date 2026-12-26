@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Optional, Tuple
 
@@ -29,6 +30,16 @@ def resolve_redis_url(redis_url: str | None, config: Any = None) -> str | None:
             "own, pass stores made with it, such as nonce_store=RedisNonceStore(client)"
         )
     return redis_url or os.environ.get("REDIS_URL") or None
+
+
+def redis_prefix(config: Any) -> str:
+    """What every Redis key and pub/sub channel starts with: config > env ``UX_CHANNEL_REDIS_PREFIX`` > ``uidch``."""
+    prefix = getattr(config, "redis_prefix", None)
+    if prefix is None:
+        prefix = os.environ.get("UX_CHANNEL_REDIS_PREFIX") or "uidch"
+    if not re.fullmatch(r"[A-Za-z0-9_.-]+", prefix):
+        raise ValueError(f"redis_prefix must be letters, digits, _ - and . only, not {prefix!r}")
+    return prefix
 
 
 def _configure_process(config: Any) -> None:
@@ -108,7 +119,7 @@ def connect_stores(
     else:
         from ux_channel.host.idempotency import MemoryIdempotencyStore as Idempotency
         from ux_channel.host.nonce import MemoryNonceStore as Nonce
-    prefix = registry.redis_prefix if config is None else config.redis_prefix
+    prefix = redis_prefix(config)
     nonces, keys = registry.nonce_store, registry.idempotency_store
     if nonces is None:
         nonces = Nonce(url, prefix=f"{prefix}:nonce:") if url else Nonce()

@@ -95,9 +95,7 @@ def _env(monkeypatch):
 
 
 def _config(start, **kw):
-    return ChannelConfig.development(
-        SECRET, mount_agent_mcp=not start.startswith("Starlette"), redis_prefix="shop", **kw
-    )
+    return ChannelConfig.development(SECRET, mount_agent_mcp=not start.startswith("Starlette"), **kw)
 
 
 def _url_parts(store):
@@ -112,7 +110,9 @@ def test_every_store_is_on_the_one_redis(start, source, monkeypatch):
     kw = {"redis_url": URL} if source == "argument" else {}
     if source == "REDIS_URL":
         monkeypatch.setenv("REDIS_URL", URL)
-    reg = STARTS[start](_config(start, redis_url=URL if source == "config" else None), **kw)
+        monkeypatch.setenv("UX_CHANNEL_REDIS_PREFIX", "shop")
+    given = {"redis_url": URL, "redis_prefix": "shop"} if source == "config" else {}
+    reg = STARTS[start](_config(start, **given), **kw)
 
     want = list(STORES.items())
     if not start.startswith("Starlette"):
@@ -126,7 +126,7 @@ def test_every_store_is_on_the_one_redis(start, source, monkeypatch):
     if reg.ws_limiter is not None:
         stores.append(reg.ws_limiter)
     assert {_url_parts(store) for store in stores} == {URL}
-    app = "uidch" if start == "create_channel, no config" else "shop"
+    app = "uidch" if source == "argument" else "shop"
     assert {store.prefix.split(":")[0] for store in stores} == {app}
 
 

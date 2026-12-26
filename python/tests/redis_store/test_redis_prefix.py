@@ -144,18 +144,21 @@ def test_a_live_webrtc_signal_stays_in_its_app(redis_at):
         store.close()
 
 
-@pytest.mark.parametrize("prefix", ["", "a:b", "a*", "{a}", "a b", "a\n"])
-def test_a_prefix_that_would_mix_keys_is_refused(prefix):
-    with pytest.raises(ValueError, match="^redis_prefix must be"):
-        ChannelConfig.development(SECRET, redis_prefix=prefix)
-
-
-def test_the_environment_can_name_the_prefix(monkeypatch):
+def test_the_config_wins_over_the_environment(redis_at, monkeypatch):
+    monkeypatch.setenv("UX_CHANNEL_REDIS_PREFIX", "shop")
+    assert _app("redis://cache/0", redis_prefix="blog").registry.redis_prefix == "blog"
     monkeypatch.setenv("UX_CHANNEL_SECRET", SECRET)
     monkeypatch.setenv("UX_CHANNEL_ENV", "development")
-    assert ChannelConfig.from_env().redis_prefix == "uidch"
-    monkeypatch.setenv("UX_CHANNEL_REDIS_PREFIX", "shop")
     assert ChannelConfig.from_env().redis_prefix == "shop"
+
+
+@pytest.mark.parametrize("prefix", ["", "a:b", "a*", "{a}", "a b", "a\n"])
+def test_a_prefix_that_would_mix_keys_is_refused(redis_at, monkeypatch, prefix):
+    with pytest.raises(ValueError, match="^redis_prefix must be"):
+        _app("redis://cache/0", redis_prefix=prefix)
+    monkeypatch.setenv("UX_CHANNEL_REDIS_PREFIX", "a:b")
+    with pytest.raises(ValueError, match="^redis_prefix must be"):
+        _app("redis://cache/0")
 
 
 def test_the_doctor_names_the_prefix(redis_at):

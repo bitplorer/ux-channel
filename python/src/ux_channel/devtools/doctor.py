@@ -78,8 +78,7 @@ def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
     With the ``registry`` of a started Channel the Redis rows look at the stores
     it has, else at the Redis URL that ``Channel.boot`` would use.
     """
-    from ux_channel.host.config import redis_prefix
-    from ux_channel.host.factory import resolve_redis_url
+    from ux_channel.host.factory import redis_prefix, resolve_redis_url
     from ux_channel.host.nonce import is_shared
 
     checks: list[dict[str, Any]] = []
