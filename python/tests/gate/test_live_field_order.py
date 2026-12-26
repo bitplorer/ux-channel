@@ -24,6 +24,7 @@ const win = new JSDOM(`<!doctype html><body>
     <input id="title" name="title" data-channel-action="save" data-channel-on="input">
     <input id="both" name="both" data-channel-action="both" data-channel-on="input change blur">
     <input id="once" name="once" data-channel-action="once" data-channel-on="input blur once">
+    <input id="leave" name="leave" data-channel-action="leave" data-channel-on="input blur">
     <button id="publish" data-channel-action="publish">publish</button>
   </div>
   <div data-channel-id="other"><button id="other" data-channel-action="other">other</button></div>
@@ -39,6 +40,8 @@ const win = new JSDOM(`<!doctype html><body>
   <form id="plain"><input id="note" name="note" data-channel-action="note" data-channel-on="input"></form>
   <input class="row" name="a" data-channel-action="row" data-channel-on="input">
   <input class="row" name="b" data-channel-action="row" data-channel-on="input">
+  <input class="left" name="a" data-channel-action="left" data-channel-on="blur">
+  <input class="left" name="b" data-channel-action="left" data-channel-on="blur">
   <select id="pick" name="pick" data-channel-action="pick" data-channel-on="change"><option>x</option></select>
 </body>`, { url: "https://app.test/", runScripts: "dangerously" }).window;
 
@@ -160,7 +163,8 @@ def test_a_submit_while_two_fields_wait_sends_both_first():
         t.el("mail").focus(); t.el("mail").value = "m"; t.el("mail").blur();
         t.type(t.el("draft"), "abc"); await t.wait(50);
         t.submit("form"); await t.settle();
-        await t.answerAll(); await t.answerAll(); await t.wait(2000);
+        for (const _ of "123") await t.answerAll(); // the blur call follows the draft
+        await t.wait(2000);
         return [t.sent().map((s) => s.split(" ")[0]), t.el("form").getAttribute("aria-busy")];
     """)
     assert sorted(sent) == ["check", "draft", "send"]
@@ -197,6 +201,42 @@ def test_leaving_the_field_sends_at_once_and_once():
         return [now, t.sent()];
     """)
     assert now == later == [SAVE]
+
+
+def test_a_click_that_leaves_the_field_follows_its_blur_call():
+    before, after = _run("""
+        t.type(t.el("leave"), "abc"); t.el("leave").blur(); t.el("publish").click(); await t.settle();
+        const before = t.sent();
+        await t.answerAll();
+        return [before, t.sent()];
+    """)
+    assert before == ['leave {"leave":"abc"}']
+    assert after == before + ["publish {}"]
+
+
+def test_a_blur_call_survives_leaving_the_page():
+    assert _run("""
+        t.type(t.el("leave"), "abc"); t.el("leave").blur(); await t.settle();
+        return [t.sent(), t.calls[0].keepalive];
+    """) == [['leave {"leave":"abc"}'], True]
+
+
+def test_two_blur_fields_that_wait_for_each_other_both_send():
+    assert _run("""
+        t.el("mail").focus(); t.el("mail").value = "m"; t.el("mail").blur();
+        t.type(t.el("leave"), "abc"); t.el("leave").blur(); await t.settle();
+        await t.answerAll(); await t.answerAll(); await t.wait(2000);
+        return t.sent().map((s) => s.split(" ")[0]).sort();
+    """) == ["check", "leave"]
+
+
+def test_two_blur_fields_without_an_id_both_send():
+    assert _run("""
+        for (const field of t.win.document.querySelectorAll(".left")) {
+          field.focus(); field.value = "x"; field.blur(); await t.settle(); await t.answerAll();
+        }
+        return t.sent();
+    """) == ['left {"a":"x"}', 'left {"b":"x"}']
 
 
 def test_a_field_with_input_change_and_blur_sends_its_text_once():

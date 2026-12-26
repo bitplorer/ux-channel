@@ -118,7 +118,9 @@ Implements: `static/ux-channel.js`
 aborts the in-flight fetch (the `AbortController` already on
 `postIntent`). The replaced Result does not morph and does not toast.
 Click, swipe, and longpress still drop while in-flight (no double submit),
-and for 280 ms after the answer (`SIGNAL_COOLDOWN_MS`).
+and for 280 ms after the answer (`SIGNAL_COOLDOWN_MS`). A `blur` is
+dropped only while its own call runs; with `input blur` the waiting `input` then sends
+the text.
 `delay:` is still the debounce before the first fire.
 
 Text that still waits for its `delay:` goes out at once, and only once, when the

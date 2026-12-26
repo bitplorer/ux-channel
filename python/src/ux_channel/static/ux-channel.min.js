@@ -1842,7 +1842,7 @@
     }
     var holder = {
       ctrl: ctrl,
-      live: replace,
+      live: replace || signal === "blur", // carries text
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -1878,7 +1878,7 @@
         ctrl.removeAttribute("aria-busy");
         ctrl.classList.remove("ux-busy");
         delete signalInFlight[key];
-        if (replace) return;
+        if (holder.live) return;
         signalCooling[coolKey] = holder;
         setTimeout(function () {
           if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
@@ -1912,13 +1912,14 @@
   }
 
   // An action must not overtake the text typed before it. Up to three calls run at
-  // once, so it waits for the answers of the live fields in its component.
+  // once, so it waits for the answers of the live fields in its component. A field's
+  // own blur call, which starts here too, has no `settled` yet.
   function afterLiveFields(el, run) {
     sendPending();
     var region = regionOf(el);
     var running = Object.keys(signalInFlight).map(function (key) { return signalInFlight[key]; })
       .filter(function (h) {
-        return h.live && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
+        return h.live && h.settled && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
       })
       .map(function (h) { return h.settled; });
     return running.length ? Promise.all(running).then(run) : run();
