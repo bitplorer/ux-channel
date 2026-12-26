@@ -112,7 +112,7 @@ def create_app(opts: ScaffoldOptions) -> Path:
     for rel, content in files.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        path.write_text(content, encoding="utf-8", newline="\n")  # LF: sh reads run.sh and .env
         if rel.endswith(".sh"):
             path.chmod(path.stat().st_mode | 0o111)
 
