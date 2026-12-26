@@ -69,7 +69,8 @@ take a POST without a body. CXB is a library codec, not an HTTP format,
 whatever the type says.
 
 A body that cannot be read is a 400 too, and nothing runs: JSON that is cut off, not UTF-8, not
-an object or nested more than 32 levels, `NaN`, and a string with half a surrogate pair. In a
+an object or nested more than 32 levels, `NaN`, a whole number over 64 bits, and a string with half
+a surrogate pair. So is a field of the wrong type, also an empty one (`"args": []`). In a
 batch, one entry that is not an Intent refuses the whole batch.
 
 Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel.boot(app, path=...)` when you pass no config.

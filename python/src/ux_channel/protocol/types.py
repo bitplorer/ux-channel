@@ -21,6 +21,29 @@ def _strip_none(data: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in data.items() if v is not None}
 
 
+_KINDS = {
+    str: "a string", bool: "true or false", int: "a whole number", float: "a number",
+    list: "a list", Mapping: "an object",
+}
+
+
+def typed(data: Mapping[str, Any], kind: Any, *names: str, default: Any = None) -> Any:
+    """The first of *names* that *data* has, else *default*. Null counts as left out.
+
+    An empty or zero value of another type does not: it is a ``ValueError``, whose text
+    never holds the value.
+    """
+    for name in names:
+        value = data.get(name)
+        if value is None:
+            continue
+        right = isinstance(value, (int, float) if kind is float else kind)
+        if not right or (isinstance(value, bool) and kind is not bool):
+            raise ValueError(f"{name} must be {_KINDS[kind]}")
+        return value
+    return default
+
+
 @dataclass
 class ErrorObject:
     """
@@ -101,19 +124,19 @@ class Intent:
             raise ValueError("an intent must be an object")
         ver = str(data.get("v", PROTOCOL_VERSION))
         if ver.split(".")[0] != PROTOCOL_VERSION:
-            raise ValueError(f"unsupported protocol v={ver!r}")
+            raise ValueError("unsupported protocol version in v")
         if "action" not in data:
             raise ValueError("intent.action is required")
         return cls(
             v=PROTOCOL_VERSION,
             action=str(data["action"]),
-            args=dict(data.get("args") or {}),
-            cap=data.get("cap"),
+            args=dict(typed(data, Mapping, "args", default={})),
+            cap=typed(data, str, "cap"),
             target=data.get("target"),
             request_id=data.get("request_id"),
-            form=dict(data["form"]) if data.get("form") else None,
+            form=dict(typed(data, Mapping, "form", default={})) or None,
             accept_stream=bool(data.get("accept_stream", False)),
-            idempotency_key=data.get("idempotency_key"),
+            idempotency_key=typed(data, str, "idempotency_key"),
             meta=data.get("meta"),
         )
 

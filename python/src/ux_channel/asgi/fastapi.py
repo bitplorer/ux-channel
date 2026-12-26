@@ -15,7 +15,6 @@ from ux_channel.wire.negotiate import encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
 import logging
-import math
 import secrets
 
 from pathlib import Path
@@ -42,19 +41,12 @@ from ux_channel.transport.push import (
 )
 from ux_channel.security.ratelimit import client_ip_from_scope
 from ux_channel.security.security import warn_trusted_proxy
-from ux_channel.protocol.types import Intent, Result
+from ux_channel.protocol.types import Intent, Result, typed
 from ux_channel.devtools.trace import FrameKind, get_tracer
 
 _log = logging.getLogger(__name__)
 # Generic close reason: the limiter's own error text can hold a Redis URL.
 _LIMITER_DOWN = "rate limiter unavailable"
-
-
-def _number(value: Any) -> float:
-    number = float(value)
-    if not math.isfinite(number):  # "nan": the answer repeats it, and JSON cannot
-        raise ValueError("a retry option must be a finite number")
-    return number
 
 
 def _rtc_store_error(exc: Exception) -> str:
@@ -295,22 +287,20 @@ def mount_channel(
             )
         try:
             body = json_object(raw)
-            items = body.get("batch") or body.get("intents") or []
-            if not isinstance(items, list):
-                raise ValueError("batch must be a list")
+            items = typed(body, list, "batch", "intents", default=[])
             # All of them before the first one runs: no half-done batch.
             intents = [Intent.from_dict(item) for item in items]
             options = {
-                "merge_ops": bool(body.get("merge_ops", True)),
-                "stop_on_error": bool(body.get("stop_on_error", False)),
-                "retry_retryable": bool(body.get("retry_retryable", False)),
-                "max_retries": int(body.get("max_retries", 1) or 1),
-                "retry_backoff_ms": _number(body.get("retry_backoff_ms", 50) or 0),
-                "retry_backoff_max_ms": _number(body.get("retry_backoff_max_ms", 5000) or 5000),
-                "retry_backoff_strategy": str(body.get("retry_backoff_strategy", "fixed") or "fixed"),
-                "retry_backoff_factor": _number(body.get("retry_backoff_factor", 2.0) or 2.0),
-                "retry_after_mode": str(body.get("retry_after_mode", "max") or "max"),
-                "retry_require_idempotent": bool(body.get("retry_require_idempotent", True)),
+                "merge_ops": typed(body, bool, "merge_ops", default=True),
+                "stop_on_error": typed(body, bool, "stop_on_error", default=False),
+                "retry_retryable": typed(body, bool, "retry_retryable", default=False),
+                "max_retries": typed(body, int, "max_retries", default=1),
+                "retry_backoff_ms": typed(body, float, "retry_backoff_ms", default=50),
+                "retry_backoff_max_ms": typed(body, float, "retry_backoff_max_ms", default=5000),
+                "retry_backoff_strategy": typed(body, str, "retry_backoff_strategy", default="fixed"),
+                "retry_backoff_factor": typed(body, float, "retry_backoff_factor", default=2.0),
+                "retry_after_mode": typed(body, str, "retry_after_mode", default="max"),
+                "retry_require_idempotent": typed(body, bool, "retry_require_idempotent", default=True),
             }
         except Exception as exc:
             return JSONResponse(
@@ -930,6 +920,7 @@ def mount_channel(
         import copy
 
         from ux_channel.agent_runtime.policy import AgentPolicy
+        from ux_channel.mcp.adapter import tool_call
         from ux_channel.mcp.asgi_routes import create_mcp_adapter, open_session, resolve_mcp_auth
         from ux_channel.mcp.sessions import build_session_store
         from ux_channel.mcp.verticals import register_builtin_verticals
@@ -1014,21 +1005,11 @@ def mount_channel(
             adapter = _adapter_for(sess)
             if body.get("jsonrpc") or body.get("method"):
                 return await adapter.handle_jsonrpc(body)
-            name = body.get("name") or body.get("action")
-            if not name:
-                return JSONResponse({"error": "name required"}, status_code=400)
-            arguments = body.get("arguments") or body.get("args") or {}
-            if not isinstance(name, str) or not isinstance(arguments, dict):
-                return JSONResponse(
-                    {"error": "name must be a string and arguments an object"}, status_code=400
-                )
-            out = await adapter.call_tool(
-                name,
-                arguments,
-                confirmation=body.get("confirmation"),
-                dry_run=body.get("dry_run"),
-                call_id=body.get("id") or body.get("call_id"),
-            )
+            try:
+                call = tool_call(body)
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            out = await adapter.call_tool(**call)
             status = 200 if not out.get("isError") else 422
             return JSONResponse(out, status_code=status)
 
@@ -1096,10 +1077,11 @@ def mount_channel(
             body, refused = await _json_body(request)
             if refused is not None:
                 return refused
-            tid = body.get("ticket") or body.get("session_id") or ""
-            if not tid and sess is not None:
+            # Only an empty body means the caller's own session, not a wrong or misspelled field.
+            tid = body.get("ticket", body.get("session_id"))
+            if not body and sess is not None:
                 tid = sess.ticket
-            if not tid:
+            if not tid or not isinstance(tid, str):
                 return JSONResponse({"error": "ticket required"}, status_code=400)
             store = registry.mcp_sessions
             target = store.get_by_ticket(str(tid)) or store.get(str(tid))

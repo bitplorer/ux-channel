@@ -100,11 +100,18 @@ def check_body(body: Any) -> dict[str, Any]:
     return body
 
 
+def _int(text: str) -> int:
+    number = int(text)
+    if not -(2**63) <= number < 2**64:
+        raise ValueError  # orjson, which may write the answer, stops at 64 bits
+    return number
+
+
 def json_object(raw: bytes) -> dict[str, Any]:
     """The JSON object in a request body, ``{}`` for an empty one; else ``ValueError``."""
     try:
         # json, not _serde: what is readable must not depend on orjson.
-        body = json.loads(raw.decode() or "{}")
+        body = json.loads(raw.decode() or "{}", parse_int=_int)
     except Exception:  # RecursionError too
         raise ValueError("invalid json") from None
     return check_body(body)

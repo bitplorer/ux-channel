@@ -19,6 +19,7 @@ from ux_channel import Channel, ChannelConfig, Principal, Result
 from ux_channel.agent_runtime import AgentPolicy, agent_tool
 from ux_channel.asgi.core import handle_action_asgi
 from ux_channel.devtools.trace import get_tracer
+from ux_channel.transport.backoff import compute_backoff_ms
 
 SECRET = "bad-bodies-secret-key-32-bytes-min!"
 JSON = "application/json"
@@ -148,17 +149,74 @@ def fields(value, path=()):
             yield from fields(inner, (*path, key))
 
 
-@pytest.mark.parametrize("route", GOOD)
-def test_a_field_of_the_wrong_type_is_never_a_5xx(full, route):
-    junk = (5, -1, True, None, "x", "nan", "inf", "é", [], [5], ["x"], [[]], {}, {"x": 5}, 10**400)
-    for path, value in product(fields(GOOD[route]), junk):
-        body = copy.deepcopy(GOOD[route])
+SUBSCRIBE = {"jsonrpc": "2.0", "id": 1, "method": "resources/subscribe", "params": {"uris": ["u"], "uri": "u"}}
+
+
+@pytest.mark.parametrize("route, good", [
+    *GOOD.items(), ("/mcp/rpc", SUBSCRIBE), ("/mcp/tools/call", SUBSCRIBE),
+    ("/mcp/rpc", {**SUBSCRIBE, "params": {"uri": "u"}}),
+])
+def test_a_field_of_the_wrong_type_is_never_a_5xx(full, route, good):
+    junk = (5, -1, True, None, "x", "nan", "inf", "é", [], [5], ["x"], [[]], {}, {"x": 5}, 2**64, 10**400)
+    for path, value in product(fields(good), junk):
+        body = copy.deepcopy(good)
         place = body
         for key in path[:-1]:
             place = place[key]
         place[path[-1]] = value
         response = full.post(BASE + route, body)
         assert response.status_code < 500 and response.status_code != 429, (path, value, response.text)
+
+
+WRONG = [
+    *(("/action", {"action": "run", key: value}) for key, value in [
+        ("args", 0), ("args", ["ab"]), ("form", 0), ("form", ["ab"]), ("cap", []), ("idempotency_key", []),
+        ("v", "marker"),
+    ]),
+    *(("/batch", {"batch": [{"action": "run"}], key: value}) for key, value in [
+        ("batch", 0), ("batch", [{"action": "run", "args": []}]), ("max_retries", "marker"),
+        ("retry_backoff_ms", "marker"), ("retry_require_idempotent", 0), ("retry_backoff_factor", True),
+    ]),
+    *((route, {"name": "run", key: value}) for route, (key, value) in product(
+        ["/mcp/tools/call", "/mcp/rpc"],
+        [("arguments", []), ("arguments", 0), ("arguments", ""), ("dry_run", []), ("name", [])],
+    )),
+    *(("/sfu/token", {"identity": "ann", key: value}) for key, value in [("room", []), ("ttl_s", []), ("identity", 0)]),
+    ("/rtc", {**GOOD["/rtc"], "room": []}),
+    *(("/mcp/session/revoke", body) for body in [
+        *({"ticket": value} for value in (None, 0, [], {}, False, "")), {"tikcet": "x"},
+    ]),
+]
+
+
+@pytest.mark.parametrize("route, body", WRONG, ids=str)
+def test_a_wrong_value_is_not_read_as_left_out(full, route, body):
+    own = full.post(BASE + "/mcp/session", {}).json()["ticket"]
+    headers = {"x-channel-mcp-ticket": own} if "revoke" in route else HEADERS
+    if route == "/mcp/rpc":
+        response = full.post(BASE + route, {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": body})
+        assert response.json()["error"]["code"] == -32602
+    else:
+        response = full.post(BASE + route, body, headers=headers)
+        assert response.status_code == 400, response.text
+    assert "marker" not in response.text
+    assert full.ran == []
+    assert full.sessions.get_by_ticket(own)
+
+
+@pytest.mark.parametrize("host", ["fastapi", "starlette", "asgi"])
+def test_a_number_the_answer_cannot_hold_is_refused(host):
+    """orjson, when installed, writes the answer and stops at 64 bits."""
+    site = Site(host)
+    for number, status in [(2**64 - 1, 200), (-(2**63), 200), (2**64, 400), (-(2**63) - 1, 400)]:
+        site.ran.clear()
+        response = site.post("/ux-channel/action", {"action": "run", "request_id": number})
+        assert response.status_code == status, (number, response.text)
+        assert bool(site.ran) == (status == 200)
+
+
+def test_a_huge_retry_factor_waits_no_longer_than_the_limit():
+    assert compute_backoff_ms(5, strategy="exponential", base_ms=1, max_ms=7, factor=1e300) == 7
 
 
 def test_a_batch_with_one_bad_entry_does_not_run_the_others(full):
