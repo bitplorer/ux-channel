@@ -3,15 +3,16 @@
 from __future__ import annotations
 
 import asyncio
+import io
 import sys
 
 import pytest
 from fastapi import FastAPI
 from starlette.applications import Starlette
-from starlette.datastructures import FormData
+from starlette.datastructures import FormData, UploadFile
 from starlette.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig, Principal, Result, morph, navigate
+from ux_channel import Channel, ChannelConfig, Intent, Principal, Result, morph, navigate
 from ux_channel.asgi.starlette import MAX_FORM_FIELDS, form_body
 
 URL = "/ux-channel/action"
@@ -143,6 +144,31 @@ def test_a_file_within_the_limit_and_over_it(site):
     assert (r.status_code, site.seen[0]["photo"]) == (200, b"x" * 1000)
     assert site.post({"email": "a@b.c"}, files={"photo": ("p.png", b"x" * LIMIT)}).status_code == 413
     assert len(site.seen) == 1
+
+
+def test_a_file_that_the_cap_would_have_to_cover(site):
+    site.ch.registry.verify_form_in_cap = True
+    r = site.post(files={"photo": ("p.png", b"x")})
+    assert r.status_code == 422
+    assert r.text.startswith("<pre>unauthorized: a Cap cannot cover an uploaded file (verify_form_in_cap=True)")
+    assert site.seen == []
+
+
+@pytest.mark.parametrize("cek", ["require", "off"])
+@pytest.mark.parametrize("many", [False, True])
+def test_a_refused_file_does_not_use_up_a_once_cap(cek, many):
+    ch = Channel.boot(FastAPI(), config=ChannelConfig.development(secret="s" * 40, cek=cek))
+    ch.registry.verify_form_in_cap = True
+    ran = []
+    ch.registry.register("Photo.save", lambda photo=None: ran.append(photo) or Result.success())
+    file = UploadFile(io.BytesIO(b"x"), filename="p.png")
+    cap = ch.registry.mint("Photo.save", {}, once=True)
+
+    refused = ch.registry.dispatch(Intent("Photo.save", form={"photo": [file, file] if many else file}, cap=cap))
+    assert refused.error.code == "unauthorized"
+    assert "verify_form_in_cap=False" in refused.error.message
+    assert ran == []
+    assert ch.registry.dispatch(Intent("Photo.save", cap=cap)).ok
 
 
 @pytest.mark.parametrize("content_type, body", [

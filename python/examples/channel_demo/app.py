@@ -59,7 +59,7 @@ def named_badge(ctx):
 
 @ch.on(refresh=[named_badge])
 def named_inc():
-    ch.draft.set("n", int(ch.draft.get("n", 0)) + 1)
+    ch.draft.incr("n")
     return ch.done(notice="named_inc")
 
 

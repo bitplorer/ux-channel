@@ -27,8 +27,7 @@ A command that ran out of time may still have run. A call then goes like this:
 | Storing the Result of a keyed action | its Result, because the action ran | nothing changes. If it did not run, a repeat within the hour is refused with "in progress", and gets the Result once Redis answers this worker again. A worker keeps up to 1,000 of them, 32 MB in all; for a Result past that, the key stays taken for the hour and a repeat is told that the action may have run |
 | once-Cap | refused | the Cap is used up; mint a new one |
 
-A push that ran out of time may also run later: after a stall an older push can arrive after a newer one,
-and the page shows the older state until the next push.
+A push that ran out of time may also run later. See [What a push promises](#what-a-push-promises).
 
 ## ResilientRedis
 
@@ -56,9 +55,33 @@ no reader is told. Load the page's state again if it must be exact.
 On an event loop a push does not wait for Redis. One thread per process sends the
 pushes in order, so `publish` returns the number of readers in this process there, and
 off the loop the number that Redis reports. While Redis hangs, up to 10,000 pushes
-wait; more are dropped and logged. Off the loop a push waits at most 10 seconds. At exit the
-waiting ones get 2 seconds, but not when a signal ends the process, as uvicorn does after
-SIGTERM. Push only after a server forked its workers: the thread does not exist in the child.
+wait; more are dropped and logged. Off the loop a push waits at most 10 seconds.
+
+When the app shuts down, also after SIGTERM or for `uvicorn --reload`, the waiting pushes get 2 seconds
+and the threads end. The Channel's WebRTC store closes too; a Redis client that you passed in stays open.
+`mount_channel` adds this to the app's lifespan, after your own shutdown code. If several apps mount one
+registry, the last one that shuts down does it. An app mounted inside
+another app has no lifespan of its own: call `ch.push_bus.close()` in the outer one, and
+`ch.webrtc.store().close()` if you use WebRTC.
+
+A forked worker (`gunicorn --preload`) starts its own threads for push, intent sync and WebRTC, and the
+parent sends what was waiting there. Intent sync adds the process id to `worker_id` in the child.
+
+## What a push promises
+
+A push carries a state, not an event: the newest one counts.
+
+- On one topic, a reader never gets a push of a worker after a newer push of that same worker. One
+  that a stalled Redis runs late is dropped, and logged at debug level as `push dropped topic=...`.
+  Pushes of different workers have no fixed order.
+- If pushes on one topic refresh different regions, a dropped one leaves its region old until that
+  region's next push. Refresh such regions together, or give each its own topic.
+- A push arrives at most once, and it can be lost: while Redis is down, while the reader is
+  disconnected, or when it comes late. Keep an event that must not be lost, such as an order, in your
+  own store, and push the state that contains it.
+- `publish` off the loop reports a push that is still waiting after 10 seconds as failed, and does not
+  send it. One that was already on its way to Redis may still arrive, so trying again can bring it twice;
+  the log line then says `it may still arrive`.
 
 ## Health
 

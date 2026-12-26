@@ -75,7 +75,7 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
         row(
             "require_channel_header",
             require_header,
-            "require_channel_header=False weakens CSRF (X-UID-Channel)",
+            "require_channel_header=False weakens CSRF (X-Channel)",
         )
         durable = bool(redis_url)
         row(

@@ -230,7 +230,7 @@ class CartBadge(Region):
 
     @Region.action
     def add(self, product_id: str = "sku"):
-        self.ch.draft.set("n", self.ch.draft.get("n", 0) + 1)
+        self.ch.draft.incr("n")
 
 badge = ch.use(CartBadge)   # registers region + actions
 ```

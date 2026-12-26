@@ -308,7 +308,7 @@ batch backoff and clients treat it as a **minimum** wait (mode `max`, default).
 
 ```python
 return Result.failure("rate_limited", "slow down", retryable=True, retry_after=30)
-# rate_limit_hook sets retry_after from token refill interval
+# the limit per visitor sets retry_after to the wait until the next call fits
 # HTTP adapters default Retry-After: 5 header for 429 if meta omits it
 ```
 

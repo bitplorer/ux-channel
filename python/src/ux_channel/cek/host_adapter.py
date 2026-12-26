@@ -6,8 +6,9 @@ require — registry._caps is this façade. One Cap machine (default).
 
 The Cap machine is **cek-runtime Host** (ADR 0008 / 0010 / 0011). Mint / verify
 / once-consume owner is the documented port Host (``cek_host.Host``) — one
-machine on ``registry._caps``. Channel ``nonce_store`` is not re-consumed on
-require (cut #5A). ``CEK_BIN`` / rust_wrap is kernel reachability only
+machine on ``registry._caps``. On require the Host records once-use in the
+Channel ``nonce_store`` when workers share it, else in its own memory.
+``CEK_BIN`` / rust_wrap is kernel reachability only
 (host-json is a fresh Host per call). ``cek_surface`` is compose only.
 
 Channel ops stay classic IR 0.1. Declared-catalog pairs only go through cek.project.
@@ -37,6 +38,7 @@ from ux_channel.cek.runtime_host import (
     previous_secrets_nonempty,
     refuse_previous_secrets_on_require,
 )
+from ux_channel.host.nonce import is_shared
 from ux_channel.protocol.capability import CapError, cap_end, checked_extra
 from ux_channel.protocol.types import ErrorObject, Result
 
@@ -72,13 +74,30 @@ def require_cek_min() -> None:
         )
 
 
+class _NonceStoreOnce:
+    """A ``NonceStore`` as the Host's once record.
+
+    A nonce store cannot be asked without using the key up, so ``get`` never
+    says "used": the refusal comes when the Cap is consumed.
+    """
+
+    def __init__(self, store: Any) -> None:
+        self._store = store
+
+    def get(self, key: str) -> None:
+        return None
+
+    def set_if_absent(self, key: str, value: Any, *, ttl_s: float) -> bool:
+        return self._store.use_once(key, ttl_s=ttl_s)
+
+
 class CekHostCapService:
     """CapService-shaped façade over cek-runtime Host.
 
     One mint / verify / once-consume owner: the documented port Host
     (hex+HMAC), not itsdangerous and not a sibling ``RustHostKernel``.
-    ``kernel_ssot`` is always ``cek-runtime``. Channel ``nonce_store`` is
-    not wired and not re-consumed (cut #5A). Classic ``CapService`` +
+    ``kernel_ssot`` is always ``cek-runtime``. It records once-use in the
+    Channel ``nonce_store`` when workers share that. Classic ``CapService`` +
     ``nonce_store`` remain for ``cek=off``. ``previous_secrets`` is not a
     Host API — non-empty on this façade is a hard refuse (cut #5D).
     """
@@ -124,6 +143,11 @@ class CekHostCapService:
         once = StateStoreOnceBackend(store, ttl_s=self.max_age)
         self._host = port_host(self._host.secret, max_age=self.max_age, once=once)
         self._once = once
+
+    def use_nonce_store(self, store: Any) -> None:
+        """Record once-use in ``store`` if workers share it, else keep the current record."""
+        if is_shared(store):
+            self.use_once_store(_NonceStoreOnce(store))
 
     def hash_args(self, args: Mapping[str, Any] | None = None) -> str:
         # Seal canon is the Host's. Channel's hash_args stays on cek=off only.
@@ -229,8 +253,7 @@ class CekHostCapService:
             if "*" not in have and not have.issuperset(required_scopes):
                 raise CapError("capability missing required scopes")
         # Host already consumed once (its OnceBackend: memory, or the shared
-        # StateStore after use_once_store). Do not
-        # re-consume on a Channel nonce_store — that is a second machine.
+        # store after use_once_store). Do not consume it a second time.
         return claims
 
     async def async_verify(
@@ -353,6 +376,7 @@ def apply_host_adapter(registry: Any, config: Any) -> str:
         previous_secrets=(),
     )
     if mode == "require":
+        adapted.use_nonce_store(getattr(registry, "nonce_store", None))
         registry._caps = adapted
         log.info(
             "cek=require: CapService → %s Host (mint owner=port Host, %s, ADR %s)",

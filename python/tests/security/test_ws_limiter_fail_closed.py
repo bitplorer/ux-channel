@@ -97,42 +97,36 @@ def test_dispatch_error_text_never_reaches_the_client(make_client):
 
 
 def test_rtc_store_error_text_never_reaches_the_client(monkeypatch):
-    from ux_channel.realtime.webrtc import get_rtc_store, reset_rtc_store
+    from ux_channel.realtime.webrtc import get_rtc_store
 
-    reset_rtc_store()
     cfg = ChannelConfig.development(
         secret=SECRET, enforce_same_origin=False, require_channel_header=False,
         allow_memory_stores=True, webrtc_enabled=True, rate_limit_per_minute=0,
     )
     app = FastAPI()
-    mount_channel(app, ActionRegistry.from_config(cfg), config=cfg)
+    registry = ActionRegistry.from_config(cfg)
+    mount_channel(app, registry, config=cfg)
     client = TestClient(app)
-    store = get_rtc_store(cfg)
+    store = get_rtc_store(registry)
 
     def down(*a, **kw):
         raise _LimiterDown(f"Error connecting to {LEAK}")
 
-    try:
-        with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p1") as ws:
-            assert ws.receive_json()["type"] == "hello"
-            ws.send_json({"op": "signal", "to": "p2", "kind": "nope", "payload": {}})
-            assert "kind must be one of" in ws.receive_json()["error"]  # input errors still explain
-            monkeypatch.setattr(store, "poll", down)
-            monkeypatch.setattr(store, "signal", down)
-            ws.send_json({"op": "poll"})
-            polled = ws.receive_json()
-            ws.send_json({"op": "signal", "to": "p2", "kind": "offer", "payload": {}})
-            signalled = ws.receive_json()
-    finally:
-        reset_rtc_store()
+    with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p1") as ws:
+        assert ws.receive_json()["type"] == "hello"
+        ws.send_json({"op": "signal", "to": "p2", "kind": "nope", "payload": {}})
+        assert "kind must be one of" in ws.receive_json()["error"]  # input errors still explain
+        monkeypatch.setattr(store, "poll", down)
+        monkeypatch.setattr(store, "signal", down)
+        ws.send_json({"op": "poll"})
+        polled = ws.receive_json()
+        ws.send_json({"op": "signal", "to": "p2", "kind": "offer", "payload": {}})
+        signalled = ws.receive_json()
     assert polled == {"type": "error", "error": "store unavailable"}
     assert signalled == {"type": "error", "error": "store unavailable"}
 
 
 def test_rtc_room_full_still_tells_the_peer():
-    from ux_channel.realtime.webrtc import reset_rtc_store
-
-    reset_rtc_store()
     cfg = ChannelConfig.development(
         secret=SECRET, enforce_same_origin=False, require_channel_header=False,
         allow_memory_stores=True, webrtc_enabled=True, rate_limit_per_minute=0,
@@ -141,15 +135,12 @@ def test_rtc_room_full_still_tells_the_peer():
     app = FastAPI()
     mount_channel(app, ActionRegistry.from_config(cfg), config=cfg)
     client = TestClient(app)
-    try:
-        with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p1") as ws1:
-            assert ws1.receive_json()["type"] == "hello"
-            with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p2") as ws2:
-                msg = ws2.receive_json()
-                with pytest.raises(WebSocketDisconnect) as info:
-                    ws2.receive_json()
-    finally:
-        reset_rtc_store()
+    with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p1") as ws1:
+        assert ws1.receive_json()["type"] == "hello"
+        with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p2") as ws2:
+            msg = ws2.receive_json()
+            with pytest.raises(WebSocketDisconnect) as info:
+                ws2.receive_json()
     assert msg == {"type": "error", "error": "room full (max 1 peers)"}
     assert info.value.code == 1000
 
@@ -264,7 +255,7 @@ def test_a_bare_mount_shares_the_limits_through_the_redis_of_the_config(monkeypa
     monkeypatch.setattr(time, "time", lambda: now)  # stay inside one window
     cfg = ChannelConfig.development(
         secret=SECRET, ws_connect_per_minute=1, redis_url="redis://cache:6379/0",
-        webrtc_rate_per_minute=1, webrtc_rate_burst=1,  # in Redis: rate + burst per window
+        webrtc_rate_per_minute=1, webrtc_rate_burst=1,
     )
     counts, room_requests = [], []
     for _worker in "ab":
@@ -274,7 +265,7 @@ def test_a_bare_mount_shares_the_limits_through_the_redis_of_the_config(monkeypa
         counts.append(_refused_connect(client))
         room_requests += [client.get("/ux-channel/rtc/ice").status_code for _ in range(2)]
     assert counts == [1, 0]
-    assert room_requests == [200, 200, 429, 429]
+    assert room_requests == [200, 429, 429, 429]
 
 
 def test_idle_addresses_are_forgotten(monkeypatch):
