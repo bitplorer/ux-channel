@@ -61,7 +61,7 @@ budget = QuantityBudget(max_magnitude=10, unit="USD")
 assert budget.allows(amt)
 ```
 
-No session or draft write stores a `Quantity`; the client also refuses paths that look like one (`amount`, `stock`).
+No state store keeps a `Quantity`; the client also refuses paths that look like one (`amount`, `stock`).
 For numbers in a session see [SSR_STATE.md](../state/SSR_STATE.md#rules).
 
 ## Capability-shaped documents

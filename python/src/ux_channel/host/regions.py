@@ -160,7 +160,7 @@ class RegionContext:
         if store is None:
             return
         actor = self.subject or self.actor or "anon"
-        store.set(f"flash:{actor}:{key}", {"message": message, "level": level})
+        store.set(f"flash:{actor}/{key}", {"message": message, "level": level})
 
 
 @dataclass

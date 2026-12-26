@@ -104,6 +104,27 @@ through to step 3, then step 4.
   may or may not have happened, and nobody can tell from the error. Read the
   value before you repeat an `incr`.
 
+### What a store keeps
+
+What comes back is equal to what went in, the same in all three stores. The one
+exception is a tuple, which comes back as a list.
+
+Text, numbers of any size, `True`, `False`, `None`, lists, and dicts whose keys are
+text can be stored, and so can types that are equal to one of these (`StrEnum`,
+`IntEnum`, `defaultdict`, `Counter`). Any other value raises `TypeError` at the write,
+at any depth, and the old value stays: a dataclass, a pydantic model, a `Decimal`,
+a `datetime`, a `set`, `nan`, and a dict with a number as key.
+
+```python
+seen.set({str(user_id): 1})              # not {user_id: 1}
+due.set(order.due.isoformat())           # not a datetime
+form.set(model.model_dump(mode="json"))  # not the model
+```
+
+The error names the type and the part of the store key after its last `/`, because the part
+before it names the visitor. A state store of your own keeps the same rule with
+`ux_channel.host.stores.dump_value(key, value)`: it returns the JSON text or raises.
+
 ## Rules
 
 | Kind | Holds | Must not hold |
@@ -112,8 +133,7 @@ through to step 3, then step 4.
 | client | theme, UI prefs (allowlisted) | durable quantity paths / `Quantity` type |
 | db guards | validation only | your data — **you** load from store |
 
-Use `st.session` or `ch.draft`: they refuse a `Quantity`. A direct `ch.state.set`,
-`change` or `merge` is not checked.
+Every write refuses a `Quantity`, a direct `ch.state.set`, `change` or `merge` too.
 
 | Prefer | Avoid |
 |--------|--------|
