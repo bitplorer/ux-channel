@@ -160,14 +160,12 @@ class AgentRunner:
                     "session_id": self.session.session_id,
                 },
             )
-            self.session.record_call()
             self._audit(call, result, t0)
             return result
 
         intent = self._to_intent(call, dry_run=False)
         result = await self.registry.async_dispatch(intent, principal=self.session.principal)
 
-        self.session.record_call()
         self._audit(call, result, t0)
         return result
 
@@ -192,12 +190,10 @@ class AgentRunner:
                     "arguments": redact_args(call.arguments),
                 },
             )
-            self.session.record_call()
             self._audit(call, result, t0)
             return result
         intent = self._to_intent(call, dry_run=False)
         result = self.registry.dispatch(intent, principal=self.session.principal)
-        self.session.record_call()
         self._audit(call, result, t0)
         return result
 
@@ -213,14 +209,6 @@ class AgentRunner:
         action = call.name
         if not action:
             return Result.failure("bad_request", "tool name required")
-
-        budget = self.session.check_budget()
-        if budget:
-            return Result.failure(
-                budget,
-                "agent budget exceeded",
-                retryable=budget == "agent_budget_rate",
-            )
 
         if not self._offers(action, only_marked, verticals):
             return Result.failure("forbidden", f"action not allowed for agent: {action}")
@@ -249,7 +237,17 @@ class AgentRunner:
                 if not self.session.principal.has_scope(sc):
                     return Result.failure("forbidden", f"missing scope: {sc}")
 
-        if policy.needs_confirmation(action) or (meta and meta.dangerous):
+        confirm = policy.needs_confirmation(action) or (meta and meta.dangerous)
+        if call.confirmation or not confirm:  # else it is only told to confirm
+            budget = self.session.take_call()
+            if budget:
+                return Result.failure(
+                    budget,
+                    "agent budget exceeded",
+                    retryable=budget == "agent_budget_rate",
+                )
+
+        if confirm:
             if not self._confirmed(call):
                 meta_out: dict = {
                     "confirmation_required": True,
