@@ -11,7 +11,7 @@ from starlette.applications import Starlette
 from starlette.datastructures import FormData
 from starlette.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig, Result, morph, navigate
+from ux_channel import Channel, ChannelConfig, Principal, Result, morph, navigate
 from ux_channel.asgi.starlette import MAX_FORM_FIELDS, form_body
 
 URL = "/ux-channel/action"
@@ -64,6 +64,19 @@ def test_the_form_in_the_docs(site):
     r = site.client.post(URL, data={"_ux_action": save.action, "_ux_cap": save.cap, "email": "a@b.c"})
     assert r.status_code == 200, r.text
 
+
+def test_a_form_runs_for_its_own_request(site):
+    seen = []
+    site.ch.registry.auth_resolver = lambda r: Principal(id=r.headers["x-user"]) if r else None
+
+    @site.ch.on("whoami")
+    def whoami(ctx):
+        seen.append(ctx.principal.id)
+
+    form = {"_ux_action": "whoami", "_ux_cap": site.ch.registry.mint("whoami", {})}
+    for user in ("alice", "bob"):
+        assert site.client.post(URL, data=form, headers={"x-user": user}).status_code == 200
+    assert seen == ["alice", "bob"]
 
 def test_a_navigate_is_a_redirect(site):
     r = site.post({"email": "go"})

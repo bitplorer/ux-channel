@@ -87,7 +87,7 @@ LAB = workplace_from_membership(
 @agent_tool("POS: add SKU to cart", tags=("vertical:pos", "cart"))
 def pos_add_line(sku: str = "SKU-100") -> Any:
     if sku not in PRICES:
-        return ch.fail.validation("unknown sku")
+        return ch.fail.code("validation", "unknown sku")
     # enforce POS claim
     POS.ensure_action("pos_add_line")
     CART[sku] = CART.get(sku, 0) + 1
@@ -99,7 +99,7 @@ def pos_add_line(sku: str = "SKU-100") -> Any:
 def pos_pay() -> Any:
     POS.ensure_action("pos_pay")
     if not CART:
-        return ch.fail.validation("empty cart")
+        return ch.fail.code("validation", "empty cart")
     total = sum(PRICES[s] * n for s, n in CART.items())
     q = Quantity.from_store(total, "USD", source="db.cart.total", revision=1)
     CART.clear()
