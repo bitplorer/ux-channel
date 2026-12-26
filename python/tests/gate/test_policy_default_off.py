@@ -8,12 +8,12 @@ handlers, ``srcdoc``, and script URLs.
 from __future__ import annotations
 
 import threading
-import time
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from helpers.waiting import wait_until
 from ux_channel.host.context import Principal
 from ux_channel import Channel, ChannelConfig, Result, create_channel, swap
 from ux_channel.transport.push import PushBus
@@ -89,16 +89,14 @@ def _read_push(client: TestClient, ch: Channel, op: dict) -> str:
             ready.set()
             for chunk in resp.iter_text():
                 sink.append(chunk)
-                if _MARK in "".join(sink) or "evil.example" in "".join(sink):
+                if "data: " in "".join(sink):
                     return
 
     thread = threading.Thread(target=_run, daemon=True)
     thread.start()
-    assert ready.wait(2)
+    wait_until(ready.is_set, "push stream did not open")
     ch.live.publish(_TOPIC, result=Result.success(op))
-    deadline = time.time() + 1.0
-    while time.time() < deadline and not sink:
-        time.sleep(0.02)
+    wait_until(lambda: sink, "no push arrived")
     thread.join(0.1)
     return "".join(sink)
 
@@ -284,15 +282,17 @@ def test_off_mcp_refuses_handlers_and_script_urls() -> None:
             ready.set()
             for chunk in resp.iter_text():
                 sink.append(chunk)
+                if "".join(sink).count("data: ") > len(_REFUSALS):
+                    return
 
     thread = threading.Thread(target=_run, daemon=True)
     thread.start()
-    assert ready.wait(2)
+    wait_until(ready.is_set, "MCP subscribe did not open")
+    # The hello event is the first data line.
+    wait_until(lambda: sink, "no MCP hello arrived")
     for name, op in _REFUSALS:
         before = len(sink)
         ch.live.publish(topic, result=Result.success(op))
-        deadline = time.time() + 1.0
-        while time.time() < deadline and len(sink) == before:
-            time.sleep(0.02)
+        wait_until(lambda: len(sink) > before, f"no MCP event arrived for {name}")
         _refuse_blob("".join(sink[before:]), name)
     thread.join(0.1)
