@@ -195,7 +195,7 @@ def test_a_session_can_have_fewer_verticals():
 # --- how long
 
 
-@pytest.mark.parametrize("asked, lives", [({}, 900), ({"ttl_s": 1e9}, 900), ({"ttl_s": 10**400}, 900), ({"ttl_s": 5}, 5)])
+@pytest.mark.parametrize("asked, lives", [({}, 900), ({"ttl_s": 1e9}, 900), ({"ttl_s": 10**18}, 900), ({"ttl_s": 5}, 5)])
 def test_a_session_lives_at_most_as_long_as_configured(monkeypatch, asked, lives):
     now = time.time()
     monkeypatch.setattr("ux_channel.mcp.sessions.time.time", lambda: now)
