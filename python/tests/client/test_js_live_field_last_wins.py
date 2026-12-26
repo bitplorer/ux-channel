@@ -23,8 +23,3 @@ def test_replaced_abort_is_silent():
     compact = src.replace(" ", "").replace("\n", "")
     assert "meta:{replaced:true}" in compact
     assert "if (holder.replaced)" in src
-
-
-def test_click_still_drops_while_inflight():
-    src = _src()
-    assert "if (inflight && !replace) return Promise.resolve();" in src

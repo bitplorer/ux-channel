@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
+import os
 import queue
 import subprocess
 import sys
@@ -11,6 +13,7 @@ import threading
 
 import fakeredis
 import pytest
+import redis
 
 from ux_channel.redis_extra import RedisPushBackend
 from ux_channel.redis_extra.resilience import RedisUnavailable
@@ -33,7 +36,9 @@ class SilentRedis(fakeredis.FakeRedis):
 
 @pytest.fixture
 def server():
-    return fakeredis.FakeServer()
+    server = fakeredis.FakeServer()
+    yield server
+    server.connected = True  # else a push listener retries, and logs it, until the process ends
 
 
 @pytest.fixture
@@ -121,6 +126,129 @@ def test_off_the_loop_a_push_ends_while_redis_hangs(silent, caplog) -> None:
     assert backend.publish("t", {"n": 1}) == 0
     assert not silent.answers.is_set()
     assert "push publish failed topic=t:" in caplog.text
+    # On a busy machine the thread may not have taken the first one in time.
+    assert any("may still arrive" in caplog.text or backend.publish("t", {"n": 1}) for _ in range(100))
+
+
+def test_a_sending_thread_that_could_not_start_is_started_by_the_next_push(server, monkeypatch) -> None:
+    inbox = _reader_on_another_worker(server, "t")
+    backend = RedisPushBackend(fakeredis.FakeRedis(server=server, decode_responses=True))
+
+    def no_thread(self) -> None:
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", no_thread)
+        with pytest.raises(RuntimeError):
+            backend.publish("t", {"n": 1})
+    backend._wait_s = HANG
+    assert backend.publish("t", {"n": 2}) == 1
+    assert inbox.get(timeout=HANG) == {"n": 2}
+
+
+def test_a_push_that_a_stalled_redis_runs_late_does_not_replace_a_newer_one(server, caplog) -> None:
+    caplog.set_level(logging.DEBUG, "ux_channel.redis")
+    late = []
+
+    class Stalls(fakeredis.FakeRedis):
+        def publish(self, channel, message):
+            if '"n":1}' in message:
+                late.append((channel, message))
+                raise redis.TimeoutError("Timeout reading from socket")
+            return super().publish(channel, message)
+
+    here, there = queue.Queue(), _reader_on_another_worker(server, "t")
+    backend = RedisPushBackend(Stalls(server=server, decode_responses=True))
+    backend.subscribe_local("t", here)
+    for n in (1, 2, 3):
+        backend.publish("t", {"n": n})
+    assert [here.get(timeout=HANG)["n"] for _ in range(3)] == [1, 2, 3]
+    backend.unsubscribe_local("t", here)  # the page is reloaded
+    backend.subscribe_local("t", here)
+    fakeredis.FakeRedis(server=server).publish(*late[0])
+    backend.publish("t", {"n": 4})
+    assert here.get(timeout=HANG)["n"] == 4
+    assert f"push dropped topic=t sender={backend._id}" in caplog.text
+    assert [there.get(timeout=HANG)["n"] for _ in range(3)] == [2, 3, 4]
+
+
+def test_a_push_reported_as_failed_while_it_waits_is_not_sent(server, silent, caplog) -> None:
+    inbox = _reader_on_another_worker(server, "t")
+    backend = RedisPushBackend(silent, soft_fail=False)
+
+    async def first() -> None:
+        backend.publish("t", {"n": 1})  # Redis hangs on this one
+
+    asyncio.run(first())
+    assert silent.asked.wait(HANG)
+    backend._wait_s = 0.1
+    with pytest.raises(TimeoutError):
+        backend.publish("t", {"n": 2})
+    assert "may still arrive" not in caplog.text
+    silent.answers.set()
+    backend._wait_s = HANG
+    backend.publish("t", {"n": 2})
+    backend.publish("t", {"n": 3})
+    assert [inbox.get(timeout=HANG)["n"] for _ in range(3)] == [1, 2, 3]
+
+
+def test_what_is_kept_per_sender_is_bounded(server) -> None:
+    backend = RedisPushBackend(fakeredis.FakeRedis(server=server, decode_responses=True))
+    inbox: queue.Queue = queue.Queue()
+    backend.subscribe_local("t", inbox)
+    assert all(backend._is_newer("t", f"worker {n}", 1) for n in range(100))
+    assert len(backend._newest["t"]) == 64
+    assert not backend._is_newer("t", "worker 99", 1)
+    assert all(backend._is_newer(f"topic {n}", "worker", 1) for n in range(5000))
+    assert len(backend._newest) == 4096
+
+
+def test_a_forked_worker_sends_under_its_own_id(server) -> None:
+    inbox = _reader_on_another_worker(server, "t")
+    backend = RedisPushBackend(fakeredis.FakeRedis(server=server, decode_responses=True))
+    for n in (1, 2, 3):
+        backend.publish("t", {"n": n})
+    backend._start_fresh()  # what a fork runs in the child
+    backend.publish("t", {"n": 4})
+    assert [inbox.get(timeout=HANG)["n"] for _ in range(4)] == [1, 2, 3, 4]
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_a_real_fork_leaves_the_waiting_pushes_to_the_parent() -> None:
+    script = """
+import asyncio, os, threading
+from ux_channel.redis_extra import RedisPushBackend
+
+class Redis:
+    def publish(self, channel, message):
+        asked.set()
+        answers.wait(30)
+        os.write(1, (message + "\\n").encode())
+        return 1
+
+asked, answers = threading.Event(), threading.Event()
+backend = RedisPushBackend(Redis())
+
+async def main():
+    backend.publish("t", "on its way")
+    backend.publish("t", "waits")
+
+asyncio.run(main())
+asked.wait(30)
+child = os.fork()
+if child == 0:
+    answers = threading.Event()  # the parent's thread may have held its lock
+answers.set()
+backend.publish("t", "parent" if child else "child")
+if child:
+    os.waitpid(child, 0)
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120)
+    sent: dict = {}
+    for sender, count, payload in map(json.loads, done.stdout.splitlines()):
+        sent.setdefault(sender, []).append((count, payload))
+    assert sorted(sent.values()) == [[(1, "child")], [(1, "on its way"), (2, "waits"), (3, "parent")]], done.stderr
+
 
 def test_the_last_push_before_exit_is_sent() -> None:
     script = """
@@ -144,4 +272,4 @@ asyncio.run(main())
 atexit.register(ending.set)
 """
     done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120)
-    assert done.stdout.split() == ["sent", '{"n":1}'], done.stderr
+    assert done.stdout.startswith("sent") and '{"n":1}' in done.stdout, done.stderr

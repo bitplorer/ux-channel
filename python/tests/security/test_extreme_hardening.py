@@ -120,6 +120,7 @@ def test_starlette_client_version_gate():
         rate_limit_per_minute=0,
         require_channel_header=True,
         min_client_version="1.5.0",
+        allow_memory_stores=True,
     )
     app = Starlette()
     reg = ActionRegistry.from_config(cfg)

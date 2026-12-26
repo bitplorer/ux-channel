@@ -29,17 +29,20 @@ from ux_channel.asgi.pipeline import (
     is_form,
     json_object,
     preflight_action,
+    rate_limited,
     warn_without_forms,
 )
 from ux_channel.asgi.starlette import form_body, html_response
 from ux_channel.host.config import mount_path
+from ux_channel.host.factory import mount_redis_url
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
+    close_channel_at_shutdown,
     ensure_registry_push_bus,
     registry_push_bus,
     stream_filter_args,
 )
-from ux_channel.security.ratelimit import client_ip_from_scope
+from ux_channel.security.ratelimit import action_limiter, address_limiter, client_ip_from_scope
 from ux_channel.security.security import warn_trusted_proxy
 from ux_channel.protocol.types import Intent, Result, typed
 from ux_channel.devtools.trace import FrameKind, get_tracer
@@ -129,34 +132,24 @@ def mount_channel(
         ``config.mount_agent_mcp``; True or False here wins over it.
     """
     path = mount_path(path, config)
+    registry.check_stores(config)
     if mount_agent_mcp is None:
         mount_agent_mcp = bool(getattr(config, "mount_agent_mcp", False))
     static_path = static_path or f"{path}/static"
 
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
     health_list = bool(getattr(config, "health_list_actions", False))
-    ip_rpm = int(getattr(config, "rate_limit_per_minute", 0) or 0)
-    ip_burst = float(getattr(config, "rate_limit_burst", 30) or 30)
     trace_http = bool(getattr(config, "trace_http", False))
     if trusted_proxy:
         warn_trusted_proxy(True)
     warn_without_forms()
 
-    ip_limiter = None
-    if ip_rpm > 0:
-        from ux_channel.security.ratelimit import MemoryRateLimiter
-
-        ip_limiter = MemoryRateLimiter(rate_per_minute=ip_rpm, burst=ip_burst)
+    ip_limiter = address_limiter(config)
 
     limits = getattr(registry, "config", None) or config
-    # create_channel records its Redis URL on the registry; a bare mount resolves
-    # it the same way.
-    if hasattr(registry, "redis_url"):
-        redis_url = registry.redis_url
-    else:
-        from ux_channel.host.factory import resolve_redis_url
-
-        redis_url = resolve_redis_url(None, limits)
+    redis_url = mount_redis_url(registry, limits)
+    if registry.action_limiter is None:
+        registry.action_limiter = action_limiter(limits, redis_url=redis_url)
     if registry.ws_limiter is None:
         from ux_channel.transport.ws_limits import ws_limiter_from_config
 
@@ -168,6 +161,7 @@ def mount_channel(
         registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=redis_url)
 
     ensure_registry_push_bus(registry)
+    close_channel_at_shutdown(app, registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
 
     @router.post("/action")
@@ -229,7 +223,7 @@ def mount_channel(
             action=intent.action,
             detail={"path": str(request.url.path), "client": request.client.host if request.client else None},
         )
-        result = await registry.async_dispatch(intent, request=request)
+        result = await registry.async_dispatch(intent, request=request, client=ip)
         if result.meta is not None and intent.request_id:
             result.meta.setdefault("request_id", intent.request_id)
 
@@ -283,18 +277,34 @@ def mount_channel(
 
     @router.post("/batch")
     async def batch_action(request: Request):
-        """Dispatch multiple Intents in one round-trip (max 16 by default)."""
+        """Dispatch multiple Intents in one round-trip (max 16 by default).
+
+        Each entry, and each retry of one, counts as a call of its address: it is as much
+        work as an ``/action``.
+        """
         from ux_channel.transport.batch import dispatch_batch_async, DEFAULT_MAX_BATCH
+
+        ip = client_ip_from_scope(request.scope, trusted_proxy)
+
+        def refusal(fail) -> Response:
+            result, status, extra = fail
+            return JSONResponse(
+                result.to_dict(),
+                status_code=status,
+                media_type=CHANNEL_JSON,
+                headers={k.decode(): v.decode() for k, v in extra},
+            )
 
         fail = preflight_action(
             headers_from_starlette(request.headers),
             config=getattr(registry, "config", None) or config,
+            ip_limiter=ip_limiter,
+            client_ip=ip,
             route="/batch",
             forms=False,
         )
         if fail is not None:
-            result, status, _ = fail
-            return JSONResponse(result.to_dict(), status_code=status, media_type=CHANNEL_JSON)
+            return refusal(fail)
         try:
             raw = await limited_body(request, max_request)
         except ValueError:
@@ -326,12 +336,20 @@ def mount_channel(
                 status_code=400,
                 media_type=CHANNEL_JSON,
             )
-        max_items = int(getattr(config, "max_batch_items", DEFAULT_MAX_BATCH) or DEFAULT_MAX_BATCH)
+        max_items = DEFAULT_MAX_BATCH
+        if ip_limiter is not None:
+            max_items = min(max_items, int(ip_limiter.burst))  # more would never fit: a 413, not a 429
+        if 1 < len(intents) <= max_items:
+            fail = rate_limited(ip_limiter, ip, cost=len(intents) - 1)  # the first one is paid
+            if fail is not None:
+                return refusal(fail)
         out = await dispatch_batch_async(
             registry,
             intents,
             request=request,
+            client=ip,
             max_items=max_items,
+            may_retry=lambda: rate_limited(ip_limiter, ip) is None,
             **options,
         )
         from ux_channel.protocol.error_map import batch_http_status
@@ -793,10 +811,7 @@ def mount_channel(
                         await websocket.send_json(error_message("bad_intent", "action required"))
                         continue
                     try:
-                        if hasattr(registry, "async_dispatch"):
-                            result = await registry.async_dispatch(intent)
-                        else:
-                            result = await asyncio.to_thread(registry.dispatch, intent)
+                        result = await registry.async_dispatch(intent, client=client_key)
                     except Exception:
                         # Exception text can hold secrets (a Redis URL with its
                         # password); log it, send the client a generic error.
@@ -1234,17 +1249,11 @@ def mount_channel(
 
         @router.get("/rtc/ice")
         async def uid_rtc_ice(request: Request):
-            """Authenticated ICE (STUN + short-lived TURN). Query: room, ticket, sub."""
+            """Authenticated ICE (STUN + short-lived TURN). Query: room, ticket."""
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_ice
 
             live_config = getattr(registry, "config", None) or config
             room = request.query_params.get("room") or "default"
-            sub = request.query_params.get("sub") or "uid"
-            try:
-                ttl = request.query_params.get("ttl")
-                ttl_s = int(ttl) if ttl else None
-            except ValueError:
-                ttl_s = None
             status, body = handle_rtc_ice(
                 live_config,
                 room=room,
@@ -1254,8 +1263,6 @@ def mount_channel(
                 ),
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
-                sub=sub,
-                ttl_s=ttl_s,
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
                 limiter=registry.rtc_limiter,
@@ -1272,6 +1279,7 @@ def mount_channel(
         @router.get("/rtc")
         async def uid_rtc_poll(request: Request):
             """Poll WebRTC signaling: join/heartbeat + roster + inbox."""
+            from ux_channel.realtime.webrtc import get_rtc_store
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_poll
 
             live_config = getattr(registry, "config", None) or config
@@ -1282,6 +1290,7 @@ def mount_channel(
                 since = 0
             status, body = handle_rtc_poll(
                 live_config,
+                store=get_rtc_store(registry, config),
                 room=room,
                 peer=request.query_params.get("peer") or "",
                 name=request.query_params.get("name") or "",
@@ -1308,6 +1317,7 @@ def mount_channel(
         @router.post("/rtc")
         async def uid_rtc_post(request: Request):
             """Post WebRTC signal, ice-done, or leave."""
+            from ux_channel.realtime.webrtc import get_rtc_store
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_post
 
             live_config = getattr(registry, "config", None) or config
@@ -1317,6 +1327,7 @@ def mount_channel(
             status, out = handle_rtc_post(
                 live_config,
                 body,
+                store=get_rtc_store(registry, config),
                 ticket=extract_rtc_ticket(
                     query=dict(request.query_params),
                     headers={k: v for k, v in request.headers.items()},
@@ -1386,7 +1397,7 @@ def mount_channel(
                 note_ws("accept")
             except Exception:
                 pass
-            store = get_rtc_store(live_config)
+            store = get_rtc_store(registry, config)
             conn_id = secrets.token_hex(16)
             try:
                 snap = store.poll(room, peer, name=name, since=0, conn_id=conn_id)
@@ -1629,7 +1640,7 @@ def mount_channel(
                 sdp = parse_sdp_body(raw)
             if not is_sdp_offer(sdp):
                 return JSONResponse({"error": "SDP offer required"}, status_code=400)
-            store = get_rtc_store(live_config)
+            store = get_rtc_store(registry, config)
             try:
                 whip_publisher(store, room, registry.revocations)
                 if not store.claim_publisher(room, pub, ticket_id):
@@ -1684,7 +1695,7 @@ def mount_channel(
             if refused is not None:
                 return refused
             sdp = parse_sdp_body(raw)
-            store = get_rtc_store(getattr(registry, "config", None) or config)
+            store = get_rtc_store(registry, config)
             try:
                 publisher = whip_publisher(store, room, registry.revocations)
                 inbox = store.poll(room, "whip-sub", name="whip-subscriber", since=0)

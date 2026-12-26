@@ -90,7 +90,7 @@ def test_fastapi_doc_lists_action_route():
     text = (DOCS / "asgi" / "FASTAPI.md").read_text()
     assert "/ux-channel/action" in text
     assert "Channel.boot" in text
-    assert "X-UID-Channel" in text or "X-Channel" in text
+    assert "X-Channel" in text
 
 
 def test_readme_points_to_howto():
