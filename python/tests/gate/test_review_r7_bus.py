@@ -15,6 +15,8 @@ _SECRET = "q77b-secret-32chars-minimum!!!"
 
 
 class _Registry:
+    redis_url = None
+
     def __init__(self, policy: str) -> None:
         self.config = ChannelConfig.development(
             secret=_SECRET,

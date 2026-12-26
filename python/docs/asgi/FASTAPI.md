@@ -36,19 +36,25 @@ from ux_channel.asgi.fastapi import mount_channel
 
 cfg = ChannelConfig.development(secret="…")
 reg = ActionRegistry.from_config(cfg)  # applies cek adapter when cfg.cek != "off"
-mount_channel(app, reg, config=cfg)
+mount_channel(app, reg)
 ```
 
-This way builds no Redis store. In production `from_config` needs both stores,
-and ticket revokes stay in this process, so prefer `create_channel` there:
+A registry has one config. Without one of its own it takes the config of its
+first `Channel` or mount, with every setting in it, unless it already answered a
+call or signed a Cap. Another config later is a `ValueError` that names the
+settings that differ. The same settings again are fine, and so is a mount without a
+config: it has the rules of the registry.
+
+`cfg.redis_url` or env `REDIS_URL` puts its stores on Redis, as `Channel.boot`
+does (all but `ch.state`, which `boot` sets up). Stores you pass are kept:
 
 ```python
 from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
 
 reg = ActionRegistry.from_config(
     ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]),
-    nonce_store=RedisNonceStore(os.environ["REDIS_URL"]),
-    idempotency_store=RedisIdempotencyStore(os.environ["REDIS_URL"]),
+    nonce_store=RedisNonceStore(client),  # a Redis client of your own
+    idempotency_store=RedisIdempotencyStore(client),
 )
 ```
 
@@ -59,7 +65,7 @@ from ux_channel.host.factory import create_channel
 reg, hub = create_channel(config=cfg, app=app, host="fastapi")
 ```
 
-With a Redis URL it builds the nonce and the idempotency store you do not pass.
+It uses the same stores as the two ways above.
 
 ### Production needs shared stores
 
@@ -255,7 +261,7 @@ def admin_only():
 
 ```python
 from ux_channel.asgi.starlette import mount_channel_starlette
-mount_channel_starlette(app, reg, config=cfg)
+mount_channel_starlette(app, reg)
 ```
 
 Same security knobs as FastAPI.

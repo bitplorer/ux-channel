@@ -169,6 +169,8 @@ class RtcStore(Protocol):
         conn_id: str | None = None,
     ) -> dict[str, Any]: ...
 
+    def inbox(self, room: str, peer_id: str, since: int = 0) -> list[dict[str, Any]]: ...
+
     def signal(
         self,
         room: str,
@@ -292,6 +294,20 @@ class MemoryRtcStore:
             except Exception:
                 pass
 
+    def inbox(self, room: str, peer_id: str, since: int = 0) -> list[dict[str, Any]]:
+        """Signals to ``peer_id`` after ``since``, in the order of their ids."""
+        with self._lock:
+            return [
+                {
+                    "id": s.id,
+                    "from": s.from_peer,
+                    "kind": s.kind,
+                    "payload": s.payload,
+                }
+                for s in self._signals
+                if s.room == room and s.to_peer == peer_id and s.id > since
+            ]
+
     def poll(
         self,
         room: str,
@@ -307,17 +323,7 @@ class MemoryRtcStore:
             self._admit_peer(room, peer_id, name=name, conn_id=conn_id)
             peers = self._peers.get(room) or {}
             roster = self._roster(room)
-            inbox = [
-                {
-                    "id": s.id,
-                    "from": s.from_peer,
-                    "kind": s.kind,
-                    "payload": s.payload,
-                }
-                for s in self._signals
-                if s.room == room and s.to_peer == peer_id and s.id > since
-            ]
-            inbox.sort(key=lambda x: x["id"])
+            inbox = self.inbox(room, peer_id, since)
             # notify others of roster presence (WS)
             for other in peers:
                 if other != peer_id:
@@ -362,7 +368,9 @@ class MemoryRtcStore:
         with self._lock:
             self._gc()
             self._admit_peer(room, from_peer)
-            self._seq += 1
+            # Not below the clock: a page that stays open skips ids up to the last it has
+            # seen, also those of a server that ran before or that started later.
+            self._seq = max(self._seq + 1, int(_now() * 1000))
             rec = SignalRecord(
                 id=self._seq,
                 room=room,
@@ -559,11 +567,9 @@ def read_rtc_ticket(
 
 
 def rtc_limiter_from_config(config: Any, *, redis_url: str | None = None) -> Any:
-    """One Channel's limiter for its room routes. None for a negative rate."""
+    """One Channel's limiter for its room routes."""
     rpm = float(getattr(config, "webrtc_rate_per_minute", 180) or 180)
     burst = float(getattr(config, "webrtc_rate_burst", 40) or 40)
-    if rpm <= 0:
-        return None
     if redis_url:
         from ux_channel.redis_extra import RedisRateLimiter
 
@@ -675,33 +681,28 @@ def authorize_rtc(
 _STORE_LOCK = threading.Lock()
 
 
-def rtc_store_from_config(config: Any) -> Any:
-    """A new store: Redis when the config has a URL and does not turn it off, else memory."""
+def rtc_store_from_config(config: Any, *, redis_url: str | None = None) -> Any:
+    """A new store: Redis with a URL, unless the config turns it off, else memory."""
     limits = {
         "peer_ttl_s": float(getattr(config, "webrtc_peer_ttl_s", 30) or 30),
         "signal_ttl_s": float(getattr(config, "webrtc_signal_ttl_s", 60) or 60),
         "max_peers": int(getattr(config, "webrtc_max_peers", 8) or 8),
     }
-    redis_url = getattr(config, "redis_url", None)
     if redis_url and getattr(config, "webrtc_use_redis", None) is not False:
-        try:
-            from ux_channel.redis_extra import RedisRtcStore
+        from ux_channel.redis_extra import RedisRtcStore
 
-            return RedisRtcStore(redis_url, **limits)
-        except Exception:
-            pass  # fall back to memory
+        return RedisRtcStore(redis_url, **limits)
     return MemoryRtcStore(**limits)
 
 
-def get_rtc_store(registry: Any, config: Any = None) -> Any:
+def get_rtc_store(registry: Any) -> Any:
     """The store of this Channel's *registry*, built on first use.
 
-    From the registry's config, else *config* (a bare ``mount_channel``).
     Workers with the same Redis URL share rooms.
     """
     with _STORE_LOCK:
         if registry.rtc_store is None:
-            registry.rtc_store = rtc_store_from_config(getattr(registry, "config", None) or config)
+            registry.rtc_store = rtc_store_from_config(registry.config, redis_url=registry.redis_url)
         return registry.rtc_store
 
 
@@ -819,7 +820,7 @@ class WebRTCPlane:
 
     def store(self) -> Any:
         """Advanced: this Channel's signaling store (tests/hosts)."""
-        return get_rtc_store(self.channel.registry, getattr(self.channel, "config", None))
+        return get_rtc_store(self.channel.registry)
 
     def script_tag(self) -> str:
         if not self.enabled:

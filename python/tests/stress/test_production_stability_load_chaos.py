@@ -294,9 +294,8 @@ def test_chaos_sfu_not_configured_501():
 def test_chaos_unknown_sfu_provider():
     from ux_channel.realtime.sfu import get_sfu
 
-    cfg = _cfg(sfu_provider="jitsi-cloud-typo")
     with pytest.raises(ValueError):
-        get_sfu(cfg)
+        get_sfu(_cfg(sfu_provider="jitsi-cloud-typo"))
 
 
 def test_chaos_static_path_traversal_blocked():

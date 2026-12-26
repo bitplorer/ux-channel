@@ -117,15 +117,12 @@ class StateRevocationStore:
         self.state = state
 
     def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
-        key, now = self.PREFIX + token_id, time.time()
-        if self.state.set_if_absent(key, now + ttl_s, ttl_s=ttl_s):
-            return
-        until = self.state.change(key, lambda old: max(old or 0, now + ttl_s))
-        self.state.expire(key, until - now)
-        # Our expire may have cut a longer revoke that landed after our change.
-        while (longer := self.state.get(key, 0)) > until:
-            until = longer
-            self.state.expire(key, until - now)
+        now = time.time()
+        self.state.change(
+            self.PREFIX + token_id,
+            lambda old: max(old or 0, now + ttl_s),
+            ttl_s=lambda until: until - now,
+        )
 
     def is_revoked(self, token_id: str) -> bool:
         return self.state.get(self.PREFIX + token_id) is not None
@@ -151,12 +148,24 @@ class TicketRevocationList:
     """One Channel's revoked tickets; ``min_ttl_s`` must cover the life of any ticket."""
 
     def __init__(
-        self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _KEEP_S
+        self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _KEEP_S + _SKEW_S
     ) -> None:
         self.store: RevocationStore = store or MemoryRevocationStore()
         self.min_ttl_s = min_ttl_s
         self._hook_lock = threading.Lock()
         self._hooks: dict[str, list[Callable[[], None]]] = {}
+
+    def cover(self, config: Any) -> None:
+        """Keep revokes at least as long as ``config`` accepts a ticket.
+
+        Not those already stored, also by a worker whose config has shorter ages.
+        """
+        ages = (
+            float(getattr(config, "push_ticket_max_age", None) or 0),
+            float(getattr(config, "webrtc_ticket_max_age", None) or 0),  # workplace tickets too
+            float(getattr(config, "mcp_session_ttl_s", None) or 0),
+        )
+        self.min_ttl_s = max(self.min_ttl_s, max(ages) + _SKEW_S)
 
     def on_revoke(self, ticket: str, callback: Callable[[], None]) -> None:
         """Run ``callback`` on this process when ``ticket`` is revoked.
@@ -209,20 +218,6 @@ class TicketRevocationList:
         except UnicodeEncodeError:  # a lone surrogate from JSON: no ticket has one
             return True
         return self.store.is_revoked(token_id)
-
-
-def revocations_from_config(
-    config: Any, *, redis_url: Optional[str] = None
-) -> TicketRevocationList:
-    ages = (
-        float(getattr(config, "push_ticket_max_age", None) or 0),
-        float(getattr(config, "webrtc_ticket_max_age", None) or 0),  # workplace tickets too
-        float(getattr(config, "mcp_session_ttl_s", None) or 0),
-    )
-    return TicketRevocationList(
-        RedisRevocationStore(redis_url) if redis_url else None,
-        min_ttl_s=max(_KEEP_S, *ages) + _SKEW_S,
-    )
 
 
 def ticket_revoked(revocations: Optional[TicketRevocationList], ticket: str) -> bool:

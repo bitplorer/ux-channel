@@ -548,7 +548,7 @@ def _host(ch, kind):
     if kind == "core":
         from ux_channel.asgi.core import handle_action_asgi
 
-        return lambda *asgi: handle_action_asgi(*asgi, ch.registry, config=ch.config)
+        return lambda *asgi: handle_action_asgi(*asgi, ch.registry)
     if kind == "starlette":
         applications = pytest.importorskip("starlette.applications")
         from ux_channel.asgi.starlette import mount_channel_starlette

@@ -57,11 +57,27 @@ _WEAK_SECRETS = frozenset(
 )
 
 
+# Lives, sizes and rates without a meaning for 0. Of the other limits, 0 turns off
+# rate_limit_per_minute, address_limit_per_minute, action_timeout_s and session_ttl_s.
+_AT_LEAST_1 = (
+    "max_cap_age", "push_ticket_max_age", "webrtc_ticket_max_age", "mcp_session_ttl_s",
+    "push_topic_max_len", "trace_retain", "webrtc_max_peers", "webrtc_peer_ttl_s",
+    "webrtc_signal_ttl_s", "webrtc_rate_per_minute", "webrtc_rate_burst",
+    "ws_max_subscriptions", "ws_max_message_bytes", "ws_connect_per_minute", "ws_messages_per_minute",
+)
+
+
 def mount_path(path: Optional[str], config: object) -> str:
-    """Where to mount: ``path``, else the config's. ``ValueError`` when they differ."""
+    """Where to mount: ``path``, else the config's.
+
+    ``ValueError`` when they differ, or without a ``/`` in front.
+    """
 
     def clean(value: str) -> str:
-        return str(value).rstrip("/") or "/ux-channel"
+        value = str(value).rstrip("/") or "/ux-channel"
+        if not value.startswith("/"):
+            raise ValueError("path must start with /")
+        return value
 
     configured = getattr(config, "path", None)
     if path is None or not configured:
@@ -168,7 +184,7 @@ class ChannelConfig:
     # Idle life of a per-visitor session value (seconds; each write restarts
     # it). Bounds the store against visitors who never return. 0 = forever.
     session_ttl_s: int = 7 * 24 * 3600
-    # Region uids exposeable as MCP resources
+    # Region uids an agent may read as MCP resources, painted for itself (empty = none)
     mcp_resource_regions: tuple[str, ...] = ()
     # CSRF: require X-Channel on JSON POSTs (production default True)
     require_channel_header: bool = True
@@ -363,6 +379,23 @@ class ChannelConfig:
             raise ValueError("max_request_bytes too small")
         if self.action_timeout_s < 0:
             raise ValueError("action_timeout_s must be >= 0")
+        mount_path(None, self)
+        low = [name for name in _AT_LEAST_1 if not vars(self)[name] >= 1]  # NaN too
+        if low:
+            raise ValueError(f"{', '.join(low)}: must be at least 1; leave it out for the default")
+        low = [n for n in ("max_ops", "max_html_bytes", "max_result_bytes") if not vars(self)[n] >= 0]
+        if low:
+            raise ValueError(f"{', '.join(low)}: must be at least 0")
+        if not 0 <= self.trace_sample_rate <= 1:
+            raise ValueError("trace_sample_rate must be from 0 to 1")
+        if self.wire_engine not in ("auto", "orjson", "ujson", "stdlib"):
+            raise ValueError("wire_engine must be auto|orjson|ujson|stdlib")
+        if (self.sfu_provider or "none").lower() not in ("none", "mesh", "livekit"):
+            raise ValueError("sfu_provider must be none|mesh|livekit")
+        from ux_channel.security.ratelimit import action_limiter, address_limiter
+
+        action_limiter(self)  # ValueError for a limit that no call can pass
+        address_limiter(self)
         if self.session_ttl_s < 0:
             raise ValueError("session_ttl_s must be >= 0 (0 keeps session values forever)")
         if parse_cek(self.cek) == "require" and any(
@@ -623,7 +656,7 @@ class ChannelConfig:
                 "with_redis() needs redis_url= or REDIS_URL env "
                 "(or config.redis_url already set)"
             )
-        return replace(self, allow_memory_stores=False, redis_url=str(url)).validate()
+        return replace(self, allow_memory_stores=False, redis_url=url).validate()
 
     def with_navigate_hosts(self, *hosts: str) -> "ChannelConfig":
         """Allow only these hosts for absolute http(s) navigate/push_url."""

@@ -107,7 +107,6 @@ def test_mcp_session_revoke_reports_failure_when_revocation_store_down(revocatio
         require_channel_header=False,
     )
     reg = ActionRegistry(secret=SECRET, require_cap=True)
-    reg.config = cfg  # type: ignore[attr-defined]
     reg.revocations = revocation_down
     mount_channel(app, reg, config=cfg)
     c = TestClient(app, raise_server_exceptions=False)

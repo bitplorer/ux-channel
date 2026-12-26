@@ -11,14 +11,13 @@ from __future__ import annotations
 
 import logging
 import os
-import warnings
 
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
 from ux_channel.host.config import ChannelConfig
 from ux_channel.protocol.navigate_markers import Go
-from ux_channel.host.factory import _MOUNT_OPTIONS, create_channel, resolve_redis_url
+from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
 from ux_channel.render.html_safe import esc
 from ux_channel.protocol.ops import (
     Op,
@@ -215,10 +214,8 @@ WEBRTC_PUBLIC_API = (
 )
 
 
-def _ping_redis(redis_url: Any) -> None:
+def _ping_redis(redis_url: str) -> None:
     """Production boot: Redis must answer now, not on the first request."""
-    if not isinstance(redis_url, str):
-        return  # a client object the caller built (tests: fakeredis)
     import redis
 
     client = redis.Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
@@ -228,8 +225,8 @@ def _ping_redis(redis_url: Any) -> None:
         client.close()
 
 
-def _attach_redis_state(redis_url: Any, *, production: bool) -> Any:
-    """RedisStateStore on *redis_url*. Production raises on failure; dev warns, returns None."""
+def _redis_state(redis_url: str, *, production: bool) -> Any:
+    """``RedisStateStore`` on *redis_url*. Production also pings, to fail at boot."""
     try:
         from ux_channel.redis_extra import RedisStateStore
 
@@ -238,27 +235,8 @@ def _attach_redis_state(redis_url: Any, *, production: bool) -> Any:
             _ping_redis(redis_url)
         return store
     except Exception as exc:
-        if production:
-            # Per-process state behind a Redis URL splits every visitor's
-            # session across workers. Refuse to boot. Type only: the error
-            # text can carry the URL and its password.
-            raise RuntimeError(
-                f"RedisStateStore attach failed: {type(exc).__name__}"
-            ) from exc
-        logging.getLogger("ux_channel.boot").error(
-            "RedisStateStore attach failed (%s): session state falls back to "
-            "UXCOMPOSE_STATE_STORE or per-process MEMORY (development only; "
-            "production refuses)",
-            type(exc).__name__,
-        )
-        warnings.warn(
-            "RedisStateStore attach failed; ch.state is not Redis (File if "
-            "UXCOMPOSE_STATE_STORE is set, else a per-process MemoryStateStore). "
-            "Production boot refuses this.",
-            RuntimeWarning,
-            stacklevel=3,
-        )
-        return None
+        # Type only: the error text can carry the URL and its password.
+        raise RuntimeError(f"RedisStateStore attach failed: {type(exc).__name__}") from exc
 
 
 class Channel:
@@ -322,9 +300,8 @@ class Channel:
         path: str = "/ux-channel",
         state: Any = None,
     ):
-        registry.check_stores(config)  # before attach_enterprise fills in memory stores
+        connect_stores(registry, config)
         self.registry = registry
-        self.config = config
         self.hub = hub
         self.path = path
         # Local import: transport.push pulls the wire codec. The registry
@@ -359,6 +336,11 @@ class Channel:
         # L4 product planes (webrtc / media / bridge) attach on first
         # attribute access via __getattr__ — see _LAZY_PLANES. Public
         # names stay identical; boot no longer imports those packages.
+
+    @property
+    def config(self) -> Any:
+        """The one config of this Channel's registry."""
+        return self.registry.config
 
     # Optional L4 façades. Names stay on Channel (PUBLIC_API_FREEZE:
     # media / bridge). Attach is deferred so a headless Channel.boot()
@@ -418,10 +400,6 @@ class Channel:
             config = ChannelConfig.development(
                 **{k: v for k, v in given.items() if v is not None}
             )
-        # One URL for nonce / idempotency / push / MCP sessions (create_channel)
-        # and state. auto_redis=False turns all of that automatic wiring off.
-        auto_redis = kwargs.get("auto_redis", True)
-        redis_url = resolve_redis_url(redis_url, config, auto_redis=auto_redis)
         reg, hub = create_channel(
             secret=secret,
             config=config,
@@ -433,23 +411,19 @@ class Channel:
             require_cap=require_cap,
             **kwargs,
         )
+        config = reg.config  # with the Redis URL that is really used
         mount_path = getattr(config, "path", path) if config else path or "/ux-channel"
         ch = cls(reg, config=config, hub=hub, path=mount_path, state=state)
-        # Precedence: state= > Redis (redis_url= > config.redis_url > env
-        # REDIS_URL; none with auto_redis=False) > File (UXCOMPOSE_STATE_STORE)
-        # > Memory. A dev Redis that fails to attach falls through to File.
-        redis_state = None
-        if state is None and redis_url and auto_redis:
-            redis_state = _attach_redis_state(
-                redis_url,
+        # Precedence: state= > Redis (reg.redis_url) > File (UXCOMPOSE_STATE_STORE) > Memory.
+        if state is None and reg.redis_url:
+            ch.state = _redis_state(
+                reg.redis_url,
                 production=(
                     getattr(config, "environment", environment) if config else environment
                 )
                 == "production",
             )
-            if redis_state is not None:
-                ch.state = redis_state
-        if state is None and redis_state is None:
+        elif state is None:
             file_path = os.environ.get("UXCOMPOSE_STATE_STORE")
             if file_path:
                 from ux_channel.host.stores import FileStateStore
@@ -464,10 +438,7 @@ class Channel:
 
         host_shares = is_shared(reg.nonce_store)  # create_channel gave the Host this store
         # By type: a subclass is the app's own store.
-        if hasattr(ch.state, "set_if_absent") and type(reg.nonce_store) in (
-            MemoryNonceStore,
-            type(None),
-        ):
+        if hasattr(ch.state, "set_if_absent") and type(reg.nonce_store) is MemoryNonceStore:
             reg.nonce_store = StateNonceStore(ch.state)
         use_once_store = getattr(reg._caps, "use_once_store", None)
         if host_shares:
@@ -486,7 +457,7 @@ class Channel:
         from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, StateRevocationStore
 
         if isinstance(reg.revocations.store, MemoryRevocationStore):
-            if hasattr(ch.state, "set_if_absent") and hasattr(ch.state, "expire"):
+            if hasattr(ch.state, "set_if_absent"):
                 reg.revocations.store = StateRevocationStore(ch.state)
             elif (getattr(config, "environment", environment) if config else environment) == "production":
                 logging.getLogger("ux_channel.boot").warning(
@@ -508,7 +479,7 @@ class Channel:
             try:
                 from ux_channel.devtools.audit import attach_audit
 
-                attach_audit(ch, redis_url=redis_url)
+                attach_audit(ch, redis_url=reg.redis_url)
             except Exception:
                 _blog.exception("audit attach failed — mutations may be unaudited")
         # opt-in file-based regions shell
@@ -591,8 +562,6 @@ class Channel:
         cfg = self.config
         env = getattr(cfg, "environment", None) if cfg else None
         if env == "production":
-            if getattr(cfg, "allow_memory_stores", False):
-                hints.append("production + allow_memory_stores: use Redis for multi-worker")
             if not getattr(cfg, "require_cap", True):
                 hints.append("require_cap=False weakens action integrity")
             if not getattr(cfg, "webrtc_require_ticket", False):

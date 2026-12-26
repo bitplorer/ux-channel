@@ -35,11 +35,14 @@ class Site:
             ch = Channel.boot(config=cfg)
 
             async def app(scope, receive, send):
-                await handle_action_asgi(scope, receive, send, ch.registry, config=cfg)
+                await handle_action_asgi(scope, receive, send, ch.registry)
         else:
             app = {"fastapi": FastAPI, "starlette": Starlette}[host]()
             ch = Channel.boot(app, host=host, config=cfg)
-            app.state.uid_agent_policy = AgentPolicy.development()
+            # No budget: these tests make more calls than one allows.
+            app.state.uid_agent_policy = AgentPolicy(
+                allow_all=True, max_calls_per_session=10**6, max_calls_per_minute=10**6
+            )
             if host == "fastapi":
                 mount_enhance_routes(app, ch.registry)
         self.app = app

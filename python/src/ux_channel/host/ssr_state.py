@@ -222,26 +222,14 @@ class SessionVar:
     def set(self, value: Union[Any, Mutator]) -> Any:
         """Set value, or ``set(fn)`` as mutator. Prefer ``map(fn)`` for transforms."""
         full = self._write_key()
-        if not (callable(value) and not isinstance(value, type)):
-            try:
-                from ux_channel.foundations.quantity import refuse_session_quantity
-                refuse_session_quantity(self.key, value)
-            except Exception as exc:
-                from ux_channel.foundations.quantity import QuantityError
-                if isinstance(exc, QuantityError):
-                    raise
-                pass
+        store = self._ui.ch.state
+        # Each write restarts the idle life of a per-visitor value; 0 or no config = forever.
+        ttl_s = None if self.shared else getattr(self._ui.ch.config, "session_ttl_s", 0) or None
         if callable(value) and not isinstance(value, type):
-            new = self._ui.ch.draft.change(
-                full, value, default=self.default  # type: ignore[arg-type]
-            )
+            new = store.change(full, value, default=self.default, ttl_s=ttl_s)
         else:
-            self._ui.ch.draft.set(full, value)
+            store.set(full, value, ttl_s=ttl_s)
             new = value
-        if not self.shared:
-            # shortcut: write then expire is two store calls; a crash between them
-            # leaves one key with no expiry. Fold into a set(ttl=) store call if that matters.
-            self._ui._expire(full)
         self._ui._mark_dirty(self.key)
         return new
 
@@ -523,13 +511,6 @@ class SsrState:
         with self._lock:
             for uid in _resolve_refresh(list(regions) if regions else None):
                 self._subs.setdefault(logical, set()).add(str(uid))
-
-    def _expire(self, full: str) -> None:
-        """Restart the idle life of a per-visitor value (``session_ttl_s``)."""
-        ttl = int(getattr(getattr(self.ch, "config", None), "session_ttl_s", 0) or 0)
-        expire = getattr(getattr(self.ch, "state", None), "expire", None)
-        if ttl > 0 and callable(expire):
-            expire(full, ttl)
 
     def _mark_dirty(self, key: str) -> None:
         bag = _dirty_keys.get()

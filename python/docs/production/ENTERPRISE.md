@@ -4,7 +4,8 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 # Enterprise notes — uxchannel 0.1
 
 - Always derive **tenant / user** from server session / `Principal`, never from client-only args without membership checks.
-- Give each guest its own principal id, or no principal. Guests who share one id are one caller to the registry:
+- Give a guest no principal, or an id of its own with the mark: `Principal(id=..., guest=True)`. Without the mark each new
+  id counts as a signed-in caller, in the rate limit and in the idempotency store. Guests who share one id are one caller to the registry:
   a Result stored under an `idempotency_key` goes to any of them who sends the same request with that key.
 - Prefer `trust_*` for sealed resource ids on controls.
 - Multi-worker: shared Redis for once-caps, idempotency, rate limits, draft if shared.

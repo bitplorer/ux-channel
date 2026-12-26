@@ -67,7 +67,7 @@ def asgi_only(config):
     registry = Channel.boot(config=config).registry
 
     async def app(scope, receive, send):
-        await handle_action_asgi(scope, receive, send, registry, config=config)
+        await handle_action_asgi(scope, receive, send, registry)
 
     return app
 

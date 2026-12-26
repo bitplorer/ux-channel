@@ -17,6 +17,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Sequence
 
+from ux_channel.agent_runtime.session import CallCounter
+
 __all__ = [
     "McpSession",
     "McpSessionStore",
@@ -97,6 +99,7 @@ class MemoryMcpSessionStore:
         self._by_id: dict[str, McpSession] = {}
         self._lock = threading.RLock()
         self._revoked: set[str] = set()
+        self.count = CallCounter().count  # calls per caller, for AgentPolicy budgets
         self.max_sessions = max_sessions
         self.max_revoked = max_revoked
 
@@ -223,6 +226,14 @@ class RedisMcpSessionStore:
         pipe.execute()
         return sess
 
+    def count(self, key: str, ttl_s: float) -> int:
+        """Calls of ``key``, over all workers, since its first one at most ``ttl_s`` ago."""
+        name = f"{self.prefix}n:{key}"
+        pipe = self.r.pipeline()  # MULTI: a count is never left without an expiry
+        pipe.set(name, 0, nx=True, ex=max(1, int(ttl_s)))
+        pipe.incr(name)
+        return int(pipe.execute()[1])
+
     def _load_ticket(self, ticket: str) -> Optional[McpSession]:
         if self.r.sismember(self.revoked_key, ticket):
             return None
@@ -251,16 +262,13 @@ class RedisMcpSessionStore:
 
     def revoke(self, ticket_or_id: str) -> bool:
         sess = self.get_by_ticket(ticket_or_id) or self.get(ticket_or_id)
-        if sess is None:
-            self.r.sadd(self.revoked_key, ticket_or_id)
-            self.r.expire(self.revoked_key, 86400)
-            return False
-        pipe = self.r.pipeline()
-        pipe.sadd(self.revoked_key, sess.ticket, sess.session_id)
+        pipe = self.r.pipeline()  # MULTI: the list is never left without an expiry
+        pipe.sadd(self.revoked_key, *((sess.ticket, sess.session_id) if sess else (ticket_or_id,)))
         pipe.expire(self.revoked_key, 86400)
-        pipe.delete(self._tkey(sess.ticket), self._ikey(sess.session_id))
+        if sess:
+            pipe.delete(self._tkey(sess.ticket), self._ikey(sess.session_id))
         pipe.execute()
-        return True
+        return sess is not None
 
 
 def build_session_store(
@@ -270,7 +278,7 @@ def build_session_store(
     agent_token: Optional[str] = None,
     path: str = "",
 ) -> Any:
-    """Construct Redis store when url given, else memory (fallback on Redis errors).
+    """Construct Redis store when url given, else memory.
 
     ``secret``, ``agent_token`` and mount ``path`` name the Channel in Redis: its workers share
     sessions, another Channel on the same Redis does not see them.
@@ -278,8 +286,5 @@ def build_session_store(
     if redis_url:
         name = f"mcp-sessions:{len(path)}:{path}{agent_token or ''}".encode("utf-8")
         channel = hmac.new(str(secret).encode("utf-8"), name, hashlib.sha256).hexdigest()[:32]
-        try:
-            return RedisMcpSessionStore(redis_url, prefix=f"uidch:mcp:sess:{channel}:")
-        except Exception:
-            return MemoryMcpSessionStore()
+        return RedisMcpSessionStore(redis_url, prefix=f"uidch:mcp:sess:{channel}:")
     return MemoryMcpSessionStore()

@@ -41,11 +41,10 @@ def starlette_app():
 
 
 def asgi_app():
-    cfg = config()
-    registry = Channel.boot(config=cfg).registry
+    registry = Channel.boot(config=config()).registry
 
     async def app(scope, receive, send):
-        await handle_action_asgi(scope, receive, send, registry, config=cfg)
+        await handle_action_asgi(scope, receive, send, registry)
 
     return app
 

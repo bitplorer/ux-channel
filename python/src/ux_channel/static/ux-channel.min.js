@@ -1210,7 +1210,7 @@
       var kind = (result.meta && result.meta.error_kind)
         || (err.code === "validation" ? "validation"
         : err.code === "render_error" ? "refresh"
-        : err.code === "unauthorized" || err.code === "forbidden" ? "auth"
+        : err.code === "unauthorized" || err.code === "forbidden" || err.code === "cap_expired" ? "auth"
         : err.code === "network" || err.code === "timeout" || err.code === "rate_limited" ? "network"
         : "protocol");
       var ops0 = result.ops || [];
@@ -1218,7 +1218,7 @@
         return o && o.op === "toast" && (o.level === "error" || o.level === "danger");
       });
       reportError(kind, {
-        message: err.message || err.code || "Error",
+        message: err.code === "cap_expired" ? EXPIRED_TEXT : err.message || err.code || "Error",
         code: err.code,
         error: err,
         result: result,
@@ -1248,7 +1248,7 @@
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             var r = applyOp(op);
             if (r && typeof r.then === "function") {
-              return Promise.resolve(r).then(function (v) {
+              var done = Promise.resolve(r).then(function (v) {
                 emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
                 return v;
               }).catch(function (e) {
@@ -1261,6 +1261,8 @@
                 });
                 emitChannel("channel:opError", { op: op, index: idx, error: e, result: result });
               });
+              // A library may load slowly or never. Only its own island waits for it.
+              return op.op === "bridge.mount" ? undefined : done;
             }
             emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             if (op.op === "navigate" || op.op === "reload") return new Promise(function () {});
@@ -1426,6 +1428,94 @@
   }
 
 
+  // --- Expired Caps ------------------------------------------------------
+  // A Cap lives for minutes, an open page for hours. The page asks for itself again,
+  // so the server decides who gets which Cap as on a first load, and only the Caps
+  // are taken from the answer: typed text, focus and scroll stay.
+  var EXPIRED_TEXT = "This page was open for too long. Reload it to go on.";
+  var sentCaps = Object.create(null); // Caps whose action may have run
+  var renewedCaps = Object.create(null); // old Cap -> new one
+  var renewals = 0;
+  var renewal = null; // the one that runs now: calls that expire together share it
+
+  function capControls(root) {
+    return qsa("[data-channel-action][data-channel-cap]", root);
+  }
+
+  function capKey(el) {
+    return el.getAttribute("data-channel-action") + "\n"
+      + canonicalJson(parseJSON(el.getAttribute("data-channel-args"), {}));
+  }
+
+  // The newest Cap after `cap`, for a call that waited while another one renewed. One
+  // that was sent stays: a newer one would hide that its action may have run.
+  function newestCap(cap) {
+    while (!sentCaps[cap] && renewedCaps[cap]) cap = renewedCaps[cap];
+    return cap;
+  }
+
+  function takeCaps(html) {
+    var fresh = Object.create(null);
+    capControls(new DOMParser().parseFromString(html, "text/html")).forEach(function (el) {
+      var key = capKey(el);
+      (fresh[key] = fresh[key] || []).push(el.getAttribute("data-channel-cap"));
+    });
+    capControls().forEach(function (el) {
+      var old = el.getAttribute("data-channel-cap");
+      var next = (fresh[capKey(el)] || []).shift(); // to one control only: it may be a once-Cap
+      if (!next || next === old) return;
+      renewedCaps[old] = next;
+      delete renewedCaps[next]; // from a cached page: it is the newest again, never a circle
+      if (!sentCaps[old]) el.setAttribute("data-channel-cap", next);
+    });
+    renewals++;
+  }
+
+  function renewCaps() {
+    if (renewal) return renewal;
+    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, fetchTimeoutMs());
+    renewal = fetch(location.href, {
+      headers: { Accept: "text/html" },
+      credentials: "same-origin",
+      mode: "same-origin",
+      cache: "no-store",
+      redirect: "manual", // to the login: no Caps for this visitor
+      signal: ctrl ? ctrl.signal : undefined,
+    })
+      .then(function (res) {
+        if (res.ok) return res.text().then(takeCaps);
+      })
+      .catch(function (err) {
+        if (isDev()) console.warn("[ux-channel] caps not renewed", err);
+      })
+      .then(function () {
+        clearTimeout(timer);
+        renewal = null;
+      });
+    return renewal;
+  }
+
+  // Resolves to true once `intent` has a new Cap. `sentBefore`: an earlier call had the
+  // same Cap, so its action may have run and only the answer got lost. `seen`: the
+  // renewals there were when this call left.
+  function renewIntent(intent, error, sentBefore, seen) {
+    // Not said: the Cap ended while its call waited, which is noticed for once-Caps only.
+    var once = !error.details || error.details.once !== false;
+    if (sentBefore && (once || intent.idempotency_key)) return Promise.resolve(false);
+    var old = intent.cap;
+    delete sentCaps[old];
+    return (renewals > seen ? Promise.resolve() : renewCaps()).then(function () {
+      var next = newestCap(old);
+      if (renewals === seen || next === old) return false;
+      capControls().forEach(function (el) {
+        if (el.getAttribute("data-channel-cap") === old) el.setAttribute("data-channel-cap", next);
+      });
+      intent.cap = next;
+      return true;
+    });
+  }
+
   function postIntent(intent, attempt, holder) {
     attempt = attempt || 0;
     holder = holder || {};
@@ -1446,11 +1536,25 @@
       Accept: accept,
       "X-Channel-Client-Version": VERSION,
     });
+    intent.cap = newestCap(intent.cap);
     var payload = JSON.stringify(intent);
     var kept = holder.live ? new Blob([payload]).size : 0;
     if (keepaliveBytes + kept > KEEPALIVE_MAX_BYTES) kept = 0;
     keepaliveBytes += kept;
     function release() { keepaliveBytes -= kept; kept = 0; }
+    var seen = renewals;
+    var sentBefore = !!sentCaps[intent.cap];
+    if (intent.cap) sentCaps[intent.cap] = 1;
+    // The second send after an expired Cap, else `show`. Null: nothing to renew.
+    function renewed(body, show) {
+      var error = (body && body.error) || {};
+      if (error.code === "validation" && !sentBefore) delete sentCaps[intent.cap]; // to be corrected
+      if (error.code !== "cap_expired" || holder.renewed || holder.replaced) return null;
+      holder.renewed = true; // once per call
+      return renewIntent(intent, error, sentBefore, seen).then(function (ok) {
+        return ok ? postIntent(intent, 0, holder) : show(body);
+      });
+    }
     return fetch(endpoint(), {
       method: "POST",
       headers: headers,
@@ -1469,9 +1573,11 @@
         }
         var ct = res.headers.get("content-type") || "";
         if (ct.indexOf("event-stream") !== -1) {
-          return res.text().then(function (text) {
+          return res.text().then(function show(text) {
             if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
             var parts = parseSSE(text);
+            var again = renewed(parts[0], function () { return show(text); });
+            if (again) return again;
             var chain = Promise.resolve();
             parts.forEach(function (body) {
               chain = chain.then(function () {
@@ -1494,8 +1600,10 @@
             return applyResult(body, { source: "http" }).then(function () { return body; });
           });
         }
-        return res.json().then(function (body) {
+        return res.json().then(function show(body) {
           release();
+          var again = renewed(body, show);
+          if (again) return again;
           if (holder.answered) holder.answered(); // applying it may never end (navigate, a hanging library)
           if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
           if (body && body.ok === undefined && res.status >= 400) {
@@ -1520,6 +1628,7 @@
       })
       .catch(function (err) {
         if (timer) clearTimeout(timer);
+        if (err && err.handled) throw err; // a second send has shown it
         if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
         var msg = err && err.name === "AbortError"
           ? ("Request timed out after " + ms + "ms")

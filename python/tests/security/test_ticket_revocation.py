@@ -17,7 +17,9 @@ from redis.exceptions import ConnectionError as RedisDown
 from starlette.websockets import WebSocketDisconnect
 
 from ux_channel import Channel, ChannelConfig, Principal
+from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
+from ux_channel.host.registry import ActionRegistry
 from ux_channel.host.stores import FileStateStore
 from ux_channel.security import push_security
 from ux_channel.workplace import (
@@ -277,25 +279,21 @@ def test_a_second_revoke_never_shortens_the_first(server, monkeypatch, tmp_path,
     assert ch.registry.revocations.is_revoked("d.e.f")
 
 
-@pytest.mark.parametrize("step", ["set_if_absent", "get", "change", "set", "expire"])
-def test_a_shorter_revoke_at_the_same_moment_never_wins_in_a_file(tmp_path, step):
-    """Another process revokes for longer right after ``step`` of our revoke."""
+def test_a_shorter_revoke_at_the_same_moment_never_wins_in_a_file(tmp_path):
+    """Another process revokes for longer right before our write."""
     path, day = str(tmp_path / "state.sqlite"), 86400
     ours, theirs = FileStateStore(path), FileStateStore(path)
     StateRevocationStore(ours).revoke("t", ttl_s=30 * day)
-    real = getattr(ours, step)
+    real = ours.change
 
-    def then_theirs(*args, **kw):
-        setattr(ours, step, real)
-        out = real(*args, **kw)
+    def after_theirs(*args, **kw):
         StateRevocationStore(theirs).revoke("t", ttl_s=90 * day)
-        return out
+        return real(*args, **kw)
 
-    setattr(ours, step, then_theirs)
+    ours.change = after_theirs
     StateRevocationStore(ours).revoke("t", ttl_s=60 * day)
     ((exp,),) = theirs._conn.execute("SELECT exp FROM kv").fetchall()
-    if getattr(ours, step) == real:  # else our revoke does not use that step
-        assert exp - time.time() > 89 * day
+    assert exp - time.time() > 89 * day
 
 
 def test_a_shorter_revoke_at_the_same_moment_never_wins_in_redis(server, monkeypatch):
@@ -332,6 +330,40 @@ def test_stays_revoked_for_the_whole_life_of_the_ticket(server, monkeypatch, red
     monkeypatch.setattr(time, "time", lambda: now + 79_000)
     with pytest.raises(WorkplaceTicketError, match="revoked"):
         workplace_from_membership(ch, mem, attach=False)
+
+
+def _registry_without_config(cfg):
+    reg = ActionRegistry(SECRET)
+    mount_channel(app := FastAPI(), reg, config=cfg)
+    return reg, app
+
+
+def _registry_with_the_config(cfg):
+    reg = ActionRegistry.from_config(cfg)
+    mount_channel(app := FastAPI(), reg)
+    return reg, app
+
+
+@pytest.mark.parametrize("redis_url", [None, REDIS])
+@pytest.mark.parametrize("start", [_registry_without_config, _registry_with_the_config])
+def test_stays_revoked_as_long_as_the_mount_accepts_the_ticket(server, monkeypatch, start, redis_url):
+    if redis_url:
+        monkeypatch.setenv("REDIS_URL", redis_url)
+    day = 86400
+    cfg = ChannelConfig.development(
+        SECRET, redis_url=redis_url, push_require_auth=True, push_ticket_max_age=90 * day
+    )
+    reg, app = start(cfg)
+    revoked, valid = (push_security.sign_push_ticket(cfg, "t", sub=s) for s in "ab")
+    reg.revocations.revoke(revoked)
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + 89 * day)
+
+    def status(ticket):
+        return asyncio.run(_push(app, "/ux-channel/push/t", ticket, leave_at_start=True))
+
+    assert status(valid) == 200
+    assert status(revoked) in (401, 403)
 
 
 def test_redis_down_refuses_a_ticket(server):
