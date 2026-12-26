@@ -132,6 +132,7 @@ def mount_channel(
         ``config.mount_agent_mcp``; True or False here wins over it.
     """
     path = mount_path(path, config)
+    registry.check_stores(config)
     if mount_agent_mcp is None:
         mount_agent_mcp = bool(getattr(config, "mount_agent_mcp", False))
     static_path = static_path or f"{path}/static"

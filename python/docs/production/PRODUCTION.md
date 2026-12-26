@@ -41,6 +41,9 @@ ch = Channel.boot(
 )
 ```
 
+Both examples need `REDIS_URL` in the environment: production refuses to start unless its
+workers share the used once-Caps and idempotency keys.
+
 Or environment-driven:
 
 ```python
@@ -53,6 +56,7 @@ ch = Channel.boot(app, config=cfg)
 | Variable | Meaning |
 |----------|---------|
 | `UX_CHANNEL_SECRET` | **Required** HMAC secret (≥32) |
+| `REDIS_URL` | **Required** unless you pass shared stores or set `allow_memory_stores=True` (one worker) |
 | `UX_CHANNEL_ENV` | `production` / `development` |
 | `UX_CHANNEL_PATH` | Control-plane mount (default **`/ux-channel`**; not `/_uid`) |
 | `UX_CHANNEL_MAX_REQUEST_BYTES` | Largest body of any POST route, forms and MCP calls included (default 256000). Counted while it arrives; more is a 413. It does not cover a form or stream that your own middleware or dependency reads first, nor how long a slow body may take: limit those in your proxy |

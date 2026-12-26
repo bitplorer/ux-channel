@@ -21,7 +21,7 @@ ch = Channel.boot(
     app,
     config=ChannelConfig.development(secret="…", allow_memory_stores=True),
 )
-# production:
+# production, with REDIS_URL set:
 # ch = Channel.boot(app, config=ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]))
 ```
 
@@ -34,9 +34,22 @@ from ux_channel import ActionRegistry
 from ux_channel.host.config import ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
 
-cfg = ChannelConfig.from_env()
+cfg = ChannelConfig.development(secret="…")
 reg = ActionRegistry.from_config(cfg)  # applies cek adapter when cfg.cek != "off"
 mount_channel(app, reg, config=cfg)
+```
+
+This way builds no Redis store. In production `from_config` needs both stores,
+and ticket revokes stay in this process, so prefer `create_channel` there:
+
+```python
+from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
+
+reg = ActionRegistry.from_config(
+    ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]),
+    nonce_store=RedisNonceStore(os.environ["REDIS_URL"]),
+    idempotency_store=RedisIdempotencyStore(os.environ["REDIS_URL"]),
+)
 ```
 
 ### Factory
@@ -45,6 +58,18 @@ mount_channel(app, reg, config=cfg)
 from ux_channel.host.factory import create_channel
 reg, hub = create_channel(config=cfg, app=app, host="fastapi")
 ```
+
+With a Redis URL it builds the nonce and the idempotency store you do not pass.
+
+### Production needs shared stores
+
+A used once-Cap and a used `idempotency_key` must be known to every worker and
+after a restart. In production `Channel.boot`, `create_channel`, `mount_channel` and
+`ActionRegistry.from_config` raise `ValueError` when the nonce store or the
+idempotency store is missing or lives in one process. The message names the
+store. `allow_memory_stores=True` accepts that for a single worker. With a nonce store of
+your own that keeps its keys in memory, an agent's confirmation is then one-time
+per worker only.
 
 ## HTTP surface (default path `/ux-channel`)
 
