@@ -189,11 +189,9 @@ class RedisIntentSyncBus:
                 r = self._rr.client()
                 with r.pubsub(ignore_subscribe_messages=True) as pub:
                     pub.subscribe(self.channel)
+                    self._rr.works()
                     while not self._stop.is_set():
-                        try:
-                            msg = pub.get_message(timeout=1.0)
-                        except Exception:
-                            break
+                        msg = pub.get_message(timeout=1.0)
                         if not msg or msg.get("type") != "message":
                             continue
                         data = msg.get("data")
@@ -214,7 +212,9 @@ class RedisIntentSyncBus:
                             except Exception:
                                 logger.exception("remote intent sync handler failed")
             except Exception as exc:
-                logger.warning("intent sync listener reconnect: %s", exc)
+                if self._stop.is_set():
+                    return
+                self._rr.failed(exc)
                 time.sleep(1.0)
 
     def close(self) -> None:

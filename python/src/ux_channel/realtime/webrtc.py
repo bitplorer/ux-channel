@@ -674,12 +674,9 @@ def rtc_store_from_config(config: Any) -> Any:
     }
     redis_url = getattr(config, "redis_url", None)
     if redis_url and getattr(config, "webrtc_use_redis", None) is not False:
-        try:
-            from ux_channel.redis_extra import RedisRtcStore
+        from ux_channel.redis_extra import RedisRtcStore
 
-            return RedisRtcStore(redis_url, **limits)
-        except Exception:
-            pass  # fall back to memory
+        return RedisRtcStore(redis_url, **limits)
     return MemoryRtcStore(**limits)
 
 

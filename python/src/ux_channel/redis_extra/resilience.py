@@ -50,7 +50,10 @@ class ResilientRedis:
         self._client: Any = None
         self._failures = 0
         self._open_until = 0.0
+        self._down = False  # logged as down, not yet as back
         self._lock = threading.RLock()
+        # Does not connect, keeps nothing: a wrong setting must fail here, not look like an outage.
+        self._connect()
 
     def _connect(self) -> Any:
         from ux_channel.redis_extra import _client
@@ -83,20 +86,29 @@ class ResilientRedis:
         self._client = None
         if self._failures >= self._max_failures:
             self._open_until = time.monotonic() + self._cooldown
-            logger.warning(
-                "redis circuit open failures=%s cooldown=%.1fs err=%s",
-                self._failures,
-                self._cooldown,
-                exc,
-            )
-        else:
-            logger.warning("redis error failures=%s err=%s", self._failures, exc)
+        if not self._down:
+            self._down = True
+            logger.warning("Redis is down: %s. What can go on without it stays in this process", exc)
+
+    def failed(self, exc: BaseException) -> None:
+        """For a listener whose own connection broke: the next use connects again."""
+        if not isinstance(exc, RedisUnavailable):  # that one is counted already
+            with self._lock:
+                self._trip(exc)
+
+    def works(self) -> None:
+        """Redis did what it was asked, not only answered a ping."""
+        with self._lock:
+            if self._down:
+                self._down = False
+                logger.warning("Redis is back")
 
     def execute(self, fn: Callable[[Any], Any], *, default: Any = None) -> Any:
         """Run ``fn(redis_client)``. Soft-fail → ``default`` when configured."""
         try:
-            c = self.client()
-            return fn(c)
+            result = fn(self.client())
+            self.works()
+            return result
         except RedisUnavailable:
             if self._soft_fail:
                 return default

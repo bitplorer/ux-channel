@@ -19,17 +19,30 @@ logger = logging.getLogger("ux_channel.redis")
 
 
 def _client(url: str | Any):
+    """A client for *url*, not connected yet. A setting that cannot work is an error here."""
     if not isinstance(url, str):
         return url
     try:
         import redis  # type: ignore
     except ImportError as exc:  # pragma: no cover
         raise ImportError(
-            "redis package required: pip install 'ux-channel[redis]'"
+            "redis_url= / ChannelConfig.redis_url / REDIS_URL is set, but the redis package "
+            "is missing: pip install 'ux-channel[redis]'"
         ) from exc
-    # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
-    return redis.Redis.from_url(
-        url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+    try:
+        # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
+        client = redis.Redis.from_url(
+            url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+        )
+        # Does not connect. Without it an unknown option looks like an outage later.
+        client.connection_pool.connection_class(**client.connection_pool.connection_kwargs)
+        return client
+    except Exception as exc:
+        kind = type(exc).__name__
+    # Not inside the except: the text of redis-py can quote the password, and a traceback shows it.
+    raise ValueError(
+        f"redis_url= / ChannelConfig.redis_url / REDIS_URL is not a usable Redis URL ({kind}). "
+        "Check scheme, host, port and options; write special characters in the password as %XX"
     )
 
 
@@ -572,6 +585,7 @@ class RedisPushBackend:
                 if pubsub is None:
                     pubsub = self._rr.client().pubsub()
                     pubsub.subscribe(self._wake_ch)
+                    self._rr.works()
                 with self._lock:
                     topics = list(self._unjoined)
                 if topics:
@@ -581,7 +595,7 @@ class RedisPushBackend:
                         self._unjoined.difference_update(topics)
                 msg = pubsub.get_message(timeout=1.0)
             except Exception as exc:
-                logger.warning("push listener reconnect: %s", exc)
+                self._rr.failed(exc)
                 pubsub = None
                 with self._lock:
                     self._unjoined |= asked
