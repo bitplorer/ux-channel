@@ -116,7 +116,7 @@ Production JSON POSTs require:
 
 | Check | Config |
 |-------|--------|
-| Custom header `X-UID-Channel: 1` | `require_channel_header=True` (prod default) |
+| Custom header `X-Channel: 1` | `require_channel_header=True` (prod default) |
 | Origin allowlist / same-origin | `allowed_origins` / `enforce_same_origin` |
 | Capability token on mutating actions | `require_cap=True` |
 

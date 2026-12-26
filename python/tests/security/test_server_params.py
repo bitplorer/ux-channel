@@ -32,7 +32,7 @@ X = TypeVar("X")
 class Team(Principal, Generic[X]):
     pass
 CLIENT = {"id": "from the client"}
-HEAD = {"x-ux-channel": "1"}
+HEAD = {"x-channel": "1"}
 
 
 class Form(BaseModel):

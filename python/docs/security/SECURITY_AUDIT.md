@@ -14,7 +14,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | Area | Verdict |
 |------|---------|
 | Capability tokens (action + args hash) | **Strong** when `require_cap=True` + long secret |
-| CSRF (browser JSON POST) | **Strong** in production (`X-UID-Channel` + origin rules) |
+| CSRF (browser JSON POST) | **Strong** in production (`X-Channel` + origin rules) |
 | Dangerous navigate schemes | **Blocked** (`javascript:`, `data:`, `//…`, etc.) |
 | Auth / roles on actions | **Fixed** — `auth=True` honors `dispatch(principal=…)` via ContextVar |
 | Async hooks on sync dispatch | **Fixed** — await when no event loop (no crash / dropped coro) |
