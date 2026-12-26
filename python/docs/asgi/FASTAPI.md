@@ -80,7 +80,8 @@ proxy's address.
 counts, and so does each automatic retry of one: it is as much work as an `/action`. A batch
 that does not fit now is a 429 and runs nothing; one with more entries than
 `rate_limit_burst` can never fit and is a 413. When the budget runs out during the retries,
-the entry keeps its last error.
+the entry keeps its last error. The count is kept per worker process: four workers
+allow up to four times the limit.
 
 `static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.
 `mount_agent_mcp=False` turns the routes off even if the config turns them on.
