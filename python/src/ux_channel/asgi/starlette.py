@@ -114,8 +114,7 @@ def channel_routes(
             request_id=intent.request_id,
             action=intent.action,
         )
-        registry.bind_request(request)
-        result = await registry.async_dispatch(intent)
+        result = await registry.async_dispatch(intent, request=request)
         accept = (request.headers.get("accept") or "").lower()
         if "text/event-stream" in accept or intent.accept_stream:
             stream = ResultStream()
