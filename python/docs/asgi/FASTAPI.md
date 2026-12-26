@@ -85,7 +85,9 @@ limit: `POST /action` and `/batch`, `/ws` and the WebRTC routes.
 counts, and so does each automatic retry of one: it is as much work as an `/action`. A batch
 that does not fit now is a 429 and runs nothing; one with more entries than
 `rate_limit_burst` can never fit and is a 413. When the budget runs out during the retries,
-the entry keeps its last error. The count is kept per worker process: four workers
+the entry keeps its last error. An address with nothing left is refused before the body is
+read, so `Retry-After` is then the wait for one call; the next answer gives the one for the
+whole batch. The count is kept per worker process: four workers
 allow up to four times the limit.
 
 `static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from types import SimpleNamespace
+
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -9,7 +12,9 @@ from fastapi.testclient import TestClient
 from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.asgi.core import handle_action_asgi
 from ux_channel.asgi.fastapi import mount_channel
+from ux_channel.security import ratelimit
 from ux_channel.security.ratelimit import MemoryRateLimiter
+from ux_channel.transport import concurrency
 
 RUN = {"action": "run"}
 
@@ -117,3 +122,56 @@ def test_the_plain_asgi_host_says_how_long_to_wait_too():
     first, second = (client.post("/", json=RUN, headers={"x-channel": "1"}) for _ in range(2))
     assert (first.status_code, second.status_code) == (200, 429)
     assert second.headers["retry-after"] == "20"  # this call and the try, at one per 10 s
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    """The limiter's own clock; it stands still until a test moves it."""
+    clock = SimpleNamespace(now=1000.0)
+    monkeypatch.setattr(ratelimit, "time", SimpleNamespace(monotonic=lambda: clock.now))
+    return clock
+
+
+@pytest.mark.parametrize("parallel", [False, True])
+def test_no_mix_of_calls_runs_more_than_the_budget(clock, monkeypatch, parallel):
+    settings = replace(concurrency.get_concurrency_settings(), batch_parallel=parallel)
+    monkeypatch.setattr(concurrency, "_SETTINGS", settings)
+    site = Site(burst=10)
+    retries = {"retry_retryable": True, "max_retries": 5, "retry_backoff_ms": 0, "retry_require_idempotent": False}
+    busy = {"action": "busy"}
+    assert site.batch(RUN, RUN, RUN).status_code == 200  # 3
+    assert site.post("/action", RUN).status_code == 200  # 4
+    site.batch(busy, busy, **retries)  # 6, and the 4 retries that are left
+    assert site.runs == 10
+    for _ in range(3):
+        assert site.batch(RUN).status_code == 429
+        assert site.batch(RUN, RUN, **retries).status_code == 429
+        assert site.post("/action", RUN).status_code == 429
+    assert site.runs == 10
+
+
+def test_a_refused_batch_does_not_run_later(clock):
+    site = Site(burst=2, per_minute=60)
+    assert site.batch(RUN, RUN).status_code == 200
+    assert site.batch(RUN, RUN, retry_retryable=True, max_retries=5).status_code == 429
+    clock.now += 60
+    assert site.post("/action", RUN).status_code == 200
+    assert site.runs == 3
+
+
+@pytest.mark.parametrize("route, body, waits", [
+    ("/action", RUN, [20]),
+    ("/batch", {"batch": [RUN]}, [20]),
+    # The first refusal comes before the body is read, so it cannot know the size yet.
+    ("/batch", {"batch": [RUN] * 4}, [20, 40]),
+])
+def test_waiting_as_long_as_retry_after_says_is_enough(clock, route, body, waits):
+    site = Site(burst=4, per_minute=6)  # one call per 10 s
+    assert site.batch(*[RUN] * 4).status_code == 200
+    for wait in waits:
+        refused = site.post(route, body)
+        assert (refused.status_code, refused.headers["retry-after"]) == (429, str(wait))
+        assert site.runs == 4
+        clock.now += wait
+    assert site.post(route, body).status_code == 200
+    assert site.runs == 4 + len(body.get("batch", [RUN]))
