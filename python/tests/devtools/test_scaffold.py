@@ -122,5 +122,18 @@ class TestScaffoldTemplates(unittest.TestCase):
                     self.assertEqual(page.stdout.count("ux-channel.js"), 1)
 
 
+def test_generated_files_have_unix_line_ends_on_windows(tmp_path, monkeypatch):
+    write_text = Path.write_text
+
+    def as_on_windows(self, data, encoding=None, errors=None, newline=None):
+        return write_text(self, data, encoding, errors, "\r\n" if newline is None else newline)
+
+    monkeypatch.setattr(Path, "write_text", as_on_windows)
+    root = create_app(ScaffoldOptions(app_name="demo", dest=tmp_path / "demo", template="full"))
+    files = [p for p in root.rglob("*") if p.is_file()]
+    assert {root / "scripts" / "run.sh", root / ".env", root / "requirements.txt"} <= set(files)
+    assert [p.name for p in files if b"\r" in p.read_bytes()] == []
+
+
 if __name__ == "__main__":
     unittest.main()
