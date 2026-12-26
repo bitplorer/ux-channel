@@ -66,7 +66,7 @@ def publish_resource_event(
     reason: str = "updated",
     meta: Optional[Mapping[str, Any]] = None,
 ) -> int:
-    """Publish a resource.updated event; returns subscriber hit count."""
+    """Publish a resource.updated event; returns the readers reached, on an event loop only those of this process."""
     bus = get_push_bus()
     payload = {
         "event": "resource.updated",

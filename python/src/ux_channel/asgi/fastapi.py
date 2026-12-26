@@ -21,7 +21,9 @@ from pathlib import Path
 from typing import Any, Optional, Union
 from urllib.parse import quote
 
-from ux_channel.asgi.core import read_body
+from ux_channel.asgi.core import limited_body
+from ux_channel.asgi.pipeline import is_form, warn_without_forms
+from ux_channel.asgi.starlette import form_body, html_response
 from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
@@ -53,7 +55,7 @@ def _rtc_store_error(exc: Exception) -> str:
 
 try:
     from fastapi import APIRouter, FastAPI, Request, Response, WebSocket
-    from fastapi.responses import HTMLResponse, JSONResponse
+    from fastapi.responses import JSONResponse
     from fastapi.staticfiles import StaticFiles
 except ImportError as exc:  # pragma: no cover
     raise ImportError(
@@ -138,12 +140,32 @@ def mount_channel(
     require_ch = bool(getattr(config, "require_channel_header", True))
     if trusted_proxy:
         warn_trusted_proxy(True)
+    warn_without_forms()
 
     ip_limiter = None
     if ip_rpm > 0:
         from ux_channel.security.ratelimit import MemoryRateLimiter
 
         ip_limiter = MemoryRateLimiter(rate_per_minute=ip_rpm, burst=ip_burst)
+
+    limits = getattr(registry, "config", None) or config
+    # create_channel records its Redis URL on the registry; a bare mount resolves
+    # it the same way.
+    if hasattr(registry, "redis_url"):
+        redis_url = registry.redis_url
+    else:
+        from ux_channel.host.factory import resolve_redis_url
+
+        redis_url = resolve_redis_url(None, limits)
+    if registry.ws_limiter is None:
+        from ux_channel.transport.ws_limits import ws_limiter_from_config
+
+        # One that cannot be built fails the mount; /ws never runs unlimited.
+        registry.ws_limiter = ws_limiter_from_config(limits, redis_url=redis_url)
+    if registry.rtc_limiter is None:
+        from ux_channel.realtime.webrtc import rtc_limiter_from_config
+
+        registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=redis_url)
 
     ensure_registry_push_bus(registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
@@ -173,43 +195,24 @@ def mount_channel(
 
         accept = (request.headers.get("accept") or "").lower()
         want_html = "text/html" in accept and CHANNEL_JSON not in accept
-        ctype = (request.headers.get("content-type") or "").lower()
 
         try:
-            if "application/x-www-form-urlencoded" in ctype or "multipart/form-data" in ctype:
-                form = await request.form()
-                action = form.get("_ux_action") or form.get("action")
-                if not action:
-                    return JSONResponse(
-                        Result.failure(
-                            "bad_request", "missing _ux_action in form"
-                        ).to_dict(),
-                        status_code=400,
-                        media_type=CHANNEL_JSON,
-                    )
-                form_obj = {k: v for k, v in form.items() if not str(k).startswith("_")}
-                body = {
-                    "v": "1",
-                    "action": str(action),
-                    "form": form_obj,
-                    "cap": form.get("_ux_cap") or form.get("cap"),
-                    "target": form.get("_ux_target") or form.get("target"),
-                }
-            else:
-                raw = await request.body()
-                if len(raw) > max_request:
-                    return JSONResponse(
-                        Result.failure("payload_too_large", "request too large").to_dict(),
-                        status_code=413,
-                        media_type=CHANNEL_JSON,
-                    )
-
-                body = decode_http_body(
-                    raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
-                )
-        except Exception:
+            raw = await limited_body(request, max_request)
+        except ValueError:
             return JSONResponse(
-                Result.failure("bad_request", "invalid request body").to_dict(),
+                Result.failure("payload_too_large", "request too large").to_dict(),
+                status_code=413,
+                media_type=CHANNEL_JSON,
+            )
+        try:
+            ctype = request.headers.get("content-type")
+            if is_form(ctype):
+                body = await form_body(request)
+            else:
+                body = decode_http_body(raw or b"{}", content_type=ctype, max_bytes=max_request)
+        except Exception as exc:
+            return JSONResponse(
+                Result.failure("bad_request", f"invalid request body: {exc}").to_dict(),
                 status_code=400,
                 media_type=CHANNEL_JSON,
             )
@@ -231,8 +234,7 @@ def mount_channel(
             action=intent.action,
             detail={"path": str(request.url.path), "client": request.client.host if request.client else None},
         )
-        registry.bind_request(request)
-        result = await registry.async_dispatch(intent)
+        result = await registry.async_dispatch(intent, request=request)
         if result.meta is not None and intent.request_id:
             result.meta.setdefault("request_id", intent.request_id)
 
@@ -261,9 +263,7 @@ def mount_channel(
             return StreamingResponse(gen(), media_type="text/event-stream")
 
         if want_html:
-            html = _primary_html(result)
-            status = 200 if result.ok else 422
-            return HTMLResponse(html or "", status_code=status)
+            return html_response(result)
 
         status = _status_for(result)
         headers: dict[str, str] = {}
@@ -343,13 +343,14 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         try:
-            raw = await request.body()
-            if len(raw) > max_request:
-                return JSONResponse(
-                    Result.failure("payload_too_large", "request too large").to_dict(),
-                    status_code=413,
-                    media_type=CHANNEL_JSON,
-                )
+            raw = await limited_body(request, max_request)
+        except ValueError:
+            return JSONResponse(
+                Result.failure("payload_too_large", "request too large").to_dict(),
+                status_code=413,
+                media_type=CHANNEL_JSON,
+            )
+        try:
             body = decode_http_body(
                 raw or b"{}", content_type=request.headers.get("content-type"), max_bytes=max_request
             )
@@ -369,10 +370,10 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         max_items = int(getattr(config, "max_batch_items", DEFAULT_MAX_BATCH) or DEFAULT_MAX_BATCH)
-        registry.bind_request(request)
         out = await dispatch_batch_async(
             registry,
             items,
+            request=request,
             max_items=max_items,
             merge_ops=bool(body.get("merge_ops", True)),
             stop_on_error=bool(body.get("stop_on_error", False)),
@@ -503,7 +504,8 @@ def mount_channel(
 
         q: asyncio.Queue = asyncio.Queue(maxsize=64)
         bus = registry_push_bus(registry)
-        bus.subscribe(topic, q)
+        if joining := bus.subscribe(topic, q):
+            await joining
         ticket = str(creds.get("ticket") or "")
         revocations = registry.revocations
         revoked = {"on": False}
@@ -591,7 +593,7 @@ def mount_channel(
             await websocket.close(code=1008, reason=(why_o or "origin")[:120])
             return
 
-        # Wave 1: connect rate limit (client host / IP key). A limiter that
+        # Wave 1: connect rate limit per client address. A limiter that
         # raises (Redis down) refuses the socket, like the HTTP limiters.
         client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
         lim = registry.ws_limiter
@@ -729,9 +731,11 @@ def mount_channel(
                 await websocket.send_json(error_message("limit", "too many subscriptions"))
                 return
             tq: asyncio.Queue = asyncio.Queue(maxsize=64)
-            bus.subscribe(topic, tq)
+            joining = bus.subscribe(topic, tq)
             topic_queues[topic] = tq
             drain_tasks[topic] = asyncio.create_task(_drain(topic, tq))
+            if joining:
+                await joining
             # Wave integrity: presence is process-wide (see live.touch_presence)
             try:
                 from ux_channel.host.live import touch_presence
@@ -749,9 +753,6 @@ def mount_channel(
             if tq is not None:
                 bus.unsubscribe(topic, tq)
             await websocket.send_json({"type": "unsubscribed", "topic": topic})
-
-        for t0 in initial:
-            await _subscribe(t0)
 
         async def _close_revoked() -> None:
             """Drop subscriptions and close. In-process hooks already did this."""
@@ -795,6 +796,8 @@ def mount_channel(
         out_task = asyncio.create_task(pump_out())
         out_holder["task"] = out_task
         try:
+            for t0 in initial:
+                await _subscribe(t0)
             while True:
                 try:
                     raw = await websocket.receive_text()
@@ -958,6 +961,9 @@ def mount_channel(
             tr = get_tracer()
             if not tr.enabled:
                 return JSONResponse({"ok": False, "reason": "trace disabled"}, status_code=403)
+            _, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             try:
                 body = await request.json()
             except Exception:
@@ -999,17 +1005,9 @@ def mount_channel(
             pass
 
         # P7: prefer Redis session store when redis_url set
-        # Same URL as state / nonce: create_channel records it on the registry;
-        # a bare mount_channel resolves it the same way.
-        if hasattr(registry, "redis_url"):
-            _ru = registry.redis_url
-        else:
-            from ux_channel.host.factory import resolve_redis_url
-
-            _ru = resolve_redis_url(None, config)
         if registry.mcp_sessions is None:
             registry.mcp_sessions = build_session_store(
-                _ru, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
+                redis_url, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
             )
 
         def _auth(request: Request):
@@ -1067,6 +1065,9 @@ def mount_channel(
             ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
+            _, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             try:
                 body = await request.json()
             except Exception:
@@ -1092,6 +1093,9 @@ def mount_channel(
             ok, sess, _mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
+            _, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             body = await request.json()
             return await _adapter_for(sess).handle_jsonrpc(body)
 
@@ -1126,6 +1130,9 @@ def mount_channel(
                     {"error": "unauthorized", "detail": "agent_token required to mint session"},
                     status_code=401,
                 )
+            _, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             try:
                 # An unreadable body is refused: its sender may have asked for less.
                 # json, not _serde: which numbers are readable must not depend on orjson.
@@ -1146,6 +1153,9 @@ def mount_channel(
             ok, sess, mode = _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
+            _, refused = await _limited_body(request)
+            if refused is not None:
+                return refused
             try:
                 body = await request.json()
             except Exception:
@@ -1207,7 +1217,8 @@ def mount_channel(
 
             q: asyncio.Queue = asyncio.Queue(maxsize=64)
             bus = registry_push_bus(registry)
-            bus.subscribe(topic, q)
+            if joining := bus.subscribe(topic, q):
+                await joining
 
             async def gen():
                 try:
@@ -1259,15 +1270,9 @@ def mount_channel(
 
     async def _limited_body(request: Request) -> tuple[bytes, Optional[Response]]:
         try:
-            return await read_body(request.receive, max_request), None
+            return await limited_body(request, max_request), None
         except ValueError:
             return b"", JSONResponse({"ok": False, "error": "request too large"}, status_code=413)
-
-    if registry.rtc_limiter is None:
-        from ux_channel.realtime.webrtc import rtc_limiter_from_config
-
-        shared = getattr(registry, "redis_url", None)  # only create_channel sets it
-        registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=shared)
 
 # WebRTC signaling (HTTP poll + WebSocket trickle)
     if config is None or getattr(config, "webrtc_enabled", True):
@@ -1396,10 +1401,12 @@ def mount_channel(
             import queue as queue_mod
 
             from ux_channel.realtime.webrtc import await_rtc_inbox, get_rtc_store, rtc_budget_key
+            from ux_channel.transport.ws_protocol import parse_client_message
             from ux_channel.realtime.webrtc_http import _gate, extract_rtc_ticket
 
             live_config = getattr(registry, "config", None) or config
             q = {str(k): str(v) for k, v in websocket.query_params.items()}
+            max_msg = int(getattr(live_config, "ws_max_message_bytes", 256_000) or 256_000)
             room = q.get("room") or "default"
             name = q.get("name") or ""
             client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
@@ -1484,7 +1491,7 @@ def mount_channel(
                                 await websocket.send_json({"type": "error", "error": why_m})
                                 continue
                         try:
-                            body = _serde.loads(raw)
+                            body = parse_client_message(raw, max_bytes=max_msg)
                         except Exception:
                             await websocket.send_json(
                                 {"type": "error", "error": "invalid json"}
@@ -1824,12 +1831,3 @@ def _retry_after_header(result: Result, status: int) -> str | None:
     if status == 429:
         return "5"
     return None
-
-
-def _primary_html(result: Result) -> str:
-    for op in result.ops:
-        if op.get("op") in ("morph", "swap") and "html" in op:
-            return str(op["html"])
-    if not result.ok and result.error:
-        return f"<pre>{result.error.code}: {result.error.message}</pre>"
-    return ""

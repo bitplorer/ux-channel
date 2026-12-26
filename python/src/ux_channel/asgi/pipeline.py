@@ -7,12 +7,16 @@ rate limit) in a single pure module so hosts cannot drift.
 
 from __future__ import annotations
 
+import logging
+from importlib.util import find_spec
 from typing import Any, Mapping, Optional, Tuple
 
 from ux_channel.transport.middleware import check_client_version
 from ux_channel.security.security import channel_header_ok, content_length_ok, origin_allowed
 from ux_channel.protocol.types import Result
 from ux_channel.wire.core import MEDIA_TYPES, available_formats
+
+logger = logging.getLogger("ux_channel.asgi")
 
 # (Result, http_status, optional_extra_headers)
 PreflightFail = Tuple[Result, int, list[tuple[bytes, bytes]]]
@@ -39,6 +43,23 @@ def media_type_name(content_type: str | None) -> str:
     if not content_type:
         return ""
     return content_type.split(";")[0].strip().lower()
+
+
+def is_form(content_type: str | None) -> bool:
+    return media_type_name(content_type) in _HTTP_FORM_TYPES
+
+
+def forms_available() -> bool:
+    """Starlette parses forms with python-multipart."""
+    return find_spec("python_multipart") is not None
+
+
+def warn_without_forms() -> None:
+    if not forms_available():
+        logger.warning(
+            "form posts to /action answer 503: python-multipart is not installed "
+            "(pip install 'ux-channel[asgi]')"
+        )
 
 
 def http_action_content_type_ok(content_type: str | None) -> bool:
@@ -159,6 +180,9 @@ def preflight_action(
             403,
             [],
         )
+
+    if is_form(ctype) and not forms_available():
+        return Result.failure("unavailable", "this server cannot read form posts"), 503, []
 
     min_client = getattr(config, "min_client_version", None) if config else None
     if min_client:
