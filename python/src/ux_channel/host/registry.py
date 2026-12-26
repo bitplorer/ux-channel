@@ -63,7 +63,7 @@ def _trace_api():
 
     return _trace
 
-from ux_channel.host.idempotency import IdempotencyCapacityError, IdempotencyStore
+from ux_channel.host.idempotency import GUESTS, IdempotencyCapacityError, IdempotencyStore
 
 try:
     from redis.exceptions import RedisError as _RedisStoreError
@@ -1473,6 +1473,7 @@ class ActionRegistry:
         caller = _principal_scope(principal)
         caller.pop("roles", None)  # in the fingerprint: a role change is no new caller
         key = _digest([caller or intent.cap, intent.action, intent.idempotency_key])
+        key = f"{_digest(caller) if caller else GUESTS}:{key}"
         claims = getattr(principal, "claims", None) or {}
         cap = cap_data or {}
         fingerprint = _digest(
@@ -1495,11 +1496,11 @@ class ActionRegistry:
         }
         try:
             claimed = store.claim(key)
-        except IdempotencyCapacityError:
+        except IdempotencyCapacityError as exc:
             return (
                 Result.failure(
                     "unavailable",
-                    "idempotency store is full",
+                    exc.reason,
                     retryable=True,
                     **meta,
                 ),

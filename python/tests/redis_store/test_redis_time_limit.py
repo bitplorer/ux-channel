@@ -109,9 +109,8 @@ def test_a_nonce_with_a_lost_answer_is_refused_for_good(r) -> None:
 
 
 def _registry(r) -> tuple[ActionRegistry, list]:
-    reg = ActionRegistry(
-        secret="x" * 40, nonce_store=RedisNonceStore(r), idempotency_store=RedisIdempotencyStore(r)
-    )
+    store = RedisIdempotencyStore(r, max_keys=2)  # a guest's share is one key, so a kept claim shows
+    reg = ActionRegistry(secret="x" * 40, nonce_store=RedisNonceStore(r), idempotency_store=store)
     reg.action_limiter = RedisRateLimiter(r, rate_per_minute=60, burst=5)
     ran: list = []
 
@@ -204,6 +203,7 @@ def test_work_that_ran_does_not_run_again_when_its_result_is_not_stored(r, monke
 
 def test_a_result_that_no_longer_fits_keeps_its_key_taken(r, monkeypatch, caplog) -> None:
     reg, ran = _registry(r)
+    reg.idempotency_store.max_keys = 4  # two keys for the one guest
     store, script = reg.idempotency_store, r.eval
 
     def down(lua, *args):

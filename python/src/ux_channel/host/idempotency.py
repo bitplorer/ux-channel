@@ -12,16 +12,35 @@ _PENDING: dict[str, Any] = {"__ux_idem_pending__": True}
 class IdempotencyCapacityError(RuntimeError):
     """Raised when a new key cannot be stored without dropping a live one."""
 
-    def __init__(self, max_keys: int) -> None:
-        super().__init__(f"idempotency store is full (max {max_keys} keys)")
+    def __init__(self, max_keys: int, *, one_caller: bool = False) -> None:
+        self.reason = (
+            "too many idempotency keys for one caller" if one_caller else "idempotency store is full"
+        )
+        super().__init__(f"{self.reason} (max {max_keys} keys)")
         self.max_keys = max_keys
+
+
+# The caller part of the key of every call without a principal.
+GUESTS = "guests"
+
+
+def caller_limit(key: str, max_keys: int, max_per_caller: Optional[int]) -> int:
+    """How many keys the caller of ``key`` may hold.
+
+    A tenth of the store by default. Guests cannot be told apart, so together
+    they get half: they can block each other, not the signed-in callers.
+    """
+    if key.startswith(GUESTS + ":"):
+        return max(1, max_keys // 2)
+    return max_per_caller or max(1, max_keys // 10)
 
 
 class IdempotencyStore(Protocol):
     """See ``MemoryIdempotencyStore`` for what each method must do.
 
     The registry hashes the client's key together with the caller and the
-    action, so a store never sees the raw key.
+    action, so a store never sees the raw key. A key is ``caller:rest``; a store
+    must not let one caller fill it, see ``caller_limit``.
     """
 
     def claim(
@@ -39,16 +58,32 @@ class IdempotencyStore(Protocol):
 
 
 class MemoryIdempotencyStore:
-    def __init__(self, *, max_keys: int = 50_000):
+    def __init__(self, *, max_keys: int = 50_000, max_per_caller: Optional[int] = None):
         # (expiry, body or _PENDING, claim token or "")
         self._data: dict[str, tuple[float, dict[str, Any], str]] = {}
         self._lock = threading.Lock()
         self.max_keys = max_keys
+        self.max_per_caller = max_per_caller
 
-    def _evict_expired(self, now: float) -> None:
-        dead = [k for k, item in self._data.items() if item[0] <= now]
+    def _check_room(self, key: str, held: int) -> None:
+        if len(self._data) >= self.max_keys:
+            raise IdempotencyCapacityError(self.max_keys)
+        limit = caller_limit(key, self.max_keys, self.max_per_caller)
+        if held >= limit:
+            raise IdempotencyCapacityError(limit, one_caller=True)
+
+    def _evict_expired(self, now: float, key: str) -> int:
+        """Drop expired entries; return how many the caller of ``key`` still holds."""
+        caller = key.partition(":")[0] + ":"
+        dead, held = [], 0
+        for k, item in self._data.items():
+            if item[0] <= now:
+                dead.append(k)
+            elif k.startswith(caller):
+                held += 1
         for k in dead:
-            self._data.pop(k, None)
+            del self._data[k]
+        return held
 
     def _live(self, key: str, now: float) -> Optional[dict[str, Any]]:
         item = self._data.get(key)
@@ -82,14 +117,13 @@ class MemoryIdempotencyStore:
         """
         now = time.monotonic()
         with self._lock:
-            self._evict_expired(now)
+            held = self._evict_expired(now, key)
             body = self._live(key, now)
             if body is _PENDING:
                 return "pending", None, None
             if body is not None:
                 return "hit", body, None
-            if len(self._data) >= self.max_keys:
-                raise IdempotencyCapacityError(self.max_keys)
+            self._check_room(key, held)
             token = uuid.uuid4().hex
             self._data[key] = (now + ttl_s, _PENDING, token)
             return "reserved", None, token
@@ -129,7 +163,7 @@ class MemoryIdempotencyStore:
         """
         now = time.monotonic()
         with self._lock:
-            self._evict_expired(now)
+            held = self._evict_expired(now, key)
             item = self._data.get(key)
             if item is not None and item[1] is _PENDING:
                 owner = item[2] if len(item) > 2 else ""
@@ -145,6 +179,5 @@ class MemoryIdempotencyStore:
             if item is not None:
                 self._data[key] = (now + ttl_s, result, "")
                 return
-            if len(self._data) >= self.max_keys:
-                raise IdempotencyCapacityError(self.max_keys)
+            self._check_room(key, held)
             self._data[key] = (now + ttl_s, result, "")
