@@ -232,7 +232,7 @@ def create_channel(
             mount_config = None
 
     # The URL automatic Redis stores use; mount_channel's MCP session store
-    # and /ws limiter read it so they never disagree with nonce / state.
+    # and connection limiters read it so they never disagree with nonce / state.
     reg.redis_url = redis_url if auto_redis else None
 
     if redis_limiter is not None:

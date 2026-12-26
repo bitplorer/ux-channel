@@ -210,7 +210,8 @@ def _refused_connect(client):
 def test_every_way_to_mount_uses_the_limits_of_the_config(start):
     app = FastAPI()
     start(app, ChannelConfig.development(
-        secret=SECRET, ws_connect_per_minute=2, ws_messages_per_minute=1
+        secret=SECRET, ws_connect_per_minute=2, ws_messages_per_minute=1,
+        webrtc_rate_per_minute=1, webrtc_rate_burst=1,
     ))
     client = TestClient(app)
     with client.websocket_connect("/ux-channel/ws", headers={"origin": "http://testserver"}) as ws:
@@ -222,15 +223,16 @@ def test_every_way_to_mount_uses_the_limits_of_the_config(start):
     assert [a["type"] for a in answers] == ["pong", "error"]
     assert answers[1]["code"] == "rate"
     assert _refused_connect(client) == 1
+    assert [client.get("/ux-channel/rtc/ice").status_code for _ in range(2)] == [200, 429]
 
 
-@pytest.mark.parametrize("trusted_proxy, let_in", [(True, True), (False, False)])
-def test_visitors_behind_a_proxy_count_apart_only_when_it_is_trusted(trusted_proxy, let_in):
+@pytest.mark.parametrize("trusted_proxy, other", [(True, "pong"), (False, "ws connect rate limit")])
+def test_visitors_behind_a_proxy_count_apart_only_when_it_is_trusted(trusted_proxy, other):
     app = FastAPI()
     cfg = ChannelConfig.development(
-        secret=SECRET, enforce_same_origin=False, ws_connect_per_minute=1, ws_messages_per_minute=1
+        secret=SECRET, enforce_same_origin=False, ws_connect_per_minute=2, ws_messages_per_minute=1
     )
-    ch = Channel.boot(app, config=cfg, trusted_proxy=trusted_proxy)
+    Channel.boot(app, config=cfg, trusted_proxy=trusted_proxy)
     client = TestClient(app)
 
     def visit(address):
@@ -242,13 +244,9 @@ def test_visitors_behind_a_proxy_count_apart_only_when_it_is_trusted(trusted_pro
         except WebSocketDisconnect as exc:
             return exc.reason
 
-    refused = "ws connect rate limit"
-    assert visit("192.0.2.1") == "pong"
-    assert visit("192.0.2.1") == refused
-    assert visit("192.0.2.2") == ("pong" if let_in else refused)  # the header may be forged
-    ch.registry.ws_limiter.max_connect = 9
-    assert visit("192.0.2.1") == "error"  # its one message is used up
-    assert visit("192.0.2.3") == ("pong" if let_in else "error")
+    seen = [visit("192.0.2.1") for _ in range(3)]
+    assert seen == ["pong", "error", "ws connect rate limit"]
+    assert visit("192.0.2.2") == other  # without a trusted proxy the header may be forged
 
 
 def test_without_a_config_the_default_limits_hold():
@@ -259,20 +257,39 @@ def test_without_a_config_the_default_limits_hold():
         assert (limiter.max_connect, limiter.max_messages) == (60, 600)
 
 
-def test_a_bare_mount_shares_the_limit_through_the_redis_of_the_config(monkeypatch):
+def test_a_bare_mount_shares_the_limits_through_the_redis_of_the_config(monkeypatch):
     redis = fakeredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr("ux_channel.redis_extra._client", lambda url: redis)
     now = time.time()
     monkeypatch.setattr(time, "time", lambda: now)  # stay inside one window
     cfg = ChannelConfig.development(
-        secret=SECRET, ws_connect_per_minute=1, redis_url="redis://cache:6379/0"
+        secret=SECRET, ws_connect_per_minute=1, redis_url="redis://cache:6379/0",
+        webrtc_rate_per_minute=1, webrtc_rate_burst=1,  # in Redis: rate + burst per window
     )
-    counts = []
+    counts, room_requests = [], []
     for _worker in "ab":
         app = FastAPI()
         mount_channel(app, ActionRegistry.from_config(cfg), config=cfg)
-        counts.append(_refused_connect(TestClient(app)))
+        client = TestClient(app)
+        counts.append(_refused_connect(client))
+        room_requests += [client.get("/ux-channel/rtc/ice").status_code for _ in range(2)]
     assert counts == [1, 0]
+    assert room_requests == [200, 200, 429, 429]
+
+
+def test_idle_addresses_are_forgotten(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(time, "time", lambda: now[0])
+    lim = WsRateLimiter()
+    for i in range(100):
+        assert lim.allow_connect(f"old{i}")[0] and lim.allow_message(f"old{i}")[0]
+    now[0] += 3600
+    for i in range(50):
+        assert lim.allow_connect(f"new{i}")[0] and lim.allow_message(f"new{i}")[0]
+    for table in (lim._connect, lim._msgs):
+        keys = getattr(table, "_buckets", table)
+        assert len(keys) == 50 and not any(k.startswith("old") for k in keys)
 
 
 def test_another_channels_dead_redis_limiter_does_not_refuse_this_socket(make_client, monkeypatch):
