@@ -1834,7 +1834,7 @@
   // `form`: values taken earlier, by a blur call that had to wait.
   function fireControl(el, signal, form) {
     var ctrl = controlFromEl(el);
-    if (!ctrl || isControlDisabled(ctrl)) return Promise.resolve();
+    if (!ctrl || (!form && isControlDisabled(ctrl))) return Promise.resolve();
     var action = ctrl.getAttribute("data-channel-action");
     if (!action) return Promise.resolve();
     var opts = signalOpts(ctrl, signal);
@@ -1849,14 +1849,15 @@
         // Its answer may set the field back, so the values are taken now. Newest wins.
         dropPending(ctrl);
         form = liveForm(ctrl) || {};
-        inflight.next = JSON.stringify(form) === JSON.stringify(inflight.form) ? null : form;
+        if (!inflight.sent && !inflight.passed) inflight.form = form;
+        else if (inflight.passed || JSON.stringify(form) !== JSON.stringify(inflight.form)) inflight.next = form;
       }
       return Promise.resolve();
     }
     // Not per row: the answer may have moved the next row under the second click.
     var coolKey = groupKey(ctrl) + "|" + action + "|" + signal;
     if (!replace && signalCooling[coolKey]) return Promise.resolve();
-    dropPending(ctrl); // this call has the latest text
+    dropPending(ctrl, true); // this call has the latest text
     if (replace && inflight && inflight.abort) {
       try { inflight.abort(); } catch (eAb) {}
     }
@@ -1870,18 +1871,21 @@
     var cap = ctrl.getAttribute("data-channel-cap") || undefined;
     var target = ctrl.getAttribute("data-channel-target") || effectiveTarget(ctrl) || undefined;
     var idem = ctrl.getAttribute("data-channel-idempotency") || undefined;
-    var formObj = holder.form = form || liveForm(ctrl);
+    holder.form = form || liveForm(ctrl);
     signalInFlight[key] = holder;
     if (opts.once) signalThrottleAt[key + "|once"] = 1;
     ctrl.setAttribute("aria-busy", "true");
     ctrl.classList.add("ux-busy");
+    // Once: leaving the page starts a call that still waits.
     function run() {
-      return runAction(action, args, cap, target, {
+      if (holder.sent || holder.passed) return holder.sent || Promise.resolve();
+      return holder.sent = runAction(action, args, cap, target, {
         idempotency_key: idem,
-        form: formObj,
+        form: holder.form,
         abortHolder: holder,
       });
     }
+    holder.run = run;
     var answered = new Promise(function (resolve) { holder.answered = resolve; });
     var done = (replace ? run() : afterLiveFields(ctrl, run, holder.live))
       .catch(function (err) {
@@ -1915,14 +1919,18 @@
     if (form) fireControl(holder.ctrl, "blur", form);
   }
 
-  function dropPending(ctrl) {
+  // `passed`: a later call of the field goes out now, so an older text must not follow it.
+  function dropPending(ctrl, passed) {
     Object.keys(signalPending).forEach(function (key) {
       if (hostKey(signalPending[key].ctrl) !== hostKey(ctrl)) return;
       clearTimeout(signalPending[key].timer);
       delete signalPending[key];
     });
     Object.keys(signalInFlight).forEach(function (key) {
-      if (hostKey(signalInFlight[key].ctrl) === hostKey(ctrl)) signalInFlight[key].next = null;
+      var holder = signalInFlight[key];
+      if (hostKey(holder.ctrl) !== hostKey(ctrl)) return;
+      holder.next = null;
+      if (passed) holder.passed = true;
     });
   }
 
@@ -1940,7 +1948,11 @@
   function onPageHide(ev) {
     leaving = true;
     sendPending(ev);
-    Object.keys(signalInFlight).forEach(function (key) { sendNext(signalInFlight[key]); });
+    Object.keys(signalInFlight).forEach(function (key) {
+      var holder = signalInFlight[key];
+      if (holder.live) holder.run();
+      sendNext(holder);
+    });
     leaving = false;
   }
 

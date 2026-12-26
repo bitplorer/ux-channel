@@ -295,6 +295,47 @@ def test_leaving_the_page_sends_the_waiting_text_at_once():
     assert keepalive is True
 
 
+@pytest.mark.parametrize("answered", ["", "await t.answerAll();"])
+def test_text_changed_back_after_a_later_call_is_sent(answered):
+    """The running call has this text, but the input call after it does not."""
+    assert _run(LEAVE + f"""
+        await leave("1"); t.type(field, "2"); await t.wait(300);
+        t.type(field, "1"); await t.wait(50); {answered} field.blur(); await t.settle();
+        for (const _ of "123") await t.answerAll();
+        return t.sent();
+    """) == [f'leave {{"leave":"{text}"}}' for text in "121"]
+
+
+def test_leaving_the_page_starts_the_calls_that_wait_for_another_answer():
+    other, own = _run(LEAVE + """
+        const out = [], gone = () => t.win.dispatchEvent(new t.win.Event("pagehide"));
+        for (const f of t.win.document.querySelectorAll(".left")) { f.focus(); f.value = "x"; f.blur(); await t.settle(); }
+        gone(); await t.settle(); out.push(t.sent());
+        for (const _ of "12") await t.answerAll(); t.calls.length = 0;
+        t.type(field, "a"); await t.wait(300); t.type(field, "ab"); field.blur(); await t.settle();
+        gone(); await t.settle(); await t.answerAll(); await t.answerAll(); out.push(t.sent());
+        return out;
+    """)
+    assert other == ['left {"a":"x"}', 'left {"b":"x"}']
+    assert own == ['leave {"leave":"a"}', 'leave {"leave":"ab"}']
+
+
+def test_a_call_that_still_waits_does_not_follow_newer_text():
+    assert _run(LEAVE + """
+        t.type(t.el("title"), "abc"); await t.wait(300);
+        await leave("1"); t.type(field, "2"); await t.wait(300);
+        for (const _ of "123") await t.answerAll();
+        return t.sent();
+    """) == [SAVE, 'leave {"leave":"2"}']
+
+
+def test_the_waiting_text_goes_out_although_the_answer_disables_the_field():
+    assert _run(BLUR + """
+        await leave("1"); await leave("2"); field.disabled = true; await t.answerAll();
+        return t.sent();
+    """) == ['left {"a":"1"}', 'left {"a":"2"}']
+
+
 def test_text_typed_later_replaces_the_waiting_text():
     assert _run(LEAVE + """
         await leave("1"); await leave("2");
@@ -310,7 +351,7 @@ def test_two_fields_that_both_have_waiting_text_do_not_block_each_other():
         for (const text of "12") for (const f of fields) { f.focus(); f.value = text; f.blur(); await t.settle(); }
         for (const _ of "1234") await t.answerAll();
         return t.sent().sort();
-    """) == ['left {"a":"1"}', 'left {"a":"2"}', 'left {"b":"1"}', 'left {"b":"2"}']
+    """) == ['left {"a":"1"}', 'left {"a":"2"}', 'left {"b":"2"}']  # b's first call was not out yet
 
 
 def test_two_blur_fields_that_wait_for_each_other_both_send():
