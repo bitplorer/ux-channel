@@ -134,8 +134,9 @@ def channel_header_ok(
     """
     if not required:
         return True
-    ct = (content_type or "").lower()
-    if "application/x-www-form-urlencoded" in ct or "multipart/form-data" in ct:
+    # The type itself, not a parameter that spells it: "text/plain; x=multipart/form-data" is JSON.
+    ct = (content_type or "").split(";")[0].strip().lower()
+    if ct in ("application/x-www-form-urlencoded", "multipart/form-data"):
         return True
     # headers may be Starlette Headers or dict
     def _get(name: str) -> str:
