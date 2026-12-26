@@ -11,6 +11,8 @@ import pytest
 from fastapi import FastAPI
 from security.test_request_body_limit import NOT_HERE
 from starlette.applications import Starlette
+from starlette.datastructures import FormData
+from starlette.requests import Request
 from starlette.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Principal, Result
@@ -204,11 +206,14 @@ def test_the_other_hosts_refuse_the_same_bodies(host, bad):
 
 
 @pytest.mark.parametrize("host", ["fastapi", "starlette"])
-def test_a_form_can_name_half_a_pair_too(host):
-    pytest.importorskip("python_multipart")
+def test_a_form_can_hold_half_a_pair_too(host, monkeypatch):
+    """Some Starlette versions decode a multipart form with any charset the client names."""
+    async def form(_request):
+        return FormData([("action", "run"), ("a", "\ud800")])
+
+    monkeypatch.setattr(Request, "form", form)
+    monkeypatch.setattr("ux_channel.asgi.pipeline.forms_available", lambda: True)
     site = Site(host)
-    part = b'--x\r\nContent-Disposition: form-data; name="%s"\r\n\r\n%s\r\n'
-    body = part % (b"action", b"run") + part % (b"a", b"+2AA-") + b"--x--\r\n"
-    response = site.post("/ux-channel/action", body, "multipart/form-data; boundary=x; charset=utf-7")
+    response = site.post("/ux-channel/action", b"x", FORM)
     assert response.status_code == 400
     assert site.ran == []
