@@ -35,15 +35,13 @@ def add(product_id: str = "sku"):
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    # Production: ux-dom component + **ch.control(...).as_dict()
-    attrs = ch.control(add, trust_product_id="sku").as_dict()
-    attr_s = " ".join(f'{k}="{v}"' for k, v in attrs.items())
+    # Production: ux-dom component + **ch.control(...).as_ux_dom()
     return f"""<!doctype html>
 <html>
 <head>{demo_scripts(ch)}</head>
 <body {attr_string(ch.body_attrs())}>
   {ch.html(badge)}
-  <button type="button" {attr_s}>Add</button>
+  <button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>
 </body>
 </html>"""
 ```

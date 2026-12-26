@@ -29,6 +29,12 @@ A command that ran out of time may still have run. A call then goes like this:
 
 A push that ran out of time may also run later. See [What a push promises](#what-a-push-promises).
 
+## A wrong setting is not an outage
+
+When a Redis URL is set and cannot be used (not a Redis URL, an unknown option, the redis
+package is missing), building the store raises an error that names the setting. It never uses
+memory instead. The error does not show the URL, because that can hold the password.
+
 ## ResilientRedis
 
 ```python
@@ -43,10 +49,11 @@ rr.execute(lambda r: r.ping(), default=False)
 | Connection error | count failure, clear client |
 | ≥ max_failures | circuit open for `cooldown_s` |
 | soft_fail | return `default` instead of raise |
-| WebRTC signals of other workers | the listener subscribes again, with a warning in the log |
+| Log | one warning `Redis is down` when an outage starts, one `Redis is back` when it is over: calls and the listener both work again. After a failed call that takes the next call, so on a quiet app the second line comes late |
+| WebRTC signals of other workers | the listener subscribes again, with the same two log lines |
 | Intent log | falls back to process-local buffer |
 | Intent sync publish | returns 0, local handlers still fire |
-| Push publish | local queues still receive; other workers miss it, logged as `push publish failed topic=...` |
+| Push publish | local queues still receive; other workers miss it. The log says `Redis is down` once, and `push publish failed topic=...` for each push that a slow Redis did not take |
 | Push subscribe | joins other workers' pushes when Redis is back |
 
 Redis pub/sub keeps nothing: pushes of other workers during the outage are lost, and

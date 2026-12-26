@@ -65,6 +65,22 @@ def test_development_failed_redis_state_attach_warns(monkeypatch):
     assert isinstance(ch.state, MemoryStateStore)
 
 
+@pytest.mark.parametrize(
+    "boot",
+    [
+        lambda client: Channel.boot(secret=SECRET, redis_url=client),
+        lambda client: Channel.boot(config=ChannelConfig.development(SECRET, redis_url=client)),
+        lambda client: Channel.boot(config=ChannelConfig.development(SECRET).with_redis(client)),
+    ],
+    ids=["argument", "config", "with_redis"],
+)
+def test_a_client_instead_of_a_url_is_refused(boot):
+    client = redis_extra._client("redis://:hunter2pw@cache:6379/0")
+    with pytest.raises(TypeError, match=r"takes a URL, not a Redis\..*nonce_store=") as err:
+        boot(client)
+    assert "hunter2pw" not in str(err.value)
+
+
 def test_mcp_session_store_uses_the_same_env_url(monkeypatch):
     from fastapi import FastAPI
 

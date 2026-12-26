@@ -21,6 +21,7 @@ Companion document stack: [STACK.md](../start/STACK.md) · checklist: [PRODUCTIO
 - [ ] HTTPS at the edge
 - [ ] Escape all user strings in region HTML
 - [ ] Multi-worker: Redis (`REDIS_URL` / `with_redis`) — never memory stores across workers
+- [ ] One Redis server per app: another database number does not separate pushes ([why](../state/STATE.md#which-store-holds-it))
 - [ ] `allowed_origins` if browser Origin ≠ Host
 - [ ] Never `trusted_proxy=True` without edge XFF rewrite
 - [ ] Probes: `GET /ux-channel/health`, `GET /ux-channel/ready`

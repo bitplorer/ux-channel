@@ -12,8 +12,9 @@ import uuid
 import weakref
 from concurrent.futures import Future
 from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
 
-from ux_channel.host.idempotency import IdempotencyCapacityError
+from ux_channel.host.idempotency import IdempotencyCapacityError, caller_limit
 from ux_channel.protocol import serde as _serde
 from ux_channel.redis_extra.resilience import run_in_forked_child
 from ux_channel.security.ratelimit import RateLimiter
@@ -23,17 +24,34 @@ logger = logging.getLogger("ux_channel.redis")
 
 
 def _client(url: str | Any):
+    """A client for *url*, not connected yet. A setting that cannot work is an error here."""
     if not isinstance(url, str):
         return url
     try:
         import redis  # type: ignore
     except ImportError as exc:  # pragma: no cover
         raise ImportError(
-            "redis package required: pip install 'ux-channel[redis]'"
+            "redis_url= / ChannelConfig.redis_url / REDIS_URL is set, but the redis package "
+            "is missing: pip install 'ux-channel[redis]'"
         ) from exc
-    # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
-    return redis.Redis.from_url(
-        url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+    try:
+        # A raw / ? or # ends the host part, and redis-py takes the password for the host or port.
+        parts = urlsplit(url)
+        if "@" in parts.path + parts.query + parts.fragment:
+            raise ValueError
+        # A Redis that hangs must not hang the worker. The URL can say otherwise: ?socket_timeout=10
+        client = redis.Redis.from_url(
+            url, decode_responses=True, socket_connect_timeout=2, socket_timeout=2
+        )
+        # Does not connect. Without it an unknown option looks like an outage later.
+        client.connection_pool.connection_class(**client.connection_pool.connection_kwargs)
+        return client
+    except Exception as exc:
+        kind = type(exc).__name__
+    # Not inside the except: the text of redis-py can quote the password, and a traceback shows it.
+    raise ValueError(
+        f"redis_url= / ChannelConfig.redis_url / REDIS_URL is not a usable Redis URL ({kind}). "
+        "Check scheme, host, port and options; write special characters in the password as %XX"
     )
 
 
@@ -100,6 +118,8 @@ local payload = ARGV[1]
 local ttl = tonumber(ARGV[2])
 local max_keys = tonumber(ARGV[3])
 local pending_prefix = ARGV[4]
+local mine = KEYS[3]
+local max_mine = tonumber(ARGV[5])
 local raw = redis.call('GET', key)
 if raw then
   local n = string.len(pending_prefix)
@@ -114,6 +134,10 @@ local count = redis.call('ZCARD', index)
 if count >= max_keys then
   return {'full', ''}
 end
+redis.call('ZREMRANGEBYSCORE', mine, '-inf', now_s)
+if redis.call('ZCARD', mine) >= max_mine then
+  return {'share', ''}
+end
 local ok = redis.call('SET', key, payload, 'NX', 'EX', ttl)
 if not ok then
   raw = redis.call('GET', key)
@@ -127,6 +151,8 @@ if not ok then
   return {'hit', raw}
 end
 redis.call('ZADD', index, now_s + ttl, key)
+redis.call('ZADD', mine, now_s + ttl, key)
+redis.call('EXPIRE', mine, math.max(ttl, redis.call('TTL', mine)))
 return {'reserved', ''}
 """
 
@@ -148,11 +174,12 @@ if raw ~= (pending_prefix .. token) then
 end
 redis.call('DEL', key)
 redis.call('ZREM', index, key)
+redis.call('ZREM', KEYS[3], key)
 return 1
 """
 
-# Compare-and-set. -1 not owner, -2 lost claim, -3 full, 0 left a finished
-# result alone, 1 wrote.
+# Compare-and-set. -1 not owner, -2 lost claim, -3 full, -4 caller's share is
+# full, 0 left a finished result alone, 1 wrote.
 _IDEM_SET_LUA = """
 local key = KEYS[1]
 local index = KEYS[2]
@@ -161,6 +188,13 @@ local payload = ARGV[2]
 local ttl = tonumber(ARGV[3])
 local max_keys = tonumber(ARGV[4])
 local pending_prefix = ARGV[5]
+local mine = KEYS[3]
+local max_mine = tonumber(ARGV[6])
+local function count_it(until_s)
+  redis.call('ZADD', index, until_s, key)
+  redis.call('ZADD', mine, until_s, key)
+  redis.call('EXPIRE', mine, math.max(ttl, redis.call('TTL', mine)))
+end
 local raw = redis.call('GET', key)
 local pending_n = string.len(pending_prefix)
 local is_pending = raw
@@ -171,7 +205,7 @@ if is_pending then
   end
   local now_s = tonumber(redis.call('TIME')[1])
   redis.call('SET', key, payload, 'EX', ttl)
-  redis.call('ZADD', index, now_s + ttl, key)
+  count_it(now_s + ttl)
   return 1
 end
 if token ~= '' then
@@ -190,8 +224,12 @@ local count = redis.call('ZCARD', index)
 if count >= max_keys then
   return -3
 end
+redis.call('ZREMRANGEBYSCORE', mine, '-inf', now_s)
+if redis.call('ZCARD', mine) >= max_mine then
+  return -4
+end
 redis.call('SET', key, payload, 'EX', ttl)
-redis.call('ZADD', index, now_s + ttl, key)
+count_it(now_s + ttl)
 return 1
 """
 
@@ -240,8 +278,10 @@ class RedisIdempotencyStore:
     matches. ``get`` hides the sentinel. A new key past ``max_keys`` raises
     ``IdempotencyCapacityError`` instead of dropping a live one.
 
-    Residuals. ``max_keys`` is one cap for the whole prefix, not a cap per
-    principal. Deploy every worker on this store together: a rolling mix is
+    ``max_keys`` is for the whole prefix; one caller may hold a part of it, see
+    ``caller_limit``.
+
+    Residuals. Deploy every worker on this store together: a rolling mix is
     unsafe, because an old worker's ``get`` does not hide the pending
     sentinel and fails when it reads one. Expiry uses Redis ``EX``, which
     has whole-second granularity. A ZSET member whose key was removed
@@ -257,10 +297,12 @@ class RedisIdempotencyStore:
         *,
         prefix: str = "uidch:idem:",
         max_keys: int = 50_000,
+        max_per_caller: Optional[int] = None,
     ):
         self.r = _client(redis_url)
         self.prefix = prefix
         self.max_keys = max_keys
+        self.max_per_caller = max_per_caller
         self._start_fresh()
         run_in_forked_child(self._start_fresh)
 
@@ -270,6 +312,12 @@ class RedisIdempotencyStore:
         self._lost: dict[str, tuple[Callable[[], Any], int]] = {}
         self._lost_lock = threading.Lock()
         self._repairer: threading.Thread | None = None
+
+    def _caller_index(self, key: str) -> str:
+        return f"{_idem_index(self.prefix)}:{key.partition(':')[0]}"
+
+    def _caller_limit(self, key: str) -> int:
+        return caller_limit(key, self.max_keys, self.max_per_caller)
 
     def _redis_key(self, key: str) -> str:
         # Hash tag matches ``_idem_index`` so the script stays in one slot.
@@ -297,13 +345,15 @@ class RedisIdempotencyStore:
         try:
             reply = self.r.eval(
                 _IDEM_CLAIM_LUA,
-                2,
+                3,
                 self._redis_key(key),
                 _idem_index(self.prefix),
+                self._caller_index(key),
                 f"{_PENDING_PREFIX}{token}",
                 str(_idem_seconds(ttl_s)),
                 str(int(self.max_keys)),
                 _PENDING_PREFIX,
+                str(self._caller_limit(key)),
             )
         except Exception:
             # Redis may have made the claim, and nobody else knows its token. A broken
@@ -321,6 +371,8 @@ class RedisIdempotencyStore:
             return "pending", None, None
         if status == "full":
             raise IdempotencyCapacityError(self.max_keys)
+        if status == "share":
+            raise IdempotencyCapacityError(self._caller_limit(key), one_caller=True)
         if status == "hit":
             body = _serde.loads(raw)
             if not isinstance(body, dict):
@@ -373,9 +425,10 @@ class RedisIdempotencyStore:
             return False
         reply = self.r.eval(
             _IDEM_RELEASE_LUA,
-            2,
+            3,
             self._redis_key(key),
             _idem_index(self.prefix),
+            self._caller_index(key),
             token,
             _PENDING_PREFIX,
         )
@@ -415,14 +468,16 @@ class RedisIdempotencyStore:
     def _set(self, key: str, body: Any, ttl_s: float, token: str | None) -> None:
         reply = self.r.eval(
             _IDEM_SET_LUA,
-            2,
+            3,
             self._redis_key(key),
             _idem_index(self.prefix),
+            self._caller_index(key),
             token or "",
             body,
             str(_idem_seconds(ttl_s)),
             str(int(self.max_keys)),
             _PENDING_PREFIX,
+            str(self._caller_limit(key)),
         )
         code = _idem_code(reply)
         if code in (0, 1):
@@ -433,6 +488,8 @@ class RedisIdempotencyStore:
             raise RuntimeError("idempotency set lost its pending claim")
         if code == -3:
             raise IdempotencyCapacityError(self.max_keys)
+        if code == -4:
+            raise IdempotencyCapacityError(self._caller_limit(key), one_caller=True)
         raise RuntimeError("idempotency set returned an unexpected reply")
 
 
@@ -595,8 +652,6 @@ class RedisPushBackend:
         self._count += 1
         message = f'["{self._id}",{self._count},{data}]'
         n = self._rr.execute(lambda r: int(r.publish(self._ch(topic), message) or 0), default=None)
-        if n is None:
-            logger.warning("push publish failed topic=%s: Redis is down, other workers miss it", topic)
         with self._lock:
             subs = list(self._local.get(topic, {}).items())
             listener_alive = self._thread is not None and self._thread.is_alive()
@@ -717,8 +772,10 @@ class RedisPushBackend:
                     with self._lock:
                         self._unjoined.difference_update(topics)
                 msg = pubsub.get_message(timeout=1.0)
+                if msg:  # the first is Redis confirming the subscription
+                    self._rr.works()
             except Exception as exc:
-                logger.warning("push listener reconnect: %s", exc)
+                self._rr.failed(exc)
                 pubsub = None
                 with self._lock:
                     self._unjoined |= asked
@@ -974,9 +1031,10 @@ def _rtc_listen(
     store_ref: Callable[[], Any], stopped: threading.Event, client: Any, pattern: str
 ) -> None:
     """Feed a RedisRtcStore from pub/sub until it is closed or nobody holds it any more."""
+    down = False
     while True:
         try:
-            with client.pubsub(ignore_subscribe_messages=True) as pub:
+            with client.pubsub() as pub:
                 # pattern subscribe all fan channels
                 pub.psubscribe(pattern)
                 while True:
@@ -986,13 +1044,18 @@ def _rtc_listen(
                     store = store_ref()
                     if store is None or stopped.is_set():
                         return
+                    if msg and down:  # the first is Redis confirming the subscription
+                        down = False
+                        logger.warning("Redis is back: WebRTC rooms")
                     store._fan_in(msg)
         except Exception as exc:
             store = store_ref()
             if store is None or stopped.is_set():
                 return
             store = None
-            logger.warning("rtc listener reconnect: %s", exc)
+            if not down:
+                down = True
+                logger.warning("Redis is down: WebRTC rooms miss signals of other workers: %s", exc)
             time.sleep(1.0)
 
 

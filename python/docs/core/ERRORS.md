@@ -214,7 +214,7 @@ Uses `item_is_retryable(Result)`:
 ### Safety
 
 - **Default off** — actions may not be idempotent.
-- **Once-caps**: nonce is consumed on first verify; the same cap usually cannot be retried successfully. Sign a fresh cap or avoid once-caps for flaky batch items.
+- **Once-caps**: spent right before the action runs. A refused call (login, role, rate limit, arguments) keeps its cap; after the action has started, also when it fails, sign a fresh one.
 - `stop_on_error` runs **after** that item’s retry budget.
 - Prefer retries for pure reads / refresh actions.
 
