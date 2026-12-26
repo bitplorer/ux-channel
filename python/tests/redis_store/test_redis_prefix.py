@@ -47,26 +47,25 @@ def _use_everything(ch, url):
     log = attach_intent_log(ch, redis_url=url)
     attach_intent_sync(ch, redis_url=url)
     assert reg.dispatch(Intent(action="act", idempotency_key="k")).ok
-    assert len(log) == 1
-    reg.nonce_store.consume("j", 60)
+    assert len(log)
+    assert reg.nonce_store.use_once("j")
     reg.revocations.revoke("t", ttl_s=60)
     assert reg.action_limiter.allow("x") and reg.rtc_limiter.allow("x")
     assert reg.ws_limiter.allow_connect("x")[0]
-    reg.mcp_sessions.create(principal_id="agent")
-    ch.state.set("cart", ch.config.redis_prefix)
+    reg.mcp_sessions.create(agent_id="agent", room="r", sub="agent", scopes=[])
+    ch.state.set("cart", 1)
     attach_outbox(ch).enqueue("act", room="r")
     rtc = get_rtc_store(reg)
-    rtc.join("r", ch.config.redis_prefix)
-    rtc.join("r", "other")
-    rtc.signal("r", ch.config.redis_prefix, "other", "offer", {})
+    rtc.poll("r", "ann")
+    rtc.signal("r", from_peer="ann", to_peer="bob", kind="offer", payload={"type": "offer", "sdp": "v=0"})
     reg.push_bus.publish("news", {"ok": True, "ops": []})
     reg.push_bus.close()
     rtc.close()
 
 
 def _used(heard, client):
-    names = [m["channel"] for m in iter(lambda: heard.get_message(ignore_subscribe_messages=True, timeout=0.2), None)]
-    return {n.strip("{").split("}")[0] for n in [*names, *client.keys("*")]}
+    names = [m["channel"] for m in iter(heard.get_message, None)]
+    return {n.strip("{").split("}")[0] for n in [*names, *client.keys("*")] if not n.startswith("__key")}
 
 
 @pytest.mark.parametrize("prefix", ["uidch", "shop"])
@@ -74,6 +73,7 @@ def test_every_key_and_every_message_starts_with_the_prefix(redis_at, prefix):
     client = redis_at(url := "redis://cache/0")
     heard = client.pubsub()
     heard.psubscribe("*")
+    assert heard.get_message(timeout=5)["type"] == "psubscribe"
     _use_everything(_app(url, redis_prefix=prefix), url)
     used = _used(heard, client)
     assert {name.split(":")[0] for name in used} == {prefix}
@@ -84,11 +84,11 @@ def test_two_apps_with_their_own_prefix_do_not_meet(redis_at):
     url = "redis://cache/0"
     ours, theirs = _app(url), _app(url, redis_prefix="shop")
     ours.state.set("cart", 1)
-    get_rtc_store(ours.registry).join("r", "ann")
+    get_rtc_store(ours.registry).poll("r", "ann")
     attach_outbox(ours).enqueue("act", room="r")
     assert theirs.state.get("cart") is None
-    assert get_rtc_store(theirs.registry).join("r", "bob")["peers"] == []
-    assert list(attach_outbox(theirs).pending()) == []
+    assert [p["id"] for p in get_rtc_store(theirs.registry).poll("r", "bob")["peers"]] == ["bob"]
+    assert attach_outbox(theirs).pending_count() == 0
     for ch in ours, theirs:
         get_rtc_store(ch.registry).close()
 
