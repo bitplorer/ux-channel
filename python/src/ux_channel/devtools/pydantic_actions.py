@@ -10,6 +10,15 @@ from ux_channel.host.context import action_signature, server_params
 from ux_channel.host.registry import ActionRegistry
 
 
+def _copied(value: Any) -> Any:
+    """New dicts and lists, the same values: an uploaded file cannot be copied."""
+    if isinstance(value, dict):
+        return {k: _copied(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_copied(v) for v in value]
+    return value
+
+
 def pydantic_action(
     registry: ActionRegistry,
     name: str,
@@ -35,11 +44,9 @@ def pydantic_action(
         # Raises for a model with a field that only the server may fill.
         server_params(sig.replace(parameters=[inspect.Parameter("data", inspect.Parameter.KEYWORD_ONLY, annotation=model)]))
 
-        async def wrapper(**kwargs: Any) -> Any:
-            # The model sees client data only.
-            given = {k: kwargs.pop(k) for k in ("principal", *server) if k in kwargs}
+        def validate(client: dict[str, Any]) -> Any:
             try:
-                data = model.model_validate(kwargs)
+                return model.model_validate(client)
             except Exception as exc:
                 # pydantic ValidationError
                 fields: dict[str, list[str]] = {}
@@ -49,6 +56,15 @@ def pydantic_action(
                         loc = ".".join(str(x) for x in e.get("loc", ()))
                         fields.setdefault(loc or "_", []).append(e.get("msg", "invalid"))
                 raise ActionError("validation", "Invalid input", fields=fields or None) from exc
+
+        def precheck(kwargs: dict[str, Any]) -> None:
+            # A copy: a validator may change its input, and the Cap is compared with it next.
+            validate(_copied({k: v for k, v in kwargs.items() if k not in ("principal", *server)}))
+
+        async def wrapper(**kwargs: Any) -> Any:
+            # The model sees client data only.
+            given = {k: kwargs.pop(k) for k in ("principal", *server) if k in kwargs}
+            data = validate(kwargs)
             # call original with data= and optional ctx=
             call: dict[str, Any] = {}
             if "data" in sig.parameters:
@@ -64,6 +80,9 @@ def pydantic_action(
                 return await fn(**call)
             return fn(**call)
 
+        # The registry runs it before it spends a once-Cap. `functools.wraps` copies the attribute
+        # to a wrapper that may change the input; the check is not for that one.
+        wrapper._precheck = (wrapper, precheck)  # type: ignore[attr-defined]
         # preserve name for registry
         wrapper.__name__ = fn.__name__
         wrapper.__annotations__ = {"return": Any}

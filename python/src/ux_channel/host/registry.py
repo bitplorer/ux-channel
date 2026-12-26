@@ -839,8 +839,8 @@ class ActionRegistry:
                     )
                 verify_kw: dict[str, Any] = {
                     "expected_sub": self._cap_expected_sub(principal),
-                    # Consume after the rate limit. Burning the nonce here
-                    # makes a 429 retry look like a replay.
+                    # Consumed right before the handler. Burning the nonce here
+                    # makes the retry of a refused call look like a replay.
                     "consume_once": False,
                 }
                 if not self._cek_require_owns_once():
@@ -1197,6 +1197,12 @@ class ActionRegistry:
         else:
             sig = action_signature(handler)
             server = server_params(sig)
+        if (ctx is None or ctx.principal is None) and any(
+            kind is Principal and sig.parameters[name].default is inspect.Parameter.empty
+            for name, kind in server.items()
+        ):
+            # Before any argument: a guest does not learn which ones there are.
+            raise ActionError("unauthorized", "Please sign in")
         accepts_var_kw = any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         )
@@ -1208,8 +1214,6 @@ class ActionRegistry:
                 value = {ActionContext: ctx, Principal: ctx and ctx.principal}.get(server[name])
                 if value is not None:
                     bound[name] = value
-                elif server[name] is Principal and param.default is inspect.Parameter.empty:
-                    raise ActionError("unauthorized", "Please sign in")
                 continue
             if name in args:
                 bound[name] = args[name]
@@ -1246,6 +1250,9 @@ class ActionRegistry:
                 unfit[name] = [str(exc)]
         if unfit:
             raise ActionError("validation", "Invalid input", fields=unfit)
+        owner, precheck = getattr(handler, "_precheck", (None, None))  # pydantic_action
+        if owner is handler:
+            precheck(bound)
         return bound
 
     def _run_before_hooks_sync(
@@ -1388,10 +1395,6 @@ class ActionRegistry:
             _sec("policy_deny", action=intent.action, reason=refusal.error.message)
         return refusal
 
-    def _is_rate_limited(self, result: Result) -> bool:
-        # "unavailable": the limiter could not count, so the call may come again.
-        return bool(result.error and result.error.code in ("rate_limited", "unavailable"))
-
     def _cap_expected_sub(self, principal: Optional[Principal]) -> Optional[str]:
         """Caller id the verifier checks a Cap subject against.
 
@@ -1415,7 +1418,7 @@ class ActionRegistry:
         principal: Optional[Principal],
         cap_data: Optional[dict],
     ) -> Optional[Result]:
-        """Burn a once-cap. Call only after the rate-limit check has passed."""
+        """Burn a once-cap. Call only when nothing but the action itself can refuse."""
         if not cap_data or not cap_data.get("once") or not intent.cap:
             return None
         meta = {
@@ -1553,13 +1556,13 @@ class ActionRegistry:
         cap_data: Optional[dict],
         early: Optional[Result],
     ) -> tuple[Optional[Result], Optional[_IdemSlot]]:
-        """Rate-limit, then policy, then idempotency reserve, then once-consume.
+        """Before-hooks, then policy, then idempotency reserve.
 
-        A rate-limited request does not burn a once-cap. A full idempotency
-        map refuses the call before the handler and before the nonce burn.
+        The arguments come next, and a once-Cap is spent last, right before the
+        handler: a refused call can be corrected and sent again.
         """
         if early is not None:
-            if not self._is_rate_limited(early):
+            if early.ok:  # the hook answered in place of the action
                 burned = self._consume_presented_once(intent, args, principal, cap_data)
                 if burned is not None:
                     return burned, None
@@ -1568,13 +1571,7 @@ class ActionRegistry:
         refusal = self._policy_refusal(intent, principal, cap_data)
         if refusal is not None:
             return refusal, None
-        stop, reserved = self._idem_begin(intent, principal, cap_data)
-        if stop is not None:
-            return stop, None
-        burned = self._consume_presented_once(intent, args, principal, cap_data)
-        if burned is not None:
-            return burned, reserved
-        return None, reserved
+        return self._idem_begin(intent, principal, cap_data)
 
     def _lock_for_key(self, key: Any) -> Optional[threading.RLock]:
         """Return the lock for ``key``, or None when ``key`` cannot be weak."""
@@ -1676,6 +1673,9 @@ class ActionRegistry:
                         f"action {intent.action!r} is async; use await registry.async_dispatch(...) "
                         "(sync dispatch does not run an event loop)"
                     )
+                burned = self._consume_presented_once(intent, args, principal, _cap)
+                if burned is not None:
+                    return self._finalize(intent, burned, t0)
                 value = self._call_sync_handler(handler, bound, ran)
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
@@ -1849,6 +1849,9 @@ class ActionRegistry:
 
             try:
                 bound = self._bind_args(handler, args, ctx)
+                burned = self._consume_presented_once(intent, args, principal, _cap)
+                if burned is not None:
+                    return await self._finalize_async(intent, burned, t0)
                 tr = _trace_api().get_tracer()
                 tr.emit(
                     _trace_api().FrameKind.HANDLER_START,
