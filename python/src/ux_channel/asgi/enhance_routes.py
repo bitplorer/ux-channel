@@ -8,7 +8,6 @@ Usage (after mount_channel)::
 Or rely on Channel.boot + the hooks below when using the patched fastapi host.
 """
 # No `from __future__ import annotations`: FastAPI cannot resolve the local `Request`.
-import json
 from typing import Any
 
 MAX_HELLO_BYTES = 4096  # a hello with every surface and feature takes under 1 KB
@@ -33,11 +32,10 @@ def mount_enhance_routes(
 
     from ux_channel.protocol.types import Result
     from ux_channel.wire.core import MEDIA_TYPES
-    from ux_channel.wire.negotiate import decode_http_body
     from ux_channel.asgi.core import limited_body
     from ux_channel.enhance.asgi_wire import handle_hello, resolve_enhance
     from ux_channel.enhance.attach import attach_enhance
-    from ux_channel.asgi.pipeline import headers_from_starlette
+    from ux_channel.asgi.pipeline import content_type_error, headers_from_starlette, json_object
 
     path = path.rstrip("/") or "/ux-channel"
     CHANNEL_JSON = MEDIA_TYPES["json"]
@@ -54,20 +52,14 @@ def mount_enhance_routes(
             raw = await limited_body(request, MAX_HELLO_BYTES)
         except ValueError:
             return refuse("payload_too_large", "request too large", 413)
+        # As on the other routes, no body needs no type.
+        wrong_type = raw and content_type_error(request.headers.get("content-type"), "/hello")
+        if wrong_type:
+            return refuse("bad_request", wrong_type, 400)
         try:
-            body = decode_http_body(
-                raw or b"{}",
-                content_type=request.headers.get("content-type"),
-                max_bytes=MAX_HELLO_BYTES,
-            )
-            # Encoded like the answer: what fails here would fail there, with the session kept.
-            size = len(json.dumps(body, ensure_ascii=False, allow_nan=False).encode())
-        except Exception as exc:
+            body = json_object(raw)
+        except ValueError as exc:
             return refuse("bad_request", f"invalid hello: {exc}", 400)
-        if not isinstance(body, dict):
-            return refuse("bad_request", "hello body must be an object", 400)
-        if size > MAX_HELLO_BYTES:  # a CXB frame writes a repeated string once
-            return refuse("payload_too_large", "request too large", 413)
         enh = resolve_enhance(registry=registry, app_state=getattr(request.app, "state", None))
         if enh is None:
             ch = getattr(registry, "channel", None) or getattr(request.app.state, "ux_channel", None)

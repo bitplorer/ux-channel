@@ -21,7 +21,6 @@ from ux_channel.enhance.negotiation import PeerHello, SurfaceSet, negotiate_ops
 from ux_channel.enhance.continuations import Continuation
 from ux_channel.enhance.delta import region_hash, prefer_delta
 from ux_channel.enhance.recorder import SessionRecorder
-from ux_channel.wire.cxb import encode_cxb
 
 
 class _FakeReg:
@@ -146,6 +145,7 @@ def _hello_app():
     fac, client = attach_enhance(ch), TestClient(app)
 
     def hello(body=None, **headers):
+        headers["Content-Type"] = "application/json"
         return client.post("/ux-channel/hello", content=json.dumps(body or {}), headers=headers)
 
     return fac, client, hello
@@ -220,21 +220,6 @@ def test_a_refused_hello_changes_nothing(body, status):
     assert _kinds(fac, **{"X-Channel-Session": ann}) == ["toast"]
 
 
-@pytest.mark.parametrize("body, status, why", [
-    # compressed: never unpacked past the limit
-    ({"actions": ["a" * 100] * 1000}, 400, "unpacks to more than 4096 bytes"),
-    # a repeated string is written once: the frame is small, the hello is not
-    ({"ops": [{"op": "toast", "message": "a" * 60}] * 100}, 413, "request too large"),
-    ({"peer_id": b"\xff"}, 400, "invalid hello"),
-    ({"features": [b"\xff"]}, 400, "invalid hello"),
-])
-def test_a_cxb_hello_is_checked_after_decoding(body, status, why):
+def test_a_hello_without_a_body_gets_a_session():
     fac, client, _ = _hello_app()
-    client = TestClient(client.app, raise_server_exceptions=False)
-    raw = encode_cxb(body)
-    assert len(raw) < 4096
-    r = client.post(
-        "/ux-channel/hello", content=raw, headers={"Content-Type": "application/ux-channel+cxb"}
-    )
-    assert (r.status_code, fac.handshake.sessions) == (status, {})
-    assert why in r.json()["error"]["message"]
+    assert client.post("/ux-channel/hello").json()["session_id"] in fac.handshake.sessions
