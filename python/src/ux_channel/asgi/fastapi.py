@@ -29,12 +29,14 @@ from ux_channel.asgi.pipeline import (
     is_form,
     json_object,
     preflight_action,
+    rate_limited,
     warn_without_forms,
 )
 from ux_channel.asgi.starlette import form_body, html_response
 from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
+    close_push_bus_at_shutdown,
     ensure_registry_push_bus,
     registry_push_bus,
     stream_filter_args,
@@ -168,6 +170,7 @@ def mount_channel(
         registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=redis_url)
 
     ensure_registry_push_bus(registry)
+    close_push_bus_at_shutdown(app, registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
 
     @router.post("/action")
@@ -283,18 +286,34 @@ def mount_channel(
 
     @router.post("/batch")
     async def batch_action(request: Request):
-        """Dispatch multiple Intents in one round-trip (max 16 by default)."""
+        """Dispatch multiple Intents in one round-trip (max 16 by default).
+
+        Each entry, and each retry of one, counts as a call of its address: it is as much
+        work as an ``/action``.
+        """
         from ux_channel.transport.batch import dispatch_batch_async, DEFAULT_MAX_BATCH
+
+        ip = client_ip_from_scope(request.scope, trusted_proxy)
+
+        def refusal(fail) -> Response:
+            result, status, extra = fail
+            return JSONResponse(
+                result.to_dict(),
+                status_code=status,
+                media_type=CHANNEL_JSON,
+                headers={k.decode(): v.decode() for k, v in extra},
+            )
 
         fail = preflight_action(
             headers_from_starlette(request.headers),
             config=getattr(registry, "config", None) or config,
+            ip_limiter=ip_limiter,
+            client_ip=ip,
             route="/batch",
             forms=False,
         )
         if fail is not None:
-            result, status, _ = fail
-            return JSONResponse(result.to_dict(), status_code=status, media_type=CHANNEL_JSON)
+            return refusal(fail)
         try:
             raw = await limited_body(request, max_request)
         except ValueError:
@@ -327,11 +346,18 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         max_items = int(getattr(config, "max_batch_items", DEFAULT_MAX_BATCH) or DEFAULT_MAX_BATCH)
+        if ip_limiter is not None:
+            max_items = min(max_items, max(1, int(ip_burst)))  # more would never fit: a 413, not a 429
+        if 1 < len(intents) <= max_items:
+            fail = rate_limited(ip_limiter, ip, cost=len(intents) - 1)  # the first one is paid
+            if fail is not None:
+                return refusal(fail)
         out = await dispatch_batch_async(
             registry,
             intents,
             request=request,
             max_items=max_items,
+            may_retry=lambda: rate_limited(ip_limiter, ip) is None,
             **options,
         )
         from ux_channel.protocol.error_map import batch_http_status

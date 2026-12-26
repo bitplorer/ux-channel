@@ -8,8 +8,10 @@ degrades gracefully instead of taking down the control plane.
 from __future__ import annotations
 
 import logging
+import os
 import threading
 import time
+import weakref
 from typing import Any, Callable
 
 logger = logging.getLogger("ux_channel.redis")
@@ -24,6 +26,13 @@ __all__ = [
 
 class RedisUnavailable(RuntimeError):
     """Redis is down or circuit is open. Callers should soft-fail."""
+
+
+def run_in_forked_child(method: Callable[[], Any]) -> None:
+    """Call *method* in each child after a fork, which copies no thread but copies held locks."""
+    if hasattr(os, "register_at_fork"):
+        ref = weakref.WeakMethod(method)  # the hook stays for ever, its object must not
+        os.register_at_fork(after_in_child=lambda: (call := ref()) and call())
 
 
 class ResilientRedis:

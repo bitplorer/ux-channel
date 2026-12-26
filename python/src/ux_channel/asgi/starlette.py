@@ -17,7 +17,7 @@ from typing import Any, Optional
 from ux_channel.host.config import mount_path
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.security.security import warn_trusted_proxy
-from ux_channel.transport.push import stream_filter_args
+from ux_channel.transport.push import close_push_bus_at_shutdown, stream_filter_args
 from ux_channel.transport.stream import ResultStream, format_sse
 from ux_channel.devtools.trace import FrameKind, get_tracer
 from ux_channel.protocol.types import Intent, Result
@@ -257,6 +257,7 @@ def mount_channel_starlette(
     app.routes.extend(
         channel_routes(registry, path=path, config=config, trusted_proxy=trusted_proxy)
     )
+    close_push_bus_at_shutdown(app, registry)
     app.state.ux_channel_registry = registry  # type: ignore[attr-defined]
     app.state.ux_channel_config = config  # type: ignore[attr-defined]
 
