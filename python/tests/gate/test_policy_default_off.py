@@ -96,7 +96,7 @@ def _read_push(client: TestClient, ch: Channel, op: dict) -> str:
     thread.start()
     wait_until(ready.is_set, "push stream did not open")
     ch.live.publish(_TOPIC, result=Result.success(op))
-    wait_until(lambda: sink, "no push arrived")
+    wait_until(lambda: "data: " in "".join(sink), "no push arrived")
     thread.join(0.1)
     return "".join(sink)
 
@@ -289,10 +289,10 @@ def test_off_mcp_refuses_handlers_and_script_urls() -> None:
     thread.start()
     wait_until(ready.is_set, "MCP subscribe did not open")
     # The hello event is the first data line.
-    wait_until(lambda: sink, "no MCP hello arrived")
+    wait_until(lambda: "data: " in "".join(sink), "no MCP hello arrived")
     for name, op in _REFUSALS:
         before = len(sink)
         ch.live.publish(topic, result=Result.success(op))
-        wait_until(lambda: len(sink) > before, f"no MCP event arrived for {name}")
+        wait_until(lambda: "data: " in "".join(sink[before:]), f"no MCP event arrived for {name}")
         _refuse_blob("".join(sink[before:]), name)
     thread.join(0.1)

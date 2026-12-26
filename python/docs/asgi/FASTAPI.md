@@ -137,8 +137,9 @@ the others. To protect a slow action, use `max_in_flight`, or a `@ch.before` hoo
 
 In a batch each entry counts, and so does each automatic retry of one: it is as much work as
 an `/action`. For the address, a batch that does not fit now is a 429 and runs nothing; one
-with more entries than `address_limit_burst` can never fit and is a 413. When its budget runs
-out during the retries, the entry keeps its last error. An address with nothing left is
+with more entries than `address_limit_burst` can never fit and is a 413, as is any batch with
+more than 16. With `stop_on_error` the entries that no longer run count for the address too.
+When its budget runs out during the retries, the entry keeps its last error. An address with nothing left is
 refused before the body is read, so `Retry-After` is then the wait for one call; the next
 answer gives the one for the whole batch. The limit per visitor refuses single entries.
 
@@ -199,6 +200,7 @@ f"""<form method="post" action="/ux-channel/action" {save.attr_string}>
 - **Files** need `enctype="multipart/form-data"` and arrive as Starlette's `UploadFile`. The whole
   form has to fit `max_request_bytes` (256 KB by default); more is a 413. `ux-channel.js` does not
   send files, so leave `{save.attr_string}` out of a form that has one, or use a route of your own.
+  With `verify_form_in_cap=True` a form with a file is refused, since a Cap cannot cover a file.
 - **Origin** is checked as for JSON. The channel header is not needed, since a form cannot send it.
   On a page with `Referrer-Policy: no-referrer` the browser sends `Origin: null` with a form, as a
   sandboxed frame does, and the answer is a 403. Use `same-origin` or

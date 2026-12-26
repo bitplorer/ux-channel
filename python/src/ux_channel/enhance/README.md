@@ -16,7 +16,7 @@ cont = ch.enhance.mint_continuation(event="http.response", action="Search.done",
 result_dict = ch.enhance.with_continuations(result.to_dict(), [cont])
 ```
 
-Opt-out: `ChannelConfig` with `enhance=False`. Enable recorder: `enhance_record=True`,
+Enable recorder: `attach_enhance(ch, record=True)`,
 for development only: it keeps every hello, intent and result in memory.
 
 `POST /hello` (`mount_enhance_routes`) answers with a `session_id`. The client sends it as

@@ -81,7 +81,7 @@ def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
         row(
             "require_channel_header",
             require_header,
-            "require_channel_header=False weakens CSRF (X-UID-Channel)",
+            "require_channel_header=False weakens CSRF (X-Channel)",
         )
         if registry is None:
             durable = bool(resolve_redis_url(None, config))

@@ -46,11 +46,7 @@ def _serializer(config: Any):
 def _ticket_max_age(config: Any, max_age: Optional[int]) -> int:
     if max_age is not None:
         return int(max_age)
-    for attr in ("workplace_ticket_max_age", "webrtc_ticket_max_age"):
-        v = getattr(config, attr, None)
-        if v is not None:
-            return int(v or 300)
-    return 300
+    return int(getattr(config, "webrtc_ticket_max_age", None) or 300)
 
 
 def sign_workplace_ticket(
