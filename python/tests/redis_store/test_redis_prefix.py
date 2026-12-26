@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import queue
 from urllib.parse import urlparse
 
 import fakeredis
@@ -31,6 +33,8 @@ def redis_at(monkeypatch):
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setattr("ux_channel.redis_extra._client", client)
     monkeypatch.setattr("ux_channel.host.channel._ping_redis", lambda url: None)
+    # Each app is a process of its own; within one, only the first Channel pushes over Redis (#235).
+    monkeypatch.setattr("ux_channel.transport.push._live_buses", list)
     return client
 
 
@@ -91,6 +95,53 @@ def test_two_apps_with_their_own_prefix_do_not_meet(redis_at):
     assert attach_outbox(theirs).pending_count() == 0
     for ch in ours, theirs:
         get_rtc_store(ch.registry).close()
+
+
+# Redis sends pub/sub messages across database numbers, so the prefix alone keeps these apart.
+def _on_two_databases():
+    ours = _app("redis://cache/0")
+    return ours, _app("redis://cache/0", redis_prefix="shop"), _app("redis://cache/1", redis_prefix="shop")
+
+
+def test_a_push_stays_in_its_app(redis_at):
+    ours, worker, reader = (ch.registry.push_bus for ch in _on_two_databases())
+
+    async def main():
+        inbox = asyncio.Queue()
+        await reader.subscribe("news", inbox)
+        await asyncio.to_thread(ours.publish, "news", {"ok": True, "ops": [], "meta": {"from": "ours"}})
+        await asyncio.to_thread(worker.publish, "news", {"ok": True, "ops": [], "meta": {"from": "shop"}})
+        assert (await asyncio.wait_for(inbox.get(), 15))["meta"]["from"] == "shop"
+        reader.unsubscribe("news", inbox)
+
+    asyncio.run(main())
+    for bus in ours, worker, reader:
+        bus.close()
+
+
+def test_a_live_webrtc_signal_stays_in_its_app(redis_at):
+    ours, worker, reader = (get_rtc_store(ch.registry) for ch in _on_two_databases())
+    inbox = queue.Queue()
+    reader.subscribe("r", "bob", inbox)
+
+    def signal(store, sender):
+        store.signal("r", from_peer=sender, to_peer="bob", kind="ice-done", payload=None)
+
+    for _ in range(150):  # until the listener of the reader is there
+        signal(worker, "early")
+        try:
+            inbox.get(timeout=0.1)
+            break
+        except queue.Empty:
+            pass
+    signal(ours, "ours")
+    signal(worker, "last")
+    heard = [inbox.get(timeout=15)["from"]]
+    while heard[-1] != "last":
+        heard.append(inbox.get(timeout=15)["from"])
+    assert "ours" not in heard
+    for store in ours, worker, reader:
+        store.close()
 
 
 @pytest.mark.parametrize("prefix", ["", "a:b", "a*", "{a}", "a b", "a\n"])

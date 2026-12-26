@@ -143,7 +143,7 @@ def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
         row(
             "redis_or_opt_in",
             durable or allow_mem,
-            f"every key starts with {redis_prefix(config)}: and a second app on this Redis needs another redis_prefix"
+            f"every key starts with {redis_prefix(config)}:, and a second app on this Redis needs another redis_prefix"
             if url else
             "production needs REDIS_URL, own shared stores or an explicit allow_memory_stores=True "
             "(single-worker only)",
