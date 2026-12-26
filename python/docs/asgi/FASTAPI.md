@@ -89,21 +89,23 @@ contradicts `config=` raises `ValueError`; one that cannot be used raises `TypeE
 ## HTML shell
 
 ```python
+from ux_channel.render.kit import attr_string, demo_scripts
+
 @app.get("/", response_class=HTMLResponse)
 def index():
     return f"""<!doctype html>
 <html>
 <head>
-  {ch.scripts()}
+  {demo_scripts(ch)}
 </head>
-<body {ch.body_attr_string()}>
+<body {attr_string(ch.body_attrs())}>
   {ch.html(my_region)}
   <!-- controls: ch.control(...).as_dict() → HTML attributes -->
 </body>
 </html>"""
 ```
 
-`ch.body_attr_string()` sets at least:
+`ch.body_attrs()` sets at least:
 
 - `data-channel-endpoint="/ux-channel/action"`
 - dev flags when in development (`data-channel-dev`, inspector)
@@ -122,14 +124,22 @@ The shipped client (`ux-channel.js`) sends the channel header automatically.
 
 ## Auth with FastAPI
 
-Pass a principal into dispatch (middleware / dependency sets it via host `bind_request` + auth resolver, or tests use):
+`/action` and `/batch` give their request to `ch.registry.auth_resolver`. When your own route
+dispatches, name the caller: pass the request, or the principal if you know it.
 
 ```python
 from ux_channel import Principal
 
+@app.post("/import")
+async def import_file(request: Request):
+    result = await ch.registry.async_dispatch(intent, request=request)
+
 # in tests / custom host:
 result = ch.registry.dispatch(intent, principal=Principal.of("user-1", roles=["admin"]))
 ```
+
+Both count for that one dispatch only. Without them the action has no caller, unless
+another action dispatched it: then it runs for the caller of that one.
 
 ```python
 @ch.on(name="Admin.x", auth=True, roles=["admin"])
@@ -155,7 +165,7 @@ Same security knobs as FastAPI.
 ## Live SSE push
 
 ```python
-ch.body_attr_string(push_topic="live.board")
+attr_string(ch.body_attrs(push_topic="live.board"))
 # GET /ux-channel/push/live.board — EventSource auto-wired by ux-channel.js
 ```
 

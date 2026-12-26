@@ -11,6 +11,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
 from ux_channel import ActionRegistry, Result, toast
 from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, ToolCall, agent_tool
 from ux_channel.asgi.fastapi import mount_channel
@@ -159,7 +160,7 @@ def test_p7_redis_session_store_if_available():
 
 def test_p8_subscribe_info_and_publish():
     set_push_bus(PushBus(MemoryPushBackend()))
-    info = subscribe_info(room="pos", session_id="sess1", uris=["uid://region/cart"])
+    info = subscribe_info(rooms=("pos",), session_id="sess1", uris=["uid://region/cart"])
     assert any("mcp.resource.pos" in t for t in info["topics"])
     assert info["sse"]
 
@@ -190,6 +191,8 @@ def test_p8_http_subscribe_and_tool_invalidation():
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token="tok",
+        agent_principal=Principal(id="b", scopes=("pos",)),
+        agent_rooms=("pos",),
         mcp_verticals=("pos",),
         mcp_resource_regions=("cart",),
         rate_limit_per_minute=0,

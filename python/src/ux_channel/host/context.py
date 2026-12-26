@@ -9,11 +9,14 @@ Cap Host verified (``ctx.verified``).
 from __future__ import annotations
 
 import copy
+import functools
+import inspect
 import time
-from contextvars import ContextVar
+from annotationlib import Format, ForwardRef
+from contextvars import ContextVar, Token
 from dataclasses import dataclass, field
 from types import MappingProxyType
-from typing import Any, Callable, Mapping, Optional
+from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Union, get_args, get_origin, get_type_hints
 
 
 @dataclass
@@ -64,6 +67,114 @@ class Principal:
         return role in roles or role in self.scopes
 
 
+def action_signature(fn: Any) -> inspect.Signature:
+    """The signature of a handler, with every string annotation resolved to its type.
+
+    Raises ``TypeError`` for one that names nothing: it could be a parameter that
+    only the server may fill. ``ctx`` and ``principal`` are that by name.
+    """
+    inner = inspect.unwrap(fn)
+    while isinstance(inner, functools.partial):
+        inner = inspect.unwrap(inner.func)
+    module = getattr(inner, "__globals__", None)
+    if module is None:
+        module = getattr(getattr(type(inner), "__call__", None), "__globals__", {})
+    sig = inspect.signature(fn, annotation_format=Format.FORWARDREF)
+    params = []
+    for name, param in sig.parameters.items():
+        # A plain type, ``Parameter.empty`` too, is resolved already.
+        if name not in ("ctx", "principal") and not isinstance(param.annotation, type):
+
+            def holder() -> None: ...
+
+            holder.__annotations__ = {name: param.annotation}
+            try:
+                param = param.replace(annotation=get_type_hints(holder, module)[name])
+            except Exception as exc:
+                raise TypeError(
+                    f"action {getattr(fn, '__name__', fn)!r}: the annotation {param.annotation!r} of {name!r} cannot be "
+                    f"resolved ({exc}); define the type at module level or import it at runtime"
+                ) from exc
+        params.append(param)
+    return sig.replace(parameters=params)
+
+
+def server_params(sig: inspect.Signature) -> dict[str, Any]:
+    """The parameters of an ``action_signature`` that the client never fills: name -> type.
+
+    By name (``ctx``, ``principal``) or by type, alone or in a union. A request
+    field with such a name is client data and is ignored. Raises ``TypeError`` when
+    a server type is anywhere else in the annotation, as in ``list[Principal]``.
+
+    A name that starts with ``_`` is the app's own: its type here is None, it keeps
+    its default, and without one it raises ``TypeError``.
+    """
+    from ux_channel.host.regions import RegionContext
+
+    def server_type(ann: Any) -> Any:
+        if isinstance(ann, type):
+            return next((t for t in (Principal, ActionContext, RegionContext) if issubclass(ann, t)), None)
+        if get_origin(ann) is Union:
+            return next((t for t in map(server_type, get_args(ann)) if t), None)
+        # ``type Caller = Principal``, ``NewType`` and ``Annotated`` name another type.
+        for link in ("__value__", "__supertype__"):
+            if hasattr(ann, link):
+                return server_type(getattr(ann, link))
+        return server_type(get_args(ann)[0]) if get_origin(ann) is Annotated else None
+
+    def mentions_server_type(ann: Any) -> bool:
+        seen: dict[int, Any] = {}  # an alias can name itself
+        todo = [ann]
+        while todo:
+            ann = todo.pop()
+            if id(ann) in seen or get_origin(ann) is Literal:
+                continue
+            seen[id(ann)] = ann
+            if isinstance(ann, (str, ForwardRef)):
+                raise TypeError(f"the type alias to {ann!r} cannot be resolved; write the type, not a string")
+            if isinstance(ann, type):
+                if server_type(ann):
+                    return True
+            elif isinstance(ann, (list, tuple)):  # the parameters of a Callable
+                todo += ann
+            else:
+                origin, args = get_origin(ann), get_args(ann)
+                todo += [origin, *(args[:1] if origin is Annotated else args)]
+                todo += [getattr(ann, k, None) for k in ("__value__", "__supertype__", "__bound__", "__default__")]
+                todo += getattr(ann, "__constraints__", ())
+        return False
+
+    out = {}
+    for name, param in sig.parameters.items():
+        kind = {"ctx": ActionContext, "principal": Principal}.get(name)
+        try:
+            kind = kind or server_type(param.annotation)
+            unclear = not kind and mentions_server_type(param.annotation)
+        except NameError as exc:  # inside a ``type`` alias, which is read only now
+            raise TypeError(f"the annotation {param.annotation!r} of {name!r} cannot be resolved ({exc})") from exc
+        if unclear:
+            raise TypeError(
+                f"the annotation {param.annotation!r} of {name!r} has a type that only the server fills, in a form "
+                "that is not supported; write the type itself, or the type | None"
+            )
+        if kind:
+            out[name] = kind
+        elif name.startswith("_") and param.kind not in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
+            if param.default is param.empty:
+                raise TypeError(f"nothing fills {name!r}: a name that starts with _ is private; rename it or give a default")
+            out[name] = None
+    return out
+
+
+def check_signature(fn: Any) -> Optional[tuple[Any, inspect.Signature, dict[str, Any]]]:
+    """``fn`` with what the binding needs of it; ``TypeError`` for what it could not tell apart."""
+    try:
+        sig = action_signature(fn)
+        return fn, sig, server_params(sig)
+    except ValueError:  # no signature at all, as for some builtins
+        return None
+
+
 # Context keys that name the caller. They are filled from the principal only:
 # an Intent arg with one of these names is client data, never identity.
 IDENTITY_KEYS = ("user_id", "subject", "sub")
@@ -111,7 +222,8 @@ class VerifiedContext:
         )
 
 
-_verified: ContextVar[Optional[VerifiedContext]] = ContextVar(
+# The Cap, and the ClientOps of the dispatch that verified it.
+_verified: ContextVar[Optional[tuple["ClientOps", Optional[VerifiedContext]]]] = ContextVar(
     "ux_channel_verified", default=None
 )
 
@@ -120,9 +232,11 @@ class ClientOps(list):
     """``st.client`` ops queued by one dispatch; closed once its Result is built."""
 
     closed = False
+    parent: Optional["ClientOps"] = None  # of the dispatch around this one
 
     def close(self) -> None:
         self.closed = True
+        self.parent = None  # nothing looks past an ended dispatch
         self.clear()
 
 
@@ -134,14 +248,47 @@ _client_ops: ContextVar[Optional[ClientOps]] = ContextVar(
 )
 
 
+# Who a call is for, as ``(dispatch, value)``. Read it with ``_identity`` only.
+_principal_override: ContextVar[Any] = ContextVar("uid_principal", default=None)
+_request_var: ContextVar[Any] = ContextVar("ux_channel_request", default=None)
+# ``reading_as``: a list with its subject, emptied when the block ends.
+_reader: ContextVar[Any] = ContextVar("ux_channel_ssr_state_reader", default=None)
+
+
+def _bind_identity(var: ContextVar[Any], value: Any) -> Token[Any]:
+    """Set ``var`` for the dispatch that is running; in a late task, for that task."""
+    ops = _client_ops.get()
+    return var.set((ops if ops is None or ops.closed else ops.parent, value))
+
+
+def _identity(var: ContextVar[Any]) -> Any:
+    """The value of ``var``, or ``None`` once a dispatch between its binding and here has ended.
+
+    A task that an action started copied the value. The check is here, at the
+    read, so no restore of an older value can bring an ended one back.
+    """
+    bound_in, value = var.get() or (None, None)
+    ops = _client_ops.get()
+    while ops is not bound_in:
+        if ops is None or ops.closed:
+            return None
+        ops = ops.parent
+    return value
+
+
 def current_verified() -> Optional[VerifiedContext]:
     """The verified Cap of the action running now, or ``None``.
 
     ``None`` outside a dispatch (a page paint, a push render) and for an
     Intent that carried no Cap. The registry binds it around the handler and
-    the Result encode, so a region repainted for the action sees it too.
+    the Result encode, so a region repainted for the action sees it too. A task
+    the action started has a copy of the context; it sees ``None`` once that
+    dispatch has ended, and so does another dispatch it makes.
     """
-    return _verified.get()
+    held = _verified.get()
+    if held is None or held[0].closed or held[0] is not _client_ops.get():
+        return None
+    return held[1]
 
 
 @dataclass

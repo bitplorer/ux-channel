@@ -104,7 +104,7 @@ def orders_view(ctx):
 def select_order(order_id: str = "ord_1001"):
     """Select an order to pay (chrome only — stores id)."""
     if order_id not in ORDERS:
-        return ch.fail.validation(f"unknown order {order_id}")
+        return ch.fail.code("validation", f"unknown order {order_id}")
     st.shared("selected_order", "").set(order_id)
     wizard.set("confirm")
     last_notice.set(f"Selected {order_id}")
@@ -118,12 +118,12 @@ def pay_order(order_id: str = ""):
     """
     oid = order_id or st.shared("selected_order", "").peek() or ""
     if not oid or oid not in ORDERS:
-        return ch.fail.validation("select an order first")
+        return ch.fail.code("validation", "select an order first")
     # refuse client-supplied durable authority
     st.db.guard({"order_id": oid})  # strips risky keys if any
     order = ORDERS[oid]
     if order.status != "open":
-        return ch.fail.validation(f"order is {order.status}")
+        return ch.fail.code("validation", f"order is {order.status}")
     money = load_payable(oid)
     st.db.require(amount=float(money.magnitude))  # demo: require loaded fields
     order.status = "paid"
@@ -141,10 +141,10 @@ def refund_order(order_id: str = ""):
     """Refund a paid order (restricted agents only)."""
     oid = order_id or st.shared("selected_order", "").peek() or ""
     if not oid or oid not in ORDERS:
-        return ch.fail.validation("need order_id")
+        return ch.fail.code("validation", "need order_id")
     order = ORDERS[oid]
     if order.status != "paid":
-        return ch.fail.validation("only paid orders refund")
+        return ch.fail.code("validation", "only paid orders refund")
     money = load_payable(oid)
     order.status = "refunded"
     order.revision += 1

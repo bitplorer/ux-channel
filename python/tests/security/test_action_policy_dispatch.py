@@ -319,7 +319,9 @@ CALLERS = {
 @pytest.mark.parametrize("cek", ["require", "off"])
 @pytest.mark.parametrize("caller", CALLERS)
 def test_callers_that_mint_run_a_once_action_on_an_open_registry(cek, caller):
-    ch = make(cek, require_cap=False, mount_agent_mcp=True, agent_token="agent-token")
+    ch = make(
+        cek, require_cap=False, mount_agent_mcp=True, agent_token="agent-token", agent_principal=WRITER
+    )
     ch.policies.set("add_line", ActionPolicy(once=True))
     for ran in (1, 2):
         result = CALLERS[caller](ch)
