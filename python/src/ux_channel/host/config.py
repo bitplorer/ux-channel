@@ -68,10 +68,16 @@ _AT_LEAST_1 = (
 
 
 def mount_path(path: Optional[str], config: object) -> str:
-    """Where to mount: ``path``, else the config's. ``ValueError`` when they differ."""
+    """Where to mount: ``path``, else the config's.
+
+    ``ValueError`` when they differ, or without a ``/`` in front.
+    """
 
     def clean(value: str) -> str:
-        return str(value).rstrip("/") or "/ux-channel"
+        value = str(value).rstrip("/") or "/ux-channel"
+        if not value.startswith("/"):
+            raise ValueError("path must start with /")
+        return value
 
     configured = getattr(config, "path", None)
     if path is None or not configured:
@@ -373,6 +379,7 @@ class ChannelConfig:
             raise ValueError("max_request_bytes too small")
         if self.action_timeout_s < 0:
             raise ValueError("action_timeout_s must be >= 0")
+        mount_path(None, self)
         low = [name for name in _AT_LEAST_1 if vars(self)[name] < 1]
         if low:
             raise ValueError(f"{', '.join(low)}: must be at least 1; leave it out for the default")

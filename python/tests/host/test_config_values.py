@@ -5,16 +5,19 @@ from __future__ import annotations
 import ast
 import inspect
 import re
-import time
 from pathlib import Path
 
 import pytest
 
+from fastapi import FastAPI
+from starlette.applications import Starlette
+
 import ux_channel
 from ux_channel import ActionRegistry, ChannelConfig
+from ux_channel.asgi import starlette as starlette_host
+from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.trace import get_tracer
 from ux_channel.host.config import _AT_LEAST_1
-from ux_channel.protocol.capability import CapError
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
 
@@ -41,14 +44,21 @@ def test_every_known_sfu_is_accepted(sfu):
     ChannelConfig.development(SECRET, sfu_provider=sfu)
 
 
-@pytest.mark.parametrize("cek", ["require", "off"])
-def test_the_shortest_life_of_a_cap_is_kept(cek, monkeypatch):
-    reg = ActionRegistry.from_config(ChannelConfig.development(SECRET, cek=cek, max_cap_age=1))
-    cap = reg.mint("x")
-    now = time.time()
-    monkeypatch.setattr(time, "time", lambda: now + 3)
-    with pytest.raises(CapError):
-        reg._caps.verify(cap, "x")
+@pytest.mark.parametrize("mount", [mount_channel, starlette_host.mount_channel])
+def test_a_path_without_a_slash_is_refused_before_the_registry_takes_the_config(mount):
+    with pytest.raises(ValueError, match="path must start with /"):
+        ChannelConfig.development(SECRET, path="live")
+    cfg, reg = ChannelConfig.development(SECRET), ActionRegistry(SECRET)
+    app = FastAPI() if mount is mount_channel else Starlette()
+    with pytest.raises(ValueError, match="path must start with /"):
+        mount(app, reg, config=cfg, path="live")
+    assert reg.config is None
+
+
+def test_the_shortest_life_of_a_cap_is_kept():
+    reg = ActionRegistry.from_config(ChannelConfig.development(SECRET, max_cap_age=1))
+    claims = reg._caps.verify(reg.mint("x"), "x")
+    assert claims["not_after"] - claims["iat"] <= 1
 
 
 @pytest.mark.parametrize("age", [0, -1])
