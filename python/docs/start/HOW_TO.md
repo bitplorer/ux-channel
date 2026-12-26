@@ -231,9 +231,9 @@ before-hooks), also when its once-Cap is spent. The key counts per caller and ac
 - Put only stable, plain claims in `claims`. A copied token holds values that change when it is refreshed, such as
   `at_hash`, `uti` or `aio`, and a retry after the refresh is then refused with `conflict`.
 - Guests who share one principal id, such as `Principal(id="guest")`, are one caller: one guest can get another
-  guest's Result, and his own action does not run. Return `None` for guests. An id for each guest, such as one from
-  a visitor cookie, also keeps them apart, but each new id gets its own share of the store (below): limit how fast
-  one client can get new ids, or a guest can fill the store for everybody.
+  guest's Result, and his own action does not run. Return `None` for guests, or mark an id that you give to each
+  one, such as from a visitor cookie: `Principal(id=..., guest=True)`. Without the mark each new id gets its own share
+  of the store (below), and a visitor who asks for many ids can fill it for everybody.
 - Leave `session_id` and other ids that are new at each sign-in out of `claims`: each sign-in would be a new caller
   with its own share.
 - Without a principal the caller is whoever holds the same Cap. With `require_cap=False` and no principal
@@ -242,9 +242,11 @@ before-hooks), also when its once-Cap is spent. The key counts per caller and ac
 - A visitor without a principal who gets a new Cap, for example by reloading the page, is a new caller: the same key
   runs the action again. A payment by such a visitor needs its own duplicate check.
 - One caller may hold a tenth of the store: 5,000 keys within an hour by default. More keyed calls get
-  `unavailable` and do not run. All callers without a principal share half of the store, so one guest who uses it up
-  blocks the keyed calls of the other guests for up to an hour; a rate limit prevents that. For a caller that needs more,
-  such as a batch service, give the store `max_keys=` or `max_per_caller=`.
+  `unavailable` and do not run. All guests, marked or without a principal, share half of the store, so one guest who
+  uses it up blocks the keyed calls of the other guests for up to an hour. The default rate limit does not prevent that:
+  it counts each action for all callers together, 120 a minute, so four actions reach 25,000 calls in an hour. Limit by
+  client address with `rate_limit_hook(limiter, key_fn=...)`. For a caller that needs more, such as a batch service,
+  give the store `max_keys=` or `max_per_caller=`.
 - The same key with other args, form, target, roles, scopes, Cap scopes or signed Cap `extra` is refused with
   `conflict`.
 

@@ -1410,7 +1410,8 @@ class ActionRegistry:
         caller = _principal_scope(principal)
         caller.pop("roles", None)  # in the fingerprint: a role change is no new caller
         key = _digest([caller or intent.cap, intent.action, intent.idempotency_key])
-        key = f"{_digest(caller) if caller else GUESTS}:{key}"
+        known = caller and not getattr(principal, "guest", False)
+        key = f"{_digest(caller) if known else GUESTS}:{key}"
         claims = getattr(principal, "claims", None) or {}
         cap = cap_data or {}
         fingerprint = _digest(

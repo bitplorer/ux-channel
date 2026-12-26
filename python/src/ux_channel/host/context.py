@@ -18,11 +18,16 @@ from typing import Any, Callable, Mapping, Optional
 
 @dataclass
 class Principal:
-    """Authenticated subject. ``sub`` is an alias of ``id`` (JWT-style)."""
+    """Authenticated subject. ``sub`` is an alias of ``id`` (JWT-style).
+
+    ``guest``: an id the app gave to a visitor who is not signed in. Anyone can
+    get many of them, so all guests share one part of the idempotency store.
+    """
 
     id: str
     scopes: tuple[str, ...] = ()
     claims: dict[str, Any] = field(default_factory=dict)
+    guest: bool = False
 
     def __post_init__(self) -> None:
         # A bare string would make has_scope a substring test.
