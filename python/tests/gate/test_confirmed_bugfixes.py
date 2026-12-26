@@ -24,6 +24,7 @@ from redis.exceptions import ResponseError
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from helpers.waiting import wait_until
 from ux_channel import ChannelConfig, Result, toast
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.ticket_revoke import TicketRevocationList, _token_id
@@ -471,10 +472,7 @@ def test_redis_publisher_does_not_duplicate_pushes() -> None:
     inbox: queue.Queue = queue.Queue()
     backend.subscribe_local(topic, inbox)
     assert hasattr(backend, "_redis_topics")
-    deadline = time.time() + 1.0
-    while time.time() < deadline and topic not in backend._redis_topics:
-        time.sleep(0.01)
-    assert topic in backend._redis_topics
+    wait_until(lambda: topic in backend._redis_topics, "topic not joined on Redis")
     backend.publish(topic, {"ok": True, "n": 1})
     got: list[dict] = []
     quiet_until = time.time() + 0.8
