@@ -99,7 +99,7 @@ Modifiers bind to the **preceding** signal:
 </div>
 ```
 
-Defaults when a modifier is omitted: `input`/`change` → `delay:180`;
+Defaults when a modifier is omitted: `input` → `delay:300`; `change` → `delay:180`;
 `longpress` → `delay:520`; swipe synthesizer → `threshold:48`.
 
 ### Value path
@@ -120,6 +120,13 @@ aborts the in-flight fetch (the `AbortController` already on
 Click, swipe, and longpress still drop while in-flight (no double submit),
 and for 280 ms after the answer (`SIGNAL_COOLDOWN_MS`).
 `delay:` is still the debounce before the first fire.
+
+Text that still waits for its `delay:` goes out at once, and only once, when the
+visitor presses Enter, leaves the field, submits a form, uses another control, or
+leaves the page. An action waits for the answers of the live fields in its
+component (nearest `data-channel-id`, else the page), so the server gets the text
+first. The calls of live fields use `keepalive` and survive leaving the page, up
+to 30 KB; a larger one can be lost there.
 
 
 

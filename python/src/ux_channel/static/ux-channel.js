@@ -1446,10 +1446,12 @@
       Accept: accept,
       "X-Channel-Client-Version": VERSION,
     });
+    var payload = JSON.stringify(intent);
     return fetch(endpoint(), {
       method: "POST",
       headers: headers,
-      body: JSON.stringify(intent),
+      body: payload,
+      keepalive: !!holder.live && new Blob([payload]).size <= KEEPALIVE_MAX_BYTES,
       credentials: "same-origin",
       signal: ctrl ? ctrl.signal : undefined,
     })
@@ -1603,14 +1605,15 @@
   var signalState = null;
   var signalSuppressClick = false;
   var signalInFlight = Object.create(null);
-  var signalDebounceTimers = Object.create(null);
+  var signalPending = Object.create(null); // control key -> { ctrl, signal, timer }
   var signalThrottleAt = Object.create(null);
   var SIGNAL_SWIPE_THRESHOLD = 48;
   var SIGNAL_AXIS_LOCK = 10;
   var SIGNAL_MIN_VELOCITY = 0.35;
   var SIGNAL_COOLDOWN_MS = 280;
   var SIGNAL_LONGPRESS_MS = 520;
-  var SIGNAL_DEBOUNCE_MS = 180;
+  var SIGNAL_DEBOUNCE_MS = { input: 300, change: 180 };
+  var KEEPALIVE_MAX_BYTES = 30000; // the browser allows 64 KiB for all running keepalive calls
   var SIGNAL_LEAF = {
     "click": 1, "change": 1, "input": 1, "blur": 1, "longpress": 1,
     "swipe.left": 1, "swipe.right": 1, "swipe.up": 1, "swipe.down": 1
@@ -1769,7 +1772,10 @@
   function hostKey(el) {
     if (!el) return "anon";
     if (el.id) return "#" + el.id;
-    return "el:" + (el.getAttribute && el.getAttribute("data-channel-id") || "");
+    // Without an id: what tells two fields or two rows apart and survives a morph.
+    var region = el.closest && el.closest("[data-channel-id]");
+    return "el:" + [region ? region.getAttribute("data-channel-id") : "", el.getAttribute("name"),
+      el.getAttribute("data-channel-action"), el.getAttribute("data-channel-args")].join("|");
   }
 
   function controlFromEl(el) {
@@ -1818,6 +1824,8 @@
       try { inflight.abort(); } catch (eAb) {}
     }
     var holder = {
+      ctrl: ctrl,
+      live: replace,
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -1835,11 +1843,14 @@
     if (opts.once) signalThrottleAt[key + "|once"] = 1;
     ctrl.setAttribute("aria-busy", "true");
     ctrl.classList.add("ux-busy");
-    return runAction(action, args, cap, target, {
-      idempotency_key: idem,
-      form: formObj,
-      abortHolder: holder,
-    })
+    function run() {
+      return runAction(action, args, cap, target, {
+        idempotency_key: idem,
+        form: formObj,
+        abortHolder: holder,
+      });
+    }
+    holder.done = (replace ? run() : afterLiveFields(ctrl, run))
       .catch(function (err) {
         console.error("[ux-channel] signal", signal, err);
         if (!err || !err.handled) safeToast(String(err.message || err), "error");
@@ -1856,32 +1867,72 @@
           if (signalInFlight[key] === holder) delete signalInFlight[key];
         }, SIGNAL_COOLDOWN_MS);
       });
+    return holder.done;
+  }
+
+  function dropPending(key) {
+    var pending = signalPending[key];
+    if (pending) clearTimeout(pending.timer);
+    delete signalPending[key];
+    return pending;
+  }
+
+  // Text that still waits for its delay goes out now. A "blur delay:" keeps its delay on blur.
+  function sendPending(ev) {
+    Object.keys(signalPending).forEach(function (key) {
+      if (ev && ev.type === signalPending[key].signal) return;
+      var pending = dropPending(key);
+      fireControl(pending.ctrl, pending.signal);
+    });
+  }
+
+  function regionOf(el) {
+    return (el.parentElement && el.parentElement.closest("[data-channel-id]")) || document.body;
+  }
+
+  // An action must not overtake the text typed before it. Up to three calls run at
+  // once, so it waits for the answers of the live fields in its component.
+  function afterLiveFields(el, run) {
+    sendPending();
+    var region = regionOf(el);
+    var running = Object.keys(signalInFlight).map(function (key) { return signalInFlight[key]; })
+      .filter(function (h) {
+        return h.live && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
+      })
+      .map(function (h) { return h.done; });
+    return running.length ? Promise.all(running).then(run) : run();
   }
 
   function scheduleSignal(el, signal) {
     var ctrl = controlFromEl(el);
     if (!ctrl) return;
     var opts = signalOpts(ctrl, signal);
-    var key = hostKey(ctrl) + "|" + signal;
+    var key = hostKey(ctrl);
+    var throttleKey = key + "|" + signal;
     var now = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (opts.throttle != null) {
-      var last = signalThrottleAt[key] || 0;
+      var last = signalThrottleAt[throttleKey] || 0;
       if (now - last < opts.throttle) return;
-      signalThrottleAt[key] = now;
+      signalThrottleAt[throttleKey] = now;
+      dropPending(key);
       fireControl(ctrl, signal);
       return;
     }
     var delay = opts.delay;
-    if (delay == null && (signal === "input" || signal === "change")) delay = SIGNAL_DEBOUNCE_MS;
+    if (delay == null) delay = SIGNAL_DEBOUNCE_MS[signal];
+    dropPending(key); // one pending call per control: this signal sends the same field, later
     if (delay == null || delay <= 0) {
       fireControl(ctrl, signal);
       return;
     }
-    if (signalDebounceTimers[key]) clearTimeout(signalDebounceTimers[key]);
-    signalDebounceTimers[key] = setTimeout(function () {
-      delete signalDebounceTimers[key];
-      fireControl(ctrl, signal);
-    }, delay);
+    signalPending[key] = {
+      ctrl: ctrl,
+      signal: signal,
+      timer: setTimeout(function () {
+        delete signalPending[key];
+        fireControl(ctrl, signal);
+      }, delay),
+    };
   }
 
   function conventionSuffix(signal) {
@@ -2091,7 +2142,14 @@
   }
   function onInput(ev) { onFieldSignal(ev, "input"); }
   function onChange(ev) { onFieldSignal(ev, "change"); }
-  function onBlur(ev) { onFieldSignal(ev, "blur"); }
+  function onBlur(ev) {
+    onFieldSignal(ev, "blur");
+    sendPending(ev);
+  }
+  function onKeyDown(ev) {
+    // Inside a form the submit does it.
+    if (ev.key === "Enter" && !ev.isComposing && ev.target.tagName === "INPUT" && !ev.target.form) sendPending(ev);
+  }
 
   function onClick(ev) {
     if (signalSuppressClick) {
@@ -2111,8 +2169,9 @@
     var form = ev.target;
     if (!form || form.tagName !== "FORM") return;
     var action = form.getAttribute("data-channel-action");
-    if (!action) return;
+    if (!action) { sendPending(ev); return; }
     ev.preventDefault();
+    dropPending(hostKey(form)); // a live form: this submit sends the same fields
     var args = parseJSON(form.getAttribute("data-channel-args"), {});
     var cap = form.getAttribute("data-channel-cap") || undefined;
     var target = form.getAttribute("data-channel-target") || effectiveTarget(form) || undefined;
@@ -2136,7 +2195,9 @@
     };
     attachHello(intent);
     form.setAttribute("aria-busy", "true");
-    enqueue(function () { return postIntent(intent); })
+    afterLiveFields(form, function () {
+      return enqueue(function () { return postIntent(intent); });
+    })
       .catch(function (err) {
         console.error("[ux-channel]", err);
         if (!err || !err.handled) safeToast(String(err.message || err), "error");
@@ -2516,6 +2577,8 @@
     document.addEventListener("input", onInput, true);
     document.addEventListener("change", onChange, true);
     document.addEventListener("blur", onBlur, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("pagehide", sendPending);
     // Adapters (builtins.js / widgets.js) often load *after* this file (defer order).
     // Scan now + after microtasks/ticks so late register() still mounts hosts.
     scanBridges();
