@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import logging
+import queue as queues
 import sys
 import threading
 import time
@@ -458,6 +460,9 @@ class RedisPushBackend:
         self._wake_ch = self._ch(f"wake:{uuid.uuid4().hex}")
         # One wake-up at a time: while Redis hangs, each would hang on a connection of its own.
         self._waking = threading.Lock()
+        self._outgoing: queues.Queue = queues.Queue(maxsize=10_000)  # more waits only while Redis hangs
+        self._publisher: threading.Thread | None = None
+        self._wait_s = 10.0  # a push off the loop waits at most this long
         self._outbound_filter = None
 
     def bind_outbound_filter(self, fn) -> None:
@@ -468,12 +473,55 @@ class RedisPushBackend:
         return f"{self.prefix}{topic}"
 
     def publish(self, topic: str, payload: dict) -> int:
-        import json
+        """Send to every worker; the pushes of this process keep their order.
 
-        def _pub(r: Any) -> int:
-            return int(r.publish(self._ch(topic), _serde.dumps(payload, default=str)) or 0)
+        On an event loop this does not wait for Redis: it returns the number of
+        readers in this process. A push that fails is logged.
+        """
+        data = _serde.dumps(payload, default=str)
+        with self._lock:
+            if self._publisher is None:
+                # Daemon, so a Redis that hangs does not keep the process; at exit
+                # the last pushes get 2 s.
+                self._publisher = threading.Thread(target=self._send, name="ux-redis-publish", daemon=True)
+                self._publisher.start()
+                atexit.register(self._flush, 2.0)
+        sent: Future = Future()
+        on_loop = subscriber_loop() is not None
+        try:
+            self._outgoing.put_nowait((topic, data, sent))
+            if not on_loop:
+                # Ends also for a client of the app that has no time limit.
+                return sent.result(self._wait_s)
+        except (queues.Full, TimeoutError):
+            logger.warning("push publish failed topic=%s: Redis is too slow", topic)
+            if on_loop or self._soft_fail:
+                return 0
+            raise
+        with self._lock:
+            return len(self._local.get(topic, {}))
 
-        n = self._rr.execute(_pub, default=0)
+    def _send(self) -> None:
+        while True:
+            topic, data, sent = self._outgoing.get()
+            try:
+                sent.set_result(0 if topic is None else self._publish(topic, data))
+            except Exception as exc:
+                logger.warning("push publish failed topic=%s: %s", topic, exc)
+                sent.set_exception(exc)
+
+    def _flush(self, timeout: float) -> None:
+        sent: Future = Future()
+        try:
+            self._outgoing.put_nowait((None, None, sent))
+            sent.result(timeout)
+        except (queues.Full, TimeoutError):
+            logger.warning("push: Redis did not take the last pushes before exit")
+
+    def _publish(self, topic: str, data: Any) -> int:
+        n = self._rr.execute(lambda r: int(r.publish(self._ch(topic), data) or 0), default=None)
+        if n is None:
+            logger.warning("push publish failed topic=%s: Redis is down, other workers miss it", topic)
         with self._lock:
             subs = list(self._local.get(topic, {}).items())
             listener_alive = self._thread is not None and self._thread.is_alive()
@@ -486,8 +534,10 @@ class RedisPushBackend:
             )
         if echo:
             return int(n)
-        for q, loop in subs:
-            deliver(loop, q, payload)
+        if subs:
+            payload = _serde.loads(data)  # as it was when publish was called
+            for q, loop in subs:
+                deliver(loop, q, payload)
         return int(n) if n else len(subs)
 
     def subscribe_local(self, topic: str, queue):
@@ -831,7 +881,6 @@ return 1
 
 def _rtc_listen(store_ref: Callable[[], Any], client: Any, pattern: str) -> None:
     """Feed a RedisRtcStore from pub/sub until it is closed or nobody holds it any more."""
-    store = None
     while True:
         try:
             with client.pubsub(ignore_subscribe_messages=True) as pub:

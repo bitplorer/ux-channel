@@ -5,7 +5,6 @@ Collection order is controlled by ``tool.pytest.ini_options.testpaths``
 """
 from __future__ import annotations
 
-import gc
 import sys
 from typing import Any, Callable
 
@@ -23,13 +22,20 @@ def _isolate_push_bus():
     reachable after the test that created it. Owner tracking would then see
     every past boot as live and ``get_push_bus()`` would raise. Two channels
     booted inside one test are still live together and still raise.
+
+    The caches are emptied too: with every past app in memory, each garbage
+    collection took longer than the one before, up to a second per test.
     """
+    from fastapi.dependencies import models as fastapi_models
+
     from ux_channel.transport import push as push_mod
 
     def _wipe() -> None:
         push_mod._bus = None
         push_mod._owners.clear()
-        gc.collect()
+        for cached in vars(fastapi_models).values():
+            if hasattr(cached, "cache_clear"):
+                cached.cache_clear()
 
     _wipe()
     yield
