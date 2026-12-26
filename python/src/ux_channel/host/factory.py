@@ -99,7 +99,6 @@ def connect_stores(
     url = resolve_redis_url(redis_url, config)
 
     from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, RedisRevocationStore
-    from ux_channel.host.config import redis_prefix
 
     if url:
         from ux_channel.redis_extra import (
@@ -109,7 +108,7 @@ def connect_stores(
     else:
         from ux_channel.host.idempotency import MemoryIdempotencyStore as Idempotency
         from ux_channel.host.nonce import MemoryNonceStore as Nonce
-    prefix = redis_prefix(config)
+    prefix = registry.redis_prefix if config is None else config.redis_prefix
     nonces, keys = registry.nonce_store, registry.idempotency_store
     if nonces is None:
         nonces = Nonce(url, prefix=f"{prefix}:nonce:") if url else Nonce()
