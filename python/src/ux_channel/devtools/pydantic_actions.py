@@ -36,6 +36,9 @@ def pydantic_action(
         @pydantic_action(reg, \"Orders.place\", PlaceIn)
         async def place(data: PlaceIn, ctx: ActionContext):
             ...
+
+    The model is checked twice, before a once-Cap is spent and again in the
+    action, so its validators should only check and tidy.
     """
 
     def decorator(fn: Callable[..., Any]) -> Callable[..., Any]:

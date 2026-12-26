@@ -305,6 +305,7 @@ class ActionRegistry:
         self.sync_lock_timeout_s = float(30.0 if chosen_lock is None else chosen_lock)
         self._owner_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._owner_locks_guard = threading.Lock()
+        self._waiting: dict[str, object] = {}  # once-Caps (jti) of the sync actions under way
         # optional request stashed by host for auth_resolver
 
     def _cek_require_owns_once(self) -> bool:
@@ -1510,6 +1511,19 @@ class ActionRegistry:
             return refusal, None
         return self._idem_begin(intent, principal, cap_data)
 
+    def _wait_alone(self, cap_data: Optional[dict]) -> Optional[str]:
+        """Note that a call with this once-Cap goes to wait for its action's lock.
+
+        Raises for a second one: each would hold a thread while it waits. The
+        caller takes the returned key out of ``_waiting`` when its call ends.
+        """
+        if not cap_data or not cap_data.get("once"):
+            return None
+        mine, jti = object(), str(cap_data["jti"])
+        if self._waiting.setdefault(jti, mine) is not mine:
+            raise ActionError("unavailable", "a call with this capability is in progress", retryable=True)
+        return jti
+
     def _lock_for_key(self, key: Any) -> Optional[threading.RLock]:
         """Return the lock for ``key``, or None when ``key`` cannot be weak."""
         try:
@@ -1589,6 +1603,7 @@ class ActionRegistry:
         resolver_token = None
         verified_token = None
         slot: Optional[_IdemSlot] = None
+        waiting: Optional[str] = None
         ran: list[bool] = []
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
@@ -1616,6 +1631,7 @@ class ActionRegistry:
                         "(sync dispatch does not run an event loop)"
                     )
                 claim = functools.partial(self._consume_presented_once, intent, args, principal, _cap)
+                waiting = self._wait_alone(_cap)
                 value = self._call_sync_handler(handler, bound, ran, claim)
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
@@ -1678,6 +1694,7 @@ class ActionRegistry:
                 handler_ran=True,
             )
         finally:
+            self._waiting.pop(waiting, None)
             self._idem_release(slot)
             if resolver_token is not None:
                 _principal_override.reset(resolver_token)
@@ -1763,6 +1780,7 @@ class ActionRegistry:
         resolver_token = None
         verified_token = None
         slot: Optional[_IdemSlot] = None
+        waiting: Optional[str] = None
         ran: list[bool] = []
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
@@ -1805,6 +1823,7 @@ class ActionRegistry:
                     value = await self._run_with_timeout(handler, bound)
                     ran.append(True)
                 else:
+                    waiting = self._wait_alone(_cap)
                     # Preserve ContextVars (principal) across threads
                     # (asyncio.to_thread does not copy context on all Pythons).
                     ctx_run = contextvars.copy_context()
@@ -1893,6 +1912,7 @@ class ActionRegistry:
                 intent, _with_client_ops(result), t0, slot
             )
         finally:
+            self._waiting.pop(waiting, None)
             self._idem_release(slot)
             if resolver_token is not None:
                 _principal_override.reset(resolver_token)

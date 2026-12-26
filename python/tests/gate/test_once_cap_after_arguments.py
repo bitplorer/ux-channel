@@ -262,16 +262,36 @@ def test_a_call_that_never_got_the_lock_keeps_its_cap_and_key(ch, send):
     assert ch.ran == [0, 5]
 
 
-def test_two_calls_that_wait_for_the_lock_with_one_cap_run_once(ch, at_the_lock):
+@pytest.mark.parametrize("send", [_sync, _post], ids=["sync", "async"])
+def test_a_second_call_with_a_cap_that_waits_for_the_lock_is_refused_at_once(ch, at_the_lock, send):
+    """Each would hold a worker thread until the lock is free."""
     cap = ch.mint("buy", once=True)
-    with ThreadPoolExecutor(2) as pool, _busy(ch) as leave:
+    with ThreadPoolExecutor(1) as pool, _busy(ch) as leave:
         assert at_the_lock.acquire(timeout=WAIT_S)  # the other call
-        calls = [pool.submit(_sync, ch, "buy", {"n": 5}, cap=cap) for _ in range(2)]
-        for _ in calls:
-            assert at_the_lock.acquire(timeout=WAIT_S)
+        first = pool.submit(_sync, ch, "buy", {"n": 5}, cap=cap)
+        assert at_the_lock.acquire(timeout=WAIT_S)
+        for _ in range(3):
+            error = send(ch, "buy", {"n": 5}, cap=cap)["error"]
+            assert (error["code"], error["retryable"]) == ("unavailable", True)
+        assert not at_the_lock.acquire(blocking=False), "it went to the lock"
         leave.set()
-        assert sorted(str(code(c.result(WAIT_S))) for c in calls) == ["None", "unauthorized"]
-    assert ch.ran == [0, 5]
+        assert first.result(WAIT_S)["ok"]
+    assert code(send(ch, "buy", {"n": 5}, cap=cap)) == "unauthorized"
+    assert ch.ran == [0, 5] and not ch.registry._waiting
+
+
+def test_two_calls_with_one_cap_at_once_run_once(ch):
+    _on(ch)
+    cap, start = ch.mint("buy", once=True), threading.Barrier(2)
+
+    def call(_):
+        start.wait(WAIT_S)
+        return code(_sync(ch, "buy", {"n": 5}, cap=cap))
+
+    with ThreadPoolExecutor(2) as pool:
+        codes = list(pool.map(call, range(2)))
+    assert codes.count(None) == 1 and set(codes) <= {None, "unauthorized", "unavailable"}
+    assert ch.ran == [5]
 
 
 def test_a_call_cancelled_while_it_waits_for_the_lock_runs_once_and_spends_its_cap(ch, at_the_lock):
