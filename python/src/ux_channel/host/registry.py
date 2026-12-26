@@ -314,6 +314,8 @@ class ActionRegistry:
     ):
         from ux_channel.devtools.enterprise import AuditLog, PolicyRegistry
 
+        if max_cap_age is not None and max_cap_age < 1:
+            raise ValueError("max_cap_age must be at least 1; leave it out for the default")
         self._nonce_store = nonce_store
         self.idempotency_store = idempotency_store
         # The one Redis URL of all stores; connect_stores sets it.
@@ -439,9 +441,9 @@ class ActionRegistry:
 
         trace = config.trace_enabled and TraceConfig(
             enabled=True,
-            retain=int(config.trace_retain or 500),
+            retain=int(config.trace_retain),
             capture_payloads=bool(config.trace_capture_payloads),
-            sample_rate=float(config.trace_sample_rate or 1.0),
+            sample_rate=float(config.trace_sample_rate),
         )
         if parse_cek(config.cek) != "off":
             from ux_channel.cek.host_adapter import apply_host_adapter
