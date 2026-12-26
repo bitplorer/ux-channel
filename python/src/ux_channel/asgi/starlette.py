@@ -7,8 +7,8 @@ from __future__ import annotations
 import html
 
 from ux_channel.asgi.core import limited_body
-from ux_channel.asgi.pipeline import is_form, warn_without_forms
-from ux_channel.wire.negotiate import decode_http_body, encode_http_body
+from ux_channel.asgi.pipeline import check_body, is_form, json_object, warn_without_forms
+from ux_channel.wire.negotiate import encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
 from pathlib import Path
@@ -152,11 +152,8 @@ def channel_routes(
                 status_code=413,
             )
         try:
-            ctype = request.headers.get("content-type")
-            if is_form(ctype):
-                body = await form_body(request)
-            else:
-                body = decode_http_body(raw or b"{}", content_type=ctype, max_bytes=max_request)
+            form = is_form(request.headers.get("content-type"))
+            body = check_body(await form_body(request)) if form else json_object(raw)
             intent = Intent.from_dict(body)
         except Exception as exc:
             return JSONResponse(
