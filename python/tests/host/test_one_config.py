@@ -355,6 +355,20 @@ def test_a_channel_loads_the_regions_of_its_registry_once(region_package):
 
 
 @pytest.mark.parametrize("way", ["FastAPI", "Starlette"])
+def test_an_audit_that_no_channel_keeps_is_logged_at_the_start(way, caplog):
+    app, mount = {
+        "FastAPI": (FastAPI(), mount_channel), "Starlette": (Starlette(), starlette_host.mount_channel),
+    }[way]
+    mount(app, reg := ActionRegistry(SECRET), config=ChannelConfig.development(SECRET, audit=True))
+    with TestClient(app):
+        assert "audit: nothing is recorded" in caplog.text
+    caplog.clear()
+    Channel(reg)
+    with TestClient(app):
+        assert "audit" not in caplog.text
+
+
+@pytest.mark.parametrize("way", ["FastAPI", "Starlette"])
 def test_an_app_whose_regions_no_channel_loads_does_not_start(way, region_package):
     app, mount = {
         "FastAPI": (FastAPI(), mount_channel), "Starlette": (Starlette(), starlette_host.mount_channel),

@@ -497,11 +497,10 @@ class Channel:
         if isinstance(reg.revocations.store, MemoryRevocationStore):
             if hasattr(ch.state, "set_if_absent") and hasattr(ch.state, "expire"):
                 reg.revocations.store = StateRevocationStore(ch.state)
-            elif (getattr(config, "environment", environment) if config else environment) == "production":
-                logging.getLogger("ux_channel.boot").warning(
-                    "ticket revokes are kept in this process only: a restart forgets them "
-                    "and other workers do not see them. Set REDIS_URL or a shared state store"
-                )
+        if app is None:  # else the start of the app checks
+            from ux_channel.devtools.doctor import check_start
+
+            check_start(reg)
         _blog = logging.getLogger("ux_channel.boot")
         # inspect helper (always bind; inspect_enabled gates use)
         try:

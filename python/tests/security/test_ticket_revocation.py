@@ -252,11 +252,11 @@ def test_production_boot_warns_when_revokes_stay_in_the_process(
 ):
     prod = {"secret": SECRET, "allow_memory_stores": True}
     Channel.boot(config=ChannelConfig.production(**prod))
-    assert "ticket revokes are kept in this process only" in caplog.text
+    assert "a ticket revoked on one worker still works on the others" in caplog.text
     caplog.clear()
     monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
     Channel.boot(config=ChannelConfig.production(**prod))
-    assert "ticket revokes" not in caplog.text
+    assert "revoked" not in caplog.text
 
 
 @pytest.mark.parametrize("kept_in", ["memory", "file", "redis"])

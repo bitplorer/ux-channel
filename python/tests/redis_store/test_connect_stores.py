@@ -8,11 +8,13 @@ from pathlib import Path
 import pytest
 from fastapi import FastAPI
 from starlette.applications import Starlette
+from starlette.testclient import TestClient
 
 import ux_channel
 from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
+from ux_channel.devtools.doctor import _SHARED_BY_REDIS
 from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.host.stores import FileStateStore
@@ -132,7 +134,8 @@ def test_what_own_stores_without_a_url_leave_in_each_worker(shared_state, tmp_pa
     cfg = ChannelConfig.production(
         SECRET, mount_agent_mcp=True, agent_token="t" * 32, agent_principal=Principal(id="agent")
     )
-    ch = Channel.boot(FastAPI(), config=cfg, state=state, **own)
+    app = FastAPI()
+    ch = Channel.boot(app, config=cfg, state=state, **own)
     try:
         per_worker = {
             name for name, get in [*STORES.items(), *FASTAPI_ONLY.items(), ("state", lambda _: ch.state)]
@@ -143,11 +146,26 @@ def test_what_own_stores_without_a_url_leave_in_each_worker(shared_state, tmp_pa
             "RedisIntentOutbox", "RedisMcpSessionStore",
         }
         assert per_worker == always | (set() if shared_state else {"state", "RedisRevocationStore"})
-        # The doctor says ok to both; the log of the boot is the only hint.
-        assert ("ticket revokes are kept in this process only" in caplog.text) is not shared_state
+        attach_outbox(ch)
+        report = ch.doctor()
+        (row,) = [r for r in report["checks"] if r["name"] == "one_process"]
+        assert report["ok"] and not row["ok"] and row["detail"] in report["hints"]
+        named = row["detail"].split(": ", 1)[1].split(". ")[0].split(", ")
+        assert set(named) == _SHARED_BY_REDIS.keys() - ({"state", "revoked tickets"} if shared_state else set())
+        assert row["detail"] not in caplog.text
+        with TestClient(app):
+            pass
+        assert (row["detail"] in caplog.text) is not shared_state
     finally:
         if state:
             state.close()
+
+
+def test_the_doctor_has_no_such_hint_with_a_redis(monkeypatch):
+    monkeypatch.setattr("ux_channel.host.channel._ping_redis", lambda url: None)
+    ch = Channel.boot(FastAPI(), config=ChannelConfig.production(SECRET, redis_url=URL))
+    get_rtc_store(ch.registry), attach_outbox(ch)
+    assert [r["ok"] for r in ch.doctor()["checks"] if r["name"] == "one_process"] == [True]
 
 
 def test_no_redis_class_is_missing_in_the_table():
@@ -156,6 +174,10 @@ def test_no_redis_class_is_missing_in_the_table():
     classes = {n for f in source for n in re.findall(r"^class (Redis\w+)", f.read_text("utf-8"), re.M)}
     known = STORES.keys() | FASTAPI_ONLY.keys() | BOOT_ONLY | APP_ATTACHES_WITH_A_URL
     assert classes - {"RedisUnavailable"} == known
+    # The doctor names each but the two that a production start already demands.
+    demanded = {"RedisNonceStore", "RedisIdempotencyStore"}
+    rooms = 1  # RedisRateLimiter stands twice in the tables above
+    assert len(_SHARED_BY_REDIS) == len((STORES.keys() | FASTAPI_ONLY.keys() | BOOT_ONLY) - demanded) + rooms
 
 
 @pytest.mark.parametrize("again", [

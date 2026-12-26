@@ -8,9 +8,10 @@ Does not grow root ``__all__``.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Mapping
 
-__all__ = ["production_go_nogo", "merge_go_nogo", "CHECKLIST"]
+__all__ = ["production_go_nogo", "merge_go_nogo", "check_start", "CHECKLIST"]
 
 # Mirrors python/docs/security/SECURITY_AUDIT.md → Production deploy checklist.
 CHECKLIST = (
@@ -24,7 +25,51 @@ CHECKLIST = (
     "push_open",
     "trace_payloads",
     "cek_extra",
+    "one_process",
 )
+
+# What a Redis URL would share between workers, the worst to miss first.
+_SHARED_BY_REDIS = {
+    "revoked tickets": lambda reg: reg.revocations.store,
+    "state": lambda reg: getattr(reg.channel, "state", None),
+    "rate limits": lambda reg: reg.action_limiter,
+    "room rate limits": lambda reg: reg.rtc_limiter,
+    "pushes": lambda reg: getattr(getattr(reg, "push_bus", None), "backend", None),
+    "WebRTC rooms": lambda reg: reg.rtc_store,
+    "MCP sessions": lambda reg: reg.mcp_sessions,
+    "outbox": lambda reg: getattr(reg.channel, "_intent_outbox", None),
+}
+
+
+def _kept(registry: Any) -> list[str]:
+    """What this Channel keeps in each worker."""
+    return [
+        name for name, store in _SHARED_BY_REDIS.items()
+        if type(store(registry)).__name__.startswith("Memory")
+    ]
+
+
+def _one_process(kept: list[str]) -> str:
+    text = f"kept in this process only: {', '.join(kept)}. A restart forgets them and other workers do not see them"
+    if "revoked tickets" not in kept:
+        return text + ". With more than one worker, set REDIS_URL"
+    return (
+        text + ", so a ticket revoked on one worker still works on the others. "
+        "With more than one worker, set REDIS_URL; a shared state= covers state and revoked tickets"
+    )
+
+
+def check_start(registry: Any) -> None:
+    """When an app starts: refuse regions that no Channel loaded, log what is not as safe as it looks."""
+    config = registry.config
+    if getattr(config, "regions", None) and registry.channel is None:
+        raise ValueError("regions: only a Channel loads them; use Channel.boot or Channel(registry)")
+    logger = logging.getLogger("ux_channel.boot")
+    if getattr(config, "audit", False) and registry.channel is None:
+        logger.warning("audit: nothing is recorded; use Channel.boot or Channel(registry)")
+    kept = _kept(registry)
+    if getattr(config, "environment", None) == "production" and "revoked tickets" in kept:
+        logger.warning(_one_process(kept))
 
 
 def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
@@ -143,6 +188,12 @@ def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
             )
         else:
             row("cek_extra", True, "cek=off (explicit escape)", fatal=False)
+        if registry is not None:
+            kept = _kept(registry)
+            row("one_process", not kept, _one_process(kept) if kept else "every store is shared", fatal=False)
+        else:
+            row("one_process", bool(resolve_redis_url(None, config)), "without REDIS_URL only the "
+                "stores you pass are shared between workers", fatal=False)
     else:
         row("secret_length", len(secret) >= 8, "dev secret too short", fatal=False)
         row("require_cap", True, "development — require_cap not gated", fatal=False)
@@ -154,6 +205,7 @@ def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
         row("push_open", True, "development", fatal=False)
         row("trace_payloads", True, "development", fatal=False)
         row("cek_extra", True, f"cek={cek}", fatal=False)
+        row("one_process", True, "development", fatal=False)
         hints.append("development defaults: fine for local; use production() for deploy")
 
     fatal_fail = [c for c in checks if (not c["ok"]) and c.get("fatal", True)]
