@@ -13,6 +13,7 @@ Requires: Python 3.14+, `fastapi`, `uvicorn` (or any supported host).
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from ux_channel import Channel, ChannelConfig
+from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI()
 ch = Channel.boot(
@@ -34,14 +35,12 @@ def add(product_id: str = "sku"):
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    attrs = ch.control(add, trust_product_id="sku").as_dict()
-    attr_s = " ".join(f'{k}="{v}"' for k, v in attrs.items())
     return f"""<!doctype html>
 <html>
-<head>{ch.scripts()}</head>
-<body {ch.body_attr_string()}>
+<head>{demo_scripts(ch)}</head>
+<body {attr_string(ch.body_attrs())}>
   {ch.html(badge)}
-  <button type="button" {attr_s}>Add</button>
+  <button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>
 </body>
 </html>"""
 ```

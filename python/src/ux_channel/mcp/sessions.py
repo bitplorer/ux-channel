@@ -17,6 +17,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Sequence
 
+from ux_channel.agent_runtime.session import CallCounter
+
 __all__ = [
     "McpSession",
     "McpSessionStore",
@@ -97,6 +99,7 @@ class MemoryMcpSessionStore:
         self._by_id: dict[str, McpSession] = {}
         self._lock = threading.RLock()
         self._revoked: set[str] = set()
+        self.count = CallCounter().count  # calls per caller, for AgentPolicy budgets
         self.max_sessions = max_sessions
         self.max_revoked = max_revoked
 
@@ -129,7 +132,7 @@ class MemoryMcpSessionStore:
             scopes=frozenset(str(s) for s in scopes),
             verticals=tuple(verticals),
             ticket=tok,
-            exp=time.time() + max(60.0, float(ttl_s)),
+            exp=time.time() + float(ttl_s),
             policy_allow=frozenset(str(a) for a in policy_allow),
         )
         with self._lock:
@@ -204,7 +207,7 @@ class RedisMcpSessionStore:
     ) -> McpSession:
         sid = secrets.token_urlsafe(16)
         tok = ticket or secrets.token_urlsafe(24)
-        ttl = int(max(60.0, float(ttl_s)))
+        ttl = max(1, int(ttl_s))
         sess = McpSession(
             session_id=sid,
             agent_id=agent_id,
@@ -222,6 +225,14 @@ class RedisMcpSessionStore:
         pipe.set(self._ikey(sid), tok, ex=ttl)
         pipe.execute()
         return sess
+
+    def count(self, key: str, ttl_s: float) -> int:
+        """Calls of ``key``, over all workers, since its first one at most ``ttl_s`` ago."""
+        name = f"{self.prefix}n:{key}"
+        pipe = self.r.pipeline()  # MULTI: a count is never left without an expiry
+        pipe.set(name, 0, nx=True, ex=max(1, int(ttl_s)))
+        pipe.incr(name)
+        return int(pipe.execute()[1])
 
     def _load_ticket(self, ticket: str) -> Optional[McpSession]:
         if self.r.sismember(self.revoked_key, ticket):
@@ -270,7 +281,7 @@ def build_session_store(
     agent_token: Optional[str] = None,
     path: str = "",
 ) -> Any:
-    """Construct Redis store when url given, else memory (fallback on Redis errors).
+    """Construct Redis store when url given, else memory.
 
     ``secret``, ``agent_token`` and mount ``path`` name the Channel in Redis: its workers share
     sessions, another Channel on the same Redis does not see them.
@@ -278,8 +289,5 @@ def build_session_store(
     if redis_url:
         name = f"mcp-sessions:{len(path)}:{path}{agent_token or ''}".encode("utf-8")
         channel = hmac.new(str(secret).encode("utf-8"), name, hashlib.sha256).hexdigest()[:32]
-        try:
-            return RedisMcpSessionStore(redis_url, prefix=f"uidch:mcp:sess:{channel}:")
-        except Exception:
-            return MemoryMcpSessionStore()
+        return RedisMcpSessionStore(redis_url, prefix=f"uidch:mcp:sess:{channel}:")
     return MemoryMcpSessionStore()

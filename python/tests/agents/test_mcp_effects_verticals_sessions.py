@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
 from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel import ActionRegistry, Result, toast
 from ux_channel.agent_runtime import (
@@ -196,6 +197,8 @@ def test_http_mcp_session_and_resources():
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token="dev-token",
+        agent_principal=Principal(id="bot-1", scopes=("pos",)),
+        agent_rooms=("pos",),
         agent_confirmation_secret=SECRET,
         mcp_verticals=("pos",),
         mcp_resource_regions=("cart",),

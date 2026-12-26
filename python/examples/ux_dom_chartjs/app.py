@@ -73,17 +73,26 @@ PALETTE = {
 }
 
 
+_START: dict[str, Any] = {
+    "values": [12, 19, 8, 15, 22, 18, 25],
+    "theme": "indigo",
+    "chart_type": "bar",
+    "title": "Weekly revenue",
+}
+
+
 def _state() -> dict[str, Any]:
-    s = ch.draft.get("dash")
-    if not s:
-        s = {
-            "values": [12, 19, 8, 15, 22, 18, 25],
-            "theme": "indigo",
-            "chart_type": "bar",
-            "title": "Weekly revenue",
-        }
-        ch.draft.set("dash", s)
-    return s
+    return ch.draft.get("dash", _START)
+
+
+def _change(edit: Any) -> dict[str, Any]:
+    """Edit the saved state in one step, so two actions at once both count."""
+
+    def run(s: dict[str, Any]) -> dict[str, Any]:
+        edit(s)
+        return s
+
+    return ch.draft.change("dash", run, default=_START)
 
 
 def _chart_props() -> dict[str, Any]:
@@ -163,29 +172,32 @@ meta = ch.use(ChartMeta, uid="chart.meta")
 
 @ch.on(name="Dash.randomize", refresh=[kpi, meta])
 def randomize():
-    s = _state()
-    s["values"] = [random.randint(4, 32) for _ in LABELS]
-    ch.draft.set("dash", s)
+    def edit(s):
+        s["values"] = [random.randint(4, 32) for _ in LABELS]
+
+    s = _change(edit)
     r = ch.done(notice="Data reshuffled")
     return Result(ok=True, ops=list(r.ops) + _chart_ops(), meta=r.meta)
 
 
 @ch.on(name="Dash.theme", refresh=[kpi, meta])
 def cycle_theme():
-    s = _state()
-    keys = list(PALETTE.keys())
-    s["theme"] = keys[(keys.index(s["theme"]) + 1) % len(keys)]
-    ch.draft.set("dash", s)
+    def edit(s):
+        keys = list(PALETTE.keys())
+        s["theme"] = keys[(keys.index(s["theme"]) + 1) % len(keys)]
+
+    s = _change(edit)
     r = ch.done(notice=f"Theme → {s['theme']}")
     return Result(ok=True, ops=list(r.ops) + _chart_ops(), meta=r.meta)
 
 
 @ch.on(name="Dash.type", refresh=[meta])
 def cycle_type():
-    s = _state()
-    order = ["bar", "line", "doughnut"]
-    s["chart_type"] = order[(order.index(s["chart_type"]) + 1) % len(order)]
-    ch.draft.set("dash", s)
+    def edit(s):
+        order = ["bar", "line", "doughnut"]
+        s["chart_type"] = order[(order.index(s["chart_type"]) + 1) % len(order)]
+
+    s = _change(edit)
     r = ch.done(notice=f"Chart type → {s['chart_type']}")
     ops = list(r.ops) + _chart_ops()
     # string method on adapter (allowlisted)
@@ -202,11 +214,12 @@ def cycle_type():
 
 @ch.on(name="Dash.nudge", refresh=[kpi, meta])
 def nudge_friday():
-    s = _state()
-    vals = list(s["values"])
-    vals[4] = min(40, vals[4] + random.randint(1, 5))
-    s["values"] = vals
-    ch.draft.set("dash", s)
+    def edit(s):
+        vals = list(s["values"])
+        vals[4] = min(40, vals[4] + random.randint(1, 5))
+        s["values"] = vals
+
+    s = _change(edit)
     r = ch.done(notice="Friday nudged")
     return Result(ok=True, ops=list(r.ops) + _chart_ops(), meta=r.meta)
 

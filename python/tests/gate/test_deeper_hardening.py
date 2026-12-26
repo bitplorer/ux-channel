@@ -11,7 +11,7 @@ from ux_channel.host.idempotency import IdempotencyCapacityError, MemoryIdempote
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.mcp.sessions import MemoryMcpSessionStore
 from ux_channel.protocol.types import Intent
-from ux_channel.security.ratelimit import MemoryRateLimiter, rate_limit_hook
+from ux_channel.security.ratelimit import MemoryRateLimiter
 from ux_channel.security.security import safe_href, sanitize_op_hrefs
 from ux_channel.security.security_events import get_security_bus, set_security_bus, SecurityEventBus
 
@@ -56,7 +56,7 @@ def test_stores_fail_closed():
         assert "full" in str(exc).lower()
     assert s.get("c") is None
     assert s.get("a") == {"ok": 1}
-    lim = MemoryRateLimiter(rate_per_minute=600, burst=5, max_keys=2)
+    lim = MemoryRateLimiter(rate_per_minute=1, burst=5, max_keys=2)
     assert lim.allow("a") and lim.allow("b") and lim.allow("c") is False
 
 
@@ -123,12 +123,11 @@ def test_production_navigate_hosts_derived_from_origins():
 def test_rate_limit_emits_security_event():
     bus = SecurityEventBus(retain=50)
     set_security_bus(bus)
-    lim = MemoryRateLimiter(rate_per_minute=60, burst=1, max_keys=100)
-    hook = rate_limit_hook(lim)
-    intent = Intent(action="Flood.x", args={})
-    assert hook(intent, {}) is None
-    denied = hook(intent, {})
-    assert denied is not None and not denied.ok
+    reg = ActionRegistry(secret="test-secret-key-32chars-minimum!!!!", require_cap=False)
+    reg.action_limiter = MemoryRateLimiter(rate_per_minute=60, burst=1)
+    reg.register("Flood.x", lambda: None)
+    assert reg.dispatch(Intent(action="Flood.x"), client="192.0.2.1").ok
+    assert not reg.dispatch(Intent(action="Flood.x"), client="192.0.2.1").ok
     assert any(e["kind"] == "rate_limited" for e in bus.recent(20))
 
 

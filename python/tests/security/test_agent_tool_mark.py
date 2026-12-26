@@ -13,7 +13,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import BaseModel
 
-from ux_channel import Channel, ChannelConfig, Region, state
+from ux_channel import Channel, ChannelConfig, Principal, Region, state
 from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, agent_tool
 from ux_channel.agent_runtime.tools import tool_meta
 from ux_channel.devtools.pydantic_actions import pydantic_action
@@ -162,6 +162,7 @@ def boot(allow, **config):
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token="agent-token",
+        agent_principal=Principal(id="bot"),
         rate_limit_per_minute=0,
         **config,
     )

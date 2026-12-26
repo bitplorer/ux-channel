@@ -322,6 +322,7 @@ class Channel:
         path: str = "/ux-channel",
         state: Any = None,
     ):
+        registry.check_stores(config)  # before attach_enterprise fills in memory stores
         self.registry = registry
         self.config = config
         self.hub = hub
@@ -432,6 +433,7 @@ class Channel:
             require_cap=require_cap,
             **kwargs,
         )
+        config = reg.config  # with the Redis URL that is really used
         mount_path = getattr(config, "path", path) if config else path or "/ux-channel"
         ch = cls(reg, config=config, hub=hub, path=mount_path, state=state)
         # Precedence: state= > Redis (redis_url= > config.redis_url > env
@@ -454,18 +456,24 @@ class Channel:
                 from ux_channel.host.stores import FileStateStore
 
                 ch.state = FileStateStore(file_path)
-        # A shared store (File / Redis) also records once-Cap use, so a
-        # once-Cap is not replayable per worker or after a restart (ADR 0006).
-        # Memory has no set_if_absent: the Host keeps its memory once set.
-        from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
+        # Without a shared nonce store, a shared state store (File / Redis)
+        # records once-Cap use, so a once-Cap is not replayable per worker or
+        # after a restart (ADR 0006). Memory has no set_if_absent: the Host
+        # keeps its memory once set.
+        from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore, is_shared
         from ux_channel.host.stores import MemoryStateStore
 
-        if hasattr(ch.state, "set_if_absent") and isinstance(
-            reg.nonce_store, (MemoryNonceStore, type(None))
+        host_shares = is_shared(reg.nonce_store)  # create_channel gave the Host this store
+        # By type: a subclass is the app's own store.
+        if hasattr(ch.state, "set_if_absent") and type(reg.nonce_store) in (
+            MemoryNonceStore,
+            type(None),
         ):
             reg.nonce_store = StateNonceStore(ch.state)
         use_once_store = getattr(reg._caps, "use_once_store", None)
-        if use_once_store is not None and hasattr(ch.state, "set_if_absent"):
+        if host_shares:
+            pass
+        elif use_once_store is not None and hasattr(ch.state, "set_if_absent"):
             use_once_store(ch.state)
         elif use_once_store is not None and not isinstance(ch.state, MemoryStateStore):
             env = getattr(config, "environment", environment) if config else environment
@@ -533,14 +541,13 @@ class Channel:
             _blog.exception("inspect helper bind failed")
         # Optional enhancement plane (handshake / continuations / recorder)
         try:
-            if cfg is None or getattr(cfg, "enhance", True) is not False:
-                from ux_channel.enhance.attach import attach_enhance
+            from ux_channel.enhance.attach import attach_enhance
 
-                attach_enhance(ch)
-                try:
-                    ch.registry.channel = ch  # type: ignore[attr-defined]
-                except Exception:
-                    pass
+            attach_enhance(ch)
+            try:
+                ch.registry.channel = ch  # type: ignore[attr-defined]
+            except Exception:
+                pass
         except Exception:
             _blog.exception("enhance plane attach failed (non-fatal)")
         return ch
@@ -585,8 +592,6 @@ class Channel:
         cfg = self.config
         env = getattr(cfg, "environment", None) if cfg else None
         if env == "production":
-            if getattr(cfg, "allow_memory_stores", False):
-                hints.append("production + allow_memory_stores: use Redis for multi-worker")
             if not getattr(cfg, "require_cap", True):
                 hints.append("require_cap=False weakens action integrity")
             if not getattr(cfg, "webrtc_require_ticket", False):
