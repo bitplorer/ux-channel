@@ -36,22 +36,31 @@ TOPIC = "public.live.board"
 SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 
+_START: dict[str, Any] = {
+    "running": True,
+    "interval_s": 1.5,
+    "gold": 7450.0,
+    "silver": 92.5,
+    "ticks": 0,
+    "last": "—",
+    "history_g": [7450.0] * 20,
+    "history_s": [92.5] * 20,
+    "status": "live",
+}
+
+
 def _state() -> dict[str, Any]:
-    s = ch.draft.get("live")
-    if not s:
-        s = {
-            "running": True,
-            "interval_s": 1.5,
-            "gold": 7450.0,
-            "silver": 92.5,
-            "ticks": 0,
-            "last": "—",
-            "history_g": [7450.0] * 20,
-            "history_s": [92.5] * 20,
-            "status": "live",
-        }
-        ch.draft.set("live", s)
-    return s
+    return ch.draft.get("live", _START)
+
+
+def _change(edit: Any) -> dict[str, Any]:
+    """Edit the saved state in one step, so two actions at once both count."""
+
+    def run(s: dict[str, Any]) -> dict[str, Any]:
+        edit(s)
+        return s
+
+    return ch.draft.change("live", run, default=_START)
 
 
 def _spark(vals: list[float], color: str, w: int = 200, h: int = 44) -> str:
@@ -125,15 +134,17 @@ class StatusLine(Region):
 
 def do_tick(*, notice: str | None = None) -> Any:
     """Advance market state and return a refresh Result for push or response."""
-    s = _state()
-    s["gold"] = max(5000.0, s["gold"] + random.uniform(-22, 25))
-    s["silver"] = max(40.0, s["silver"] + random.uniform(-0.9, 1.0))
-    s["history_g"] = (s["history_g"] + [s["gold"]])[-20:]
-    s["history_s"] = (s["history_s"] + [s["silver"]])[-20:]
-    s["ticks"] = int(s["ticks"]) + 1
-    s["last"] = datetime.now().strftime("%H:%M:%S")
-    s["status"] = "live" if s["running"] else "paused"
-    ch.draft.set("live", s)
+
+    def edit(s):
+        s["gold"] = max(5000.0, s["gold"] + random.uniform(-22, 25))
+        s["silver"] = max(40.0, s["silver"] + random.uniform(-0.9, 1.0))
+        s["history_g"] = (s["history_g"] + [s["gold"]])[-20:]
+        s["history_s"] = (s["history_s"] + [s["silver"]])[-20:]
+        s["ticks"] = int(s["ticks"]) + 1
+        s["last"] = datetime.now().strftime("%H:%M:%S")
+        s["status"] = "live" if s["running"] else "paused"
+
+    _change(edit)
     r = ch.refresh(ticker, status)
     if notice:
         # append toast without losing morphs
@@ -198,10 +209,11 @@ status = ch.use(StatusLine, uid="live.status")
 
 @ch.on(name="Live.pause", refresh=[ticker, status])
 def pause():
-    s = _state()
-    s["running"] = False
-    s["status"] = "paused"
-    ch.draft.set("live", s)
+    def edit(s):
+        s["running"] = False
+        s["status"] = "paused"
+
+    _change(edit)
     r = ch.done(notice="Auto-tick paused")
     publish_board(ch.refresh(ticker, status))
     return r
@@ -209,10 +221,11 @@ def pause():
 
 @ch.on(name="Live.resume", refresh=[ticker, status])
 def resume():
-    s = _state()
-    s["running"] = True
-    s["status"] = "live"
-    ch.draft.set("live", s)
+    def edit(s):
+        s["running"] = True
+        s["status"] = "live"
+
+    _change(edit)
     r = ch.done(notice="Auto-tick resumed")
     publish_board(ch.refresh(ticker, status))
     return r
@@ -227,9 +240,10 @@ def manual_tick():
 
 @ch.on(name="Live.faster", refresh=[status, ticker])
 def faster():
-    s = _state()
-    s["interval_s"] = max(0.4, round(float(s["interval_s"]) - 0.3, 2))
-    ch.draft.set("live", s)
+    def edit(s):
+        s["interval_s"] = max(0.4, round(float(s["interval_s"]) - 0.3, 2))
+
+    s = _change(edit)
     r = ch.done(notice=f"Interval {s['interval_s']}s")
     publish_board(ch.refresh(ticker, status))
     return r
@@ -237,9 +251,10 @@ def faster():
 
 @ch.on(name="Live.slower", refresh=[status, ticker])
 def slower():
-    s = _state()
-    s["interval_s"] = min(5.0, round(float(s["interval_s"]) + 0.3, 2))
-    ch.draft.set("live", s)
+    def edit(s):
+        s["interval_s"] = min(5.0, round(float(s["interval_s"]) + 0.3, 2))
+
+    s = _change(edit)
     r = ch.done(notice=f"Interval {s['interval_s']}s")
     publish_board(ch.refresh(ticker, status))
     return r

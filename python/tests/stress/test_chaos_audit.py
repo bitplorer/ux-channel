@@ -133,7 +133,7 @@ def test_fastapi_action_and_batch_smoke():
     r = client.post(
         "/ux-channel/action",
         json={"action": "Echo.hi", "args": {"msg": "yo"}, "cap": cap},
-        headers={"X-UID-Channel": "1"},
+        headers={"X-Channel": "1"},
     )
     assert r.status_code == 200 and r.json()["ok"]
 
@@ -145,7 +145,7 @@ def test_fastapi_action_and_batch_smoke():
                 {"action": "Echo.hi", "args": {"msg": "b"}, "cap": ch.mint("Echo.hi", {"msg": "b"})},
             ]
         },
-        headers={"X-UID-Channel": "1"},
+        headers={"X-Channel": "1"},
     )
     # all ok → 200
     assert r.status_code == 200

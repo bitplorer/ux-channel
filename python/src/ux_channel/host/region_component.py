@@ -20,7 +20,7 @@ Usage (preferred)::
 
         @Region.action                 # refreshes this region
         def add(self, product_id: str = "sku"):
-            self.ch.draft.set("n", self.ch.draft.get("n", 0) + 1)
+            self.ch.draft.incr("n")
 
     badge = CartBadge(ch).mount()
     return demo_page(ch, badge, demo_button(ch, "Add", badge.add, trust_product_id="sku"))  # or ux-dom
@@ -38,6 +38,8 @@ import inspect
 import logging
 import re
 from typing import Any, Callable, Optional, Sequence, Union
+
+from ux_channel.host.context import action_signature
 
 Handler = Callable[..., Any]
 log = logging.getLogger("ux_channel.region")
@@ -349,16 +351,6 @@ class Region:
         bound = unbound.__get__(owner, type(owner))
 
         def handler(*args: Any, **kwargs: Any) -> Any:
-            # drop ctx injection if method doesn't accept it
-            try:
-                sig = inspect.signature(bound)
-                if "ctx" not in sig.parameters:
-                    kwargs.pop("ctx", None)
-                if "principal" not in sig.parameters:
-                    kwargs.pop("principal", None)
-            except (TypeError, ValueError):
-                kwargs.pop("ctx", None)
-                kwargs.pop("principal", None)
             out = bound(*args, **kwargs)
             # Wave 2/3: live fan-out for multi-tab
             bcast = meta.get("broadcast")
@@ -385,6 +377,11 @@ class Region:
                             exc_info=True,
                         )
             return out
+
+        # So that ch.on binds the method's own parameters, ctx and principal too.
+        handler.__signature__ = action_signature(bound)  # type: ignore[attr-defined]
+        # Keeps an @agent_tool mark readable.
+        handler.__wrapped__ = bound  # type: ignore[attr-defined]
 
         # Register via product @ch.on — replace if remounting same wire name
         reg = ch.registry

@@ -26,12 +26,14 @@ from __future__ import annotations
 
 from ux_channel.protocol import serde as _serde
 
+import secrets
 from dataclasses import dataclass
 from html import escape
 from typing import Any, Literal, Mapping, Optional
 
 from ux_channel.render.placement import Placement
 from ux_channel.realtime.sfu import SfuAdapter, get_sfu
+from ux_channel.realtime.webrtc import GUEST, check_sub
 
 MediaMode = Literal["auto", "mesh", "sfu"]
 
@@ -210,7 +212,8 @@ class SfuBridge:
             { provider, url, token, room, identity, canPublish, canSubscribe }
         """
         room = (room or "default").strip() or "default"
-        identity = (sub or name or "user").strip() or "user"
+        # Never the display name: it could be another person's id.
+        identity = check_sub(sub or "") or f"{GUEST}{secrets.token_hex(12)}"
         if not self.configured():
             raise RuntimeError(
                 "SFU not configured (sfu_not_configured). "
@@ -381,6 +384,10 @@ class MediaPlane:
             p = ch.media.plugin("lobby", sub=user_id)
             # p.attrs, p.client, p.scripts  — data only
             # demo: ux_channel.render.kit.script_tags(p) / attr_string(p)
+
+        With an SFU the holder may send media and data, unless you pass
+        ``can_publish=False``. The token has no ticket to revoke; ``ttl_s`` is its
+        life, an hour by default.
         """
         resolved = self.resolve_mode(mode)
         if resolved == "sfu":

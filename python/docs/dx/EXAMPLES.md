@@ -9,6 +9,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from ux_channel import Channel, ChannelConfig
+from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI()
 ch = Channel.boot(
@@ -34,8 +35,8 @@ def index():
     d = ch.control(add, trust_product_id="sku").as_dict()
     attrs = " ".join(f'{k}="{v}"' for k, v in d.items())
     return f"""<!doctype html>
-<html><head>{ch.scripts()}</head>
-<body {ch.body_attr_string()}>
+<html><head>{demo_scripts(ch)}</head>
+<body {attr_string(ch.body_attrs())}>
   {ch.html(badge)}
   <button type="button" {attrs}>Add</button>
 </body></html>"""
@@ -47,6 +48,7 @@ def index():
 from ux_dom import Document
 from ux_dom.dom import button, div, raw
 from ux_channel import Region
+from ux_channel.render.kit import demo_scripts
 
 class CartBadge(Region):
     def render(self, ctx):
@@ -59,7 +61,7 @@ class CartBadge(Region):
             s.value += 1
 
 badge = ch.use(CartBadge)
-document = Document(head=[raw(str(ch.scripts()))])
+document = Document(head=[raw(demo_scripts(ch))])
 
 @app.get("/")
 def index():
@@ -124,6 +126,7 @@ ch.draft.set("n", n + 1)
 
 
 ```python
+from ux_channel.render.kit import attr_string, demo_scripts
 from ux_channel.transport.push import get_push_bus
 
 @ch.region
@@ -138,8 +141,8 @@ def ticker(ctx):
 @app.get("/")
 def index():
     return f"""<!doctype html>
-<html><head>{ch.scripts()}</head>
-<body {ch.body_attr_string(push_topic="live.board")}>
+<html><head>{demo_scripts(ch)}</head>
+<body {attr_string(ch.body_attrs(push_topic="live.board"))}>
   {ch.html(ticker)}
 </body></html>"""
 ```

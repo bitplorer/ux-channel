@@ -13,7 +13,7 @@ Load order for peer companions (browser)::
 Host runtime::
 
     from ux_channel.enhance.attach import attach_enhance
-    attach_enhance(ch)  # or auto via Channel.boot when enhance!=False
+    attach_enhance(ch)  # Channel.boot does it
 """
 from __future__ import annotations
 

@@ -239,7 +239,8 @@ class TestConcurrency(unittest.TestCase):
         time.sleep(0.35)
         stop.set()
         for t in threads:
-            t.join(timeout=2)
+            t.join(timeout=30)
+            self.assertFalse(t.is_alive(), "a thread hangs")
         self.assertEqual(errors, [])
 
     def test_encode_many_parallel_preserves_order(self):

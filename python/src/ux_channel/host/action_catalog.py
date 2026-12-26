@@ -7,6 +7,7 @@ from __future__ import annotations
 import inspect
 from typing import Any
 
+from ux_channel.host.context import action_signature, server_params
 from ux_channel.host.registry import ActionRegistry
 
 
@@ -19,10 +20,11 @@ def action_catalog(registry: ActionRegistry) -> list[dict[str, Any]]:
         fn = registry.get(name)
         if fn is None:
             continue
-        sig = inspect.signature(fn)
+        sig = action_signature(fn)
+        server = server_params(sig)
         params = []
         for pname, param in sig.parameters.items():
-            if pname == "ctx":
+            if pname in server:
                 continue
             params.append(
                 {

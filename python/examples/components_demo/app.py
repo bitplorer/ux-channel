@@ -125,7 +125,7 @@ def index():
   <h2>Counter + Badge</h2>
   {counter.render(n=0)}
   <div style="margin-top:.75rem">{badge.render(count=0, label="Items")}</div>
-  <p style="margin-top:.75rem">{demo_button(ch, "Sync badge to 3", "Demo.sync_badge", trust={{"n": 3}})}</p>
+  <p style="margin-top:.75rem">{demo_button(ch, "Sync badge to 3", "Demo.sync_badge", trust={"n": 3})}</p>
 </section>
 <section>
   <h2>Contact form</h2>

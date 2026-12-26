@@ -85,15 +85,23 @@ Power public — not re-exported on root (import by concern).
 ```python
 from ux_channel.workplace import sign_workplace_ticket, workplace
 
-tok = sign_workplace_ticket(
-    ch.config, "pos-desk",
-    sub="clerk-1",
-    scopes=["pos", "add", "scan"],
-    max_age=600,
-)
-wp = workplace(ch, ticket_token=tok)
+def desk():
+    tok = sign_workplace_ticket(
+        ch.config, "pos-desk",
+        sub="clerk-1",
+        scopes=["pos", "add", "scan"],
+        max_age=600,
+    )
+    return workplace(ch, ticket_token=tok, attach=False)
+
+wp = desk()  # in each request
 ```
 
+* The claim expires after `max_age` seconds (300 by default). Then `dispatch`,
+  `control` and `run_io` raise `WorkplaceError`. So sign it in each request, for the
+  person who sends it. A claim signed once at start stops the whole app after
+  `max_age`. A desk without a login can keep one and renew it when
+  `wp.claim.alive()` is false, as `examples/workplace_kit` does.
 * Browser **never** invents scopes — server mints tickets.
 * WebRTC media tickets: `claim_from_mesh_rtc(ch, rtc_tok, room, scopes=[...])`  
   (scopes from **your** policy, not the RTC payload).
@@ -114,10 +122,11 @@ Hardened demo: `examples/workplace_pos/`.
 ```python
 from ux_channel.workplace import issue_mesh_membership, workplace_from_membership
 
+# in each request: the claim expires
 mem = issue_mesh_membership(ch, "pos-desk", sub="clerk-1", scopes=["pos", "add", "scan"])
 # mem.rtc_ticket       → browser WebRTC
 # mem.workplace_ticket → policy
-wp = workplace_from_membership(ch, mem)
+wp = workplace_from_membership(ch, mem, attach=False)
 
 # Or from an existing RTC ticket + server scopes:
 # wp = workplace_from_rtc(ch, rtc_ticket, "pos-desk", scopes=["pos", "add"])

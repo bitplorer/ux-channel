@@ -52,7 +52,7 @@ def test_form_is_sealed_only_when_registry_verifies_it(monkeypatch):
 
 @pytest.mark.parametrize("bind", [False, True])
 def test_cap_subject_comes_from_registry(bind, monkeypatch):
-    reg = _registry(config=ChannelConfig(secret=SECRET, bind_cap_to_principal=bind))
+    reg = _registry(config=ChannelConfig.development(secret=SECRET, bind_cap_to_principal=bind))
     calls: list = []
     real = reg._cap_expected_sub
 

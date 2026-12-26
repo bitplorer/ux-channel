@@ -8,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
 from ux_channel import ActionRegistry
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.ticket_revoke import TicketRevocationList
@@ -100,6 +101,7 @@ def test_mcp_session_revoke_reports_failure_when_revocation_store_down(revocatio
     cfg = _cfg(
         mount_agent_mcp=True,
         agent_token="dev-token",
+        agent_principal=Principal(id="agent", scopes=()),
         rate_limit_per_minute=0,
         enforce_same_origin=False,
         require_channel_header=False,
@@ -143,7 +145,7 @@ def test_push_subscribe_fails_closed_when_topic_policy_raises():
 
 
 class _BrokenNonces:
-    def check_and_use(self, key):
+    def use_once(self, key, *, ttl_s):
         raise _StoreDown("nonce store unreachable")
 
 

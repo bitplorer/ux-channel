@@ -223,7 +223,7 @@ def diagram_class_core():
           "+ require_cap\n+ hooks / nonce / idempotency\n"
           "+ auth_resolver\n---\n"
           "+ @action / register\n+ sign(...) → cap\n"
-          "+ dispatch / dispatch_async\n+ bind_request")
+          "+ dispatch / dispatch_async")
     klass(4.0, 0.35, 3.3, 3.7, "CapService",
           "+ sign(action, args,\n    sub?, scopes?, once?)\n"
           "+ verify(token, action, args)\n"
