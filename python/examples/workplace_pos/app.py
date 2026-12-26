@@ -8,8 +8,12 @@ Hardened POS workplace — production-shaped vertical.
 * Audit export endpoints
 * Optional REDIS_URL for durable stores
 
-  PYTHONPATH=src uvicorn examples.workplace_pos.app:app --host 0.0.0.0 --port 8080
-  REDIS_URL=redis://… UX_CHANNEL_ENV=production …
+A demo without a login: whoever opens the page is the clerk, and logout only
+revokes the tickets. With UX_CHANNEL_ENV=production nobody is: every button and /api
+route answers 401 until `auth_resolver` returns the person who is logged in and the
+/api routes check that person.
+
+  PYTHONPATH=src uvicorn examples.workplace_pos.app:app --port 8080
 """
 
 from __future__ import annotations
@@ -21,7 +25,7 @@ from typing import Any, Optional
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from ux_channel import Channel, ChannelConfig, attach_audit, state
+from ux_channel import Channel, ChannelConfig, Principal, attach_audit, state
 from ux_channel.render.kit import attr_string, demo_scripts
 from ux_channel.io_adapters import ScannerAdapter
 from ux_channel.foundations.quantity import Quantity
@@ -41,6 +45,7 @@ ORIGIN = os.environ.get("UX_CHANNEL_ORIGIN", "http://127.0.0.1:8080")
 app = FastAPI(title="Workplace POS (prod-shaped)")
 
 if ENV == "production":
+    SECRET = os.environ["UX_CHANNEL_SECRET"]  # the one above is public
     cfg = ChannelConfig.production(
         SECRET,
         allow_memory_stores=not bool(REDIS_URL),
@@ -100,6 +105,11 @@ def _join(sub: str) -> None:
 _join(os.environ.get("UID_POS_CLERK", "clerk-1"))
 
 
+# Development only: this makes every visitor the member that wp.control signs for.
+if ENV != "production":
+    ch.registry.auth_resolver = lambda _request: Principal.of(RUNTIME["membership"].sub)
+
+
 def wp():
     if not RUNTIME["wp"].claim.alive():  # no login here: the server renews its own desk
         _join(RUNTIME["membership"].sub)
@@ -118,6 +128,8 @@ def load_price(sku: str) -> Quantity:
 
 
 def _check_channel_header(x_ux_channel: Optional[str]) -> None:
+    if ENV == "production":  # these routes hand out tickets and rename the member
+        raise HTTPException(401, "the demo has no login")
     if cfg.require_channel_header and x_ux_channel != "1":
         raise HTTPException(status_code=403, detail="X-Channel required")
 

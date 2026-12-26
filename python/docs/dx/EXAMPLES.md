@@ -32,13 +32,11 @@ def add(product_id: str = "sku"):
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    d = ch.control(add, trust_product_id="sku").as_dict()
-    attrs = " ".join(f'{k}="{v}"' for k, v in d.items())
     return f"""<!doctype html>
 <html><head>{demo_scripts(ch)}</head>
 <body {attr_string(ch.body_attrs())}>
   {ch.html(badge)}
-  <button type="button" {attrs}>Add</button>
+  <button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>
 </body></html>"""
 ```
 

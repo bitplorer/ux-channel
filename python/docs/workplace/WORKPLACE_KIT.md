@@ -3,7 +3,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 # Workplace starter kit
 
-Copy-paste deploy target: [`examples/workplace_kit/`](../../examples/workplace_kit/).
+A demo without a login, to copy and put your login in: [`examples/workplace_kit/`](../../examples/workplace_kit/).
 
 ## What it includes
 
@@ -20,10 +20,13 @@ Copy-paste deploy target: [`examples/workplace_kit/`](../../examples/workplace_k
 ## Run
 
 ```bash
-cd uxchannel PYTHONPATH=src uvicorn examples.workplace_kit.app:app --host 0.0.0.0 --port 8080
+PYTHONPATH=src uvicorn examples.workplace_kit.app:app --port 8080
 ```
 
-Production-shaped:
+Here everybody who opens the page is the clerk, so it stays on your own machine.
+
+For production, set `ch.registry.auth_resolver` in your copy so that it returns the person who is logged in, and check
+that person in the `/api` routes. Until then every button and `/api` route answers 401. Then start your copy with:
 
 ```bash
 export UX_CHANNEL_ENV=production
@@ -31,7 +34,7 @@ export UX_CHANNEL_SECRET='…long…'
 export REDIS_URL=redis://…
 export UX_CHANNEL_AGENT_TOKEN='…'
 export UX_CHANNEL_ORIGIN=https://your.app
-PYTHONPATH=src uvicorn examples.workplace_kit.app:app --host 0.0.0.0 --port 8080
+uvicorn yourapp:app --host 0.0.0.0 --port 8080
 ```
 
 ## Deploy notes (generic)
