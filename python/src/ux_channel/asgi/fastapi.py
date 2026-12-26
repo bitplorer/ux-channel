@@ -143,7 +143,6 @@ def mount_channel(
     warn_without_forms()
 
     ip_limiter = address_limiter(config)
-    registry.trusted_proxy = trusted_proxy
 
     limits = getattr(registry, "config", None) or config
     redis_url = mount_redis_url(registry, limits)
@@ -221,7 +220,7 @@ def mount_channel(
             action=intent.action,
             detail={"path": str(request.url.path), "client": request.client.host if request.client else None},
         )
-        result = await registry.async_dispatch(intent, request=request)
+        result = await registry.async_dispatch(intent, request=request, client=ip)
         if result.meta is not None and intent.request_id:
             result.meta.setdefault("request_id", intent.request_id)
 
@@ -345,6 +344,7 @@ def mount_channel(
             registry,
             intents,
             request=request,
+            client=ip,
             max_items=max_items,
             may_retry=lambda: rate_limited(ip_limiter, ip) is None,
             **options,

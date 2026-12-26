@@ -125,7 +125,6 @@ def channel_routes(
     from ux_channel.security.ratelimit import action_limiter, address_limiter
 
     ip_limiter = address_limiter(config)
-    registry.trusted_proxy = trusted_proxy
     if registry.action_limiter is None:
         limits = registry.config or config
         registry.action_limiter = action_limiter(
@@ -169,7 +168,7 @@ def channel_routes(
             request_id=intent.request_id,
             action=intent.action,
         )
-        result = await registry.async_dispatch(intent, request=request)
+        result = await registry.async_dispatch(intent, request=request, client=ip)
         accept = (request.headers.get("accept") or "").lower()
         if "text/event-stream" in accept or intent.accept_stream:
             stream = ResultStream()

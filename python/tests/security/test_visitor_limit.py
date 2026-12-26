@@ -20,10 +20,13 @@ from ux_channel.agent_runtime.tools import agent_tool
 from ux_channel.asgi.core import handle_action_asgi
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.asgi.starlette import mount_channel_starlette
+from ux_channel.devtools.agents_api import agents
 from ux_channel.host.context import Principal
 from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel.redis_extra import RedisRateLimiter
 from ux_channel.security.ratelimit import MemoryRateLimiter, client_ip_from_scope, visitor_key
+from ux_channel.transport.batch import dispatch_batch
+from ux_channel.transport.concurrency import dispatch_parallel
 
 SECRET = "0123456789abcdef" * 3
 ANN, BOB = "192.0.2.1", "192.0.2.2"
@@ -164,6 +167,50 @@ def test_a_signed_in_visitor_counts_by_id_at_every_address(clock):
     assert not any("cy" in key for key in ch.registry.action_limiter._buckets)
 
 
+def test_a_guest_with_an_id_counts_by_address(clock):
+    """A client that drops its cookie gets a new id with every call."""
+    ids = iter("abcd")
+    _, app = _boot(auth_resolver=lambda r: Principal(id=next(ids), guest=True))
+    assert [_by_action(app, ANN)["ok"] for _ in range(3)] == [True, True, False]
+    assert _by_action(app, BOB)["ok"]
+
+
+@pytest.mark.parametrize("given", [{"principal": None}, {"request": None}, {"client": None}])
+def test_a_client_nobody_knows_is_limited_too(clock, given):
+    """A route of the app that passes on what it has, and has nothing for a guest."""
+    ch, _ = _boot()
+    assert [ch.registry.dispatch({"action": "save"}, **given).ok for _ in range(3)] == [True, True, False]
+    assert ch.registry.dispatch({"action": "save"}).ok  # the app's own call
+
+
+def test_a_call_for_the_visitor_inside_an_action_counts_for_his_address(clock):
+    ch, app = _boot()
+
+    async def outer(ctx):
+        return await ch.registry.async_dispatch({"action": "save"}, principal=ctx.principal)
+
+    ch.registry.register("outer", outer)
+    assert [_by_action(app, ANN)["ok"] for _ in range(2)] == [True, True]
+    assert _by_action(app, ANN, "outer")["error"]["code"] == "rate_limited"
+    assert _by_action(app, BOB, "outer")["ok"]
+
+
+@pytest.mark.parametrize("last", [True, False])
+def test_each_mount_keeps_its_own_trust_in_a_proxy(clock, last):
+    registry = ActionRegistry(SECRET, require_cap=False)
+    _actions(registry)
+    apps = {}
+    for trusted in (not last, last):
+        apps[trusted] = FastAPI()
+        mount_channel(apps[trusted], registry, config=_config(), trusted_proxy=trusted)
+    for route in (_by_action, _by_batch):
+        action = "save" if route is _by_action else "load"
+        for i in range(2):
+            assert route(apps[False], ANN, action, **{"x-forwarded-for": f"198.51.100.{i}"})["ok"]
+        assert not route(apps[False], ANN, action, **{"x-forwarded-for": BOB})["ok"]
+        assert route(apps[True], ANN, action, **{"x-forwarded-for": BOB})["ok"]
+
+
 def test_an_agent_counts_as_its_principal(clock):
     ch, _ = _boot()
     ch.registry.register("tool", lambda: None)
@@ -193,6 +240,10 @@ def test_the_apps_own_calls_have_no_limit(store):
 
     assert _by_action(app, ANN, "outer")["ok"] and _by_action(app, ANN, "load")["ok"]
     asyncio.run(save_five_times())  # a job
+    ch.registry.hooks.after.clear()  # an async hook needs async_dispatch
+    assert all(r.ok for r in dispatch_parallel(ch.registry, [{"action": "save"}] * 5))
+    assert dispatch_batch(ch.registry, [{"action": "save"}] * 5)["ok"]
+    assert all(agents(ch).dispatch("save").ok for _ in range(5))
     assert inner == [True] * 15
     assert [_by_action(app, ANN)["ok"] for _ in range(3)] == [True, True, False]
 

@@ -135,10 +135,10 @@ def address_limiter(config: Any) -> Optional[MemoryRateLimiter]:
 def visitor_key(principal: Any, address: Optional[str]) -> str:
     """Who a call counts for: the principal, else the client address.
 
-    Never a value the client chooses: with a new one per call it would have no
-    limit. The id is hashed, so no store or log of a limiter holds it.
+    Never a value the client chooses, nor a ``guest`` id: with a new one per
+    call it would have no limit. The id is hashed, so no store or log of a limiter holds it.
     """
-    if principal is not None:
+    if principal is not None and not getattr(principal, "guest", False):
         return "user:" + hashlib.sha256(str(principal.id).encode("utf-8")).hexdigest()[:32]
     return f"ip:{address or 'unknown'}"
 

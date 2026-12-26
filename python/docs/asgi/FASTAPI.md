@@ -92,9 +92,14 @@ Two limits hold for calls. `0` per minute turns one off.
 `ChannelConfig.development` sets the first one far higher and turns the second one off.
 
 A visitor is the principal, or the client address when nobody is signed in. An IPv6 address
-counts as its `/64` network. A route of your own that dispatches must pass `request=`,
-`client=` (an address) or `principal=`. A dispatch without any of them is a call of the app
-itself, such as a job, an action or a hook that runs another action, and has no limit.
+counts as its `/64` network. If your `auth_resolver` gives guests an id, such as one from a
+cookie, mark it: `Principal(id=..., guest=True)`. A guest counts by address, because a client
+that drops its cookie gets a new id each time.
+
+A route of your own that dispatches must pass `request=` (the ASGI request), `client=` (an
+address, which you need behind a proxy) or `principal=`. `None` is fine: clients that nobody
+knows share one budget. A dispatch that is given none of the three is a call of the app itself,
+such as a job, or an action or a hook that runs another action, and has no limit.
 
 A text field that sends while its visitor types (`data-channel-on="input"`) waits 300 ms after
 each key, so it makes at most 200 calls a minute. With 180 ms, typing made 137 to 157 in a

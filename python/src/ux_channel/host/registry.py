@@ -26,6 +26,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, TYPE_CH
 
 from ux_channel.protocol.capability import CapError, CapService
 from ux_channel.host.context import (
+    NOT_GIVEN,
     ActionContext,
     AuthResolver,
     Principal,
@@ -289,8 +290,6 @@ class ActionRegistry:
         self.require_principal = require_principal
         # The budget of a visitor for an action; from_config or mounting builds it.
         self.action_limiter: Optional[RateLimiter] = None
-        # Mounting sets it: a proxy in front names the client address.
-        self.trusted_proxy = False
         # /ws connect and message limits; mount_channel builds it from the config.
         self.ws_limiter: Optional["WsRateLimiter"] = None
         # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
@@ -574,6 +573,10 @@ class ActionRegistry:
         A server can start the next request from inside the task that sends an
         answer, with a copy of its context (uvicorn does), so nothing may stay bound.
         """
+        own = principal is request is client is NOT_GIVEN
+        principal, request, client = (
+            None if v is NOT_GIVEN else v for v in (principal, request, client)
+        )
         ops = ClientOps()
         ops.parent = _client_ops.get()
         bound = [(_client_ops, _client_ops.set(ops))]
@@ -583,11 +586,10 @@ class ActionRegistry:
         if request is not None:
             bound.append((_request_var, _bind_identity(_request_var, request)))
             if client is None:
-                scope = getattr(request, "scope", None) or {}
-                client = client_ip_from_scope(scope, self.trusted_proxy)
-        elif client is None and principal is not None:
-            client = "unknown"
-        # Never inherited. None: a call the app makes itself, which has no limit.
+                client = client_ip_from_scope(getattr(request, "scope", None) or {})
+        if client is None and not own:
+            client = _identity(_client_var) or "unknown"
+        # None: the app's own call, which has no limit.
         bound.append((_client_var, _bind_identity(_client_var, client)))
         try:
             yield
@@ -601,16 +603,16 @@ class ActionRegistry:
         self,
         intent: Intent | Mapping[str, Any],
         *,
-        principal: Optional[Principal] = None,
-        request: Any = None,
-        client: Optional[str] = None,
+        principal: Optional[Principal] = NOT_GIVEN,
+        request: Any = NOT_GIVEN,
+        client: Optional[str] = NOT_GIVEN,
     ) -> Result:
         """Run an Intent. ``request`` is what ``auth_resolver`` reads, if there is no ``principal``.
 
         The rate limit counts per principal, else per client address: ``client``,
-        else the one of ``request``. A call given none of the three is the app's own
-        and has no limit, also when an action or a hook makes it. So a route of
-        your own passes ``request``.
+        else the peer address of ``request`` (an ASGI request, with its ``scope``).
+        A call given none of the three is the app's own and has no limit, also when
+        an action or a hook makes it. ``None`` counts as given: a client nobody knows.
         """
         with self._dispatching(principal, request, client):
             try:
@@ -626,9 +628,9 @@ class ActionRegistry:
         self,
         intent: Intent | Mapping[str, Any],
         *,
-        principal: Optional[Principal] = None,
-        request: Any = None,
-        client: Optional[str] = None,
+        principal: Optional[Principal] = NOT_GIVEN,
+        request: Any = NOT_GIVEN,
+        client: Optional[str] = NOT_GIVEN,
     ) -> Result:
         """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
         with self._dispatching(principal, request, client):
