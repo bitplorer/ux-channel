@@ -483,7 +483,7 @@ class RedisPushBackend:
         self._waking = threading.Lock()
         self._outgoing: queues.Queue = queues.Queue(maxsize=10_000)  # more waits only while Redis hangs
         self._publisher: threading.Thread | None = None
-        self._stop = False  # asks the listener to end
+        self._stop = False  # asks the listener to end once there is no reader
 
     def bind_outbound_filter(self, fn) -> None:
         """Filter messages that arrive on Redis before a local queue sees them."""
@@ -559,13 +559,15 @@ class RedisPushBackend:
     def close(self, timeout: float = 2.0) -> None:
         """Send the waiting pushes, for at most *timeout* seconds, and end the threads.
 
-        The listener ends within about a second, but not while this process has
-        readers. The next push or reader starts the threads again.
+        The listener ends within about a second, or once the last reader of this
+        process has left. The next push or reader starts the threads again.
         """
         with self._lock:
             self._stop = self._thread is not None
         self._flush(timeout)
-        atexit.unregister(self._flush)
+        with self._lock:
+            if self._publisher is None:  # else it still sends, and needs its time at exit
+                atexit.unregister(self._flush)
 
     def _is_newer(self, topic: str, sender: str, count: int) -> bool:
         """False for a push that a stalled Redis ran late, or that readers here already got.
@@ -618,6 +620,7 @@ class RedisPushBackend:
         loop = subscriber_loop()
         with self._lock:
             self._local.setdefault(topic, {})[queue] = loop
+            self._stop = False
             if topic in self._redis_topics:
                 return None
             self._unjoined.add(topic)
@@ -688,7 +691,7 @@ class RedisPushBackend:
         asked: set[str] = set()  # SUBSCRIBE sent; joined once Redis confirms it
         while True:
             with self._lock:
-                stop, self._stop = self._stop and not self._local, False
+                stop = self._stop and not self._local
                 if stop:
                     self._thread = None
                     self._redis_topics.clear()

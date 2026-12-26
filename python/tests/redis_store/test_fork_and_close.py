@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import atexit
 import copy
 import gc
 import json
@@ -146,7 +147,20 @@ def test_close_sends_the_waiting_pushes_and_ends_the_threads(client) -> None:
     _until(freed)
 
 
-def test_close_ends_while_redis_hangs(client, caplog) -> None:
+def test_the_listener_ends_when_the_last_reader_leaves_after_close(client) -> None:
+    backend, inbox = RedisPushBackend(client), queue.Queue()
+    backend.subscribe_local("t", inbox)
+    backend.close()
+    for n in (1, 2):  # with the second one, the listener has seen the reader after close
+        client.publish("uidch:push:t", json.dumps({"n": n}))
+        assert inbox.get(timeout=HANG) == {"n": n}
+    backend.unsubscribe_local("t", inbox)
+    _ended(backend)
+
+
+def test_close_ends_while_redis_hangs(client, caplog, monkeypatch) -> None:
+    taken_back = []
+    monkeypatch.setattr(atexit, "unregister", taken_back.append)
     answers = threading.Event()
     client.publish = lambda *args: answers.wait(HANG) and 0
     backend = RedisPushBackend(client)
@@ -158,8 +172,11 @@ def test_close_ends_while_redis_hangs(client, caplog) -> None:
     backend.close(timeout=0.1)
     assert not answers.is_set()
     assert "Redis did not take the last pushes" in caplog.text
+    assert taken_back == []  # what still waits gets its time at exit
     answers.set()
     _ended(backend)
+    backend.close()
+    assert taken_back == [backend._flush]
 
 
 @pytest.mark.parametrize("make, mount", [(FastAPI, mount_channel), (Starlette, mount_channel_starlette)])
