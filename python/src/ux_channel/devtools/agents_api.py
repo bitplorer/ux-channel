@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.agent_runtime.peer import AgentPeer, dispatch_peer
+from ux_channel.host.context import NOT_GIVEN, action_signature, server_params
 from ux_channel.protocol.types import Result
 
 __all__ = ["Agents", "agents", "attach_agents", "EffectReport"]
@@ -48,10 +49,10 @@ def _tool_params_from_handler(fn: Any) -> dict[str, Any]:
     props: dict[str, Any] = {}
     required: list[str] = []
     try:
-        sig = getattr(fn, "__signature__", None) or inspect.signature(fn)
+        sig = action_signature(fn)
     except (TypeError, ValueError):
         return {"type": "object", "properties": props}
-    skip = {"self", "ctx", "context", "intent", "principal", "request", "ch", "channel"}
+    skip = {"self", "ctx", "context", "intent", "principal", "request", "ch", "channel", *server_params(sig)}
     for name, p in sig.parameters.items():
         if name in skip or p.kind in (p.VAR_POSITIONAL, p.VAR_KEYWORD):
             continue
@@ -249,7 +250,7 @@ class Agents:
         args: Optional[Mapping[str, Any]] = None,
         *,
         peer: Optional[AgentPeer] = None,
-        principal: Any = None,
+        principal: Any = NOT_GIVEN,
     ) -> Result:
         if action in self._blocked:
             r = Result.failure("forbidden", f"action {action!r} blocked for agents")
@@ -266,7 +267,7 @@ class Agents:
         args: Optional[Mapping[str, Any]] = None,
         *,
         peer: Optional[AgentPeer] = None,
-        principal: Any = None,
+        principal: Any = NOT_GIVEN,
     ) -> Result:
         if action in self._blocked:
             r = Result.failure("forbidden", f"action {action!r} blocked for agents")

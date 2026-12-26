@@ -6,17 +6,16 @@ In-process by default; Redis-backed when redis_url is set.
 
 from __future__ import annotations
 
-import threading
-import time
-from collections import defaultdict
-from typing import Any, DefaultDict, Optional, Tuple
+from typing import Any, Optional, Tuple
+
+from ux_channel.security.ratelimit import MemoryRateLimiter
 
 
 class WsRateLimiter:
     """
-    Fixed-window counters for:
-      - connections per key (IP) per minute
-      - messages per connection key per minute
+    Limits per key and minute, for connections and for messages.
+
+    In process: token buckets, which forget idle keys. In Redis: fixed windows.
     """
 
     def __init__(
@@ -37,41 +36,28 @@ class WsRateLimiter:
             from ux_channel.redis_extra import _client
 
             self._redis = _client(redis_url)
-        self._lock = threading.Lock()
-        self._connect: DefaultDict[str, list[float]] = defaultdict(list)
-        self._msgs: DefaultDict[str, list[float]] = defaultdict(list)
-
-    def _prune(self, arr: list[float], now: float) -> list[float]:
-        cutoff = now - 60.0
-        return [t for t in arr if t >= cutoff]
+        self._connect = MemoryRateLimiter(
+            rate_per_minute=self.max_connect, burst=self.max_connect
+        )
+        self._msgs = MemoryRateLimiter(
+            rate_per_minute=self.max_messages, burst=self.max_messages
+        )
 
     def allow_connect(self, key: str) -> Tuple[bool, str]:
         key = key or "unknown"
         if self._redis is not None:
             return self._redis_allow(f"c:{key}", self.max_connect)
-        now = time.time()
-        with self._lock:
-            arr = self._prune(self._connect[key], now)
-            if len(arr) >= self.max_connect:
-                self._connect[key] = arr
-                return False, "ws connect rate limit"
-            arr.append(now)
-            self._connect[key] = arr
-        return True, "ok"
+        if self._connect.allow(key):
+            return True, "ok"
+        return False, "ws connect rate limit"
 
     def allow_message(self, key: str) -> Tuple[bool, str]:
         key = key or "unknown"
         if self._redis is not None:
             return self._redis_allow(f"m:{key}", self.max_messages)
-        now = time.time()
-        with self._lock:
-            arr = self._prune(self._msgs[key], now)
-            if len(arr) >= self.max_messages:
-                self._msgs[key] = arr
-                return False, "ws message rate limit"
-            arr.append(now)
-            self._msgs[key] = arr
-        return True, "ok"
+        if self._msgs.allow(key):
+            return True, "ok"
+        return False, "ws message rate limit"
 
     def _redis_allow(self, key: str, limit: int) -> Tuple[bool, str]:
         import time as _t

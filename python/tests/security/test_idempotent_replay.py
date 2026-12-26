@@ -258,7 +258,58 @@ def test_a_failure_is_not_stored(ch):
     assert send(ch, ANN, action="Order.buy", args={}).ok and not outcomes
 
 
+def _too_large(ch):
+    ch.registry.max_result_bytes = 10
+    return Result.success()
+
+
+def _not_encodable(ch):
+    return object()
+
+
+def _hook_raises(ch):
+    @ch.after
+    def hook(intent, result):
+        raise RuntimeError("hook")
+
+    return Result.success()
+
+
+def _hook_refuses(ch):
+    ch.after(lambda intent, result: Result.failure("conflict", "hook"))
+    return Result.success()
+
+
+@pytest.mark.parametrize("use_async", [False, True])
+@pytest.mark.parametrize("answer", [_too_large, _not_encodable, _hook_raises, _hook_refuses])
+def test_work_that_succeeded_never_runs_again(ch, answer, use_async):
+    def buy():
+        ch.ran.append(1)
+        return answer(ch)
+
+    ch.registry.register("Order.buy", buy)
+    intent = Intent(action="Order.buy", args={}, cap=ch.mint("Order.buy"), idempotency_key="k1")
+
+    def call():
+        try:
+            if use_async:
+                return asyncio.run(ch.registry.async_dispatch(intent, principal=ANN))
+            return ch.registry.dispatch(intent, principal=ANN)
+        except RuntimeError as exc:
+            assert str(exc) == "hook"
+
+    first = call()
+    assert first is None or not first.ok
+    call()
+    assert ch.ran == [1]
+    ch.registry.hooks.after.clear()
+    ch.registry.max_result_bytes = 10**6
+    assert refusal(call()) == ("unavailable", IN_PROGRESS)
+
+
 # --- duplicates in flight
+
+IN_PROGRESS = "idempotency key in progress; if this lasts, the action may have run"
 
 
 def test_concurrent_duplicates_sync(ch):
@@ -277,7 +328,7 @@ def test_concurrent_duplicates_sync(ch):
     worker.start()
     try:
         assert entered.wait(30)
-        assert refusal(send(ch, ANN, **call)) == ("unavailable", "idempotency key in progress")
+        assert refusal(send(ch, ANN, **call)) == ("unavailable", IN_PROGRESS)
         # Bob is not told that Ann's call is in flight: he gets as far as the busy handler.
         assert refusal(send(ch, BOB, action="Order.slow", args={}))[0] == "timeout"
     finally:
@@ -306,7 +357,7 @@ def test_concurrent_duplicates_async(ch):
 
         first = asyncio.create_task(call(ANN, cap))
         await entered.wait()
-        assert refusal(await call(ANN, cap)) == ("unavailable", "idempotency key in progress")
+        assert refusal(await call(ANN, cap)) == ("unavailable", IN_PROGRESS)
         assert (await call(BOB, ch.mint("Order.slow"))).ok
         release.set()
         assert (await first).ok and (await call(ANN, cap)).ok

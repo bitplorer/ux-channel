@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional, Sequence, Union
 
+from ux_channel.host.context import NOT_GIVEN
 from ux_channel.transport.batch import (  # noqa: F401
     DEFAULT_MAX_BATCH,
     dispatch_batch,
@@ -179,7 +180,7 @@ def dispatch_parallel(
     intents: Sequence[IntentLike],
     *,
     max_workers: Optional[int] = None,
-    principal: Any = None,
+    principal: Any = NOT_GIVEN,
     parallel: Optional[bool] = None,
 ) -> list[Result]:
     """Dispatch many Intents — parallel when policy allows, else sequential."""
@@ -211,7 +212,7 @@ async def dispatch_parallel_async(
     intents: Sequence[IntentLike],
     *,
     limit: Optional[int] = None,
-    principal: Any = None,
+    principal: Any = NOT_GIVEN,
     parallel: Optional[bool] = None,
 ) -> list[Result]:
     """Async dispatch many Intents — concurrent when policy allows."""
@@ -255,7 +256,7 @@ def map_dispatch(
     args_list: Sequence[Mapping[str, Any]],
     *,
     max_workers: Optional[int] = None,
-    principal: Any = None,
+    principal: Any = NOT_GIVEN,
     request_id_prefix: str = "par",
     parallel: Optional[bool] = None,
 ) -> list[Result]:

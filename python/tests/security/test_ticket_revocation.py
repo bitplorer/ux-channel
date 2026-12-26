@@ -16,7 +16,7 @@ from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisDown
 from starlette.websockets import WebSocketDisconnect
 
-from ux_channel import Channel, ChannelConfig
+from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
 from ux_channel.host.stores import FileStateStore
 from ux_channel.realtime.webrtc import reset_rtc_store
@@ -88,8 +88,30 @@ async def _push(app, url, ticket, *, leave_at_start, headers=()):
         "scheme": "http", "http_version": "1.1", "asgi": {"version": "3.0"},
         "server": ("testserver", 80), "client": ("testclient", 1),
     }
-    await asyncio.wait_for(app(scope, receive, send), 5)
+    # Longer than the 15 s idle wait, which a test may skip on this loop's clock.
+    await asyncio.wait_for(app(scope, receive, send), 20)
     return status[0]
+
+
+def _when_idle(monkeypatch, ch, act):
+    """Call ``act`` each time a stream opened on ``ch`` from now on waits for a message.
+
+    Replacing ``asyncio.wait_for`` would also catch streams that other tests left open (#263).
+    """
+    bus = ch.registry.push_bus
+    join = bus.subscribe
+
+    def subscribe(topic, queue):
+        get = queue.get
+
+        def idle():
+            act()
+            return get()
+
+        queue.get = idle
+        return join(topic, queue)
+
+    monkeypatch.setattr(bus, "subscribe", subscribe)
 
 
 def _workplace(ch, ticket):
@@ -373,14 +395,8 @@ def test_revoke_from_another_thread_ends_an_idle_push_stream(server, monkeypatch
         worker.start()
         worker.join()
 
-    real = asyncio.wait_for
-
-    def wait_for(aw, timeout):
-        if timeout == 15.0:  # the stream goes idle: revoke once it is parked
-            asyncio.get_running_loop().call_soon(revoke)
-        return real(aw, timeout)
-
-    monkeypatch.setattr(asyncio, "wait_for", wait_for)
+    # call_soon: revoke once the stream is parked
+    _when_idle(monkeypatch, ch, lambda: asyncio.get_running_loop().call_soon(revoke))
     stream = _push(app, "/ux-channel/push/orders", ticket, leave_at_start=False)
     # Debug mode refuses loop calls from the wrong thread, so an unsafe wake-up is always
     # lost. That wedges the loop for good, hence the thread.
@@ -389,7 +405,7 @@ def test_revoke_from_another_thread_ends_an_idle_push_stream(server, monkeypatch
         target=lambda: ended.append(asyncio.run(stream, debug=True)), daemon=True
     )
     host.start()
-    host.join(10)
+    host.join(10)  # less than 15 s: after its idle wait the stream looks at the list anyway
     assert ended == [200]
 
 
@@ -419,7 +435,10 @@ def test_ws_message_after_a_revoke_on_another_worker_is_not_run(server):
 
 @pytest.fixture
 def mcp(server):
-    ch, app = _boot(mount_agent_mcp=True, agent_token="tok", require_channel_header=False)
+    ch, app = _boot(
+        mount_agent_mcp=True, agent_token="tok", require_channel_header=False,
+        agent_principal=Principal(id="bot", scopes=("pos",)), agent_rooms=("desk",),
+    )
     client = TestClient(app)
     session = client.post(
         "/ux-channel/mcp/session",
@@ -429,11 +448,11 @@ def mcp(server):
     return ch, app, client, session
 
 
-def test_mcp_refuses_a_revoked_workplace_ticket_on_every_route(mcp):
+def test_mcp_refuses_a_revoked_session_ticket_on_every_route(mcp):
     ch, app, client, session = mcp
-    bearer = {"Authorization": f"Bearer {session['workplace_ticket']}"}
+    bearer = {"Authorization": f"Bearer {session['ticket']}"}
     assert client.get("/ux-channel/mcp/resources", headers=bearer).status_code == 200
-    ch.revoke_ticket(session["workplace_ticket"])
+    ch.revoke_ticket(session["ticket"])
     routes = [
         (m, path) for path, ms in app.openapi()["paths"].items() if "/mcp/" in path for m in ms
     ]
@@ -443,15 +462,17 @@ def test_mcp_refuses_a_revoked_workplace_ticket_on_every_route(mcp):
 
 
 @pytest.mark.parametrize("by", ["ticket", "session_id"])
-def test_mcp_session_revoke_revokes_its_workplace_ticket(mcp, by):
+def test_mcp_session_revoke_ends_the_session(mcp, by):
     ch, _, client, session = mcp
-    assert _workplace(ch, session["workplace_ticket"])
+    bearer = {"Authorization": f"Bearer {session['ticket']}"}
+    assert client.get("/ux-channel/mcp/resources", headers=bearer).status_code == 200
     client.post(
         "/ux-channel/mcp/session/revoke",
         headers={"Authorization": "Bearer tok"},
         json={by: session[by]},
     ).raise_for_status()
-    assert not _workplace(ch, session["workplace_ticket"])
+    assert client.get("/ux-channel/mcp/resources", headers=bearer).status_code == 401
+    assert ch.registry.revocations.is_revoked(session["ticket"])
 
 
 def test_mcp_session_revoke_stores_only_tickets_this_channel_signed(mcp, monkeypatch):
@@ -488,21 +509,20 @@ def test_mcp_session_revoke_stores_only_tickets_this_channel_signed(mcp, monkeyp
 @pytest.mark.parametrize("end", ["revoke", "expire"])
 def test_open_mcp_subscribe_stream_ends_with_its_session(mcp, monkeypatch, end):
     ch, app, _, session = mcp
-    real, idles = asyncio.wait_for, []
+    idles = []
 
-    async def wait_for(aw, timeout):
-        if timeout != 15.0:
-            return await real(aw, timeout)
-        aw.close()
+    def idle():
         idles.append(1)
         assert len(idles) == 1, f"still open after the {end}"
         if end == "revoke":
-            ch.revoke_ticket(session["workplace_ticket"])
+            ch.revoke_ticket(session["ticket"])
         else:
             monkeypatch.setattr("ux_channel.mcp.sessions.McpSession.alive", lambda self: False)
-        raise asyncio.TimeoutError
+        loop = asyncio.get_running_loop()
+        now = loop.time
+        loop.call_soon(lambda: setattr(loop, "time", lambda: now() + 15))  # the idle wait is over
 
-    monkeypatch.setattr(asyncio, "wait_for", wait_for)
+    _when_idle(monkeypatch, ch, idle)
     bearer = (b"authorization", f"Bearer {session['ticket']}".encode())
     stream = _push(
         app, "/ux-channel/mcp/resources/subscribe", "", leave_at_start=False, headers=[bearer]

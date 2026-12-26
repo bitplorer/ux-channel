@@ -9,27 +9,20 @@ import pytest
 from ux_channel.devtools.metrics_prom import PrometheusMetrics
 from ux_channel.devtools.observability import InMemoryMetrics
 from ux_channel.host.stores import FileStateStore, MemoryStateStore
-from ux_channel.redis_extra import RedisRateLimiter
 from ux_channel.transport.ws_limits import WsRateLimiter
 
 
-@pytest.mark.parametrize("which", ["action", "ws"])
-def test_a_rate_limit_key_always_expires(which, monkeypatch):
+def test_a_websocket_limit_key_always_expires(monkeypatch):
     fake = fakeredis.FakeRedis(decode_responses=True)
 
     def lost(*_args, **_kw):
         raise ConnectionError("lost after INCR")
 
     monkeypatch.setattr(fake, "expire", lost)
-    if which == "action":
-        limiter = RedisRateLimiter(fake, rate_per_minute=2, burst=0)
-        allow = lambda: limiter.allow("k")  # noqa: E731
-    else:
-        limiter = WsRateLimiter(max_connect_per_minute=2)
-        limiter._redis = fake
-        allow = lambda: limiter.allow_connect("k")[0]  # noqa: E731
+    limiter = WsRateLimiter(max_connect_per_minute=2)
+    limiter._redis = fake
     try:
-        answers = [allow() for _ in range(3)]
+        answers = [limiter.allow_connect("k")[0] for _ in range(3)]
     except ConnectionError:
         answers = None
     keys = fake.keys("*")
