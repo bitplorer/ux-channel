@@ -47,6 +47,10 @@ rr.execute(lambda r: r.ping(), default=False)
 | Intent log | falls back to process-local buffer |
 | Intent sync publish | returns 0, local handlers still fire |
 | Push publish | local queues still receive |
+| Push subscribe | joins other workers' pushes when Redis is back |
+
+Redis pub/sub keeps nothing: pushes of other workers during the outage are lost, and
+no reader is told. Load the page's state again if it must be exact.
 
 ## Health
 
