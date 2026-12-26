@@ -42,6 +42,9 @@ annotated `ActionContext` the context, under any name. The client cannot set the
 without a default the call is refused. A decorator on the action needs `functools.wraps`; without it these
 parameters are hidden from the server, and it passes on what the client sent.
 
+A parameter whose name starts with `_` is your own (`_store=store`): the client cannot set it, it keeps its default, and
+agents do not see it. Without a default the action cannot be registered.
+
 ```python
 @ch.on("Doc.edit")
 def edit(ctx, doc: str):

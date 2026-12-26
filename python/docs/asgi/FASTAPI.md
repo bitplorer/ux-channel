@@ -110,6 +110,37 @@ def index():
 - `data-channel-endpoint="/ux-channel/action"`
 - dev flags when in development (`data-channel-dev`, inspector)
 
+## Forms without JavaScript
+
+`ux-channel.js` posts a form as JSON. For browsers without JavaScript, give the same form an
+`action` and hidden fields; `_ux_cap` holds the Cap:
+
+```python
+save = ch.control("Profile.save")
+f"""<form method="post" action="/ux-channel/action" {save.attr_string}>
+  <input type="hidden" name="_ux_action" value="{save.action}">
+  <input type="hidden" name="_ux_cap" value="{save.cap}">
+  <input name="email" type="email"> <button>Save</button>
+</form>"""
+```
+
+- **Fields** reach the handler as keyword arguments, as they do from `ux-channel.js`. A name that
+  occurs more than once arrives as a list. A form has at most 1000 fields. Names that start with
+  `_` are left out; `ux-channel.js` does send them, so with `**fields` a handler sees them.
+- **The browser gets a page:** a redirect (303) if the Result navigates, else the HTML of its
+  first `morph` or `swap`, else the error. A failed Result has status 422. The HTML is only that
+  fragment, so navigate to show a whole page.
+- **Files** need `enctype="multipart/form-data"` and arrive as Starlette's `UploadFile`. The whole
+  form has to fit `max_request_bytes` (256 KB by default); more is a 413. `ux-channel.js` does not
+  send files, so leave `{save.attr_string}` out of a form that has one, or use a route of your own.
+- **Origin** is checked as for JSON. The channel header is not needed, since a form cannot send it.
+  On a page with `Referrer-Policy: no-referrer` the browser sends `Origin: null` with a form, as a
+  sandboxed frame does, and the answer is a 403. Use `same-origin` or
+  `strict-origin-when-cross-origin` on that page.
+
+The parser is `python-multipart`, part of the `asgi`, `fastapi` and `starlette` extras. Without it
+the log says so at startup, and form posts get a 503.
+
 ## Browser security
 
 Production JSON POSTs require:
@@ -124,14 +155,22 @@ The shipped client (`ux-channel.js`) sends the channel header automatically.
 
 ## Auth with FastAPI
 
-Pass a principal into dispatch (middleware / dependency sets it via host `bind_request` + auth resolver, or tests use):
+`/action` and `/batch` give their request to `ch.registry.auth_resolver`. When your own route
+dispatches, name the caller: pass the request, or the principal if you know it.
 
 ```python
 from ux_channel import Principal
 
+@app.post("/import")
+async def import_file(request: Request):
+    result = await ch.registry.async_dispatch(intent, request=request)
+
 # in tests / custom host:
 result = ch.registry.dispatch(intent, principal=Principal.of("user-1", roles=["admin"]))
 ```
+
+Both count for that one dispatch only. Without them the action has no caller, unless
+another action dispatched it: then it runs for the caller of that one.
 
 ```python
 @ch.on(name="Admin.x", auth=True, roles=["admin"])
