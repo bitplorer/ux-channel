@@ -262,6 +262,23 @@ def registry_push_bus(registry: Any) -> PushBus:
     return bus
 
 
+def new_registry_bus(registry: Any) -> PushBus:
+    """The bus for a registry that has none: on its Redis, else the process bus.
+
+    A ``get_push_bus()`` taken before is then not this registry's bus.
+    """
+    if _live_buses():
+        return PushBus()
+    bus = get_push_bus()
+    if registry.redis_url and isinstance(bus.backend, MemoryPushBackend):
+        from ux_channel.redis_extra import RedisPushBus
+
+        bus = RedisPushBus(registry.redis_url)
+        set_push_bus(bus)
+        bus._owner = id(registry)  # get_push_bus drops it once the registry is collected
+    return bus
+
+
 def ensure_registry_push_bus(registry: Any) -> PushBus:
     """Attach a bus when ``mount_channel`` did not go through the factory.
 
@@ -272,10 +289,7 @@ def ensure_registry_push_bus(registry: Any) -> PushBus:
     existing = getattr(registry, "push_bus", None)
     if isinstance(existing, PushBus):
         return existing
-    if _live_buses():
-        bus = PushBus()
-    else:
-        bus = get_push_bus()
+    bus = new_registry_bus(registry)
     # A new bus takes this channel's policy. An already-bound bus stays.
     if not getattr(bus, "_policy_bound", False):
         cfg = getattr(registry, "config", None)

@@ -683,21 +683,17 @@ def authorize_rtc(
 _STORE_LOCK = threading.Lock()
 
 
-def rtc_store_from_config(config: Any) -> Any:
-    """A new store: Redis when the config has a URL and does not turn it off, else memory."""
+def rtc_store_from_config(config: Any, *, redis_url: str | None = None) -> Any:
+    """A new store: Redis with a URL, unless the config turns it off, else memory."""
     limits = {
         "peer_ttl_s": float(getattr(config, "webrtc_peer_ttl_s", 30) or 30),
         "signal_ttl_s": float(getattr(config, "webrtc_signal_ttl_s", 60) or 60),
         "max_peers": int(getattr(config, "webrtc_max_peers", 8) or 8),
     }
-    redis_url = getattr(config, "redis_url", None)
     if redis_url and getattr(config, "webrtc_use_redis", None) is not False:
-        try:
-            from ux_channel.redis_extra import RedisRtcStore
+        from ux_channel.redis_extra import RedisRtcStore
 
-            return RedisRtcStore(redis_url, **limits)
-        except Exception:
-            pass  # fall back to memory
+        return RedisRtcStore(redis_url, **limits)
     return MemoryRtcStore(**limits)
 
 
@@ -709,7 +705,9 @@ def get_rtc_store(registry: Any, config: Any = None) -> Any:
     """
     with _STORE_LOCK:
         if registry.rtc_store is None:
-            registry.rtc_store = rtc_store_from_config(getattr(registry, "config", None) or config)
+            registry.rtc_store = rtc_store_from_config(
+                getattr(registry, "config", None) or config, redis_url=registry.redis_url
+            )
         return registry.rtc_store
 
 

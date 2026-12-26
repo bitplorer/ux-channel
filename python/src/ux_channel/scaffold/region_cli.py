@@ -73,25 +73,6 @@ def cmd_region(args: Any, *, get_log) -> int:
         print(f"region {target}\n  static tree under {root}; live: ch.inspect(...)")
         return 0
 
-    if action == "check":
-        errors = 0
-        if root.exists():
-            for f in root.rglob("*.py"):
-                if f.name == "__init__.py":
-                    continue
-                text = f.read_text(encoding="utf-8")
-                for bad in (
-                    'session("amount',
-                    "session('amount",
-                    'state_set("amount',
-                    "state_set('amount",
-                ):
-                    if bad in text:
-                        print(f"ERROR {f}: money-like session key")
-                        errors += 1
-        print("ok" if errors == 0 else f"issues: {errors}")
-        return 1 if errors and getattr(args, "strict", False) else 0
-
     if action == "inspect":
         raise DxUsageError(
             "use ch.inspect(uid) in-process",
@@ -100,7 +81,7 @@ def cmd_region(args: Any, *, get_log) -> int:
 
     raise DxUsageError(
         f"unknown region action {action}",
-        hint="add | list | show | check | recipes",
+        hint="add | list | show | recipes",
     )
 
 

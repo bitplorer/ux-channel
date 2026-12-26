@@ -34,7 +34,7 @@ from ux_channel.asgi.pipeline import (
 )
 from ux_channel.asgi.starlette import form_body, html_response
 from ux_channel.host.config import mount_path
-from ux_channel.host.factory import mount_redis_url
+from ux_channel.host.factory import connect_stores
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     close_channel_at_shutdown,
@@ -42,7 +42,7 @@ from ux_channel.transport.push import (
     registry_push_bus,
     stream_filter_args,
 )
-from ux_channel.security.ratelimit import action_limiter, address_limiter, client_ip_from_scope
+from ux_channel.security.ratelimit import address_limiter, client_ip_from_scope
 from ux_channel.security.security import warn_trusted_proxy
 from ux_channel.protocol.types import Intent, Result, typed
 from ux_channel.devtools.trace import FrameKind, get_tracer
@@ -132,7 +132,7 @@ def mount_channel(
         ``config.mount_agent_mcp``; True or False here wins over it.
     """
     path = mount_path(path, config)
-    registry.check_stores(config)
+    connect_stores(registry, config)
     if mount_agent_mcp is None:
         mount_agent_mcp = bool(getattr(config, "mount_agent_mcp", False))
     static_path = static_path or f"{path}/static"
@@ -147,18 +147,15 @@ def mount_channel(
     ip_limiter = address_limiter(config)
 
     limits = getattr(registry, "config", None) or config
-    redis_url = mount_redis_url(registry, limits)
-    if registry.action_limiter is None:
-        registry.action_limiter = action_limiter(limits, redis_url=redis_url)
     if registry.ws_limiter is None:
         from ux_channel.transport.ws_limits import ws_limiter_from_config
 
         # One that cannot be built fails the mount; /ws never runs unlimited.
-        registry.ws_limiter = ws_limiter_from_config(limits, redis_url=redis_url)
+        registry.ws_limiter = ws_limiter_from_config(limits, redis_url=registry.redis_url)
     if registry.rtc_limiter is None:
         from ux_channel.realtime.webrtc import rtc_limiter_from_config
 
-        registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=redis_url)
+        registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=registry.redis_url)
 
     ensure_registry_push_bus(registry)
     close_channel_at_shutdown(app, registry)
@@ -953,8 +950,10 @@ def mount_channel(
         mcp_verticals = tuple(getattr(config, "mcp_verticals", ()) or ()) if config else ()
         mcp_regions = tuple(getattr(config, "mcp_resource_regions", ()) or ()) if config else ()
         import copy
+        import time
 
         from ux_channel.agent_runtime.policy import AgentPolicy
+        from ux_channel.agent_runtime.session import CallBudget
         from ux_channel.mcp.adapter import tool_call
         from ux_channel.mcp.asgi_routes import create_mcp_adapter, open_session, resolve_mcp_auth
         from ux_channel.mcp.sessions import build_session_store
@@ -968,7 +967,10 @@ def mount_channel(
         # P7: prefer Redis session store when redis_url set
         if registry.mcp_sessions is None:
             registry.mcp_sessions = build_session_store(
-                redis_url, secret=getattr(config, "secret", ""), agent_token=agent_token, path=path
+                registry.redis_url,
+                secret=getattr(config, "secret", ""),
+                agent_token=agent_token,
+                path=path,
             )
 
         def _auth(request: Request):
@@ -996,14 +998,18 @@ def mount_channel(
             # A copy: what a handler or hook writes to it must not reach the next call.
             me = copy.deepcopy(config.agent_principal)
             verts, rooms, room, sid = mcp_verticals, config.agent_rooms, "", None
+            # The bare token has no session, so its budget lasts as long as one could.
+            calls, life = "token", config.mcp_session_ttl_s
             if sess is not None:
                 me.scopes = tuple(s for s in me.scopes if s in sess.scopes)
                 verts, room, sid = sess.verticals, sess.room, sess.session_id
                 rooms = (room,) if room else ()
+                calls, life = f"s:{sid}", sess.exp - time.time() + 1
             return create_mcp_adapter(
                 registry,
                 policy=_agent_policy(),
                 principal=me,
+                budget=CallBudget(registry.mcp_sessions.count, calls, life),
                 confirmation_secret=confirm_secret,
                 only_marked=True,
                 verticals=verts,
@@ -1084,6 +1090,10 @@ def mount_channel(
             body, refused = await _json_body(request)
             if refused is not None:
                 return refused
+            # Each session has a budget of its own, so opening them must have an end too.
+            over = _adapter_for().runner.session.take_call()
+            if over:
+                return JSONResponse({"error": over}, status_code=429)
             try:
                 return open_session(
                     body,
@@ -1384,13 +1394,13 @@ def mount_channel(
                 await websocket.close(code=1008, reason=err[1]["error"][:120])
                 return
 
+            store = get_rtc_store(registry, config)  # one that cannot be built refuses the socket
             await websocket.accept()
             try:
                 from ux_channel.realtime.webrtc_metrics import note_ws
                 note_ws("accept")
             except Exception:
                 pass
-            store = get_rtc_store(registry, config)
             conn_id = secrets.token_hex(16)
             try:
                 snap = store.poll(room, peer, name=name, since=0, conn_id=conn_id)

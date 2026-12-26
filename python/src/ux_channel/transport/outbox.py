@@ -446,7 +446,7 @@ def drain_outbox(
 
 def attach_outbox(channel: Any, outbox: Optional[IntentOutbox] = None) -> IntentOutbox:
     """
-    Attach an outbox to ``channel`` (creates memory or Redis from config if omitted).
+    Attach an outbox to ``channel`` (creates memory, or Redis when the Channel has it, if omitted).
 
     Returns the outbox instance for enqueue/drain.
     """
@@ -457,12 +457,8 @@ def attach_outbox(channel: Any, outbox: Optional[IntentOutbox] = None) -> Intent
     if outbox is not None:
         box = outbox
     else:
-        redis_url = getattr(getattr(channel, "config", None), "redis_url", None)
-        if redis_url:
-            try:
-                box = RedisIntentOutbox(redis_url)
-            except Exception:
-                box = MemoryIntentOutbox()
+        if channel.registry.redis_url:
+            box = RedisIntentOutbox(channel.registry.redis_url)
         else:
             box = MemoryIntentOutbox()
     channel._intent_outbox = box

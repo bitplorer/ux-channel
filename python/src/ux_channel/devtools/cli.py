@@ -901,14 +901,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         "region_action",
         nargs="?",
         default="list",
-        help="add | list | show | check | recipes",
+        help="add | list | show | recipes",
     )
     p.add_argument("path", nargs="?", help="path for add/show e.g. pay/desk")
     p.add_argument("--recipe", default="default", help="default|payment|learn|banner")
     p.add_argument("--out", default="app/regions", help="regions root directory")
     p.add_argument("--uid", default=None, help="freeze uid on generated class")
     p.add_argument("--force", action="store_true")
-    p.add_argument("--strict", action="store_true", help="check: exit 1 on issues")
     p.set_defaults(func=cmd_region)
 
     p = sub.add_parser(

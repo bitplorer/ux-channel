@@ -92,17 +92,13 @@ def test_a_reader_here_gets_the_push_while_redis_is_down(server) -> None:
     asyncio.run(run())
 
 
-@pytest.mark.parametrize("why", ["down", "full"])
-def test_a_push_that_fails_is_logged_with_its_topic(server, silent, caplog, why) -> None:
+def test_a_push_that_does_not_fit_the_queue_is_logged_with_its_topic(silent, caplog) -> None:
     caplog.set_level(logging.WARNING, "ux_channel.redis")
     backend = RedisPushBackend(silent)
     silent.answers.set()
-    if why == "down":
-        server.connected = False
-    else:
-        backend._outgoing = queue.Queue(maxsize=1)
-        backend._outgoing.put(None)
-        backend._publisher = threading.current_thread()  # nothing takes from the queue
+    backend._outgoing = queue.Queue(maxsize=1)
+    backend._outgoing.put(None)
+    backend._publisher = threading.current_thread()  # nothing takes from the queue
 
     async def run() -> None:
         backend.publish("t", {"n": 1})

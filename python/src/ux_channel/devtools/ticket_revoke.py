@@ -151,12 +151,24 @@ class TicketRevocationList:
     """One Channel's revoked tickets; ``min_ttl_s`` must cover the life of any ticket."""
 
     def __init__(
-        self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _KEEP_S
+        self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _KEEP_S + _SKEW_S
     ) -> None:
         self.store: RevocationStore = store or MemoryRevocationStore()
         self.min_ttl_s = min_ttl_s
         self._hook_lock = threading.Lock()
         self._hooks: dict[str, list[Callable[[], None]]] = {}
+
+    def cover(self, config: Any) -> None:
+        """Keep revokes at least as long as ``config`` accepts a ticket; never shorter than before.
+
+        Not those already stored, also by a worker whose config has shorter ages.
+        """
+        ages = (
+            float(getattr(config, "push_ticket_max_age", None) or 0),
+            float(getattr(config, "webrtc_ticket_max_age", None) or 0),  # workplace tickets too
+            float(getattr(config, "mcp_session_ttl_s", None) or 0),
+        )
+        self.min_ttl_s = max(self.min_ttl_s, max(ages) + _SKEW_S)
 
     def on_revoke(self, ticket: str, callback: Callable[[], None]) -> None:
         """Run ``callback`` on this process when ``ticket`` is revoked.
@@ -209,20 +221,6 @@ class TicketRevocationList:
         except UnicodeEncodeError:  # a lone surrogate from JSON: no ticket has one
             return True
         return self.store.is_revoked(token_id)
-
-
-def revocations_from_config(
-    config: Any, *, redis_url: Optional[str] = None
-) -> TicketRevocationList:
-    ages = (
-        float(getattr(config, "push_ticket_max_age", None) or 0),
-        float(getattr(config, "webrtc_ticket_max_age", None) or 0),  # workplace tickets too
-        float(getattr(config, "mcp_session_ttl_s", None) or 0),
-    )
-    return TicketRevocationList(
-        RedisRevocationStore(redis_url) if redis_url else None,
-        min_ttl_s=max(_KEEP_S, *ages) + _SKEW_S,
-    )
 
 
 def ticket_revoked(revocations: Optional[TicketRevocationList], ticket: str) -> bool:

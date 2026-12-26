@@ -251,8 +251,7 @@ class CityBar(Region):
         for key, info in CITIES.items():
             active = "active" if m["city"] == key else ""
             # each city button is a control
-            d = ch.control(set_city, trust_city=key).as_dict()
-            attrs = " ".join(f'{k}="{v}"' for k, v in d.items())
+            attrs = ch.control(set_city, trust_city=key)
             btns.append(
                 f'<button type="button" class="city-btn {active}" {attrs}>{info["name"]}</button>'
             )
@@ -275,35 +274,33 @@ class Calculator(Region):
             sel = " selected" if metal == k else ""
             opt_parts.append(f'<option value="{k}"{sel}>{lab}</option>')
         opts = "".join(opt_parts)
-        # form fields use free args (not trust) — signed empty trust, form merges carefully;
-        # we use dedicated actions with trust for metal and numeric from form.
+        # What the visitor types goes in form fields; signed args cannot change in the page.
         return f"""
         <div data-channel-id="{self.uid}" class="calc panel">
           <h2>Jewellery estimate</h2>
           <p class="hint">Rate × weight + making % + GST — hallmark board style</p>
+          <form {ch.control(run_calc)}>
           <div class="calc-grid">
             <label>Metal
-              <select id="calc-metal" data-channel-field="metal">
+              <select name="metal">
                 {opts}
               </select>
             </label>
             <label>Weight (grams)
-              <input id="calc-grams" type="number" step="0.01" min="0.1"
-                value="{m["calc_grams"]}" data-channel-field="grams"/>
+              <input name="grams" type="number" step="0.01" min="0.1"
+                value="{m["calc_grams"]}"/>
             </label>
             <label>Making charge %
-              <input id="calc-making" type="number" step="0.5" min="0"
-                value="{m["calc_making_pct"]}" data-channel-field="making_pct"/>
+              <input name="making_pct" type="number" step="0.5" min="0"
+                value="{m["calc_making_pct"]}"/>
             </label>
             <label>GST %
-              <input id="calc-gst" type="number" step="0.5" min="0"
-                value="{m["calc_gst_pct"]}" data-channel-field="gst_pct"/>
+              <input name="gst_pct" type="number" step="0.5" min="0"
+                value="{m["calc_gst_pct"]}"/>
             </label>
           </div>
-          <button type="button" class="btn primary" id="calc-run"
-            {ch.control(run_calc)}>
-            Recalculate
-          </button>
+          <button class="btn primary">Recalculate</button>
+          </form>
           <div class="calc-result">
             <div><span>Metal</span><strong>{_inr(c["metal_cost"])}</strong></div>
             <div><span>Making</span><strong>{_inr(c["making"])}</strong></div>
@@ -557,35 +554,8 @@ input, select {
 .foot { margin-top: 1.5rem; color: var(--muted); font-size: .78rem; }
 """
 
-CALC_JS = """
-<script>
-(function () {
-  function wireCalc() {
-    var btn = document.getElementById('calc-run');
-    if (!btn || btn._sarrafaWired) return;
-    btn._sarrafaWired = true;
-    btn.addEventListener('click', function () {
-      var metal = (document.getElementById('calc-metal') || {}).value || 'gold_22';
-      var grams = (document.getElementById('calc-grams') || {}).value || '10';
-      var making = (document.getElementById('calc-making') || {}).value || '12';
-      var gst = (document.getElementById('calc-gst') || {}).value || '3';
-      // merge into data-channel-args for this click
-      var args = {metal: metal, grams: Number(grams), making_pct: Number(making), gst_pct: Number(gst)};
-      btn.setAttribute('data-channel-args', JSON.stringify(args));
-    }, true);
-  }
-  document.addEventListener('DOMContentLoaded', wireCalc);
-  // re-wire after morphs
-  document.addEventListener('uid:after-apply', wireCalc);
-  setInterval(wireCalc, 800);
-})();
-</script>
-"""
-
-
 def _btn(label: str, action, *, primary: bool = False) -> str:
-    d = ch.control(action).as_dict()
-    attrs = " ".join(f'{k}="{v}"' for k, v in d.items())
+    attrs = ch.control(action)
     cls = "primary" if primary else ""
     return f'<button type="button" class="{cls}" {attrs}>{label}</button>'
 
@@ -604,7 +574,6 @@ def index():
                 raw("<title>Sarrafa Market · Lucknow board</title>"),
                 raw(f"<style>{CSS}</style>"),
                 raw(scripts),
-                raw(CALC_JS),
             ]
         )
         page = div(
@@ -654,7 +623,7 @@ def index():
         return HTMLResponse(
             f"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sarrafa Market</title><style>{CSS}</style>{scripts}{CALC_JS}</head>
+<title>Sarrafa Market</title><style>{CSS}</style>{scripts}</head>
 <body {attr_string(ch.body_attrs())}>
 <div class="wrap">
   <div class="brand">

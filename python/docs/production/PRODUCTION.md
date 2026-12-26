@@ -21,6 +21,7 @@ Companion document stack: [STACK.md](../start/STACK.md) · checklist: [PRODUCTIO
 - [ ] HTTPS at the edge
 - [ ] Escape all user strings in region HTML
 - [ ] Multi-worker: Redis (`REDIS_URL` / `with_redis`) — never memory stores across workers
+- [ ] One Redis server per app: another database number does not separate pushes ([why](../state/STATE.md#which-store-holds-it))
 - [ ] `allowed_origins` if browser Origin ≠ Host
 - [ ] Never `trusted_proxy=True` without edge XFF rewrite
 - [ ] Probes: `GET /ux-channel/health`, `GET /ux-channel/ready`
@@ -105,5 +106,6 @@ See [STACK.md](../start/STACK.md). CSRF: host meta optional; **`X-Channel: 1` al
 |------|------|
 | `GET /ux-channel/health` | Liveness |
 | `GET /ux-channel/ready` | Readiness (stores) |
-| `uxchannel doctor` | DX snapshot |
+| `ch.doctor()` | Go/no-go for this Channel's config and stores: [the rows](../security/SECURITY_AUDIT.md#the-doctor-checks) |
+| `uxchannel doctor` | The same for a sample Channel, not your app |
 | `uxchannel dashboard` | Operator model (observe-only) |

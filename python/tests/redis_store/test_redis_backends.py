@@ -210,9 +210,7 @@ def test_with_redis_config_url_roundtrip():
     assert cfg.allow_memory_stores is False
 
 
-def test_boot_accepts_config_redis_url_memory_fallback():
-    """Without real redis URL reachable, FakeRedis via redis_url object path."""
-    # create_channel with FakeRedis as redis_url for nonce store path
+def test_production_starts_with_own_stores_and_no_url():
     from ux_channel.host.factory import create_channel
     from ux_channel.redis_extra import RedisNonceStore, RedisIdempotencyStore
 
@@ -222,8 +220,6 @@ def test_boot_accepts_config_redis_url_memory_fallback():
     reg, hub = create_channel(
         config=cfg,
         app=app,
-        redis_url=None,
-        auto_redis=False,
         nonce_store=RedisNonceStore(fake),
         idempotency_store=RedisIdempotencyStore(fake),
     )

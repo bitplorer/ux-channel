@@ -184,7 +184,7 @@ class DraftBag:
             return store.edit_retry(key, fn, default=default, retries=retries)
         # Fallback: change if available (locked for memory)
         if hasattr(store, "change"):
-            return store.change(key, fn, default=default)
+            return self.change(key, fn, default=default)
         last = None
         for _ in range(retries):
             try:
@@ -566,8 +566,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 revalidate=rev,
                 toast=notice,
                 toast_level=notice_level,
-                login=False,
-                policy=ActionPolicy(once=once, roles=roles or (), audit=audit),
+                policy=ActionPolicy(once=once, roles=roles or (), audit=audit, login=need_auth),
                 idempotent=idempotent,
             )(user_fn)
 
