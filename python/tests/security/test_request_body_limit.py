@@ -12,13 +12,12 @@ from starlette.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.asgi.core import handle_action_asgi
+from ux_channel.asgi.enhance_routes import MAX_HELLO_BYTES, mount_enhance_routes
 from ux_channel.host.context import Principal, _identity, _request_var
 
 SECRET = "body-limit-secret-key-32-bytes-min!"
 LIMIT = 10_000
 CHUNK = 1_000
-# /hello: #185 gives it a smaller limit of its own.
-NOT_HERE = {"/ux-channel/hello"}
 
 
 def config(**fields):
@@ -27,10 +26,11 @@ def config(**fields):
 
 def fastapi_app():
     app = FastAPI()
-    Channel.boot(app, config=config(
+    ch = Channel.boot(app, config=config(
         whip_enabled=True, mount_agent_mcp=True, agent_token="tok", agent_principal=Principal(id="bot"),
         trace_enabled=True, trace_http=True,
     ))
+    mount_enhance_routes(app, ch.registry)
     return app
 
 
@@ -60,7 +60,7 @@ def post(app, path, receive, content_type, *headers):
     scope = {
         "type": "http", "method": "POST", "path": path, "root_path": "", "query_string": b"",
         "scheme": "http", "http_version": "1.1", "client": ("127.0.0.1", 1), "server": ("127.0.0.1", 80),
-        "headers": [(b"host", b"127.0.0.1"), (b"x-uid-channel", b"1"), (b"authorization", b"Bearer tok"),
+        "headers": [(b"host", b"127.0.0.1"), (b"x-channel", b"1"), (b"authorization", b"Bearer tok"),
                     (b"content-type", content_type.encode()), *headers],
     }
     asyncio.run(asyncio.wait_for(app(scope, receive, send), 30))  # a hang fails
@@ -71,12 +71,12 @@ def post(app, path, receive, content_type, *headers):
 POST_ROUTES = sorted({
     path.replace("{room}", "lobby")
     for path, methods in fastapi_app().openapi()["paths"].items()
-    if "post" in methods and path not in NOT_HERE
+    if "post" in methods
 })
 
 
 def test_the_list_of_routes_is_complete():
-    assert len(POST_ROUTES) >= 11 and "/ux-channel/whip/lobby" in POST_ROUTES
+    assert len(POST_ROUTES) >= 12 and "/ux-channel/whip/lobby" in POST_ROUTES
 
 
 @pytest.mark.parametrize("app, path, content_type", [
@@ -88,6 +88,8 @@ def test_the_list_of_routes_is_complete():
 ])
 @pytest.mark.parametrize("headers", [(), ((b"content-length", b"5"),)], ids=["no length", "false length"])
 def test_an_endless_body_is_a_413_at_the_limit(app, path, content_type, headers):
+    if "form" in content_type:
+        pytest.importorskip("python_multipart")
     taken = 0
 
     async def receive():
@@ -99,7 +101,8 @@ def test_an_endless_body_is_a_413_at_the_limit(app, path, content_type, headers)
     status, error = post(app(), path, receive, content_type, *headers)
     assert status == 413
     assert error in ("request too large", {"code": "payload_too_large", "message": "request too large"})
-    assert taken == LIMIT + CHUNK
+    limit = MAX_HELLO_BYTES if path.endswith("/hello") else LIMIT
+    assert taken == (limit // CHUNK + 1) * CHUNK
 
 
 @pytest.mark.parametrize("app_class, host", [(FastAPI, "fastapi"), (Starlette, "starlette")])
@@ -116,7 +119,7 @@ def test_an_action_can_still_read_the_body_of_its_request(app_class, host):
     body = json.dumps({"action": "echo", "args": {}, "cap": ch.registry.mint("echo", {})}).encode()
     response = TestClient(app).post(
         "/ux-channel/action", content=body,
-        headers={"content-type": "application/json", "x-uid-channel": "1"},
+        headers={"content-type": "application/json", "x-channel": "1"},
     )
     assert response.status_code == 200, response.text
     assert seen == [body]
@@ -131,7 +134,7 @@ def test_a_body_that_the_app_has_already_read_is_measured_too(size, status):
     Channel.boot(app, config=config())
     response = TestClient(app).post(
         "/ux-channel/action", content=iter([b"a" * size]),
-        headers={"content-type": "application/json", "x-uid-channel": "1"},
+        headers={"content-type": "application/json", "x-channel": "1"},
     )
     assert response.status_code == status
 

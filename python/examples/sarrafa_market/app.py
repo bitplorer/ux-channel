@@ -63,34 +63,46 @@ def _now() -> str:
     return datetime.now().strftime("%d %b %Y · %I:%M:%S %p")
 
 
-def _market() -> dict[str, Any]:
-    m = ch.draft.get("market")
-    if not m:
-        g = BASE["gold_24"]
-        s = BASE["silver"]
-        m = {
-            "city": "lucknow",
-            "gold_24": g,
-            "gold_22": round(g * 22 / 24, 2),
-            "gold_18": round(g * 18 / 24, 2),
-            "silver": s,
-            "prev_gold": g,
-            "prev_silver": s,
-            "history_gold": [g + random.uniform(-40, 40) for _ in range(24)],
-            "history_silver": [s + random.uniform(-2, 2) for _ in range(24)],
-            "ticks": 0,
-            "updated": _now(),
-            "trend": "flat",
-            # calculator
-            "calc_metal": "gold_22",
-            "calc_grams": 10.0,
-            "calc_making_pct": 12.0,
-            "calc_gst_pct": 3.0,
-        }
-        m["history_gold"][-1] = g
-        m["history_silver"][-1] = s
-        ch.draft.set("market", m)
+def _new_market() -> dict[str, Any]:
+    g = BASE["gold_24"]
+    s = BASE["silver"]
+    m = {
+        "city": "lucknow",
+        "gold_24": g,
+        "gold_22": round(g * 22 / 24, 2),
+        "gold_18": round(g * 18 / 24, 2),
+        "silver": s,
+        "prev_gold": g,
+        "prev_silver": s,
+        "history_gold": [g + random.uniform(-40, 40) for _ in range(24)],
+        "history_silver": [s + random.uniform(-2, 2) for _ in range(24)],
+        "ticks": 0,
+        "updated": _now(),
+        "trend": "flat",
+        # calculator
+        "calc_metal": "gold_22",
+        "calc_grams": 10.0,
+        "calc_making_pct": 12.0,
+        "calc_gst_pct": 3.0,
+    }
+    m["history_gold"][-1] = g
+    m["history_silver"][-1] = s
     return m
+
+
+def _market() -> dict[str, Any]:
+    return ch.draft.get("market") or _change(lambda m: None)
+
+
+def _change(edit: Any) -> dict[str, Any]:
+    """Edit the saved state in one step, so two actions at once both count."""
+
+    def run(m: dict[str, Any] | None) -> dict[str, Any]:
+        m = m or _new_market()
+        edit(m)
+        return m
+
+    return ch.draft.change("market", run)
 
 
 def _apply_city(m: dict[str, Any]) -> dict[str, float]:
@@ -332,26 +344,28 @@ pulse = ch.use(Pulse, uid="board.pulse")
 @ch.on(name="Market.tick", refresh=[ticker, board, pulse, calc])
 def tick_market():
     """One simulated market tick (random walk)."""
-    m = _market()
-    m["prev_gold"] = m["gold_24"]
-    m["prev_silver"] = m["silver"]
-    dg = random.uniform(-28, 32)
-    ds = random.uniform(-1.2, 1.3)
-    m["gold_24"] = max(5000.0, m["gold_24"] + dg)
-    m["silver"] = max(40.0, m["silver"] + ds)
-    m["gold_22"] = round(m["gold_24"] * 22 / 24, 2)
-    m["gold_18"] = round(m["gold_24"] * 18 / 24, 2)
-    m["history_gold"] = (m["history_gold"] + [m["gold_24"]])[-24:]
-    m["history_silver"] = (m["history_silver"] + [m["silver"]])[-24:]
-    m["ticks"] = int(m["ticks"]) + 1
-    m["updated"] = _now()
-    if dg > 3:
-        m["trend"] = "up"
-    elif dg < -3:
-        m["trend"] = "down"
-    else:
-        m["trend"] = "flat"
-    ch.draft.set("market", m)
+
+    def edit(m):
+        m["prev_gold"] = m["gold_24"]
+        m["prev_silver"] = m["silver"]
+        dg = random.uniform(-28, 32)
+        ds = random.uniform(-1.2, 1.3)
+        m["gold_24"] = max(5000.0, m["gold_24"] + dg)
+        m["silver"] = max(40.0, m["silver"] + ds)
+        m["gold_22"] = round(m["gold_24"] * 22 / 24, 2)
+        m["gold_18"] = round(m["gold_24"] * 18 / 24, 2)
+        m["history_gold"] = (m["history_gold"] + [m["gold_24"]])[-24:]
+        m["history_silver"] = (m["history_silver"] + [m["silver"]])[-24:]
+        m["ticks"] = int(m["ticks"]) + 1
+        m["updated"] = _now()
+        if dg > 3:
+            m["trend"] = "up"
+        elif dg < -3:
+            m["trend"] = "down"
+        else:
+            m["trend"] = "flat"
+
+    m = _change(edit)
     return ch.done(notice=f"Board updated · {_inr(_apply_city(m)['gold_24'])}/g 24K")
 
 
@@ -359,10 +373,12 @@ def tick_market():
 def set_city(city: str = "lucknow"):
     if city not in CITIES:
         return ch.fail.valid({"city": ["unknown city"]})
-    m = _market()
-    m["city"] = city
-    m["updated"] = _now()
-    ch.draft.set("market", m)
+
+    def edit(m):
+        m["city"] = city
+        m["updated"] = _now()
+
+    _change(edit)
     return ch.done(notice=f"City → {CITIES[city]['name']}")
 
 
@@ -373,7 +389,6 @@ def run_calc(
     making_pct: float = 12.0,
     gst_pct: float = 3.0,
 ):
-    m = _market()
     if metal not in ("gold_24", "gold_22", "gold_18", "silver"):
         metal = "gold_22"
     try:
@@ -382,11 +397,14 @@ def run_calc(
         gst_pct = max(0.0, float(gst_pct))
     except (TypeError, ValueError):
         return ch.fail.valid({"grams": ["invalid"]})
-    m["calc_metal"] = metal
-    m["calc_grams"] = grams
-    m["calc_making_pct"] = making_pct
-    m["calc_gst_pct"] = gst_pct
-    ch.draft.set("market", m)
+
+    def edit(m):
+        m["calc_metal"] = metal
+        m["calc_grams"] = grams
+        m["calc_making_pct"] = making_pct
+        m["calc_gst_pct"] = gst_pct
+
+    m = _change(edit)
     total = _calc(m)["total"]
     return ch.done(notice=f"Estimate {_inr(total)}")
 

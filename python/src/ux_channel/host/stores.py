@@ -22,9 +22,11 @@ from __future__ import annotations
 
 import copy
 import json
+import os
 import sqlite3
 import threading
 import time
+import weakref
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -259,7 +261,7 @@ class MemoryStateStore:
             try:
                 with self.edit(key, default=default) as slot:
                     slot.value = fn(slot.value)
-                return self.get(key, default)
+                return copy.deepcopy(slot.value)
             except StateConflict as exc:
                 last = exc
                 continue
@@ -347,14 +349,67 @@ class FileStateStore:
     ``change`` uses ``BEGIN IMMEDIATE`` so two processes cannot lose
     increments. CAS (``edit``) checks and writes in one such transaction.
     Versions come from the ``kv_seq`` row, shared by every key.
+
+    The file is closed while the process forks, and opened again by the next call. A
+    forked copy of a connection holds no file lock, so whoever closes the file next
+    deletes the log that the copy still writes to. A new connection in the child does
+    not help: SQLite's list of the locks this process holds is copied too.
+
+    ``":memory:"`` has no file and stays open: a forked child gets a copy of the
+    values, and from then on each process has its own.
     """
 
     def __init__(self, path: str | Path) -> None:
         self.path = Path(path)
         self.path.parent.mkdir(parents=True, exist_ok=True)
+        # A later chdir must not lead to another file.
+        self._file = ":memory:" if str(self.path) == ":memory:" else str(self.path.absolute())
         self._lock = threading.RLock()
+        self._reopen = False  # closed for a fork, the next use opens it
+        self._open()
+        if hasattr(os, "register_at_fork"):
+            ref = weakref.ref(self)  # the hooks stay for ever, the store must not
+            os.register_at_fork(
+                before=lambda: (store := ref()) and store._before_fork(),
+                after_in_parent=lambda: (store := ref()) and store._after_fork(),
+                after_in_child=lambda: (store := ref()) and store._after_fork(child=True),
+            )
+
+    def _before_fork(self) -> None:
+        self._lock.acquire()  # waits for a write of another thread
+        if self._reopen or self._conn is None or self._file == ":memory:":
+            return
+        # A fork inside a ``change`` of this very thread cannot close its transaction.
+        if not self._conn.in_transaction:
+            self._conn.execute("PRAGMA busy_timeout=0")  # a fork must not wait for other processes
+            self.close()
+            self._reopen = True
+
+    def _after_fork(self, *, child: bool = False) -> None:
+        if child:
+            self._lock = threading.RLock()  # the copy may have waiters that do not exist here
+        else:
+            self._lock.release()
+
+    @property
+    def _conn(self) -> Any:
+        """The connection, None after ``close``. Use it with the lock held."""
+        if self._reopen:
+            self._reopen = False
+            try:
+                self._open()
+            except BaseException:
+                self._reopen = True  # the next call tries again
+                raise
+        return self._connection
+
+    @_conn.setter
+    def _conn(self, conn: Any) -> None:
+        self._connection = conn
+
+    def _open(self) -> None:
         self._conn = sqlite3.connect(
-            str(self.path),
+            self._file,
             timeout=8.0,
             check_same_thread=False,
             isolation_level=None,
@@ -546,7 +601,7 @@ class FileStateStore:
             try:
                 with self.edit(key, default=default) as slot:
                     slot.value = fn(slot.value)
-                return self.get(key, default)
+                return copy.deepcopy(slot.value)
             except StateConflict as exc:
                 last = exc
                 continue
@@ -622,7 +677,9 @@ class FileStateStore:
     def close(self) -> None:
         """Release the sqlite connection. Safe to call more than once."""
         with self._lock:
-            conn = getattr(self, "_conn", None)
+            if self._reopen:  # closed already, for a fork
+                self._reopen, self._conn = False, None
+            conn = self._conn
             if conn is None:
                 return
             try:

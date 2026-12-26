@@ -81,12 +81,9 @@ def activity_feed(ctx):
 
 @ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
 def pulse(note: str = ""):
-    n = int(ch.draft.get("pulses", 0) or 0) + 1
-    ch.draft.set("pulses", n)
-    feed = list(ch.draft.get("feed") or [])
+    n = ch.draft.incr("pulses")
     msg = (note or "").strip() or "Pulse"
-    feed.append(f"#{n} · {msg[:80]}")
-    ch.draft.set("feed", feed[-20:])
+    ch.draft.change("feed", lambda feed: [*feed, f"#{n} · {msg[:80]}"][-20:], default=[])
     return ch.done(notice=f"Pulse #{n}")
 
 
