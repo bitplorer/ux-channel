@@ -165,20 +165,20 @@ def test_no_redis_class_is_missing_in_the_table():
 ], ids=["FastAPI", "Starlette", "Channel"])
 def test_a_second_url_for_one_registry_is_an_error_without_the_urls(again, monkeypatch):
     other = ChannelConfig.development(SECRET, redis_url=OTHER)
-    second = "the config given to Channel or the mount names another one"
+    refused = "^redis_url: this registry already has a config that says otherwise"
 
     reg = ActionRegistry.from_config(ChannelConfig.development(SECRET, redis_url=URL))
-    with pytest.raises(ValueError, match=f"from the registry's config, but {second}") as err:
+    with pytest.raises(ValueError, match=refused) as err:
         again(reg, other)
     assert "hunter2pw" not in str(err.value) and "swordfish" not in str(err.value)
     again(reg, ChannelConfig.development(SECRET, redis_url=URL))
     again(reg, ChannelConfig.development(SECRET))  # names none: no contradiction
 
-    with pytest.raises(ValueError, match=f"started without a Redis URL, but {second}"):
+    with pytest.raises(ValueError, match=refused):
         again(ActionRegistry.from_config(ChannelConfig.development(SECRET)), other)
 
     monkeypatch.setenv("REDIS_URL", URL)
-    with pytest.raises(ValueError, match=f"from REDIS_URL, but {second}"):
+    with pytest.raises(ValueError, match=refused):
         again(ActionRegistry.from_config(ChannelConfig.development(SECRET)), other)
 
 
@@ -191,13 +191,6 @@ def test_what_the_app_gives_is_kept(monkeypatch):
     mount_channel(FastAPI(), reg)
     assert (reg.nonce_store, reg.action_limiter, reg.push_bus) == (mine, limiter, bus)
     assert _url_parts(reg.idempotency_store) == URL
-
-
-def test_a_mount_adds_what_an_earlier_channel_without_config_could_not_build():
-    reg = ActionRegistry(SECRET)
-    Channel(reg)
-    mount_channel(FastAPI(), reg, config=ChannelConfig.development(SECRET, rate_limit_per_minute=7))
-    assert reg.action_limiter is not None
 
 
 def test_a_collected_registry_does_not_leave_its_redis_bus_to_the_next():

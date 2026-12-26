@@ -84,7 +84,7 @@ from ux_channel.security.limits import (
     LimitExceeded,
     enforce_result_limits,
 )
-from ux_channel.host.nonce import NonceStore, require_shared_stores
+from ux_channel.host.nonce import NonceStore
 from ux_channel.security.security import filter_outbound_ops, validate_action_name
 
 
@@ -202,14 +202,45 @@ def _checked_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in meta.items() if v is not None}
 
 
+# What a registry without a config runs with; a config has a value for each.
+_WITHOUT_CONFIG: dict[str, Any] = {
+    "require_cap": True,
+    "max_html_bytes": DEFAULT_MAX_HTML_BYTES,
+    "max_ops": DEFAULT_MAX_OPS,
+    "max_result_bytes": DEFAULT_MAX_RESULT_BYTES,
+    "expose_internal_errors": False,
+    "action_timeout_s": 0.0,
+    "require_principal": False,
+}
+
+
+def _policy_before(intent: Intent, args: Any = None, principal: Any = None, **kw: Any) -> Optional[Result]:
+    """The process-wide policy engine, once rules are registered."""
+    from ux_channel.security.policy import get_policy
+
+    eng = get_policy()
+    if eng is None:
+        return None
+    ok, reason = eng.check_action(intent, principal)
+    if ok:
+        return None
+    _sec("policy_deny", action=getattr(intent, "action", ""), reason=reason)
+    return Result.failure("forbidden", reason or "policy denied")
+
+
 class ActionRegistry:
     """
     Named action table + capability service + hook pipeline.
 
     Parameters (via ``__init__`` / ``from_config``)
     ----------------------------------------------
-    secret / config:
+    secret:
         HMAC material for capabilities.
+    config:
+        The ``ChannelConfig``, once and for all: a registry without one takes that
+        of its first ``Channel`` or mount, but not after it answered a call or
+        signed a Cap. Another config, or an argument that says otherwise,
+        raises ``ValueError``.
     require_cap:
         Production True — reject missing/invalid caps.
     nonce_store / idempotency_store:
@@ -239,29 +270,45 @@ class ActionRegistry:
         secret: str,
         *,
         renderer: Any = None,
-        require_cap: bool = True,
-        max_cap_age: int = 3600,
-        max_html_bytes: int = DEFAULT_MAX_HTML_BYTES,
-        max_ops: int = DEFAULT_MAX_OPS,
-        max_result_bytes: int = DEFAULT_MAX_RESULT_BYTES,
+        require_cap: Optional[bool] = None,
+        max_cap_age: Optional[int] = None,
+        max_html_bytes: Optional[int] = None,
+        max_ops: Optional[int] = None,
+        max_result_bytes: Optional[int] = None,
         verify_form_in_cap: bool = False,
-        expose_internal_errors: bool = False,
-        action_timeout_s: float = 0.0,
+        expose_internal_errors: Optional[bool] = None,
+        action_timeout_s: Optional[float] = None,
         config: Optional["ChannelConfig"] = None,
         nonce_store: Optional[NonceStore] = None,
         idempotency_store: Optional[IdempotencyStore] = None,
         auth_resolver: Optional[AuthResolver] = None,
-        require_principal: bool = False,
+        require_principal: Optional[bool] = None,
         previous_secrets: Optional[Sequence[str]] = None,
     ):
         from ux_channel.devtools.enterprise import AuditLog, PolicyRegistry
 
         self._nonce_store = nonce_store
         self.idempotency_store = idempotency_store
-        self._stores_checked_for: Any = None
-        # The one Redis URL of all stores, and where it came from; connect_stores sets both.
+        # The one Redis URL of all stores; connect_stores sets it.
         self.redis_url: Optional[str] = None
-        self._redis_url_from: Optional[str] = None
+        self._stores_connected = False
+        self._config: Optional["ChannelConfig"] = None
+        self._answered = False  # a call, or signed a Cap
+        given = {
+            "secret": secret,
+            "require_cap": require_cap,
+            "max_cap_age": max_cap_age,
+            "max_html_bytes": max_html_bytes,
+            "max_ops": max_ops,
+            "max_result_bytes": max_result_bytes,
+            "expose_internal_errors": expose_internal_errors,
+            "action_timeout_s": action_timeout_s,
+            "require_principal": require_principal,
+            "previous_secrets": None if previous_secrets is None else tuple(previous_secrets),
+        }
+        self._given = {name: value for name, value in given.items() if value is not None}
+        for name, value in _WITHOUT_CONFIG.items():
+            setattr(self, name, self._given.get(name, value))
         self._actions: dict[str, ActionHandler] = {}
         self._signatures: dict[str, Any] = {}  # name -> check_signature(handler)
         self._action_meta: dict[str, dict[str, Any]] = {}
@@ -269,7 +316,7 @@ class ActionRegistry:
         self.audit_log = AuditLog()
         self._caps = CapService(
             secret,
-            max_age=max_cap_age,
+            max_age=3600 if max_cap_age is None else max_cap_age,
             previous_secrets=previous_secrets,
             nonce_store=nonce_store,
         )
@@ -278,17 +325,9 @@ class ActionRegistry:
 
             renderer = ChainRenderer(StringRenderer())
         self._renderer = renderer
-        self.require_cap = require_cap
-        self.max_html_bytes = max_html_bytes
-        self.max_ops = max_ops
-        self.max_result_bytes = max_result_bytes
         self.verify_form_in_cap = verify_form_in_cap
-        self.expose_internal_errors = expose_internal_errors
-        self.action_timeout_s = float(action_timeout_s or 0.0)
-        self.config = config
         self.hooks = HookList()
         self.auth_resolver = auth_resolver
-        self.require_principal = require_principal
         # The budget of a visitor for an action; connect_stores builds it.
         self.action_limiter: Optional[RateLimiter] = None
         # /ws connect and message limits; mount_channel builds it from the config.
@@ -319,15 +358,82 @@ class ActionRegistry:
 
             connect_stores(self, config)
 
-    def check_stores(self, config: Any) -> None:
-        """``ValueError`` if ``config`` is production and workers would not share the stores.
+    @property
+    def config(self) -> Optional["ChannelConfig"]:
+        """The one config of this registry; ``connect_stores`` settles it."""
+        return self._config
 
-        ``connect_stores`` asks, also for the config that ``Channel`` or a mount brings.
-        """
-        production = getattr(config, "environment", None) == "production"
-        if production and config is not self._stores_checked_for:
-            require_shared_stores(config, self.nonce_store, self.idempotency_store)
-            self._stores_checked_for = config
+    def refuse_other_config(self, config: Any) -> None:
+        """``ValueError`` if ``config`` cannot be, or is not, the one of this registry."""
+        if config is None or config is self._config:
+            return
+        theirs = vars(config)
+        if self._config is not None:
+            mine = vars(self._config)
+            other = [n for n in {**mine, **theirs} if mine.get(n) != theirs.get(n) and n != "redis_url"]
+            url = theirs.get("redis_url")
+            if url and url != self.redis_url:  # no URL in a config: none is named
+                other.append("redis_url")
+            if other:
+                raise ValueError(
+                    f"{', '.join(other)}: this registry already has a config that says otherwise. "
+                    "A registry has one config: give each mount the same, or none"
+                )
+        elif self._answered or self._stores_connected:
+            raise ValueError(
+                "this registry was already used without a config, so it cannot take one now. "
+                "Give the config to ActionRegistry, or to its first Channel or mount"
+            )
+        else:
+            said = {n: getattr(self, n) for n in _WITHOUT_CONFIG}
+            said = {n: v for n, v in said.items() if n in self._given or v != _WITHOUT_CONFIG[n]}
+            said = {**self._given, **said}
+            other = [n for n, v in said.items() if v != theirs[n]]
+            if other:
+                raise ValueError(
+                    f"{', '.join(other)}: config= says otherwise; set it on the ChannelConfig"
+                )
+
+    def _take_config(self, config: Any) -> None:
+        """Run by ``config`` from now on. The Cap service, which can refuse it, comes first."""
+        caps = CapService(
+            config.secret,
+            max_age=config.max_cap_age,
+            previous_secrets=config.previous_secrets,
+            nonce_store=self._nonce_store,
+        )
+        from ux_channel.cek.config import parse_cek
+
+        if parse_cek(config.cek) != "off":
+            from ux_channel.cek.host_adapter import apply_host_adapter
+
+            apply_host_adapter(self, config)
+        if not self._cek_require_owns_once():
+            self._caps = caps
+        self._config = config
+        settings = vars(config)
+        vars(self).update({name: settings[name] for name in _WITHOUT_CONFIG})
+
+        from ux_channel.devtools.observability import observability_after_hook
+        from ux_channel.devtools.trace import TraceConfig
+
+        self.before(_policy_before)
+        if config.trace_enabled:
+            _trace_api().get_tracer().configure(
+                TraceConfig(
+                    enabled=True,
+                    retain=int(config.trace_retain or 500),
+                    capture_payloads=bool(config.trace_capture_payloads),
+                    sample_rate=float(config.trace_sample_rate or 1.0),
+                )
+            )
+        if config.log_actions:
+            self.after(
+                observability_after_hook(  # type: ignore[arg-type]
+                    log_slow_ms=config.log_slow_ms,
+                    log_all=config.environment == "development",
+                )
+            )
 
     def _cek_require_owns_once(self) -> bool:
         """True when registry._caps is the cek-runtime Host façade (cut #5A)."""
@@ -358,79 +464,19 @@ class ActionRegistry:
         config: "ChannelConfig",
         *,
         renderer: Any = None,
-        install_defaults: bool = True,
         nonce_store: Optional[NonceStore] = None,
         idempotency_store: Optional[IdempotencyStore] = None,
         auth_resolver: Optional[AuthResolver] = None,
     ) -> "ActionRegistry":
         config.validate()
-        reg = cls(
+        return cls(
             config.secret,
             renderer=renderer,
-            require_cap=config.require_cap,
-            max_cap_age=config.max_cap_age,
-            max_html_bytes=config.max_html_bytes,
-            max_ops=config.max_ops,
-            max_result_bytes=config.max_result_bytes,
-            expose_internal_errors=config.expose_internal_errors,
-            action_timeout_s=config.action_timeout_s,
             config=config,
             nonce_store=nonce_store,
             idempotency_store=idempotency_store,
             auth_resolver=auth_resolver,
-            require_principal=bool(getattr(config, "require_principal", False)),
-            previous_secrets=tuple(getattr(config, "previous_secrets", ()) or ()),
         )
-        if install_defaults:
-            from ux_channel.devtools.observability import observability_after_hook
-            from ux_channel.devtools.trace import TraceConfig
-
-            # Wave 5: policy engine (no-op until rules registered)
-            def _policy_before(intent, args=None, principal=None, **kw):
-                from ux_channel.security.policy import get_policy
-                eng = get_policy()
-                if eng is None:
-                    return None
-                ok, reason = eng.check_action(intent, principal)
-                if not ok:
-                    from ux_channel.protocol.types import Result
-                    from ux_channel.security.security_events import emit_security
-                    emit_security(
-                        "policy_deny",
-                        action=getattr(intent, "action", ""),
-                        reason=reason,
-                    )
-                    return Result.failure("forbidden", reason or "policy denied")
-                return None
-            reg.before(_policy_before)
-
-            if getattr(config, "trace_enabled", False):
-                _trace_api().get_tracer().configure(
-                    TraceConfig(
-                        enabled=True,
-                        retain=int(getattr(config, "trace_retain", 500) or 500),
-                        capture_payloads=bool(
-                            getattr(config, "trace_capture_payloads", True)
-                        ),
-                        sample_rate=float(getattr(config, "trace_sample_rate", 1.0) or 1.0),
-                    )
-                )
-            if config.log_actions:
-                reg.after(
-                    observability_after_hook(  # type: ignore[arg-type]
-                        log_slow_ms=config.log_slow_ms,
-                        log_all=config.environment == "development",
-                    )
-                )
-        # One Cap machine: from_config honors config.cek (compose / lower-level
-        # path). create_channel may call apply_host_adapter again — idempotent.
-        from ux_channel.cek.config import parse_cek
-
-        if parse_cek(getattr(config, "cek", "require")) != "off":
-            from ux_channel.cek.host_adapter import apply_host_adapter
-
-            apply_host_adapter(reg, config)
-        return reg
 
     def action(
         self,
@@ -557,6 +603,7 @@ class ActionRegistry:
         The Cap of an action whose policy says ``once`` is always single-use.
         """
         action = validate_action_name(action)
+        self._answered = True
         if action not in self._actions:
             # Cap can be minted before handler registration in some boot orders;
             # still warn — unsigned-name typos ship dead controls to the browser.
@@ -587,6 +634,7 @@ class ActionRegistry:
         A server can start the next request from inside the task that sends an
         answer, with a copy of its context (uvicorn does), so nothing may stay bound.
         """
+        self._answered = True
         own = principal is request is client is NOT_GIVEN
         principal, request, client = (
             None if v is NOT_GIVEN else v for v in (principal, request, client)

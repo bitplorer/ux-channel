@@ -80,8 +80,8 @@ ticket revokes, rate limits, push, MCP sessions, WebRTC rooms and
 one pushes through Redis (#235). A store you pass yourself is kept. The URL is in
 `ch.registry.redis_url`. A set `REDIS_URL` is always used, also when it is there
 for something else such as a job queue: give the Channel its own URL then. The
-first URL stays: a later `mount_channel` or `Channel` whose config names another
-one for the same registry raises `ValueError`.
+URL is settled with the config of the registry: a later `mount_channel` or `Channel`
+whose config names another one raises `ValueError`, as for every other setting.
 
 Use one Redis server per app. The keys carry no app name, so two apps on one
 server share rooms, state and pushes. Another database number (`/1`) is not

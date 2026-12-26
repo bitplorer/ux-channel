@@ -88,7 +88,6 @@ def test_agent_confirm_no_secret():
         principal=Principal.of("agent"),
     )
     runner = AgentRunner(reg, session, confirmation_secret=None)
-    reg.config = None  # type: ignore
     assert (
         runner._confirmed(
             ToolCall(name="Danger.do", arguments={}, confirmation="yes")

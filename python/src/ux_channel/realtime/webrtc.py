@@ -689,17 +689,14 @@ def rtc_store_from_config(config: Any, *, redis_url: str | None = None) -> Any:
     return MemoryRtcStore(**limits)
 
 
-def get_rtc_store(registry: Any, config: Any = None) -> Any:
+def get_rtc_store(registry: Any) -> Any:
     """The store of this Channel's *registry*, built on first use.
 
-    From the registry's config, else *config* (a bare ``mount_channel``).
     Workers with the same Redis URL share rooms.
     """
     with _STORE_LOCK:
         if registry.rtc_store is None:
-            registry.rtc_store = rtc_store_from_config(
-                getattr(registry, "config", None) or config, redis_url=registry.redis_url
-            )
+            registry.rtc_store = rtc_store_from_config(registry.config, redis_url=registry.redis_url)
         return registry.rtc_store
 
 
@@ -817,7 +814,7 @@ class WebRTCPlane:
 
     def store(self) -> Any:
         """Advanced: this Channel's signaling store (tests/hosts)."""
-        return get_rtc_store(self.channel.registry, getattr(self.channel, "config", None))
+        return get_rtc_store(self.channel.registry)
 
     def script_tag(self) -> str:
         if not self.enabled:

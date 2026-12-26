@@ -159,7 +159,7 @@ class TicketRevocationList:
         self._hooks: dict[str, list[Callable[[], None]]] = {}
 
     def cover(self, config: Any) -> None:
-        """Keep revokes at least as long as ``config`` accepts a ticket; never shorter than before.
+        """Keep revokes at least as long as ``config`` accepts a ticket.
 
         Not those already stored, also by a worker whose config has shorter ages.
         """
