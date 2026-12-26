@@ -69,6 +69,21 @@ def test_a_failed_call_gives_its_place_back(reg):
     assert [send(reg, ANN, f"k{n}") for n in range(2)] == ["ok", "ok"]
 
 
+def test_a_key_that_stays_taken_counts_and_never_runs_again(reg, store, monkeypatch):
+    """Its Result was not stored (#184): the key keeps its place in the caller's share."""
+
+    def fails(*args, **kwargs):
+        raise OSError("down")
+
+    with monkeypatch.context() as broken:
+        broken.setattr(store, "set", fails)
+        assert [send(reg, ANN, key) for key in ("k0", "k1")] == ["ok", "ok"]
+    assert "may have run" in send(reg, ANN, "k0")  # also with a full share
+    assert send(reg, ANN, "k2") == SHARE
+    assert send(reg, BOB, "k0") == "ok"
+    assert len(reg.ran) == 3
+
+
 def test_the_whole_store_still_has_its_limit(reg):
     for n in range(10):
         for key in ("a", "b"):
