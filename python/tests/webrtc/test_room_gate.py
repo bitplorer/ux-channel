@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import re
 import time
 
 import fakeredis
@@ -644,13 +645,99 @@ def _sfu(client, ticket, **body):
                        headers={"authorization": f"Bearer {ticket}"})
 
 
-@pytest.mark.parametrize("ttl_s, want", [(None, 300), (10**9, 300), (60, 60), (-5, 1)])
-def test_an_sfu_token_ends_with_its_room_ticket(ttl_s, want):
-    ch, client = _boot()
-    r = _sfu(client, ch.webrtc.sign_ticket("lobby", sub="ann"), ttl_s=ttl_s)
+def _sfu_claims(r):
     assert r.status_code == 200, r.text
     payload = r.json()["token"].split(".")[1]
     claims = json.loads(base64.urlsafe_b64decode(payload + "=" * (-len(payload) % 4)))
+    assert r.json()["identity"] == claims["sub"]
+    assert r.json()["canPublish"] is claims["video"]["canPublish"]
+    return claims
+
+
+def test_an_sfu_token_names_the_owner_of_the_ticket():
+    ch, client = _boot()
+    ask = {"identity": "ann", "name": "Ann"}
+    bob = _sfu_claims(_sfu(client, ch.webrtc.sign_ticket("lobby", sub="bob"), **ask))
+    assert (bob["sub"], bob["name"]) == ("bob", "bob")
+    one, two = ch.webrtc.sign_ticket("lobby"), ch.webrtc.sign_ticket("lobby")
+    guests = [_sfu_claims(_sfu(client, t, **ask)) for t in (one, one, two)]
+    assert all(re.fullmatch(r"guest\.[0-9a-f]{24}", g["sub"]) and g["name"] == g["sub"] for g in guests)
+    assert guests[0]["sub"] == guests[1]["sub"] != guests[2]["sub"]
+
+
+@pytest.mark.parametrize("sign", [lambda ch, sub: ch.webrtc.sign_ticket("lobby", sub=sub),
+                                  lambda ch, sub: ch.media.plugin("lobby", sub=sub)])
+def test_nobody_can_take_the_name_of_a_guest(sign):
+    ch, client = _boot()
+    guest = _sfu_claims(_sfu(client, ch.webrtc.sign_ticket("lobby")))["sub"]
+    with pytest.raises(ValueError, match="starts with 'guest.'"):
+        sign(ch, guest)
+    assert sign(ch, "guest-7")
+
+
+@pytest.mark.parametrize("publish", [False, True])
+def test_an_sfu_token_grants_what_the_ticket_allows(publish):
+    ch, client = _boot()
+    ticket = ch.webrtc.sign_ticket("lobby", sub="ann", publish=publish)
+    ask = {"can_publish": True, "canPublishData": True, "canUpdateOwnMetadata": True,
+           "roomAdmin": True, "hidden": True, "recorder": True}
+    grants = {"roomJoin": True, "room": "lobby", "canPublish": publish,
+              "canPublishData": publish, "canSubscribe": True}
+    assert _sfu_claims(_sfu(client, ticket, **ask, video=ask))["video"] == grants
+    less = _sfu_claims(_sfu(client, ticket, can_publish=False, can_subscribe=False))["video"]
+    assert less == {**grants, "canPublish": False, "canPublishData": False, "canSubscribe": False}
+
+
+def test_an_sfu_token_is_for_the_room_of_the_ticket():
+    ch, client = _boot(sfu_room_prefix="app-")
+    ticket = ch.webrtc.sign_ticket("lobby", sub="ann")
+    assert _sfu(client, ticket, room="kitchen").status_code == 403
+    assert _sfu_claims(_sfu(client, ticket))["video"]["room"] == "app-lobby"
+
+
+@pytest.mark.parametrize("tickets", [
+    {"webrtc_require_ticket": False}, {"webrtc_require_ticket": False, "sfu_require_ticket": True},
+])
+def test_an_sfu_token_without_a_required_ticket_is_for_a_listening_guest(tickets):
+    ch, client = _boot(**tickets)
+    ask = {"room": "lobby", "identity": "ann", "can_publish": True}
+    r = client.post(f"{BASE}/sfu/token", json=ask)
+    if "sfu_require_ticket" in tickets:
+        assert r.status_code == 403
+    else:
+        first, second = _sfu_claims(r), _sfu_claims(client.post(f"{BASE}/sfu/token", json=ask))
+        assert first["sub"].startswith("guest.") and first["sub"] != second["sub"]
+        assert first["video"]["canPublish"] is False
+    # A ticket that is sent counts, also where none is required.
+    ann = _sfu_claims(_sfu(client, ch.webrtc.sign_ticket("lobby", sub="ann", publish=True)))
+    assert (ann["sub"], ann["video"]["canPublish"]) == ("ann", True)
+    assert _sfu(client, "nonsense").status_code == 403
+
+
+def test_turn_credentials_name_the_owner_of_the_ticket_and_the_server_sets_their_life(monkeypatch):
+    monkeypatch.setenv("UX_CHANNEL_TURN_URLS", "turn:t.example:3478")
+    monkeypatch.setenv("UX_CHANNEL_TURN_SECRET", "sec")
+    monkeypatch.delenv("UX_CHANNEL_TURN_TTL", raising=False)
+
+    def ask(client, **ticket):
+        r = client.get(f"{BASE}/rtc/ice",
+                       params={"room": "lobby", "sub": "ann", "ttl": 86400, **ticket})
+        expires, user = r.json()["iceServers"][-1]["username"].split(":")
+        assert int(expires) <= time.time() + 300
+        return user
+
+    ch, client = _boot()
+    guest = ch.webrtc.sign_ticket("lobby")
+    assert ask(client, ticket=ch.webrtc.sign_ticket("lobby", sub="bob")) == "bob"
+    assert ask(client, ticket=guest) == ask(client, ticket=guest) != "ann"
+    _, unchecked = _boot(webrtc_require_ticket=False)
+    assert ask(unchecked).startswith("guest.") and ask(unchecked, ticket=guest) != ask(client, ticket=guest)
+
+
+@pytest.mark.parametrize("ttl_s, want", [(None, 300), (10**9, 300), (60, 60), (-5, 1)])
+def test_an_sfu_token_ends_with_its_room_ticket(ttl_s, want):
+    ch, client = _boot()
+    claims = _sfu_claims(_sfu(client, ch.webrtc.sign_ticket("lobby", sub="ann"), ttl_s=ttl_s))
     assert claims["exp"] - claims["nbf"] == want
 
 

@@ -113,11 +113,7 @@ class TestP2WhipAndSfu(unittest.TestCase):
         r = c.post("/ux-channel/sfu/token", json={"room": "x", "identity": "u"})
         self.assertEqual(r.status_code, 501)
 
-    def test_livekit_jwt_fallback(self):
-        try:
-            import jwt  # noqa: F401
-        except ImportError:
-            self.skipTest("PyJWT missing")
+    def test_livekit_jwt(self):
         sfu = LiveKitSfu(
             SfuConfig(
                 url="https://lk.example",

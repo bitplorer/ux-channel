@@ -1239,17 +1239,11 @@ def mount_channel(
 
         @router.get("/rtc/ice")
         async def uid_rtc_ice(request: Request):
-            """Authenticated ICE (STUN + short-lived TURN). Query: room, ticket, sub."""
+            """Authenticated ICE (STUN + short-lived TURN). Query: room, ticket."""
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_ice
 
             live_config = getattr(registry, "config", None) or config
             room = request.query_params.get("room") or "default"
-            sub = request.query_params.get("sub") or "uid"
-            try:
-                ttl = request.query_params.get("ttl")
-                ttl_s = int(ttl) if ttl else None
-            except ValueError:
-                ttl_s = None
             status, body = handle_rtc_ice(
                 live_config,
                 room=room,
@@ -1259,8 +1253,6 @@ def mount_channel(
                 ),
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
-                sub=sub,
-                ttl_s=ttl_s,
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 revocations=registry.revocations,
                 limiter=registry.rtc_limiter,
