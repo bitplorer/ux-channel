@@ -36,7 +36,7 @@ Same doors as SSE where applicable:
 | **Public prefixes** | `public.*` open when `push_allow_public` |
 | **Origin** | `allowed_origins` / `enforce_same_origin` via `check_ws_origin` |
 | **Actions** | Caps still verified; `ws_allow_actions=False` disables Intent over WS |
-| **Limits** | `ws_max_subscriptions`, `ws_max_message_bytes` |
+| **Limits** | `ws_connect_per_minute` and `ws_messages_per_minute` per client address (behind a proxy, see `trusted_proxy` in [FASTAPI.md](FASTAPI.md)), `ws_max_subscriptions`, `ws_max_message_bytes` |
 | **`ws_enabled=False`** | Close with 1008 |
 
 ### Connect policy
@@ -108,6 +108,10 @@ attr_string(ch.body_attrs(ws=True, push_topic="shop.lobby", push_ticket=ticket))
 | `ws_max_subscriptions` | `UX_CHANNEL_WS_MAX_SUBSCRIPTIONS` | 16 |
 | `ws_max_message_bytes` | `UX_CHANNEL_WS_MAX_MESSAGE_BYTES` | 256000 |
 | Shared with SSE | `UX_CHANNEL_PUSH_TOKEN`, ticket max age, public prefixes | |
+
+`ws_max_message_bytes` also holds on `/rtc/ws`. It is checked when a message is complete, so
+until then your web server holds the message in memory, up to its own limit. uvicorn's is 16 MB.
+Set it to the same size: `uvicorn app:app --ws-max-size 256000`.
 
 ---
 

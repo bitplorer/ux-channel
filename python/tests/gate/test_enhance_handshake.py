@@ -35,3 +35,40 @@ def test_drop_session():
     reg.accept_hello("s2", {"surfaces": ["dom.toast"]})
     reg.drop("s2")
     assert "s2" not in reg.sessions
+
+
+def test_drop_waits_for_the_lock():
+    """accept_hello iterates the sessions, so no other thread may change them then."""
+    class Sessions(dict):
+        def pop(self, *args):
+            assert reg._lock.locked()
+            return super().pop(*args)
+
+    reg = HandshakeRegistry(sessions=Sessions(s=None))
+    reg.drop("s")
+    assert reg.sessions == {}
+
+
+def _kinds(reg, session_id):
+    ops = [{"op": "morph", "target": "#x", "html": "1"}, {"op": "toast", "message": "m"}]
+    return [op["op"] for op in reg.project_result(session_id, {"ops": ops})["ops"]]
+
+
+def test_the_longest_unused_session_is_dropped_and_can_say_hello_again():
+    reg = HandshakeRegistry(max_sessions=2)
+    hello = {"surfaces": ["dom.toast"]}
+    reg.accept_hello("ann", hello)
+    reg.accept_hello("bob", hello)
+    assert _kinds(reg, "ann") == ["toast"]  # in use, so bob is the oldest now
+    reg.accept_hello("cat", hello)
+    assert list(reg.sessions) == ["ann", "cat"]
+    assert _kinds(reg, "bob") == ["morph", "toast"]  # as before a hello
+    reg.accept_hello("bob", hello)
+    assert _kinds(reg, "bob") == ["toast"]
+    assert len(reg.sessions) == 2
+
+
+def test_a_result_for_a_client_without_a_hello_keeps_nothing():
+    reg = HandshakeRegistry()
+    assert _kinds(reg, "nobody") == ["morph", "toast"]
+    assert reg.sessions == {}

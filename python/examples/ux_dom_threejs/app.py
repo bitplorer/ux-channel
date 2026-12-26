@@ -66,24 +66,33 @@ COLORS = [
 ]
 
 
+_START: dict[str, Any] = {
+    "shape": "torus",
+    "color": "#6366f1",
+    "color_name": "indigo",
+    "wireframe": False,
+    "autoRotate": True,
+    "speed": 1.0,
+    "metalness": 0.45,
+    "roughness": 0.3,
+    "bg": "#0b1020",
+    "spins": 0,
+    "pulses": 0,
+}
+
+
 def _state() -> dict[str, Any]:
-    s = ch.draft.get("scene3d")
-    if not s:
-        s = {
-            "shape": "torus",
-            "color": "#6366f1",
-            "color_name": "indigo",
-            "wireframe": False,
-            "autoRotate": True,
-            "speed": 1.0,
-            "metalness": 0.45,
-            "roughness": 0.3,
-            "bg": "#0b1020",
-            "spins": 0,
-            "pulses": 0,
-        }
-        ch.draft.set("scene3d", s)
-    return s
+    return ch.draft.get("scene3d", _START)
+
+
+def _change(edit: Any) -> dict[str, Any]:
+    """Edit the saved state in one step, so two actions at once both count."""
+
+    def run(s: dict[str, Any]) -> dict[str, Any]:
+        edit(s)
+        return s
+
+    return ch.draft.change("scene3d", run, default=_START)
 
 
 def _props() -> dict[str, Any]:
@@ -139,9 +148,10 @@ caption = ch.use(Caption, uid="scene.caption")
 
 @ch.on(name="Scene3d.nextShape", refresh=[hud, caption])
 def next_shape():
-    s = _state()
-    s["shape"] = SHAPES[(SHAPES.index(s["shape"]) + 1) % len(SHAPES)]
-    ch.draft.set("scene3d", s)
+    def edit(s):
+        s["shape"] = SHAPES[(SHAPES.index(s["shape"]) + 1) % len(SHAPES)]
+
+    s = _change(edit)
     r = ch.done(notice=f"Shape → {s['shape']}")
     ops = list(r.ops) + _bridge_update()
     ops.append(bridge_call("scene-3d", "setShape", [s["shape"]]))
@@ -150,23 +160,25 @@ def next_shape():
 
 @ch.on(name="Scene3d.nextColor", refresh=[hud])
 def next_color():
-    s = _state()
-    names = [c[0] for c in COLORS]
-    i = names.index(s["color_name"]) if s["color_name"] in names else 0
-    name, hex_ = COLORS[(i + 1) % len(COLORS)]
-    s["color_name"], s["color"] = name, hex_
-    ch.draft.set("scene3d", s)
-    r = ch.done(notice=f"Color → {name}")
+    def edit(s):
+        names = [c[0] for c in COLORS]
+        i = names.index(s["color_name"]) if s["color_name"] in names else 0
+        name, hex_ = COLORS[(i + 1) % len(COLORS)]
+        s["color_name"], s["color"] = name, hex_
+
+    s = _change(edit)
+    r = ch.done(notice=f"Color → {s['color_name']}")
     ops = list(r.ops) + _bridge_update()
-    ops.append(bridge_call("scene-3d", "setColor", [hex_]))
+    ops.append(bridge_call("scene-3d", "setColor", [s["color"]]))
     return Result(ok=True, ops=ops, meta=r.meta)
 
 
 @ch.on(name="Scene3d.toggleWire", refresh=[hud])
 def toggle_wire():
-    s = _state()
-    s["wireframe"] = not s["wireframe"]
-    ch.draft.set("scene3d", s)
+    def edit(s):
+        s["wireframe"] = not s["wireframe"]
+
+    s = _change(edit)
     r = ch.done(notice="Wireframe toggled")
     ops = list(r.ops) + _bridge_update()
     ops.append(bridge_call("scene-3d", "toggleWireframe", []))
@@ -175,10 +187,11 @@ def toggle_wire():
 
 @ch.on(name="Scene3d.toggleSpin", refresh=[hud])
 def toggle_spin():
-    s = _state()
-    s["autoRotate"] = not s["autoRotate"]
-    s["spins"] = int(s.get("spins", 0)) + 1
-    ch.draft.set("scene3d", s)
+    def edit(s):
+        s["autoRotate"] = not s["autoRotate"]
+        s["spins"] = int(s.get("spins", 0)) + 1
+
+    s = _change(edit)
     r = ch.done(notice="Spin " + ("on" if s["autoRotate"] else "off"))
     ops = list(r.ops) + _bridge_update()
     ops.append(bridge_call("scene-3d", "toggleSpin", []))
@@ -187,27 +200,30 @@ def toggle_spin():
 
 @ch.on(name="Scene3d.faster", refresh=[hud])
 def faster():
-    s = _state()
-    s["speed"] = min(3.0, round(float(s["speed"]) + 0.25, 2))
-    ch.draft.set("scene3d", s)
+    def edit(s):
+        s["speed"] = min(3.0, round(float(s["speed"]) + 0.25, 2))
+
+    s = _change(edit)
     r = ch.done(notice=f"Speed {s['speed']}×")
     return Result(ok=True, ops=list(r.ops) + _bridge_update(), meta=r.meta)
 
 
 @ch.on(name="Scene3d.slower", refresh=[hud])
 def slower():
-    s = _state()
-    s["speed"] = max(0.25, round(float(s["speed"]) - 0.25, 2))
-    ch.draft.set("scene3d", s)
+    def edit(s):
+        s["speed"] = max(0.25, round(float(s["speed"]) - 0.25, 2))
+
+    s = _change(edit)
     r = ch.done(notice=f"Speed {s['speed']}×")
     return Result(ok=True, ops=list(r.ops) + _bridge_update(), meta=r.meta)
 
 
 @ch.on(name="Scene3d.pulse", refresh=[hud])
 def pulse():
-    s = _state()
-    s["pulses"] = int(s.get("pulses", 0)) + 1
-    ch.draft.set("scene3d", s)
+    def edit(s):
+        s["pulses"] = int(s.get("pulses", 0)) + 1
+
+    s = _change(edit)
     r = ch.done(notice="Pulse")
     ops = list(r.ops) + [bridge_call("scene-3d", "pulse", [])]
     return Result(ok=True, ops=ops, meta=r.meta)

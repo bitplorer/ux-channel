@@ -9,7 +9,7 @@ from fastapi.testclient import TestClient
 from ux_channel import Channel, ChannelConfig
 from ux_channel.realtime.webrtc import (
     SIGNAL_KINDS,
-    reset_rtc_store,
+    MemoryRtcStore,
     validate_signal_payload,
 )
 from ux_channel.realtime.webrtc_http import handle_rtc_post
@@ -42,7 +42,6 @@ def test_validate_ice_and_ice_done():
 
 
 def test_store_rejects_bad_offer():
-    reset_rtc_store()
     cfg = ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",
         allow_memory_stores=True,
@@ -58,12 +57,12 @@ def test_store_rejects_bad_offer():
             "kind": "offer",
             "payload": {"type": "offer", "sdp": "garbage-without-version"},
         },
+        store=MemoryRtcStore(),
     )
     assert st == 400
 
 
 def test_rtc_http_cache_headers():
-    reset_rtc_store()
     app = FastAPI()
     Channel.boot(
         app,

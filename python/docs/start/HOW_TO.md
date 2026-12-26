@@ -253,7 +253,7 @@ cap = ch.mint("add", {"product_id": "sku"})
 r = client.post(
     "/ux-channel/action",
     json={"action": "add", "args": {"product_id": "sku"}, "cap": cap},
-    headers={"X-UID-Channel": "1"},
+    headers={"X-Channel": "1"},
 )
 assert r.json()["ok"]
 ```
