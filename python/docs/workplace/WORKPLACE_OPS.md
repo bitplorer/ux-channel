@@ -48,7 +48,7 @@ Short checklist for running policy-shaped rooms safely.
 ## Config knobs
 
 * `secret` — required for tickets  
-* `workplace_ticket_max_age` (optional; else `webrtc_ticket_max_age` / 300s)  
+* `webrtc_ticket_max_age` (300 s): also the age of workplace tickets; `max_age=` for one ticket  
 * `require_cap=True`  
 * `audit=True` / `attach_audit`  
 

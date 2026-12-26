@@ -40,10 +40,16 @@ Cap-bound work on `ctx.verified`.
 A parameter annotated `Principal` (or `Principal | None`) receives the authenticated principal, and one
 annotated `ActionContext` the context, under any name. The client cannot set them. For a guest the `Principal` parameter keeps its default;
 without a default the call is refused. A decorator on the action needs `functools.wraps`; without it these
-parameters are hidden from the server, and it passes on what the client sent.
+parameters are hidden from the server, and it passes on what the client sent. A model or dataclass that the
+client fills cannot have a field of these types; registering such an action raises `TypeError`.
 
 A parameter whose name starts with `_` is your own (`_store=store`): the client cannot set it, it keeps its default, and
 agents do not see it. Without a default the action cannot be registered.
+
+The other parameters get the type they ask for, whatever way the action is registered or called: a form's `"5"` is `5`
+for `int`, `"false"` is `False` for `bool`, and an `Enum` or `Literal` takes its values. An empty field is `None` for
+`int | None` or a default of `None`, and one checked box is a list of one. A value that does not fit is a 422 `validation` that names the field, and the action does not run. Types
+other than `int`, `float`, `bool`, `str`, `Enum`, `Literal`, `list`, `dict` and unions of them arrive as sent.
 
 ```python
 @ch.on("Doc.edit")

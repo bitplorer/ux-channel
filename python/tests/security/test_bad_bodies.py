@@ -9,7 +9,6 @@ from itertools import product
 
 import pytest
 from fastapi import FastAPI
-from security.test_request_body_limit import NOT_HERE
 from starlette.applications import Starlette
 from starlette.datastructures import FormData
 from starlette.requests import Request
@@ -18,6 +17,7 @@ from starlette.testclient import TestClient
 from ux_channel import Channel, ChannelConfig, Principal, Result
 from ux_channel.agent_runtime import AgentPolicy, agent_tool
 from ux_channel.asgi.core import handle_action_asgi
+from ux_channel.asgi.enhance_routes import MAX_HELLO_BYTES, mount_enhance_routes
 from ux_channel.devtools.trace import get_tracer
 from ux_channel.transport.backoff import compute_backoff_ms
 
@@ -40,6 +40,8 @@ class Site:
             app = {"fastapi": FastAPI, "starlette": Starlette}[host]()
             ch = Channel.boot(app, host=host, config=cfg)
             app.state.uid_agent_policy = AgentPolicy.development()
+            if host == "fastapi":
+                mount_enhance_routes(app, ch.registry)
         self.app = app
         self.sessions = ch.registry.mcp_sessions
         self.room = secrets.token_hex(4)  # the RTC store is one per process
@@ -77,6 +79,7 @@ GOOD = {
     "/batch": {"batch": [{"action": "run"}], "max_retries": 1, "retry_backoff_ms": 1,
                "retry_backoff_max_ms": 1, "retry_backoff_factor": 1, "retry_backoff_strategy": "fixed",
                "retry_after_mode": "max", "retry_retryable": True},
+    "/hello": {"peer_id": "p", "session_id": "s", "surfaces": ["dom.toast"], "features": ["continuations"]},
     "/mcp/rpc": {"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": CALL},
     "/mcp/session": {"room": "r", "sub": "bot", "scopes": ["a"], "verticals": ["pos"], "ttl_s": 60},
     "/mcp/session/revoke": {"ticket": "t"},
@@ -103,7 +106,7 @@ def deep(levels):
 
 def test_the_list_of_routes_is_complete(full):
     paths = full.app.openapi()["paths"].items()
-    assert {BASE + r for r in GOOD} == {p for p, methods in paths if "post" in methods} - NOT_HERE
+    assert {BASE + r for r in GOOD} == {p for p, methods in paths if "post" in methods}
 
 
 @pytest.mark.parametrize("route", GOOD)
@@ -135,7 +138,8 @@ def test_a_body_that_cannot_be_read_is_a_400(full, route):
     }.items():
         response = full.post(BASE + route, bad)
         # /whep does not need the body: there is no publisher.
-        assert response.status_code == (404 if "whep" in route else 400), (name, response.text)
+        want = 404 if "whep" in route else 413 if route == "/hello" and len(bad) > MAX_HELLO_BYTES else 400
+        assert response.status_code == want, (name, response.text)
     assert full.ran == []
     assert not full.sessions._by_id
     assert not traced()
@@ -181,7 +185,7 @@ WRONG = [
         ["/mcp/tools/call", "/mcp/rpc"],
         [("arguments", []), ("arguments", 0), ("arguments", ""), ("dry_run", []), ("name", [])],
     )),
-    *(("/sfu/token", {"identity": "ann", key: value}) for key, value in [("room", []), ("ttl_s", []), ("identity", 0)]),
+    *(("/sfu/token", {"identity": "ann", key: value}) for key, value in [("room", []), ("ttl_s", [])]),
     ("/rtc", {**GOOD["/rtc"], "room": []}),
     *(("/mcp/session/revoke", body) for body in [
         *({"ticket": value} for value in (None, 0, [], {}, False, "")), {"tikcet": "x"},

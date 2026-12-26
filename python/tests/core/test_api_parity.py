@@ -105,9 +105,7 @@ class TestLayerImports(unittest.TestCase):
         from fastapi import FastAPI
 
         from ux_channel import Channel, ChannelConfig
-        from ux_channel.realtime.webrtc import reset_rtc_store
 
-        reset_rtc_store()
         app = FastAPI()
         ch = Channel.boot(
             app,

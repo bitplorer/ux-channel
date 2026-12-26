@@ -21,7 +21,7 @@ ch = Channel.boot(
     app,
     config=ChannelConfig.development(secret="…", allow_memory_stores=True),
 )
-# production:
+# production, with REDIS_URL set:
 # ch = Channel.boot(app, config=ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]))
 ```
 
@@ -34,9 +34,22 @@ from ux_channel import ActionRegistry
 from ux_channel.host.config import ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
 
-cfg = ChannelConfig.from_env()
+cfg = ChannelConfig.development(secret="…")
 reg = ActionRegistry.from_config(cfg)  # applies cek adapter when cfg.cek != "off"
 mount_channel(app, reg, config=cfg)
+```
+
+This way builds no Redis store. In production `from_config` needs both stores,
+and ticket revokes stay in this process, so prefer `create_channel` there:
+
+```python
+from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
+
+reg = ActionRegistry.from_config(
+    ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]),
+    nonce_store=RedisNonceStore(os.environ["REDIS_URL"]),
+    idempotency_store=RedisIdempotencyStore(os.environ["REDIS_URL"]),
+)
 ```
 
 ### Factory
@@ -45,6 +58,18 @@ mount_channel(app, reg, config=cfg)
 from ux_channel.host.factory import create_channel
 reg, hub = create_channel(config=cfg, app=app, host="fastapi")
 ```
+
+With a Redis URL it builds the nonce and the idempotency store you do not pass.
+
+### Production needs shared stores
+
+A used once-Cap and a used `idempotency_key` must be known to every worker and
+after a restart. In production `Channel.boot`, `create_channel`, `mount_channel` and
+`ActionRegistry.from_config` raise `ValueError` when the nonce store or the
+idempotency store is missing or lives in one process. The message names the
+store. `allow_memory_stores=True` accepts that for a single worker. With a nonce store of
+your own that keeps its keys in memory, an agent's confirmation is then one-time
+per worker only.
 
 ## HTTP surface (default path `/ux-channel`)
 
@@ -76,19 +101,47 @@ batch, one entry that is not an Intent refuses the whole batch.
 Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel.boot(app, path=...)` when you pass no config.
 
 Behind a reverse proxy that **overwrites** `X-Forwarded-For`, pass
-`Channel.boot(app, config=cfg, trusted_proxy=True)`. A proxy that only appends to the
+`Channel.boot(app, config=cfg, trusted_proxy=True)`. Without it all visitors who are not
+signed in have the address of the proxy and share one limit. A proxy that only appends to the
 header is not enough: the first address counts, and the client can write that one. It
-would then get a new rate limit with every request. The option covers every per-address
-limit: `POST /action` and `/batch`, `/ws` and the WebRTC routes.
+would then get a new rate limit with every request. The option covers every limit that
+counts by address: `POST /action` and `/batch`, `/ws` and the WebRTC routes.
 
-`rate_limit_per_minute` and `rate_limit_burst` count calls per address. In a batch each entry
-counts, and so does each automatic retry of one: it is as much work as an `/action`. A batch
-that does not fit now is a 429 and runs nothing; one with more entries than
-`rate_limit_burst` can never fit and is a 413. When the budget runs out during the retries,
-the entry keeps its last error. An address with nothing left is refused before the body is
-read, so `Retry-After` is then the wait for one call; the next answer gives the one for the
-whole batch. The count is kept per worker process: four workers
-allow up to four times the limit.
+Two limits hold for calls. `0` per minute turns one off.
+
+| `ChannelConfig` | Counts | Default |
+|---|---|---|
+| `rate_limit_per_minute`, `rate_limit_burst` | the calls of one visitor to one action, on every route (`/action`, `/batch`, `/ws`, MCP); with Redis across all workers | 300, 60 |
+| `address_limit_per_minute`, `address_limit_burst` | the calls of one address to all actions, on `/action` and `/batch`; per worker process, so four workers allow up to four times as much | 3000, 600 |
+
+`ChannelConfig.development` sets the first one far higher and turns the second one off.
+
+A visitor is the principal, or the client address when nobody is signed in. An IPv6 address
+counts as its `/64` network. If your `auth_resolver` gives guests an id, such as one from a
+cookie, mark it: `Principal(id=..., guest=True)`. A guest counts by address, because a client
+that drops its cookie gets a new id each time.
+
+A route of your own that dispatches must pass `request=` (the ASGI request), `client=` (an
+address, which you need behind a proxy) or `principal=`. `None` is fine: clients that nobody
+knows share one budget. A dispatch that is given none of the three is a call of the app itself,
+such as a job, or an action or a hook that runs another action, and has no limit.
+
+A text field that sends while its visitor types (`data-channel-on="input"`) waits 300 ms after
+each key, so it makes at most 200 calls a minute. With 180 ms, typing made 137 to 157 in a
+measurement. Raise the limit if your fields use a shorter `delay:`. The limit per address is an estimate, not a
+measurement: a whole office or mobile network can be one address.
+
+No setting limits an action over all visitors, because one of them could then use it up for
+the others. To protect a slow action, use `max_in_flight`, or a `@ch.before` hook that counts
+`intent.action` with a `MemoryRateLimiter`.
+
+In a batch each entry counts, and so does each automatic retry of one: it is as much work as
+an `/action`. For the address, a batch that does not fit now is a 429 and runs nothing; one
+with more entries than `address_limit_burst` can never fit and is a 413, as is any batch with
+more than 16. With `stop_on_error` the entries that no longer run count for the address too.
+When its budget runs out during the retries, the entry keeps its last error. An address with nothing left is
+refused before the body is read, so `Retry-After` is then the wait for one call; the next
+answer gives the one for the whole batch. The limit per visitor refuses single entries.
 
 `static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.
 `mount_agent_mcp=False` turns the routes off even if the config turns them on.
@@ -147,6 +200,7 @@ f"""<form method="post" action="/ux-channel/action" {save.attr_string}>
 - **Files** need `enctype="multipart/form-data"` and arrive as Starlette's `UploadFile`. The whole
   form has to fit `max_request_bytes` (256 KB by default); more is a 413. `ux-channel.js` does not
   send files, so leave `{save.attr_string}` out of a form that has one, or use a route of your own.
+  With `verify_form_in_cap=True` a form with a file is refused, since a Cap cannot cover a file.
 - **Origin** is checked as for JSON. The channel header is not needed, since a form cannot send it.
   On a page with `Referrer-Policy: no-referrer` the browser sends `Origin: null` with a form, as a
   sandboxed frame does, and the answer is a 403. Use `same-origin` or
@@ -174,10 +228,13 @@ dispatches, name the caller: pass the request, or the principal if you know it.
 
 ```python
 from ux_channel import Principal
+from ux_channel.security.ratelimit import client_ip_from_scope
 
 @app.post("/import")
 async def import_file(request: Request):
-    result = await ch.registry.async_dispatch(intent, request=request)
+    # trusted_proxy: the same value as for the mount. True only behind your own proxy.
+    client = client_ip_from_scope(request.scope, trusted_proxy=True)
+    result = await ch.registry.async_dispatch(intent, request=request, client=client)
 
 # in tests / custom host:
 result = ch.registry.dispatch(intent, principal=Principal.of("user-1", roles=["admin"]))
