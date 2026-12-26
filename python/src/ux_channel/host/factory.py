@@ -120,6 +120,13 @@ def connect_stores(
         from ux_channel.security.ratelimit import action_limiter
 
         limiter = action_limiter(config, redis_url=url)
+    if max_in_flight is None and config is not None:
+        max_in_flight = config.max_in_flight
+    if max_in_flight is None:
+        from ux_channel.transport.concurrency import get_concurrency_settings
+
+        max_in_flight = get_concurrency_settings().max_in_flight
+    limited = max_in_flight is not None and max_in_flight > 0
     if config is not None:
         if config.environment == "production":
             require_shared_stores(config, nonces, keys)
@@ -133,13 +140,7 @@ def connect_stores(
     registry.revocations.store = revoked
     registry.revocations.cover(config)
     registry.action_limiter = limiter
-    if max_in_flight is None and config is not None:
-        max_in_flight = config.max_in_flight
-    if max_in_flight is None:
-        from ux_channel.transport.concurrency import get_concurrency_settings
-
-        max_in_flight = get_concurrency_settings().max_in_flight
-    if max_in_flight is not None and max_in_flight > 0:
+    if limited:
         from ux_channel.security.bulkhead import install_bulkhead
 
         install_bulkhead(registry, max_in_flight=max_in_flight)

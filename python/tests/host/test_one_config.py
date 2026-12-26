@@ -306,13 +306,12 @@ def test_every_way_exports_to_opentelemetry(give, monkeypatch):
     assert calls == ["setup", "attach"]
 
 
-@pytest.mark.parametrize("cfg", [None, ChannelConfig.development(SECRET, max_in_flight=9)])
-@pytest.mark.parametrize("more", [{}, {"environment": "production"}])
-def test_the_max_in_flight_argument_wins(cfg, more):
-    if cfg is not None:
-        given = {"config": cfg}
-    else:
-        given = {"secret": SECRET, **more} | ({"allow_memory_stores": True} if more else {})
+@pytest.mark.parametrize("given", [
+    {"config": ChannelConfig.development(SECRET, max_in_flight=9)},
+    {"secret": SECRET},
+    {"secret": SECRET, "environment": "production", "allow_memory_stores": True},
+])
+def test_the_max_in_flight_argument_wins(given):
     reg, _ = create_channel(max_in_flight=4, **given)
     assert reg._bulkhead.max_in_flight == 4
     assert reg.config is None or reg.config.max_in_flight == 4
