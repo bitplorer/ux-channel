@@ -1432,7 +1432,7 @@
   // are taken from the answer: typed text, focus and scroll stay.
   var EXPIRED_TEXT = "This page was open for too long. Reload it to go on.";
   var sentCaps = Object.create(null); // Caps whose action may have run
-  var renewedCaps = Object.create(null); // old Cap -> new one, from the last renewal
+  var renewedCaps = Object.create(null); // old Cap -> new one
   var renewals = 0;
   var renewal = null; // the one that runs now: calls that expire together share it
 
@@ -1445,13 +1445,19 @@
       + canonicalJson(parseJSON(el.getAttribute("data-channel-args"), {}));
   }
 
+  // The newest Cap after `cap`, for a call that waited while another one renewed. One
+  // that was sent stays: a newer one would hide that its action may have run.
+  function newestCap(cap) {
+    while (!sentCaps[cap] && renewedCaps[cap]) cap = renewedCaps[cap];
+    return cap;
+  }
+
   function takeCaps(html) {
     var fresh = Object.create(null);
     capControls(new DOMParser().parseFromString(html, "text/html")).forEach(function (el) {
       var key = capKey(el);
       (fresh[key] = fresh[key] || []).push(el.getAttribute("data-channel-cap"));
     });
-    renewedCaps = Object.create(null);
     capControls().forEach(function (el) {
       var old = el.getAttribute("data-channel-cap");
       var next = (fresh[capKey(el)] || []).shift(); // to one control only: it may be a once-Cap
@@ -1497,8 +1503,8 @@
     var old = intent.cap;
     delete sentCaps[old];
     return (renewals > seen ? Promise.resolve() : renewCaps()).then(function () {
-      var next = renewals > seen && renewedCaps[old];
-      if (!next) return false;
+      var next = newestCap(old);
+      if (renewals === seen || next === old) return false;
       capControls().forEach(function (el) {
         if (el.getAttribute("data-channel-cap") === old) el.setAttribute("data-channel-cap", next);
       });
@@ -1527,6 +1533,7 @@
       Accept: accept,
       "X-Channel-Client-Version": VERSION,
     });
+    intent.cap = newestCap(intent.cap);
     var payload = JSON.stringify(intent);
     var kept = holder.live ? new Blob([payload]).size : 0;
     if (keepaliveBytes + kept > KEEPALIVE_MAX_BYTES) kept = 0;

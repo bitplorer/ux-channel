@@ -120,7 +120,7 @@ def _refusal_snapshot(result: Result) -> Optional[Result]:
     )
 
 from ux_channel.protocol.json_codec import JsonLimitError, check_json_limits
-from ux_channel.protocol.types import Intent, Result
+from ux_channel.protocol.types import ErrorObject, Intent, Result
 
 if TYPE_CHECKING:
     from ux_channel.devtools.enterprise import ActionPolicy
@@ -181,6 +181,22 @@ class _IdemSlot:
 _PER_TOKEN_CLAIMS = frozenset({"iat", "exp", "nbf", "jti"})
 
 
+class _CapRefused(ActionError):
+    """A Cap this dispatch refused itself, before its action."""
+
+
+def _expired(result: Result) -> bool:
+    return result.error is not None and result.error.code == "cap_expired"
+
+
+def _not_renewable(result: Result) -> Result:
+    """``cap_expired`` makes the page repeat the call. Only the dispatch that refused the
+    Cap may say it: from a handler or a hook it is about the Cap of another call."""
+    if _expired(result):
+        result.error = ErrorObject("unauthorized", result.error.message)
+    return result
+
+
 def _cap_refusal(exc: CapError) -> ActionError:
     """The answer to a refused Cap. The action has not run in this call.
 
@@ -188,8 +204,8 @@ def _cap_refusal(exc: CapError) -> ActionError:
     call may have used the old one.
     """
     if isinstance(exc, CapExpired):
-        return ActionError("cap_expired", str(exc), details={"once": bool(exc.claims.get("once"))})
-    return ActionError("unauthorized", str(exc))
+        return _CapRefused("cap_expired", str(exc), details={"once": bool(exc.claims.get("once"))})
+    return _CapRefused("unauthorized", str(exc))
 
 
 def _digest(value: Any) -> str:
@@ -983,6 +999,7 @@ class ActionRegistry:
         handler_ran: bool = False,
     ) -> Result:
         tid = self._stamp_meta(intent, result, t0)
+        renewable = _expired(result) and not handler_ran  # before a hook can change it
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
             out = hook(intent, result)
@@ -995,6 +1012,8 @@ class ActionRegistry:
                     f"({getattr(hook, '__name__', type(hook).__name__)})"
                 )
             result = self._after_hook_result(intent, hook, result, out, refusal)
+        if not renewable:
+            result = _not_renewable(result)
         return self._seal(intent, result, tid, slot, handler_ran)
 
     async def _finalize_async(
@@ -1007,12 +1026,15 @@ class ActionRegistry:
     ) -> Result:
         """``_finalize`` for ``async_dispatch``: awaits async after-hooks."""
         tid = self._stamp_meta(intent, result, t0)
+        renewable = _expired(result) and not handler_ran  # before a hook can change it
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
             out = hook(intent, result)
             if inspect.isawaitable(out):
                 out = await out
             result = self._after_hook_result(intent, hook, result, out, refusal)
+        if not renewable:
+            result = _not_renewable(result)
         return self._seal(intent, result, tid, slot, handler_ran)
 
     def _stamp_meta(self, intent: Intent, result: Result, t0: float) -> Any:
@@ -1593,7 +1615,7 @@ class ActionRegistry:
                 except ActionError as exc:
                     meta = {"action": intent.action, "request_id": intent.request_id}
                     return _call_encode_result(exc, renderer=self._renderer, meta=meta), None
-            return early, None
+            return _not_renewable(early), None
         # Again: a before-hook may have waited while the action got a stricter policy.
         refusal = self._policy_refusal(intent, principal, cap_data)
         if refusal is not None:
@@ -1727,6 +1749,8 @@ class ActionRegistry:
                 value = self._call_sync_handler(handler, bound, ran, claim)
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
+                if not isinstance(exc, _CapRefused):
+                    result = _not_renewable(result)
                 return self._finalize(intent, result, t0, slot=slot)
             except AsyncDispatchRequired:
                 raise
@@ -1952,6 +1976,8 @@ class ActionRegistry:
                 )
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
+                if not isinstance(exc, _CapRefused):
+                    result = _not_renewable(result)
                 return await self._finalize_async(
                     intent, result, t0, slot=slot
                 )

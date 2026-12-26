@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import time
 
 import pytest
@@ -9,6 +10,7 @@ import pytest
 from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.asgi.core import status_for
 from ux_channel.protocol.capability import CapError, CapExpired, CapService
+from ux_channel.protocol.errors import ActionError
 
 SECRET = "k" * 48
 
@@ -97,6 +99,34 @@ def test_a_cap_that_ends_while_the_call_waits():
 
     r = _send(ch, ch.mint("pay", {"n": 1}, once=True))
     assert r.error.code == "cap_expired" and ran == []
+
+
+@pytest.mark.parametrize("mode", ["sync", "async"])
+@pytest.mark.parametrize("how", ["return", "raise", "after", "after a failure", "before"])
+def test_the_expired_cap_of_another_call_is_not_the_callers(desk, how, mode):
+    """`cap_expired` makes the page repeat the call, so an action that ran never answers it."""
+
+    inner = _send(desk, _expired(desk))
+    assert inner.error.code == "cap_expired"
+
+    @desk.registry.action("outer")
+    def outer():
+        desk.ran.append("outer")
+        if how == "raise":
+            raise ActionError(inner.error.code, inner.error.message)
+        if how == "after a failure":
+            raise ActionError("conflict", "no")
+        return inner if how == "return" else []
+
+    if how == "before":
+        desk.before(lambda i, a: inner)
+    if how.startswith("after"):
+        desk.after(lambda i, r: inner)
+    intent = {"action": "outer", "args": {}, "cap": desk.mint("outer", {})}
+    run = desk.registry
+    r = run.dispatch(intent) if mode == "sync" else asyncio.run(run.async_dispatch(intent))
+    assert (r.error.code, r.error.details) == ("unauthorized", None)
+    assert desk.ran == ([] if how == "before" else ["outer"])
 
 
 def test_classic_cap_past_its_max_age():

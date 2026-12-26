@@ -157,8 +157,12 @@ expired too. `channel:error` then has the code `cap_expired`.
   a button in a dialog that an action has opened.
 - **A once-Cap or a control with an idempotency key** is not renewed when an earlier
   call with the same Cap may have run, for example because its answer got lost.
+- **Trusted Types:** a page that sends `require-trusted-types-for 'script'` needs a
+  `default` policy that lets the HTML of your app through, as for every morph. Without
+  one the visitor is told to reload.
 - **Controls with the same action and args** are matched in document order. Each new
-  Cap goes to one of them.
+  Cap goes to one of them. If such Caps differ in their signed `extra`, give the
+  controls different args, so that each finds its own.
 - Actions that you send over `/ws` yourself are not repeated. They get `cap_expired`.
 
 ## Client persist vs morph restore-focus

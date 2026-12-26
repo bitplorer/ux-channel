@@ -177,6 +177,16 @@ def test_without_a_new_cap_the_visitor_is_told_to_reload(answer):
     assert out == {"sent": ["add-1"], "toasts": [RELOAD], "later": ["add-1", "add-3"]}
 
 
+def test_a_page_that_forbids_html_from_strings_tells_the_visitor_to_reload():
+    """Trusted Types without a default policy: a morph fails there as well."""
+    out = _run("""
+      win.DOMParser.prototype.parseFromString = () => { throw new win.TypeError("requires TrustedHTML"); };
+      await click("add"); await posts[0].expired(); await gets[0].html(page(2));
+      return { sent: sent(), toasts, busy: el("add").hasAttribute("aria-busy") };
+    """)
+    assert out == {"sent": ["add-1"], "toasts": [RELOAD], "busy": False}
+
+
 def test_every_cap_goes_to_one_control_only():
     twin = '<button id="{0}" data-channel-action="buy" data-channel-cap="{0}-{1}">x</button>'
     fresh = twin.format("b1", 2) + twin.format("b2", 2)
@@ -231,6 +241,47 @@ def test_live_text_is_renewed_before_the_action_that_follows_it():
         "calls": ["save", "save", "add"],
         "forms": {"text": "a"},
         "value": "a",
+    }
+
+
+def test_a_call_that_waits_takes_the_cap_another_one_brought():
+    out = _run("""
+      await type("a"); await click("add"); // waits for the text, with the Cap of the click
+      await posts[0].expired(); await gets[0].html(page(2)); await posts[1].ok(); await settle();
+      return { sent: sent(), gets: gets.length };
+    """)
+    assert out == {"sent": ["text-1", "text-2", "add-2"], "gets": 1}
+
+
+def test_calls_that_wait_in_the_queue_take_the_newest_cap():
+    out = _run("""
+      for (const id of ["add", "row1", "row2", "pay"]) await click(id);
+      await submit(); // three run, two wait
+      for (let i = 0; i < 3; i++) await posts[i].expired();
+      await gets[0].html(page(2));
+      for (let i = 3; i < posts.length; i++) await posts[i].ok();
+      return { sent: sent().slice(3).sort(), gets: gets.length, toasts };
+    """)
+    assert out == {
+        "sent": ["add-2", "order-2", "pay-2", "row1-2", "row2-2"],
+        "gets": 1,
+        "toasts": [],
+    }
+
+
+def test_a_waiting_call_follows_more_than_one_renewal():
+    out = _run("""
+      win.uxChannel.configure({}); win.document.body.setAttribute("data-channel-concurrency", "1");
+      await click("row1"); await click("row2"); await submit(); // one runs, two wait
+      await posts[0].expired(); await gets[0].html(page(2)); await posts[1].ok();
+      await posts[2].expired(); await gets[1].html(page(3)); await posts[3].ok();
+      await posts[4].ok();
+      return { sent: sent(), gets: gets.length, toasts };
+    """)
+    assert out == {
+        "sent": ["row1-1", "row1-2", "row2-2", "row2-3", "order-3"],
+        "gets": 2,
+        "toasts": [],
     }
 
 
