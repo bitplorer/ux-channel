@@ -126,7 +126,11 @@ visitor presses Enter, leaves the field, submits a form, uses another control, o
 leaves the page. An action waits for the answers of the live fields in its
 component (nearest `data-channel-id`, else the page), so the server gets the text
 first. The calls of live fields use `keepalive` and survive leaving the page, up
-to 30 KB; a larger one can be lost there.
+to 60 KB for all that run at once; what is over that can be lost there.
+
+Give live fields an `id`. Without one the client tells them apart by region,
+`name`, action and args, so two rows that differ only in a hidden field share one
+wait and only the last text is sent.
 
 
 

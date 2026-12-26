@@ -1447,11 +1447,15 @@
       "X-Channel-Client-Version": VERSION,
     });
     var payload = JSON.stringify(intent);
+    var kept = holder.live ? new Blob([payload]).size : 0;
+    if (keepaliveBytes + kept > KEEPALIVE_MAX_BYTES) kept = 0;
+    keepaliveBytes += kept;
+    function release() { keepaliveBytes -= kept; kept = 0; }
     return fetch(endpoint(), {
       method: "POST",
       headers: headers,
       body: payload,
-      keepalive: !!holder.live && new Blob([payload]).size <= KEEPALIVE_MAX_BYTES,
+      keepalive: kept > 0,
       credentials: "same-origin",
       signal: ctrl ? ctrl.signal : undefined,
     })
@@ -1491,6 +1495,8 @@
           });
         }
         return res.json().then(function (body) {
+          release();
+          if (holder.answered) holder.answered(); // applying it may never end (navigate, a hanging library)
           if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
           if (body && body.ok === undefined && res.status >= 400) {
             body = syntheticFailure(
@@ -1533,7 +1539,8 @@
           e.handled = true;
           throw e;
         });
-      });
+      })
+      .finally(release);
   }
 
   function enqueue(fn) {
@@ -1605,7 +1612,8 @@
   var signalState = null;
   var signalSuppressClick = false;
   var signalInFlight = Object.create(null);
-  var signalPending = Object.create(null); // control key -> { ctrl, signal, timer }
+  var signalCooling = Object.create(null);
+  var signalPending = Object.create(null); // control key + signal -> { ctrl, signal, timer }
   var signalThrottleAt = Object.create(null);
   var SIGNAL_SWIPE_THRESHOLD = 48;
   var SIGNAL_AXIS_LOCK = 10;
@@ -1613,7 +1621,8 @@
   var SIGNAL_COOLDOWN_MS = 280;
   var SIGNAL_LONGPRESS_MS = 520;
   var SIGNAL_DEBOUNCE_MS = { input: 300, change: 180 };
-  var KEEPALIVE_MAX_BYTES = 30000; // the browser allows 64 KiB for all running keepalive calls
+  var KEEPALIVE_MAX_BYTES = 60000; // all running calls together; over 64 KiB the browser refuses the call
+  var keepaliveBytes = 0;
   var SIGNAL_LEAF = {
     "click": 1, "change": 1, "input": 1, "blur": 1, "longpress": 1,
     "swipe.left": 1, "swipe.right": 1, "swipe.up": 1, "swipe.down": 1
@@ -1769,12 +1778,16 @@
     return false;
   }
 
+  function groupKey(el) {
+    if (el.id) return "#" + el.id;
+    var region = el.closest("[data-channel-id]");
+    return "el:" + (region ? region.getAttribute("data-channel-id") : "");
+  }
+
   function hostKey(el) {
-    if (!el) return "anon";
     if (el.id) return "#" + el.id;
     // Without an id: what tells two fields or two rows apart and survives a morph.
-    var region = el.closest && el.closest("[data-channel-id]");
-    return "el:" + [region ? region.getAttribute("data-channel-id") : "", el.getAttribute("name"),
+    return [groupKey(el), el.getAttribute("name"),
       el.getAttribute("data-channel-action"), el.getAttribute("data-channel-args")].join("|");
   }
 
@@ -1820,6 +1833,10 @@
     var replace = (signal === "input" || signal === "change");
     var inflight = signalInFlight[key];
     if (inflight && !replace) return Promise.resolve();
+    // Not per row: the answer may have moved the next row under the second click.
+    var coolKey = groupKey(ctrl) + "|" + action + "|" + signal;
+    if (!replace && signalCooling[coolKey]) return Promise.resolve();
+    dropPending(ctrl); // this call has the latest text
     if (inflight && inflight.abort) {
       try { inflight.abort(); } catch (eAb) {}
     }
@@ -1850,7 +1867,8 @@
         abortHolder: holder,
       });
     }
-    holder.done = (replace ? run() : afterLiveFields(ctrl, run))
+    var answered = new Promise(function (resolve) { holder.answered = resolve; });
+    var done = (replace ? run() : afterLiveFields(ctrl, run))
       .catch(function (err) {
         console.error("[ux-channel] signal", signal, err);
         if (!err || !err.handled) safeToast(String(err.message || err), "error");
@@ -1859,29 +1877,32 @@
         if (signalInFlight[key] !== holder) return;
         ctrl.removeAttribute("aria-busy");
         ctrl.classList.remove("ux-busy");
-        if (replace) {
-          delete signalInFlight[key];
-          return;
-        }
+        delete signalInFlight[key];
+        if (replace) return;
+        signalCooling[coolKey] = holder;
         setTimeout(function () {
-          if (signalInFlight[key] === holder) delete signalInFlight[key];
+          if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
         }, SIGNAL_COOLDOWN_MS);
       });
-    return holder.done;
+    holder.settled = Promise.race([answered, done]);
+    return done;
   }
 
-  function dropPending(key) {
-    var pending = signalPending[key];
-    if (pending) clearTimeout(pending.timer);
-    delete signalPending[key];
-    return pending;
+  function dropPending(ctrl) {
+    Object.keys(signalPending).forEach(function (key) {
+      if (hostKey(signalPending[key].ctrl) !== hostKey(ctrl)) return;
+      clearTimeout(signalPending[key].timer);
+      delete signalPending[key];
+    });
   }
 
   // Text that still waits for its delay goes out now. A "blur delay:" keeps its delay on blur.
   function sendPending(ev) {
     Object.keys(signalPending).forEach(function (key) {
-      if (ev && ev.type === signalPending[key].signal) return;
-      var pending = dropPending(key);
+      var pending = signalPending[key];
+      if (!pending || (ev && ev.type === pending.signal)) return; // gone: an earlier one sent it
+      clearTimeout(pending.timer);
+      delete signalPending[key];
       fireControl(pending.ctrl, pending.signal);
     });
   }
@@ -1899,7 +1920,7 @@
       .filter(function (h) {
         return h.live && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
       })
-      .map(function (h) { return h.done; });
+      .map(function (h) { return h.settled; });
     return running.length ? Promise.all(running).then(run) : run();
   }
 
@@ -1907,24 +1928,22 @@
     var ctrl = controlFromEl(el);
     if (!ctrl) return;
     var opts = signalOpts(ctrl, signal);
-    var key = hostKey(ctrl);
-    var throttleKey = key + "|" + signal;
+    var key = hostKey(ctrl) + "|" + signal;
     var now = typeof performance !== "undefined" ? performance.now() : Date.now();
     if (opts.throttle != null) {
-      var last = signalThrottleAt[throttleKey] || 0;
+      var last = signalThrottleAt[key] || 0;
       if (now - last < opts.throttle) return;
-      signalThrottleAt[throttleKey] = now;
-      dropPending(key);
+      signalThrottleAt[key] = now;
       fireControl(ctrl, signal);
       return;
     }
     var delay = opts.delay;
     if (delay == null) delay = SIGNAL_DEBOUNCE_MS[signal];
-    dropPending(key); // one pending call per control: this signal sends the same field, later
     if (delay == null || delay <= 0) {
       fireControl(ctrl, signal);
       return;
     }
+    if (signalPending[key]) clearTimeout(signalPending[key].timer);
     signalPending[key] = {
       ctrl: ctrl,
       signal: signal,
@@ -2171,7 +2190,7 @@
     var action = form.getAttribute("data-channel-action");
     if (!action) { sendPending(ev); return; }
     ev.preventDefault();
-    dropPending(hostKey(form)); // a live form: this submit sends the same fields
+    dropPending(form); // a live form: this submit sends the same fields
     var args = parseJSON(form.getAttribute("data-channel-args"), {});
     var cap = form.getAttribute("data-channel-cap") || undefined;
     var target = form.getAttribute("data-channel-target") || effectiveTarget(form) || undefined;

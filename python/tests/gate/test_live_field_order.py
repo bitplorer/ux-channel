@@ -23,10 +23,16 @@ const win = new JSDOM(`<!doctype html><body>
   <div data-channel-id="doc">
     <input id="title" name="title" data-channel-action="save" data-channel-on="input">
     <input id="both" name="both" data-channel-action="both" data-channel-on="input change blur">
+    <input id="once" name="once" data-channel-action="once" data-channel-on="input blur once">
     <button id="publish" data-channel-action="publish">publish</button>
   </div>
   <div data-channel-id="other"><button id="other" data-channel-action="other">other</button></div>
+  <div data-channel-id="list">
+    <button class="del" data-channel-action="del" data-channel-args='{"i":1}'>x</button>
+    <button class="del" data-channel-action="del" data-channel-args='{"i":2}'>x</button>
+  </div>
   <form id="form" data-channel-action="send">
+    <input id="mail" name="mail" data-channel-action="check" data-channel-on="blur delay:500">
     <input id="draft" name="draft" data-channel-action="draft" data-channel-on="input">
   </form>
   <form id="live" data-channel-action="search" data-channel-on="input"><input id="word" name="word"></form>
@@ -41,8 +47,8 @@ win.setTimeout = (fn, ms) => { timers.push({ fn, at: now + (ms || 0) }); return 
 win.clearTimeout = (t) => { timers = timers.filter((x) => x !== t); };
 win.fetch = (url, init) => new Promise((resolve) => {
   const body = JSON.parse(init.body);
-  calls.push({ text: body.action + " " + JSON.stringify(body.form || {}), at: now, keepalive: init.keepalive, answer: () => resolve({
-    ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ v: "1", ok: true, ops: [] }),
+  calls.push({ text: body.action + " " + JSON.stringify(body.form || body.args), at: now, keepalive: init.keepalive, answer: () => resolve({
+    ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ v: "1", ok: true, ops: win.OPS || [] }),
   }) });
 });
 win.eval(src);
@@ -145,8 +151,20 @@ def test_a_submit_follows_the_draft():
         await t.answerAll(); await t.wait(2000);
         return [before, t.sent()];
     """)
-    assert before == ['draft {"draft":"abc"}']
-    assert end == ['draft {"draft":"abc"}', 'send {"draft":"abc"}']
+    assert before == ['draft {"mail":"","draft":"abc"}']
+    assert end == ['draft {"mail":"","draft":"abc"}', 'send {"mail":"","draft":"abc"}']
+
+
+def test_a_submit_while_two_fields_wait_sends_both_first():
+    sent, busy = _run("""
+        t.el("mail").focus(); t.el("mail").value = "m"; t.el("mail").blur();
+        t.type(t.el("draft"), "abc"); await t.wait(50);
+        t.submit("form"); await t.settle();
+        await t.answerAll(); await t.answerAll(); await t.wait(2000);
+        return [t.sent().map((s) => s.split(" ")[0]), t.el("form").getAttribute("aria-busy")];
+    """)
+    assert sorted(sent) == ["check", "draft", "send"]
+    assert busy is None
 
 
 def test_a_live_form_is_submitted_once():
@@ -189,17 +207,69 @@ def test_a_field_with_input_change_and_blur_sends_its_text_once():
     """) == ['both {"both":"abc"}']
 
 
+def test_text_is_not_lost_when_the_blur_call_cannot_go_out():
+    """An earlier blur call still runs, or `once` is used up: the waiting input sends the text."""
+    running, once = _run("""
+        const both = t.el("both"), once = t.el("once");
+        t.type(both, "1"); both.blur(); await t.settle();
+        t.type(both, "2"); both.blur(); await t.settle(); await t.answerAll(); await t.wait(2000);
+        const running = t.sent(); t.calls.length = 0;
+        t.type(once, "1"); await t.wait(300); await t.answerAll(); once.blur(); await t.settle(); await t.answerAll(); await t.wait(1000);
+        t.type(once, "2"); once.blur(); await t.settle(); await t.answerAll(); await t.wait(2000);
+        return [running, t.sent()];
+    """)
+    assert running == ['both {"both":"1"}', 'both {"both":"2"}']
+    assert once[-1] == 'once {"once":"2"}'
+
+
+def test_a_second_click_does_not_hit_the_row_that_moved_up():
+    double, later = _run("""
+        const first = () => t.win.document.querySelector(".del");
+        first().click(); await t.settle(); await t.answerAll();
+        first().remove(); await t.wait(60); first().click(); await t.settle();
+        const double = t.sent();
+        await t.wait(300); first().click(); await t.settle();
+        return [double, t.sent()];
+    """)
+    assert double == ['del {"i":1}']
+    assert later == ['del {"i":1}', 'del {"i":2}']
+
+
+def test_a_click_does_not_wait_for_an_answer_that_never_finishes_applying():
+    assert _run("""
+        t.win.uxBridge = { apply: () => new Promise(() => {}), scan() {} };
+        t.win.OPS = [{ op: "bridge.mount", id: "x", package: "slow" }];
+        t.type(t.el("title"), "abc"); await t.wait(300); await t.answerAll();
+        t.el("publish").click(); await t.settle();
+        return t.sent();
+    """) == [SAVE, "publish {}"]
+
+
+def test_running_keepalive_calls_stay_under_the_browser_limit():
+    first, later = _run("""
+        const big = "x".repeat(25000);
+        for (const id of ["title", "note", "both"]) t.type(t.el(id), big);
+        await t.wait(300);
+        const first = t.calls.map((c) => c.keepalive);
+        await t.answerAll(); t.calls.length = 0;
+        t.type(t.el("title"), big); await t.wait(300);
+        return [first, t.calls[t.calls.length - 1].keepalive];
+    """)
+    assert first == [True, True, False]
+    assert later is True
+
+
 @pytest.mark.parametrize("leave", ['t.win.dispatchEvent(new t.win.Event("pagehide"))', 't.submit("plain")'])
 def test_leaving_the_page_sends_the_text_with_keepalive(leave):
     small, large = _run(f"""
         t.type(t.el("note"), "abc"); {leave}; await t.settle();
         const small = [t.sent(), t.calls[0].keepalive];
         await t.answerAll();
-        t.type(t.el("note"), "\\u0905".repeat(15000)); {leave}; await t.settle();
+        t.type(t.el("note"), "\\u0905".repeat(21000)); {leave}; await t.settle();
         return [small, t.calls[1].keepalive];
     """)
     assert small == [['note {"note":"abc"}'], True]
-    assert large is False  # 45 KB in UTF-8: over the browser's limit the call would fail
+    assert large is False  # 63 KB in UTF-8: over the browser's limit the call would fail
 
 
 def test_two_fields_without_an_id_both_send():
