@@ -211,15 +211,16 @@ class Result:
         """
         Build ok=false Result; ops may still update UI (e.g. re-render form).
 
-        Keyword ``fields`` / ``retryable`` go into ErrorObject; remaining kwargs
+        Keyword ``fields`` / ``retryable`` / ``details`` go into ErrorObject; remaining kwargs
         become Result.meta (typed as **Any so call sites stay mypy-clean).
         """
         fields = meta.pop("fields", None)
         retryable = meta.pop("retryable", None)
+        details = meta.pop("details", None)
         return cls(
             ok=False,
             error=ErrorObject(
-                code=code, message=message, fields=fields, retryable=retryable
+                code=code, message=message, fields=fields, retryable=retryable, details=details
             ),
             ops=[dict(o) for o in ops],
             meta=dict(meta) if meta else {},

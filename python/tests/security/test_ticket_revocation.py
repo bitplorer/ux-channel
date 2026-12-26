@@ -20,7 +20,7 @@ from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
 from ux_channel.host.registry import ActionRegistry
-from ux_channel.host.stores import FileStateStore
+from ux_channel.host.stores import FileStateStore, MemoryStateStore
 from ux_channel.security import push_security
 from ux_channel.workplace import (
     WorkplaceTicketError,
@@ -279,25 +279,21 @@ def test_a_second_revoke_never_shortens_the_first(server, monkeypatch, tmp_path,
     assert ch.registry.revocations.is_revoked("d.e.f")
 
 
-@pytest.mark.parametrize("step", ["set_if_absent", "get", "change", "set", "expire"])
-def test_a_shorter_revoke_at_the_same_moment_never_wins_in_a_file(tmp_path, step):
-    """Another process revokes for longer right after ``step`` of our revoke."""
+def test_a_shorter_revoke_at_the_same_moment_never_wins_in_a_file(tmp_path):
+    """Another process revokes for longer right before our write."""
     path, day = str(tmp_path / "state.sqlite"), 86400
     ours, theirs = FileStateStore(path), FileStateStore(path)
     StateRevocationStore(ours).revoke("t", ttl_s=30 * day)
-    real = getattr(ours, step)
+    real = ours.change
 
-    def then_theirs(*args, **kw):
-        setattr(ours, step, real)
-        out = real(*args, **kw)
+    def after_theirs(*args, **kw):
         StateRevocationStore(theirs).revoke("t", ttl_s=90 * day)
-        return out
+        return real(*args, **kw)
 
-    setattr(ours, step, then_theirs)
+    ours.change = after_theirs
     StateRevocationStore(ours).revoke("t", ttl_s=60 * day)
     ((exp,),) = theirs._conn.execute("SELECT exp FROM kv").fetchall()
-    if getattr(ours, step) == real:  # else our revoke does not use that step
-        assert exp - time.time() > 89 * day
+    assert exp - time.time() > 89 * day
 
 
 def test_a_shorter_revoke_at_the_same_moment_never_wins_in_redis(server, monkeypatch):
@@ -562,3 +558,14 @@ def test_open_mcp_subscribe_stream_ends_with_its_session(mcp, monkeypatch, end):
     )
     assert asyncio.run(stream) == 200
     assert idles == [1]
+
+
+@pytest.mark.parametrize("change", [lambda self, key, mutator, *, default=None: None, None])
+def test_a_state_store_that_cannot_keep_a_revoke_is_refused_at_the_start(change):
+    class Shared(MemoryStateStore):
+        def set_if_absent(self, key, value, *, ttl_s):
+            return True
+
+    Shared.change = change
+    with pytest.raises(TypeError, match=r"^Shared\.change must take ttl_s="):
+        Channel.boot(config=ChannelConfig.development(SECRET), state=Shared())

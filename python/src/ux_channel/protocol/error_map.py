@@ -19,6 +19,7 @@ from ux_channel.protocol.types import Result
 ERROR_HTTP_STATUS: dict[str, int] = {
     # Auth / access
     "unauthorized": 401,
+    "cap_expired": 401,
     "forbidden": 403,
     "confirmation_required": 403,
     # Client request shape
@@ -56,6 +57,7 @@ RETRYABLE_CODES: frozenset[str] = frozenset(
 # Client error plane kinds (channel:error.kind)
 CODE_TO_KIND: dict[str, str] = {
     "unauthorized": "auth",
+    "cap_expired": "auth",
     "forbidden": "auth",
     "confirmation_required": "auth",
     "validation": "validation",
