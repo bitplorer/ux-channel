@@ -225,6 +225,7 @@ class TestConcurrencyProduction(unittest.TestCase):
             t.start()
         for t in threads:
             t.join(timeout=30)
+            self.assertFalse(t.is_alive(), "a thread hangs")
         self.assertEqual(errors, [])
         # process still healthy
         self.assertEqual(loads(dumps({"alive": True})), {"alive": True})

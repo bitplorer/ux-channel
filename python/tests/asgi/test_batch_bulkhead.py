@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import threading
-import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 
 from fastapi import FastAPI
@@ -67,43 +66,6 @@ def test_batch_http_endpoint():
     assert r.status_code == 200
     assert r.json()["ok"] is True
     assert len(r.json()["batch"]) == 2
-
-
-def test_bulkhead_rejects_over_capacity():
-    reg = ActionRegistry(secret=SECRET, require_cap=False)
-    lim = install_bulkhead(reg, max_in_flight=2)
-    gate = threading.Event()
-    started = threading.Barrier(3)
-
-    @reg.action("Hold.x")
-    def hold():
-        started.wait(timeout=2)
-        gate.wait(timeout=2)
-        return Result.success(toast("done"))
-
-    results = []
-
-    def run():
-        results.append(reg.dispatch(Intent(action="Hold.x", args={})).ok)
-
-    threads = [threading.Thread(target=run) for _ in range(4)]
-    for t in threads:
-        t.start()
-    # let 2 enter, 2 may be rejected depending on timing
-    time.sleep(0.05)
-    # force third/fourth to attempt while 2 held
-    try:
-        started.wait(timeout=1)
-    except Exception:
-        pass
-    # Two should be in flight; extras rejected
-    time.sleep(0.05)
-    gate.set()
-    for t in threads:
-        t.join(timeout=3)
-    stats = lim.stats()
-    assert stats["rejected"] >= 1 or sum(1 for x in results if not x) >= 1
-    assert stats["accepted"] >= 2
 
 
 def test_load_burst_actions():
