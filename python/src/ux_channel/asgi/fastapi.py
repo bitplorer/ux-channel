@@ -288,8 +288,27 @@ def mount_channel(
 
     @router.post("/batch")
     async def batch_action(request: Request):
-        """Dispatch multiple Intents in one round-trip (max 16 by default)."""
+        """Dispatch multiple Intents in one round-trip (max 16 by default).
+
+        Each entry, and each retry of one, counts as a call of its address: it is as much
+        work as an ``/action``.
+        """
+        from ux_channel.asgi.pipeline import http_action_content_type_ok, rate_limited
         from ux_channel.transport.batch import dispatch_batch_async, DEFAULT_MAX_BATCH
+
+        ip = client_ip_from_scope(request.scope, trusted_proxy)
+
+        def over_limit(cost: int = 1) -> Optional[Response]:
+            fail = rate_limited(ip_limiter, ip, cost=cost)
+            if fail is None:
+                return None
+            result, status, extra = fail
+            return JSONResponse(
+                result.to_dict(),
+                status_code=status,
+                media_type=CHANNEL_JSON,
+                headers={k.decode(): v.decode() for k, v in extra},
+            )
 
         headers = request.headers
         cl = headers.get("content-length")
@@ -318,8 +337,6 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         ctype = headers.get("content-type") or ""
-        from ux_channel.asgi.pipeline import http_action_content_type_ok
-
         if not http_action_content_type_ok(ctype):
             return JSONResponse(
                 Result.failure(
@@ -342,6 +359,9 @@ def mount_channel(
                 status_code=403,
                 media_type=CHANNEL_JSON,
             )
+        refused = over_limit()
+        if refused is not None:
+            return refused
         try:
             raw = await limited_body(request, max_request)
         except ValueError:
@@ -370,6 +390,12 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         max_items = int(getattr(config, "max_batch_items", DEFAULT_MAX_BATCH) or DEFAULT_MAX_BATCH)
+        if ip_limiter is not None:
+            max_items = min(max_items, max(1, int(ip_burst)))  # more would never fit: a 413, not a 429
+        if 1 < len(items) <= max_items:
+            refused = over_limit(len(items) - 1)  # the first one is paid
+            if refused is not None:
+                return refused
         registry.bind_request(request)
         out = await dispatch_batch_async(
             registry,
@@ -385,6 +411,7 @@ def mount_channel(
             retry_backoff_factor=float(body.get("retry_backoff_factor", 2.0) or 2.0),
             retry_after_mode=str(body.get("retry_after_mode", "max") or "max"),
             retry_require_idempotent=bool(body.get("retry_require_idempotent", True)),
+            may_retry=lambda: over_limit() is None,
         )
         from ux_channel.protocol.error_map import batch_http_status
 

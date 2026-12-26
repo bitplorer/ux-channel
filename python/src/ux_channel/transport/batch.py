@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from ux_channel.transport.backoff import (
     BackoffPolicy,
@@ -164,11 +164,13 @@ async def dispatch_batch_async(
     retry_require_idempotent: bool = True,
     parallel: bool | None = None,
     parallel_limit: int | None = None,
+    may_retry: Optional[Callable[[], bool]] = None,
 ) -> dict[str, Any]:
     """
     Async batch dispatch with optional per-item retry for retryable failures.
 
     Retries require ``idempotent=True`` on the action (``retry_require_idempotent``).
+    ``may_retry`` is asked before each retry; the HTTP route counts it against the rate limit.
     """
     policy = backoff_policy or BackoffPolicy.from_mapping(
         {
@@ -236,6 +238,7 @@ async def dispatch_batch_async(
                     retry_enabled=retry_retryable,
                     retry_after_mode=retry_after_mode,
                     require_idempotent=retry_require_idempotent,
+                    may_retry=may_retry,
                 )
 
         gathered = await asyncio.gather(*[_one(ir) for ir in enumerate(items)])
@@ -262,6 +265,7 @@ async def dispatch_batch_async(
                 retry_enabled=retry_retryable,
                 retry_after_mode=retry_after_mode,
                 require_idempotent=retry_require_idempotent,
+                may_retry=may_retry,
             )
             results.append(r)
             attempts.append(n_att)
@@ -522,6 +526,7 @@ async def _dispatch_item_with_retry_async(
     retry_enabled: bool,
     retry_after_mode: str = "max",
     require_idempotent: bool = True,
+    may_retry: Optional[Callable[[], bool]] = None,
 ) -> tuple[Result, int, bool, bool, bool, list[float], list[dict]]:
     r = await registry.async_dispatch(intent)
     attempts = 1
@@ -541,6 +546,7 @@ async def _dispatch_item_with_retry_async(
         and action_allows_retry(
             registry, intent.action, require_idempotent=require_idempotent
         )
+        and (may_retry is None or may_retry())
     ):
         did_retry = True
         decision = delay_with_retry_after(

@@ -73,8 +73,14 @@ Behind a reverse proxy that **overwrites** `X-Forwarded-For`, pass
 `Channel.boot(app, config=cfg, trusted_proxy=True)`. A proxy that only appends to the
 header is not enough: the first address counts, and the client can write that one. It
 would then get a new rate limit with every request. Today the option covers the
-per-address limit of `POST /action`; `/ws` and the other routes still see the proxy's
-address.
+per-address limit of `POST /action` and `/batch`; `/ws` and the other routes still see the
+proxy's address.
+
+`rate_limit_per_minute` and `rate_limit_burst` count calls per address. In a batch each entry
+counts, and so does each automatic retry of one: it is as much work as an `/action`. A batch
+that does not fit now is a 429 and runs nothing; one with more entries than
+`rate_limit_burst` can never fit and is a 413. When the budget runs out during the retries,
+the entry keeps its last error.
 
 `static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.
 `mount_agent_mcp=False` turns the routes off even if the config turns them on.

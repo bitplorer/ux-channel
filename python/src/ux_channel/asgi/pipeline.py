@@ -7,6 +7,7 @@ rate limit) in a single pure module so hosts cannot drift.
 
 from __future__ import annotations
 
+import math
 from typing import Any, Mapping, Optional, Tuple
 
 from ux_channel.transport.middleware import check_client_version
@@ -92,6 +93,26 @@ def health_payload(
     return body
 
 
+def rate_limited(ip_limiter: Any, client_ip: str, *, cost: int = 1) -> Optional[PreflightFail]:
+    """Take *cost* calls from the budget of an address; the 429 if it has fewer left."""
+    ip = client_ip or "unknown"
+    if ip_limiter is None or ip_limiter.allow(f"ip:{ip}", cost=cost):
+        return None
+    try:
+        from ux_channel.security.security_events import emit_security
+        emit_security("http_rate_limit", reason="Too many requests", client=str(ip))
+    except Exception:
+        pass
+    # Long enough for this call to fit; the try itself takes one more.
+    rate = getattr(ip_limiter, "rate_per_sec", None)
+    wait = max(5, math.ceil((cost + 1) / rate)) if rate else 5
+    return (
+        Result.failure("rate_limited", "Too many requests", retryable=True, retry_after=wait),
+        429,
+        [(b"retry-after", str(wait).encode())],
+    )
+
+
 def preflight_action(
     headers: Mapping[str, str],
     *,
@@ -171,21 +192,7 @@ def preflight_action(
                 [],
             )
 
-    if ip_limiter is not None:
-        ip = client_ip or "unknown"
-        if not ip_limiter.allow(f"ip:{ip}"):
-            try:
-                from ux_channel.security.security_events import emit_security
-                emit_security("http_rate_limit", reason="Too many requests", client=str(ip))
-            except Exception:
-                pass
-            return (
-                Result.failure("rate_limited", "Too many requests", retryable=True, retry_after=5),
-                429,
-                [(b"retry-after", b"5")],
-            )
-
-    return None
+    return rate_limited(ip_limiter, client_ip)
 
 
 def headers_from_starlette(request_headers: Any) -> dict[str, str]:
