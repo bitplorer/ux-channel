@@ -17,7 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig, Result, swap
+from ux_channel import Channel, ChannelConfig, Principal, Result, swap
 from ux_channel.transport import push as push_mod
 from ux_channel.transport.push import PushBus, get_push_bus, set_push_bus
 
@@ -43,6 +43,8 @@ def _boot(policy: str | None = "off", hosts: tuple[str, ...] = ()):
         "allow_memory_stores": True,
         "mount_agent_mcp": True,
         "agent_token": "agent-tok",
+        "agent_principal": Principal(id="agent"),
+        "agent_rooms": ("board",),
         "ws_require_origin": False,
         "navigate_allowed_hosts": hosts,
     }

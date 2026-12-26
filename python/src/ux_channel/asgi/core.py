@@ -5,31 +5,43 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
+from ux_channel.asgi.pipeline import json_object, preflight_action
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.security.ratelimit import client_ip_from_scope
-from ux_channel.security.security import content_length_ok, origin_allowed
 from ux_channel.transport.push import stream_filter_args
 from ux_channel.transport.stream import ResultStream, format_sse
 from ux_channel.devtools.trace import FrameKind, get_tracer
 from ux_channel.protocol.types import Intent, Result
 from ux_channel.wire.core import MEDIA_TYPES
-from ux_channel.wire.negotiate import decode_http_body, encode_http_body
+from ux_channel.wire.negotiate import encode_http_body
 
 CHANNEL_JSON = MEDIA_TYPES["json"]
 
 
 async def read_body(receive: Callable, max_bytes: int) -> bytes:
-    body = b""
+    """A request body, counted while it arrives: Content-Length may be absent or wrong."""
+    body = bytearray()
     more = True
     while more:
         message = await receive()
         if message["type"] != "http.request":
-            break
+            raise ValueError("client disconnected")  # half a body may still parse
         body += message.get("body", b"")
         if len(body) > max_bytes:
             raise ValueError("payload_too_large")
         more = message.get("more_body", False)
-    return body
+    return bytes(body)
+
+
+async def limited_body(request: Any, max_bytes: int) -> bytes:
+    """``read_body`` for a Starlette request, whose ``body()``, ``json()`` and ``form()`` work after it."""
+    if not hasattr(request, "_body"):  # Starlette's own cache: the app may have read the body
+        if getattr(request, "_stream_consumed", False):
+            return b""  # read as a stream or a form: no more will come, form() still has it
+        request._body = await read_body(request.receive, max_bytes)
+    if len(request._body) > max_bytes:
+        raise ValueError("payload_too_large")
+    return request._body
 
 
 class _ScopeHeaders:
@@ -63,48 +75,21 @@ async def handle_action_asgi(
     """
     headers = {k.decode().lower(): v.decode() for k, v in scope.get("headers", [])}
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
-    allowed_origins = tuple(getattr(config, "allowed_origins", ()) or ())
-    enforce_same = bool(getattr(config, "enforce_same_origin", True))
-
-    cl = headers.get("content-length")
-    if not content_length_ok(cl, max_request):
-        await _send_result(send, Result.failure("payload_too_large", "request too large"), 413, headers)
+    fail = preflight_action(
+        headers,
+        config=config,
+        ip_limiter=ip_limiter,
+        client_ip=client_ip_from_scope(scope, trusted_proxy),
+        forms=False,
+    )
+    if fail is not None:
+        result, status, extra = fail
+        await _send_result(send, result, status, headers, extra_headers=extra)
         return
 
-    origin = headers.get("origin")
-    host = headers.get("host")
-    if not origin_allowed(
-        origin,
-        allowed_origins=allowed_origins,
-        enforce_same_origin=enforce_same,
-        request_host=host,
-    ):
-        try:
-            from ux_channel.security.security_events import emit_security
-
-            emit_security("http_origin_deny", reason="origin not allowed")
-        except Exception:
-            pass
-        await _send_result(send, Result.failure("forbidden", "origin not allowed"), 403, headers)
-        return
-
-    if ip_limiter is not None:
-        ip = client_ip_from_scope(scope, trusted_proxy)
-        if not ip_limiter.allow(f"ip:{ip}"):
-            await _send_result(
-                send,
-                Result.failure("rate_limited", "Too many requests", retryable=True, retry_after=5),
-                429,
-                headers,
-                extra_headers=[(b"retry-after", b"5")],
-            )
-            return
-
-    ctype = headers.get("content-type", "")
     try:
         raw = await read_body(receive, max_request)
-        body = decode_http_body(raw or b"{}", content_type=ctype, max_bytes=max_request)
-        intent = Intent.from_dict(body)
+        intent = Intent.from_dict(json_object(raw))
     except ValueError as exc:
         if str(exc) == "payload_too_large":
             await _send_result(
@@ -132,8 +117,8 @@ async def handle_action_asgi(
     want_stream = "text/event-stream" in accept or intent.accept_stream
     want_html = "text/html" in accept and CHANNEL_JSON not in accept and not want_stream
 
-    registry.bind_request(SimpleNamespace(headers=_ScopeHeaders(headers)))
-    result = await registry.async_dispatch(intent)
+    request = SimpleNamespace(headers=_ScopeHeaders(headers))
+    result = await registry.async_dispatch(intent, request=request)
 
     if want_stream:
         stream = ResultStream()

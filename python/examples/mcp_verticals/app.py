@@ -18,7 +18,7 @@ from typing import Any
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from ux_channel import Channel, ChannelConfig, attach_audit
+from ux_channel import Channel, ChannelConfig, Principal, attach_audit
 from ux_channel.agent_runtime import AgentPolicy, agent_tool
 from ux_channel.io_adapters import LabDutAdapter, ScannerAdapter
 from ux_channel.transport.outbox import MemoryIntentOutbox, attach_outbox, drain_outbox
@@ -40,6 +40,8 @@ ch = Channel.boot(
         require_channel_header=False,
         mount_agent_mcp=True,
         agent_token=AGENT_TOKEN,
+        agent_principal=Principal(id="mcp-bot", scopes=("pos", "lab")),
+        agent_rooms=("pos", "lab"),
         agent_confirmation_secret=SECRET,
         mcp_verticals=("pos", "lab"),
         mcp_resource_regions=("cart",),
@@ -85,7 +87,7 @@ LAB = workplace_from_membership(
 @agent_tool("POS: add SKU to cart", tags=("vertical:pos", "cart"))
 def pos_add_line(sku: str = "SKU-100") -> Any:
     if sku not in PRICES:
-        return ch.fail.validation("unknown sku")
+        return ch.fail.code("validation", "unknown sku")
     # enforce POS claim
     POS.ensure_action("pos_add_line")
     CART[sku] = CART.get(sku, 0) + 1
@@ -97,7 +99,7 @@ def pos_add_line(sku: str = "SKU-100") -> Any:
 def pos_pay() -> Any:
     POS.ensure_action("pos_pay")
     if not CART:
-        return ch.fail.validation("empty cart")
+        return ch.fail.code("validation", "empty cart")
     total = sum(PRICES[s] * n for s, n in CART.items())
     q = Quantity.from_store(total, "USD", source="db.cart.total", revision=1)
     CART.clear()

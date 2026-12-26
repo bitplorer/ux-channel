@@ -24,6 +24,24 @@ Auth:
 * **Bootstrap:** `Authorization: Bearer <agent_token>`
 * **Session:** `Authorization: Bearer <session_ticket>` (from `/mcp/session`)
 
+Who the caller is comes from the server config, never from the request:
+
+```python
+ChannelConfig(
+    …,
+    agent_token="…",
+    agent_principal=Principal(id="till-bot", scopes=("pos", "pay"), claims={"tenant_id": "t1"}),
+    agent_rooms=("pos",),
+)
+```
+
+* `agent_token` without `agent_principal` stops the boot. From the environment: `UX_CHANNEL_AGENT_TOKEN`,
+  `UX_CHANNEL_AGENT_ID`, `UX_CHANNEL_AGENT_SCOPES`, `UX_CHANNEL_AGENT_ROOMS` (comma-separated). Roles and other
+  claims need the Python form.
+* The token holder acts as that principal, with its scopes and roles. The `X-Channel-Agent-Id` header is not read.
+* `agent_rooms` are the rooms whose situation, outbox and `mcp.resource.{room}` topic it may read. None by default.
+* One app has one agent identity. For agents with different rights, run separate Channels.
+
 ## Effects envelope
 
 Every tool result includes `_meta.effects`:
@@ -53,6 +71,8 @@ ChannelConfig.development(
     …,
     mount_agent_mcp=True,
     agent_token="…",
+    agent_principal=Principal(id="till-bot", scopes=("pos",)),
+    agent_rooms=("pos",),
     mcp_verticals=("pos",),
     mcp_resource_regions=("cart",),
 )
@@ -97,12 +117,32 @@ The confirmation secret itself is not accepted as a `confirmation`.
 
 ```bash
 # mint
-curl -s -H "Authorization: Bearer $TOKEN" -d '{"room":"pos","scopes":["pos"],"verticals":["pos"]}' \
+curl -s -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"room":"pos","scopes":["pos"],"verticals":["pos"]}' \
   http://127.0.0.1:8080/ux-channel/mcp/session
 
 # tools with session ticket
 curl -s -H "Authorization: Bearer $TICKET" http://127.0.0.1:8080/ux-channel/mcp/tools
 ```
+
+A session has the identity of the token and may ask for less. Asking for more is `403`; a value that cannot be
+read, or a field that is not in this table, is `400`.
+
+| Field | Left out | Allowed |
+|-------|----------|---------|
+| `sub` | `agent_principal.id` | only that id |
+| `scopes` | all of `agent_principal.scopes` | some of them, by name; `[]` is none |
+| `room` | no room | one of `agent_rooms` |
+| `verticals` | all of `mcp_verticals` | some of them; any when the config names none |
+| `ttl_s` | `mcp_session_ttl_s` | a positive number; a longer one is cut to `mcp_session_ttl_s` |
+
+* `"*"` does not cover other names here, because a scope also counts as a role: a principal with `("*",)` could
+  otherwise ask for `admin`. List the names you want sessions to ask for.
+* Roles and other `claims` always follow the current config: a role you add reaches every open session at once, also
+  one opened with `scopes: []`. A scope, room or vertical you add does not.
+* Every call checks the session against the current config, so a scope, room or vertical taken out of the config is
+  gone from open sessions too. A session of another `agent_principal.id` is refused.
+* The answer has no workplace ticket. Sign one on the server with `sign_workplace_ticket` where a peer needs it.
 
 ## Resources (read-only — not Quantity)
 
