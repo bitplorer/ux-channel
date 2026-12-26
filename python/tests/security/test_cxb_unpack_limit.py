@@ -88,16 +88,12 @@ def on(app_class, host):
     (asgi_only, "/"),
     (on(FastAPI, "fastapi"), "/ux-channel/whip/lobby"),
 ], ids=["fastapi action", "fastapi batch", "starlette action", "asgi action", "whip"])
-def test_a_body_that_unpacks_past_the_request_limit_is_a_400(build, path):
+def test_a_cxb_body_labelled_json_is_a_400_and_is_not_unpacked(build, path):
     client = TestClient(build(ChannelConfig.development(SECRET, max_request_bytes=LIMIT, whip_enabled=True)))
-    headers = {"content-type": "application/json", "x-uid-channel": "1"}
+    headers = {"content-type": "application/json", "x-channel": "1"}
 
-    def post(size):
-        return client.post(path, content=packed(frame_of(size)), headers=headers).status_code
-
-    # Decoded: there is no action "x", and no SDP. Also loads what the first request loads.
-    assert post(LIMIT) == (200 if "batch" in path else 400 if "whip" in path else 404)
-    for size in (LIMIT + 1, 20 * MB):
+    client.post(path, content=b"{}", headers=headers)  # loads what the first request loads
+    for size in (LIMIT, 20 * MB):
         body = packed(frame_of(size))
         assert len(body) < LIMIT
         response, used = peak(lambda: client.post(path, content=body, headers=headers))
@@ -157,7 +153,7 @@ def test_a_map_key_is_a_string():
 @pytest.mark.parametrize("body", [b"[]", b"5", b"null"])
 def test_a_batch_body_that_is_not_an_object_is_a_400(body):
     client = TestClient(on(FastAPI, "fastapi")(ChannelConfig.development(SECRET)))
-    headers = {"content-type": "application/json", "x-uid-channel": "1"}
+    headers = {"content-type": "application/json", "x-channel": "1"}
     assert client.post("/ux-channel/batch", content=body, headers=headers).status_code == 400
 
 

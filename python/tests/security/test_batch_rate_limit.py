@@ -7,7 +7,9 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Result
+from ux_channel.asgi.core import handle_action_asgi
 from ux_channel.asgi.fastapi import mount_channel
+from ux_channel.security.ratelimit import MemoryRateLimiter
 
 RUN = {"action": "run"}
 
@@ -22,6 +24,7 @@ class Site:
             "s" * 40, require_cap=False, rate_limit_per_minute=per_minute, rate_limit_burst=burst
         )
         mount_channel(app, ch.registry, config=limited, **boot)
+        self.registry = ch.registry
         self.runs = 0
 
         @ch.registry.action("run")
@@ -100,3 +103,17 @@ def test_the_address_is_the_one_action_uses(trusted):
 def test_no_limit_when_it_is_turned_off():
     site = Site(per_minute=0)
     assert [site.batch(*[RUN] * 16).status_code for _ in range(3)] == [200] * 3
+
+
+def test_the_plain_asgi_host_says_how_long_to_wait_too():
+    site = Site()
+    limiter = MemoryRateLimiter(rate_per_minute=6, burst=1)
+    cfg = ChannelConfig.development("s" * 40, require_cap=False)
+
+    async def app(scope, receive, send):
+        await handle_action_asgi(scope, receive, send, site.registry, config=cfg, ip_limiter=limiter)
+
+    client = TestClient(app)
+    first, second = (client.post("/", json=RUN, headers={"x-channel": "1"}) for _ in range(2))
+    assert (first.status_code, second.status_code) == (200, 429)
+    assert second.headers["retry-after"] == "20"  # this call and the try, at one per 10 s
