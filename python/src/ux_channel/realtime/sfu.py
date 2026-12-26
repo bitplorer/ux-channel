@@ -25,6 +25,8 @@ from ux_channel.protocol import serde as _serde
 from dataclasses import dataclass
 from typing import Any, Protocol
 
+from ux_channel.protocol.types import typed
+
 
 @dataclass
 class SfuConfig:
@@ -188,9 +190,13 @@ def handle_sfu_token(
     if provider in ("", "none", "mesh"):
         return 501, {"ok": False, "error": "sfu not configured"}
 
-    room = str(body.get("room") or "default")
     try:
-        ttl_s = int(body.get("ttl_s") or 3600)
+        room = typed(body, str, "room") or "default"
+    except ValueError as exc:
+        return 400, {"ok": False, "error": str(exc)}
+    ttl = body.get("ttl_s")
+    try:
+        ttl_s = 3600 if ttl is None else int(ttl)
     except (TypeError, ValueError, OverflowError):
         return 400, {"ok": False, "error": "ttl_s must be a number of seconds"}
     # The room ticket may expire at any moment; its token does at most one ticket age later.

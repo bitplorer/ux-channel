@@ -47,6 +47,11 @@ ux-compose does both with its visitor cookie.
 | A task an action started, after that action's dispatch has ended | the default | `NoSessionSubject` |
 | A task started inside `reading_as(subject)`, after that block has ended | the default | `NoSessionSubject` |
 
+End the `reading_as` block before the answer is sent, if you can. A block that
+stays open for a streamed body or a background task can reach the next request
+of the same connection, because uvicorn may start that one from inside the task
+of the first. Run uvicorn with `reset_contextvars=True` to rule that out.
+
 A topic push paints for no visitor when the framework renders it:
 `ch.live.publish(topic, *uids)`, `@Region.action(broadcast=...)`,
 `broadcast_on`. If your action renders a push itself (`ch.refresh(...)`

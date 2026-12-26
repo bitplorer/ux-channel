@@ -94,9 +94,8 @@ def test_strict_dispatch_uses_the_request_host() -> None:
             {"op": "push_url", "href": "/\t/x"},
         )
 
-    ch.registry.bind_request(_Request("app.test"))
     cap = ch.registry.mint("Go.there", {})
-    result = ch.registry.dispatch(Intent(action="Go.there", args={}, cap=cap))
+    result = ch.registry.dispatch(Intent(action="Go.there", args={}, cap=cap), request=_Request("app.test"))
     assert result.ok, result.error
     blob = json.dumps(result.to_dict())
     assert "evil.test" not in blob

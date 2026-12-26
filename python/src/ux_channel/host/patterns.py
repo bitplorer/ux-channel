@@ -133,8 +133,8 @@ def as_line():
     "bridge-npm": """# Any npm package — automated preset (preferred)
 
 # 1) Generate preset (adapter + contract + Python façade)
-uxchannel bridge catalog
-uxchannel bridge preset chartjs --out bridges
+#    uxchannel bridge catalog
+#    uxchannel bridge preset chartjs --out bridges
 # or scaffold: uxchannel create-app myapp --bridge chartjs
 
 # 2) Python (importable package)
@@ -171,7 +171,7 @@ def badge(ctx):
 def add():
     ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
 
-# Host UI (ux-dom / HTML): place ch.scripts() + button with ch.control(add)
+# Host UI (ux-dom / HTML): place ch.runtime().scripts + button with ch.control(add)
 # attrs = ch.control(add).as_dict()
 ''',
     "form": '''\
@@ -180,7 +180,7 @@ def save(ctx, title: str = ""):
     ch.draft.set("title", title)
     return ch.done(notice="saved")
 
-# open form:  ch.form(save)  → demo only
+# open form:  ux_channel.render.kit.demo_form(ch, save)  → demo only
 # product:    <form {ch.control(save).attr_string}> … </form>
 ''',
     "media-mesh": '''\

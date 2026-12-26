@@ -20,6 +20,7 @@ import secrets
 from typing import Any, Mapping
 
 from ux_channel.devtools.ticket_revoke import _token_id
+from ux_channel.protocol.types import typed
 from ux_channel.realtime.webrtc import (
     GUEST,
     _peer_id_ok,
@@ -215,7 +216,10 @@ def handle_rtc_post(
     """Authorize + rate-limit + signal|leave."""
     if not isinstance(body, Mapping):
         return 400, {"ok": False, "error": "object required"}
-    room = str(body.get("room") or "default")
+    try:
+        room = typed(body, str, "room") or "default"
+    except ValueError as exc:
+        return 400, {"ok": False, "error": str(exc)}
     tok = ticket or (str(body.get("ticket")) if body.get("ticket") else None)
     op = str(body.get("op") or "").lower()
     # Gate the id the store will act on: leave takes "peer" first, signal "from".
