@@ -61,7 +61,7 @@ def test_an_expired_cap_of_the_right_subject(desk):
 @pytest.mark.parametrize(
     "refused",
     [
-        lambda ch: _send(ch, _expired(ch)[:-1] + "x"),
+        lambda ch: _send(ch, _expired(ch)[:-10] + "0" * 10),
         lambda ch: _send(ch, _expired(Channel.boot(
             config=ChannelConfig.production("z" * 48, allow_memory_stores=True, cek=ch.config.cek)
         ))),
