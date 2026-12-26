@@ -58,8 +58,11 @@ off the loop the number that Redis reports. While Redis hangs, up to 10,000 push
 wait; more are dropped and logged. Off the loop a push waits at most 10 seconds.
 
 When the app shuts down, also after SIGTERM or for `uvicorn --reload`, the waiting pushes get 2 seconds
-and the threads end. `mount_channel` adds this to the app's lifespan, after your own shutdown code. An
-app mounted inside another app has no lifespan of its own: call `ch.push_bus.close()` in the outer one.
+and the threads end. The Channel's WebRTC store closes too; a Redis client that you passed in stays open.
+`mount_channel` adds this to the app's lifespan, after your own shutdown code. If several apps mount one
+registry, the last one that shuts down does it. An app mounted inside
+another app has no lifespan of its own: call `ch.push_bus.close()` in the outer one, and
+`ch.webrtc.store().close()` if you use WebRTC.
 
 A forked worker (`gunicorn --preload`) starts its own threads for push, intent sync and WebRTC, and the
 parent sends what was waiting there. Intent sync adds the process id to `worker_id` in the child.

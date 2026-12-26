@@ -8,7 +8,7 @@ from fastapi.testclient import TestClient
 from ux_channel import Channel, ChannelConfig, Intent, __all__ as ROOT_ALL
 from ux_channel.render.kit import attr_string, demo_button, demo_page, demo_scripts, script_tags
 from ux_channel.host.channel import CHANNEL_PUBLIC_API, WEBRTC_PUBLIC_API
-from ux_channel.realtime.webrtc import WebRTCPlane, reset_rtc_store
+from ux_channel.realtime.webrtc import WebRTCPlane
 from ux_channel.realtime.webrtc_http import handle_rtc_poll, handle_rtc_post
 from ux_channel.realtime.webrtc_ui import RtcPlugin, RtcSession
 
@@ -30,7 +30,6 @@ def test_webrtc_public_api_is_plugin_not_ui():
 
 
 def test_core_and_webrtc_capabilities_together():
-    reset_rtc_store()
     app = FastAPI()
     ch = Channel.boot(
         app,
@@ -55,7 +54,7 @@ def test_core_and_webrtc_capabilities_together():
     assert "scripts_html" in p.as_dict() and "client" in p.as_dict()
     assert "panel_html" not in p.as_dict()
 
-    st, body = handle_rtc_poll(ch.config, room="room1", peer="peer_a_ok")
+    st, body = handle_rtc_poll(ch.config, store=ch.webrtc.store(), room="room1", peer="peer_a_ok")
     assert st == 200
     st, _ = handle_rtc_post(
         ch.config,
@@ -67,6 +66,7 @@ def test_core_and_webrtc_capabilities_together():
             "kind": "ice-done",
             "payload": None,
         },
+        store=ch.webrtc.store(),
     )
     assert st == 200
 

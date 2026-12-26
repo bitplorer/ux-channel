@@ -37,7 +37,7 @@ from ux_channel.host.config import mount_path
 from ux_channel.host.factory import mount_redis_url
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
-    close_push_bus_at_shutdown,
+    close_channel_at_shutdown,
     ensure_registry_push_bus,
     registry_push_bus,
     stream_filter_args,
@@ -160,7 +160,7 @@ def mount_channel(
         registry.rtc_limiter = rtc_limiter_from_config(limits, redis_url=redis_url)
 
     ensure_registry_push_bus(registry)
-    close_push_bus_at_shutdown(app, registry)
+    close_channel_at_shutdown(app, registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
 
     @router.post("/action")
@@ -1276,6 +1276,7 @@ def mount_channel(
         @router.get("/rtc")
         async def uid_rtc_poll(request: Request):
             """Poll WebRTC signaling: join/heartbeat + roster + inbox."""
+            from ux_channel.realtime.webrtc import get_rtc_store
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_poll
 
             live_config = getattr(registry, "config", None) or config
@@ -1286,6 +1287,7 @@ def mount_channel(
                 since = 0
             status, body = handle_rtc_poll(
                 live_config,
+                store=get_rtc_store(registry, config),
                 room=room,
                 peer=request.query_params.get("peer") or "",
                 name=request.query_params.get("name") or "",
@@ -1312,6 +1314,7 @@ def mount_channel(
         @router.post("/rtc")
         async def uid_rtc_post(request: Request):
             """Post WebRTC signal, ice-done, or leave."""
+            from ux_channel.realtime.webrtc import get_rtc_store
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_post
 
             live_config = getattr(registry, "config", None) or config
@@ -1321,6 +1324,7 @@ def mount_channel(
             status, out = handle_rtc_post(
                 live_config,
                 body,
+                store=get_rtc_store(registry, config),
                 ticket=extract_rtc_ticket(
                     query=dict(request.query_params),
                     headers={k: v for k, v in request.headers.items()},
@@ -1390,7 +1394,7 @@ def mount_channel(
                 note_ws("accept")
             except Exception:
                 pass
-            store = get_rtc_store(live_config)
+            store = get_rtc_store(registry, config)
             conn_id = secrets.token_hex(16)
             try:
                 snap = store.poll(room, peer, name=name, since=0, conn_id=conn_id)
@@ -1633,7 +1637,7 @@ def mount_channel(
                 sdp = parse_sdp_body(raw)
             if not is_sdp_offer(sdp):
                 return JSONResponse({"error": "SDP offer required"}, status_code=400)
-            store = get_rtc_store(live_config)
+            store = get_rtc_store(registry, config)
             try:
                 whip_publisher(store, room, registry.revocations)
                 if not store.claim_publisher(room, pub, ticket_id):
@@ -1688,7 +1692,7 @@ def mount_channel(
             if refused is not None:
                 return refused
             sdp = parse_sdp_body(raw)
-            store = get_rtc_store(getattr(registry, "config", None) or config)
+            store = get_rtc_store(registry, config)
             try:
                 publisher = whip_publisher(store, room, registry.revocations)
                 inbox = store.poll(room, "whip-sub", name="whip-subscriber", since=0)
