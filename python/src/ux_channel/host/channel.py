@@ -433,6 +433,7 @@ class Channel:
             require_cap=require_cap,
             **kwargs,
         )
+        config = reg.config  # with the Redis URL that is really used
         mount_path = getattr(config, "path", path) if config else path or "/ux-channel"
         ch = cls(reg, config=config, hub=hub, path=mount_path, state=state)
         # Precedence: state= > Redis (redis_url= > config.redis_url > env
@@ -591,8 +592,6 @@ class Channel:
         cfg = self.config
         env = getattr(cfg, "environment", None) if cfg else None
         if env == "production":
-            if getattr(cfg, "allow_memory_stores", False):
-                hints.append("production + allow_memory_stores: use Redis for multi-worker")
             if not getattr(cfg, "require_cap", True):
                 hints.append("require_cap=False weakens action integrity")
             if not getattr(cfg, "webrtc_require_ticket", False):
