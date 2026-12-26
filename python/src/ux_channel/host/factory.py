@@ -31,8 +31,54 @@ def resolve_redis_url(redis_url: str | None, config: Any = None) -> str | None:
     return redis_url or os.environ.get("REDIS_URL") or None
 
 
-def connect_stores(registry: ActionRegistry, config: Any, *, redis_url: str | None = None) -> Any:
-    """Settle the one config of ``registry``, connect its stores, and return that config.
+def _configure_process(config: Any) -> None:
+    """Parallel limits and JSON engine: one set for the whole process, ``None`` leaves it as it is."""
+    try:
+        from ux_channel.transport.concurrency import configure_concurrency
+        from ux_channel.wire import configure_wire
+
+        configure_concurrency(
+            parallel_enabled=config.parallel_enabled,
+            max_workers=config.max_parallel_workers,
+            min_items_for_parallel=config.parallel_min_items,
+            batch_parallel=config.batch_parallel,
+            batch_parallel_limit=config.batch_parallel_limit,
+        )
+        if config.wire_engine:
+            configure_wire(engine=config.wire_engine)
+    except Exception:
+        logging.getLogger("ux_channel.host.factory").exception(
+            "concurrency/wire configure failed"
+        )
+        if config.environment == "production":
+            raise
+
+
+def _export_to_otel() -> None:
+    """``observe="otel"``: attach OpenTelemetry if it is installed."""
+    logger = logging.getLogger("ux_channel.host.factory")
+    try:
+        from ux_channel.devtools.otel import attach_otel, setup_otel
+        from ux_channel.devtools.trace import get_tracer
+
+        setup_otel(service_name="ux_channel")
+        if not attach_otel(get_tracer()):
+            logger.warning(
+                "observe=otel but OpenTelemetry attach failed "
+                "(install ux-channel[otel])"
+            )
+    except Exception as exc:
+        logger.warning("observe=otel attach error: %s", exc)
+
+
+def connect_stores(
+    registry: ActionRegistry,
+    config: Any,
+    *,
+    redis_url: str | None = None,
+    max_in_flight: int | None = None,
+) -> Any:
+    """Settle the one config of ``registry``, apply it, connect the stores, and return that config.
 
     A registry with a config, ``create_channel``, ``Channel`` and both mounts call this, so
     every way to start has the same rules and stores. The first call decides: a registry
@@ -77,6 +123,7 @@ def connect_stores(registry: ActionRegistry, config: Any, *, redis_url: str | No
     if config is not None:
         if config.environment == "production":
             require_shared_stores(config, nonces, keys)
+        _configure_process(config)
         registry._take_config(config)
 
     # Nothing below can refuse.
@@ -86,6 +133,18 @@ def connect_stores(registry: ActionRegistry, config: Any, *, redis_url: str | No
     registry.revocations.store = revoked
     registry.revocations.cover(config)
     registry.action_limiter = limiter
+    if max_in_flight is None and config is not None:
+        max_in_flight = config.max_in_flight
+    if max_in_flight is None:
+        from ux_channel.transport.concurrency import get_concurrency_settings
+
+        max_in_flight = get_concurrency_settings().max_in_flight
+    if max_in_flight is not None and max_in_flight > 0:
+        from ux_channel.security.bulkhead import install_bulkhead
+
+        install_bulkhead(registry, max_in_flight=max_in_flight)
+    if config is not None and str(config.observe or "").lower() == "otel":
+        _export_to_otel()
     return registry.config
 
 
@@ -165,10 +224,12 @@ def create_channel(
         hub.load_entry_points()
 
     if config is not None:
-        # ch.config names the URL that is used, whichever way it was given.
+        # ch.config names the values that are used, whichever way they were given.
         url = resolve_redis_url(redis_url, config)
         if url != config.redis_url:
             config = replace(config, redis_url=url)
+        if max_in_flight is not None:
+            config = replace(config, max_in_flight=max_in_flight)
     nonce_store = options.pop("nonce_store", None)
     idempotency_store = options.pop("idempotency_store", None)
     auth_resolver = options.pop("auth_resolver", None)
@@ -196,6 +257,7 @@ def create_channel(
                 expose_internal_errors=bool(expose_internal_errors),
                 path=path,
                 redis_url=resolve_redis_url(redis_url),
+                max_in_flight=max_in_flight,
                 **options,
             )
             reg = ActionRegistry.from_config(
@@ -216,7 +278,7 @@ def create_channel(
                 auth_resolver=auth_resolver,
                 **options,
             )
-            connect_stores(reg, None, redis_url=redis_url)
+            connect_stores(reg, None, redis_url=redis_url, max_in_flight=max_in_flight)
             # A config brings its Cap host; without one the environment says which.
             from ux_channel.cek.config import parse_cek
 
@@ -240,64 +302,6 @@ def create_channel(
 
     if app is not None and host:
         hub.mount(host, app, reg, path=path, **mount_options)
-
-    # Process concurrency policy from config / kwargs (opt-in/out, defaults on)
-    try:
-        from ux_channel.transport.concurrency import configure_concurrency, get_concurrency_settings
-        from ux_channel.wire import configure_wire as _configure_wire
-
-        cfg_parallel = getattr(config, "parallel_enabled", None) if config is not None else None
-        cfg_workers = getattr(config, "max_parallel_workers", None) if config is not None else None
-        cfg_min = getattr(config, "parallel_min_items", None) if config is not None else None
-        cfg_batch_p = getattr(config, "batch_parallel", None) if config is not None else None
-        cfg_batch_lim = getattr(config, "batch_parallel_limit", None) if config is not None else None
-        cfg_flight = getattr(config, "max_in_flight", None) if config is not None else None
-        # kwargs max_in_flight wins over config
-        flight = max_in_flight if max_in_flight is not None else cfg_flight
-        # env default for max_in_flight when still None
-        if flight is None:
-            flight = get_concurrency_settings().max_in_flight
-        configure_concurrency(
-            parallel_enabled=cfg_parallel,
-            max_workers=cfg_workers,
-            min_items_for_parallel=cfg_min,
-            batch_parallel=cfg_batch_p,
-            batch_parallel_limit=cfg_batch_lim,
-            max_in_flight=flight,
-        )
-        max_in_flight = flight
-        eng = getattr(config, "wire_engine", None) if config is not None else None
-        if eng:
-            _configure_wire(engine=eng)
-    except Exception:
-        logging.getLogger("ux_channel.host.factory").exception(
-            "concurrency/wire configure failed"
-        )
-        env = getattr(config, "environment", None) if config is not None else None
-        if env == "production":
-            raise
-
-    if max_in_flight is not None and max_in_flight > 0:
-        from ux_channel.security.bulkhead import install_bulkhead
-        install_bulkhead(reg, max_in_flight=max_in_flight)
-
-    # observe=otel → soft-attach OpenTelemetry if installed
-    if reg.config is not None and str(reg.config.observe or "").lower() == "otel":
-        try:
-            from ux_channel.devtools.otel import attach_otel, setup_otel
-            from ux_channel.devtools.trace import get_tracer
-
-            setup_otel(service_name="ux_channel")
-            ok = attach_otel(get_tracer())
-            if not ok:
-                logging.getLogger("ux_channel.host.factory").warning(
-                    "observe=otel but OpenTelemetry attach failed "
-                    "(install ux-channel[otel])"
-                )
-        except Exception as exc:
-            logging.getLogger("ux_channel.host.factory").warning(
-                "observe=otel attach error: %s", exc
-            )
 
     # Importing transport.push at module level loads transport/__init__.py,
     # which pulls the outbox and the wire codec. Keep this local.

@@ -21,6 +21,8 @@ from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import _WITHOUT_CONFIG, ActionRegistry
+from ux_channel.transport.concurrency import get_concurrency_settings, reset_concurrency_settings
+from ux_channel.wire import get_policy, reset_wire
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
 FIELDS = [f.name for f in fields(ChannelConfig)]
@@ -37,6 +39,9 @@ every_way = pytest.mark.parametrize("give", GIVE.values(), ids=GIVE)
 @pytest.fixture(autouse=True)
 def _no_redis(monkeypatch):
     monkeypatch.delenv("REDIS_URL", raising=False)
+    yield
+    reset_concurrency_settings()
+    reset_wire()
 
 
 def _with(cfg, name, value):
@@ -87,7 +92,8 @@ def test_a_registry_without_a_config_takes_all_of_the_first(give, cek):
     cfg = ChannelConfig.production(
         SECRET, cek=cek, allow_memory_stores=True, max_cap_age=77, max_html_bytes=5_001,
         max_ops=7, max_result_bytes=5_002, action_timeout_s=3.0, require_principal=True,
-        rate_limit_burst=9, push_ticket_max_age=90 * 86400,
+        rate_limit_burst=9, push_ticket_max_age=90 * 86400, max_in_flight=6,
+        audit=False,  # that one needs a Channel
     )
     built, taken = ActionRegistry.from_config(cfg), ActionRegistry(SECRET)
     give(taken, cfg)
@@ -98,6 +104,7 @@ def test_a_registry_without_a_config_takes_all_of_the_first(give, cek):
             "caps": (type(reg._caps), _cap_life(reg)),
             "hooks": [getattr(h, "__qualname__", h) for h in [*reg.hooks.before, *reg.hooks.after]],
             "limit": reg.action_limiter.burst,
+            "slots": reg._bulkhead.max_in_flight,
             "revokes": reg.revocations.min_ttl_s,
             **{n: getattr(reg, n) for n in FIELDS if hasattr(reg, n)},
         }
@@ -252,15 +259,113 @@ def _readers():
     return found
 
 
-def test_the_settings_a_plain_mount_ignores_only_get_fewer():
-    """Take a name out when a mount applies it (#276); never add one."""
-    boot = {"create_channel", "boot", "boot_load_regions", "diagnose", "build_sections"}
-    assert {name for name, where in _readers().items() if where <= boot} == {
-        # read by create_channel and Channel.boot only
-        "audit", "batch_parallel", "batch_parallel_limit", "max_in_flight", "max_parallel_workers",
-        "observe", "parallel_enabled", "parallel_min_items", "regions", "regions_auto",
-        "regions_strict", "wire_engine",
-    }
+def test_every_setting_is_read_where_each_way_to_start_applies_it():
+    """What only these read is ignored by a mount, or by all (#276)."""
+    boot = {"create_channel", "boot", "diagnose", "build_sections"}
+    assert not {name for name, where in _readers().items() if where <= boot}
+
+
+@every_way
+def test_every_way_applies_the_limits_and_the_engine(give):
+    give(reg := ActionRegistry(SECRET), ChannelConfig.development(
+        SECRET, max_in_flight=3, parallel_enabled=False, max_parallel_workers=4, parallel_min_items=5,
+        batch_parallel=True, batch_parallel_limit=6, wire_engine="stdlib",
+    ))
+    assert reg._bulkhead.max_in_flight == 3
+    now = get_concurrency_settings()
+    assert (now.parallel_enabled, now.max_workers, now.min_items_for_parallel) == (False, 4, 5)
+    assert (now.batch_parallel, now.batch_parallel_limit) == (True, 6)
+    assert get_policy().engine == "stdlib"
+    give(other := ActionRegistry(SECRET), ChannelConfig.development(SECRET))
+    assert not hasattr(other, "_bulkhead")  # the limit of one registry is not that of the next
+    assert get_concurrency_settings() == now and get_policy().engine == "stdlib"
+
+
+@every_way
+def test_the_environment_decides_what_no_config_says(give, monkeypatch):
+    for name, value in {"PARALLEL": "0", "BATCH_PARALLEL": "1", "MAX_IN_FLIGHT": "2", "WIRE_ENGINE": "stdlib"}.items():
+        monkeypatch.setenv(f"UX_CHANNEL_{name}", value)
+    reset_concurrency_settings()
+    reset_wire()
+    for cfg in None, ChannelConfig.development(SECRET):
+        give(reg := ActionRegistry(SECRET), cfg)
+        assert reg._bulkhead.max_in_flight == 2
+        now = get_concurrency_settings()
+        assert (now.parallel_enabled, now.batch_parallel, get_policy().engine) == (False, True, "stdlib")
+
+
+@every_way
+def test_every_way_exports_to_opentelemetry(give, monkeypatch):
+    from ux_channel.devtools import otel
+
+    calls = []
+    monkeypatch.setattr(otel, "setup_otel", lambda **kw: calls.append("setup"))
+    monkeypatch.setattr(otel, "attach_otel", lambda tracer: calls.append("attach") or True)
+    give(reg := ActionRegistry(SECRET), ChannelConfig.development(SECRET, observe="otel"))
+    give(reg)
+    assert calls == ["setup", "attach"]
+
+
+@pytest.mark.parametrize("cfg", [None, ChannelConfig.development(SECRET, max_in_flight=9)])
+@pytest.mark.parametrize("more", [{}, {"environment": "production"}])
+def test_the_max_in_flight_argument_wins(cfg, more):
+    if cfg is not None:
+        given = {"config": cfg}
+    else:
+        given = {"secret": SECRET, **more} | ({"allow_memory_stores": True} if more else {})
+    reg, _ = create_channel(max_in_flight=4, **given)
+    assert reg._bulkhead.max_in_flight == 4
+    assert reg.config is None or reg.config.max_in_flight == 4
+
+
+def test_a_channel_records_the_audit_trail_once():
+    reg = ActionRegistry.from_config(ChannelConfig.development(SECRET, audit=True, require_cap=False))
+    reg.register("act", lambda: None)
+    first, second = Channel(reg), Channel(reg)
+    reg.dispatch(Intent(action="act"))
+    assert [e["action"] for e in first.audit.export()["intents"]] == ["act"]
+    assert second.audit is first.audit and second.intent_log is first.intent_log
+
+
+REGION = """
+from ux_channel import Region
+
+
+class Desk(Region):
+    singleton = True
+
+    def render(self):
+        return "<p>desk</p>"
+"""
+
+
+@pytest.fixture
+def region_package(tmp_path, monkeypatch):
+    (tmp_path / "one_config_regions").mkdir()
+    (tmp_path / "one_config_regions" / "__init__.py").write_text("")
+    (tmp_path / "one_config_regions" / "desk.py").write_text(REGION)
+    monkeypatch.syspath_prepend(tmp_path)
+    return ChannelConfig.development(SECRET, regions="one_config_regions")
+
+
+def test_a_channel_loads_the_regions_of_its_registry_once(region_package):
+    reg = ActionRegistry.from_config(region_package)
+    first, second = Channel(reg), Channel(reg)
+    assert first.regions_dir.uids() == ["desk"]
+    assert second.regions_dir is first.regions_dir
+
+
+@pytest.mark.parametrize("way", ["FastAPI", "Starlette"])
+def test_an_app_whose_regions_no_channel_loads_does_not_start(way, region_package):
+    app, mount = {
+        "FastAPI": (FastAPI(), mount_channel), "Starlette": (Starlette(), starlette_host.mount_channel),
+    }[way]
+    mount(app, reg := ActionRegistry(SECRET), config=region_package)
+    with pytest.raises(ValueError, match="^regions: "), TestClient(app):
+        pass
+    Channel(reg)
+    with TestClient(app):
+        pass
 
 
 @pytest.mark.parametrize("mount", [fastapi_host.mount_channel, starlette_host.channel_routes])

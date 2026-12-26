@@ -341,6 +341,7 @@ class ActionRegistry:
         self.rtc_store: Any = None
         # Apps with this registry between startup and shutdown; the last one closes it.
         self.running_apps = 0
+        self.channel: Any = None  # its first Channel
         # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
         self.mcp_sessions: Any = None
         from ux_channel.devtools.ticket_revoke import TicketRevocationList

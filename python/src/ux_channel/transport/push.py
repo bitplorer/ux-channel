@@ -307,6 +307,8 @@ def ensure_registry_push_bus(registry: Any) -> PushBus:
 def close_channel_at_shutdown(app: Any, registry: Any) -> None:
     """Close the registry's bus and RTC store when *app* shuts down, after its own lifespan.
 
+    At its start, refuse a config whose regions no Channel loaded.
+
     With more apps on one registry, the last one that runs does it.
     """
     inner = app.router.lifespan_context
@@ -315,6 +317,8 @@ def close_channel_at_shutdown(app: Any, registry: Any) -> None:
     async def lifespan(app: Any):
         try:
             async with inner(app) as state:
+                if getattr(registry.config, "regions", None) and registry.channel is None:
+                    raise ValueError("regions: only a Channel loads them; use Channel.boot or Channel(registry)")
                 registry.running_apps += 1
                 try:
                     yield state
