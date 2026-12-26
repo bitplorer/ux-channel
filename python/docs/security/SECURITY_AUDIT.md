@@ -148,7 +148,7 @@ The command `uxchannel doctor` does not see your app: it checks a Channel it bui
 - [ ] HTTPS only in front of the app
 - [ ] Escape **all** user-controlled strings in region HTML / notices
 - [ ] Validate navigate targets if absolute URLs are used
-- [ ] Multi-worker: a Redis URL, or shared stores of your own. With your own nonce and idempotency stores and no URL the doctor says ok, but the rate limit, the pushes and, without a shared `state=`, the state stay in each worker
+- [ ] Multi-worker: a Redis URL, or shared stores of your own. With your own nonce and idempotency stores and no URL the doctor says ok, but the rate limits, pushes, WebRTC rooms, MCP sessions and the outbox stay in each worker. Without a shared `state=` so do the state and the revoked tickets: **a ticket revoked on one worker still works on the others**
 - [ ] `once=True` + shared nonce for payments / irreversible actions
 - [ ] Prefer `bind_cap_to_principal=True` for logged-in mutations
 - [ ] Agent/MCP: confirm secret + explicit allowlist
