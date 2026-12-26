@@ -20,6 +20,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
 from ux_channel import Channel, ChannelConfig, Result, navigate
 from ux_channel.redis_extra import RedisPushBus
 from ux_channel.transport.stream import format_sse
@@ -53,6 +54,8 @@ def _boot(hosts: tuple[str, ...], *, redis: bool = False):
         push_require_auth=False,
         mount_agent_mcp=True,
         agent_token="agent-tok",
+        agent_principal=Principal(id="agent", scopes=()),
+        agent_rooms=("board",),
     )
     ch = Channel.boot(app, config=cfg)
     holder: dict[str, dict] = {"op": {"op": "navigate", "href": "/"}}

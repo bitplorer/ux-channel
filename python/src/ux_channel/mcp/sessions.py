@@ -129,7 +129,7 @@ class MemoryMcpSessionStore:
             scopes=frozenset(str(s) for s in scopes),
             verticals=tuple(verticals),
             ticket=tok,
-            exp=time.time() + max(60.0, float(ttl_s)),
+            exp=time.time() + float(ttl_s),
             policy_allow=frozenset(str(a) for a in policy_allow),
         )
         with self._lock:
@@ -204,7 +204,7 @@ class RedisMcpSessionStore:
     ) -> McpSession:
         sid = secrets.token_urlsafe(16)
         tok = ticket or secrets.token_urlsafe(24)
-        ttl = int(max(60.0, float(ttl_s)))
+        ttl = max(1, int(ttl_s))
         sess = McpSession(
             session_id=sid,
             agent_id=agent_id,
