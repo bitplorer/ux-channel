@@ -210,8 +210,7 @@ def mount_channel(
             action=intent.action,
             detail={"path": str(request.url.path), "client": request.client.host if request.client else None},
         )
-        registry.bind_request(request)
-        result = await registry.async_dispatch(intent)
+        result = await registry.async_dispatch(intent, request=request)
         if result.meta is not None and intent.request_id:
             result.meta.setdefault("request_id", intent.request_id)
 
@@ -309,10 +308,10 @@ def mount_channel(
                 media_type=CHANNEL_JSON,
             )
         max_items = int(getattr(config, "max_batch_items", DEFAULT_MAX_BATCH) or DEFAULT_MAX_BATCH)
-        registry.bind_request(request)
         out = await dispatch_batch_async(
             registry,
             intents,
+            request=request,
             max_items=max_items,
             **options,
         )

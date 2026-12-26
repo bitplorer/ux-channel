@@ -117,8 +117,8 @@ async def handle_action_asgi(
     want_stream = "text/event-stream" in accept or intent.accept_stream
     want_html = "text/html" in accept and CHANNEL_JSON not in accept and not want_stream
 
-    registry.bind_request(SimpleNamespace(headers=_ScopeHeaders(headers)))
-    result = await registry.async_dispatch(intent)
+    request = SimpleNamespace(headers=_ScopeHeaders(headers))
+    result = await registry.async_dispatch(intent, request=request)
 
     if want_stream:
         stream = ResultStream()
