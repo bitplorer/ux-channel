@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig, Intent
+from ux_channel import Channel, ChannelConfig, Intent, Principal
 from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, agent_tool
 from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
 from ux_channel.host.stores import FileStateStore
@@ -26,6 +26,8 @@ def boot(ran, *, state=None, cek="require"):
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token="agent-token",
+        agent_principal=Principal(id="bot", scopes=("pay",)),
+        agent_rooms=("till",),
         rate_limit_per_minute=0,
     )
     ch = Channel.boot(app, config=config, state=state)

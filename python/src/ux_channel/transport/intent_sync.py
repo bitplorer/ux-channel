@@ -14,6 +14,7 @@ from __future__ import annotations
 from ux_channel.protocol import serde as _serde
 
 import logging
+import os
 import threading
 import time
 from dataclasses import dataclass, field
@@ -130,19 +131,32 @@ class RedisIntentSyncBus:
         soft_fail: bool = True,
         worker_id: str = "",
     ) -> None:
-        from ux_channel.redis_extra.resilience import ResilientRedis
+        from ux_channel.redis_extra.resilience import run_in_forked_child
 
-        self._rr = ResilientRedis(redis_url, soft_fail=soft_fail)
+        self._url = redis_url
+        self._soft_fail = soft_fail
         self.prefix = prefix
         self.channel = f"{prefix}events"
         self.worker = worker_id or f"w-{threading.get_ident()}"
         self._handlers: List[SyncHandler] = []
+        self._seq_key = f"{prefix}seq"
+        self._start_fresh()
+        run_in_forked_child(self._after_fork)
+
+    def _start_fresh(self) -> None:
+        from ux_channel.redis_extra.resilience import ResilientRedis
+
+        self._rr = ResilientRedis(self._url, soft_fail=self._soft_fail)
         self._lock = threading.Lock()
         self._thread: Optional[threading.Thread] = None
         self._stop = threading.Event()
-        self._pubsub = None
-        self._seq_key = f"{prefix}seq"
-        self._started = False
+        if self._handlers:
+            self._start()
+
+    def _after_fork(self) -> None:
+        # Under one id, workers would skip each other's messages as their own echo.
+        self.worker = f"{self.worker}-{os.getpid()}"
+        self._start_fresh()
 
     def next_seq(self) -> int:
         def _incr(r: Any) -> int:
@@ -178,20 +192,20 @@ class RedisIntentSyncBus:
     def subscribe(self, handler: SyncHandler) -> None:
         with self._lock:
             self._handlers.append(handler)
-        self._ensure_listener()
+            if self._thread is None:
+                self._start()
 
-    def _ensure_listener(self) -> None:
-        if self._started:
-            return
-        self._started = True
+    def _start(self) -> None:
+        thread = threading.Thread(target=self._listen, name="uid-intent-sync", daemon=True)
+        thread.start()
+        self._thread = thread
 
-        def loop() -> None:
-            while not self._stop.is_set():
-                try:
-                    r = self._rr.client()
-                    pub = r.pubsub(ignore_subscribe_messages=True)
+    def _listen(self) -> None:
+        while not self._stop.is_set():
+            try:
+                r = self._rr.client()
+                with r.pubsub(ignore_subscribe_messages=True) as pub:
                     pub.subscribe(self.channel)
-                    self._pubsub = pub
                     while not self._stop.is_set():
                         try:
                             msg = pub.get_message(timeout=1.0)
@@ -216,22 +230,12 @@ class RedisIntentSyncBus:
                                 h(parsed)
                             except Exception:
                                 logger.exception("remote intent sync handler failed")
-                except Exception as exc:
-                    logger.warning("intent sync listener reconnect: %s", exc)
-                    time.sleep(1.0)
-
-        self._thread = threading.Thread(
-            target=loop, name="uid-intent-sync", daemon=True
-        )
-        self._thread.start()
+            except Exception as exc:
+                logger.warning("intent sync listener reconnect: %s", exc)
+                time.sleep(1.0)
 
     def close(self) -> None:
-        self._stop.set()
-        try:
-            if self._pubsub is not None:
-                self._pubsub.close()
-        except Exception:
-            pass
+        self._stop.set()  # the listener closes its own subscription
         self._rr.close()
         with self._lock:
             self._handlers.clear()

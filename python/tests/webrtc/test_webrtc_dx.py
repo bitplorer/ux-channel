@@ -11,12 +11,10 @@ from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.host.channel import WEBRTC_PUBLIC_API
-from ux_channel.realtime.webrtc import reset_rtc_store
 from ux_channel.render.kit import demo_scripts, script_tags
 
 
 def _boot(**kw):
-    reset_rtc_store()
     app = FastAPI()
     base = dict(
         secret="dev-secret-key-32chars-minimum!!!!",
@@ -79,3 +77,6 @@ def test_example_compiles():
     r = c.get("/")
     assert r.status_code == 200
     assert "UxWebRTC" in r.text
+    for path in ("/", "/plugin.json"):
+        r = c.get(path, params={"room": "team:42"})
+        assert r.status_code == 400 and "letters, digits" in r.json()["detail"]

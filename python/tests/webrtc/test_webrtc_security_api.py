@@ -2,7 +2,6 @@
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.host.channel import WEBRTC_PUBLIC_API
-from ux_channel.realtime.webrtc import WebRTCPlane, reset_rtc_store
 
 
 def test_public_api_webrtc_api_minimal():
@@ -14,7 +13,6 @@ def test_public_api_webrtc_api_minimal():
 
 
 def test_diagnose_security_posture():
-    reset_rtc_store()
     cfg = ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",
         allow_memory_stores=True,
@@ -22,11 +20,7 @@ def test_diagnose_security_posture():
         webrtc_require_origin=True,
     )
 
-    class _Ch:
-        config = cfg
-        path = "/ux-channel"
-
-    d = WebRTCPlane(channel=_Ch()).diagnose()
+    d = Channel.boot(config=cfg).webrtc.diagnose()
     assert d["dtls_pinning"] is False
     assert d["security"]["dtls_cert_pinning"] == "unsupported_in_browser_webrtc"
     assert d["security"]["tickets"] is True

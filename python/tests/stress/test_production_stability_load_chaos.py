@@ -19,7 +19,7 @@ from fastapi.testclient import TestClient
 from ux_channel import Channel, ChannelConfig
 from ux_channel.devtools.ticket_revoke import TicketRevocationList
 from ux_channel.realtime.sfu import handle_sfu_token
-from ux_channel.realtime.webrtc import get_rtc_store, reset_rtc_store, sign_rtc_ticket
+from ux_channel.realtime.webrtc import sign_rtc_ticket
 
 
 SECRET = "prod-stability-secret-key-32ch!!"
@@ -39,7 +39,6 @@ def _cfg(**kw):
 
 
 def _boot(**kw):
-    reset_rtc_store()
     app = FastAPI()
     ch = Channel.boot(app, config=_cfg(**kw))
     return app, ch, TestClient(app, raise_server_exceptions=False)
@@ -330,7 +329,7 @@ def test_chaos_rate_limit_trips():
 
 def test_store_concurrent_signal_no_crash():
     app, ch, c = _boot(webrtc_max_peers=32)
-    store = get_rtc_store(ch.config)
+    store = ch.webrtc.store()
     room = "sig"
     for p in ("a", "b"):
         store.poll(room, p, name=p, since=0)

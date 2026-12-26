@@ -12,10 +12,10 @@ Practical checklist + answers to **DTLS certificate pinning**, **simulcast**, an
 |----------|-------------|
 | Authenticate room join | `webrtc_require_ticket` + `ch.webrtc.sign_ticket(room, sub=…)` |
 | CSRF / cross-site | `webrtc_require_origin=True` (`production()` default) |
-| Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429. One budget per ticket for all routes below. Without required tickets, one per client address; behind a proxy, set `mount_channel(..., trusted_proxy=True)` or your server's own option (uvicorn `--proxy-headers`), or all clients share the proxy's. With `trusted_proxy=True` the proxy must **overwrite** `X-Forwarded-For`: the first address in it is believed, so a proxy that only appends lets every client pick its own |
+| Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429. One budget per ticket for all routes below, per Channel (with Redis, shared by its workers). Without required tickets, one per client address; behind a proxy, set `mount_channel(..., trusted_proxy=True)` or your server's own option (uvicorn `--proxy-headers`), or all clients share the proxy's. With `trusted_proxy=True` the proxy must **overwrite** `X-Forwarded-For`: the first address in it is believed, so a proxy that only appends lets every client pick its own |
 | Cap room size / payload | `webrtc_max_peers`, 32 KiB signal cap |
 | Room and peer ids | 1 to 64 letters, digits, `.` `_` `-`. Any other id is refused, not cleaned: `sign_ticket("team:42")` raises `ValueError`. Cleaning would let `org1:23` and `org12:3` share a room. Combining marks are refused too: accents written as a separate character, and the vowel signs of Hindi, Thai, Tamil or Bengali. Use an id, not a display name |
-| No secrets in HTML | `ice.html()` only in data-*; TURN only via `ice.live` / `ice.url` |
+| No secrets in HTML | `ice.servers()` only in data-*; TURN only via `ice.live` / `ice.url` |
 | HTTPS | required for `getUserMedia` / secure WebSocket |
 | Multi-worker store | Redis RTC when `redis_url` set |
 | Treat DC peers as hostile | validate JSON; size-limit; no secrets on data channel |
@@ -25,7 +25,7 @@ Practical checklist + answers to **DTLS certificate pinning**, **simulcast**, an
 cfg = ChannelConfig.production(os.environ["UX_CHANNEL_SECRET"])
 ch = Channel.boot(app, config=cfg)
 ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
-# body: ch.body_attr_string(webrtc="lobby") + ticket attr
+# body: ch.body_attrs(webrtc="lobby", webrtc_ticket=ticket)
 ```
 
 `ch.webrtc.diagnose()` returns a **security posture** summary (no secrets).
@@ -35,9 +35,9 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 | Route | Origin | Ticket for the room, not revoked | Rate limit |
 |-------|--------|----------------------------------|------------|
 | `GET` / `POST /rtc` | yes | yes | yes |
-| `WS /rtc/ws` | yes | yes | connecting only, not messages on the open socket |
+| `WS /rtc/ws` | yes | yes | yes; messages on the open socket count against `ws_messages_per_minute`, one budget per ticket |
 | `GET /rtc/ice` | yes | yes | yes |
-| `POST /whip/{room}`, `POST /whep/{room}` (`whip_enabled`) | yes | yes | yes |
+| `POST /whip/{room}`, `POST /whep/{room}` (`whip_enabled`) | yes | yes; `/whip` also needs `publish=True` | yes |
 | `POST /sfu/token` | yes | yes | yes |
 | `GET /rtc/metrics` | no | no: public, totals only, never a room name | no |
 
@@ -58,20 +58,41 @@ ticket that is in the query or in `X-Channel-Rtc-Ticket` before they read the bo
 the body comes first, so your app's own `Authorization` header does not get in its way. A `/sfu/token` token
 lives at most `webrtc_ticket_max_age` seconds, whatever `ttl_s` asks for.
 
-### What a room ticket does not do
+### Who a ticket speaks for
 
-A ticket admits its holder to the **room**. It does not tie them to one peer id on
-`/rtc`: a member may poll or signal under another member's id. Give tickets only to
-people who may see everything signalled in that room, and check who you are talking to
-inside your app.
+A ticket admits its holder to the room, and speaks for one owner there: the ticket's
+`sub`. With `webrtc_require_ticket` the server adds the owner's part to every peer id:
 
-WHIP publishers are the exception. A room has one publisher at a time, and its peer id
-follows the ticket's `sub` (the ticket itself when it has no `sub`), so sign publisher
-tickets with a `sub` that is unique per person. Another ticket gets 409 on `/whip` until
-the publisher has been silent for the peer TTL or its ticket is revoked, and `/whep`
-stops serving its offer at the same moment. `/rtc` refuses peer ids that start with
-`whip-`. Any member with a ticket may publish or play; there is no publish-only or
-play-only ticket.
+```text
+the client asks for   p_k3x9
+the server uses       p_k3x9.5f0c…   (24 characters, made from the secret, the room and sub)
+```
+
+A member can therefore not read, send or leave under another member's id. `to` may name
+anyone in the room. Read your own id from the `peer` field of the poll or of the socket's
+`hello`; `ux-webrtc.js` does, as `room.peer`.
+
+- Use a `sub` that is unique per person. Everyone with the same `sub` is one owner:
+  they can act for each other. So can the tabs of one user, which stay separate peers.
+- A renewed ticket with the same `sub` keeps the id. A ticket without a `sub` owns itself,
+  so its renewal is a new peer.
+- The owner's part differs per room, so it does not show that two rooms have the same user.
+- The part takes 25 of the 64 characters: a client may ask for an id of up to 39.
+- **Without required tickets there is no owner.** The client picks its id, and anyone can
+  use anyone's.
+
+`POST /whip` publishes only with a ticket signed for it:
+
+```python
+ticket = ch.webrtc.sign_ticket("lobby", sub=user_id, publish=True)
+```
+
+A room has one publisher at a time. Another owner gets 409 until the publisher has been
+silent for the peer TTL or its ticket is revoked, and `/whep` stops serving its offer at
+the same moment. Any member may play. `/rtc` refuses peer ids that start with `whip-`.
+
+Members still see everything signalled to them and the room's list of peers, so give
+tickets only to people who may be in the room.
 
 ---
 
@@ -154,14 +175,14 @@ ch.webrtc.enabled | path | ws_path | sign_ticket | body_attrs | diagnose
 ```text
 ch.webrtc.public_ice_servers()   # embed in HTML
 ch.webrtc.default_ice_servers()  # server-side (may include TURN from env)
-ch.webrtc.store()                # tests / hosts
+ch.webrtc.store()                # this Channel's store; tests / hosts
 ```
 
 **Layers (explicit import):**
 
 ```python
 from ux_channel.realtime.sfu import LiveKitSfu
-from ux_channel.realtime.whip import ...
+from ux_channel.realtime import whip
 ```
 
 Never put free `sign_rtc_ticket` on `uxchannel` root for product apps — use `ch.webrtc`.
@@ -196,7 +217,7 @@ export UX_CHANNEL_TURN_TTL=300
 ## ICE rule (DX)
 
 ```text
-ch.webrtc.ice.html()  →  embed anywhere
-ch.webrtc.ice.live()  →  server / GET ice.url only
-ch.webrtc.plugin()    →  wires both automatically
+ch.webrtc.ice.servers()  →  embed anywhere
+ch.webrtc.ice.live()     →  server / GET ice.url only
+ch.webrtc.plugin()       →  wires both automatically
 ```
