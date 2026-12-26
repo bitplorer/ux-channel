@@ -257,7 +257,12 @@
 
   UidRtcRoom.prototype._ingestSignal = async function (s) {
     if (!s) return;
-    if (s.id && s.id > this.since) this.since = s.id;
+    if (s.id) {
+      // Handled already: the server sends signals in order, but a socket that opens
+      // again gets the whole inbox, and a poll may answer late. An offer must not run twice.
+      if (s.id <= this.since) return;
+      this.since = s.id;
+    }
     await this._handleSignal(s);
   };
 
@@ -331,7 +336,7 @@
                   // light presence timer like start()
                   self._timer = setInterval(function () {
                     if (self._ws && self._ws.readyState === 1) {
-                      self._ws.send(JSON.stringify({ op: "poll", since: self.since }));
+                      self._ws.send(JSON.stringify({ op: "poll" }));
                     } else {
                       self._poll();
                     }
@@ -1162,7 +1167,7 @@
       var self2 = this;
       this._timer = setInterval(function () {
         if (self2._ws && self2._ws.readyState === 1) {
-          self2._ws.send(JSON.stringify({ op: "poll", since: self2.since }));
+          self2._ws.send(JSON.stringify({ op: "poll" }));
         } else {
           self2._poll();
         }

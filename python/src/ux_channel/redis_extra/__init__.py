@@ -1002,7 +1002,7 @@ class RedisRtcStore:
 
     Layout (TTL via EXPIRE on keys)::
 
-        uidch:rtc:seq                 → INCR signal ids
+        uidch:rtc:seq:{room}          → last signal id
         uidch:rtc:peers:{room}        → HASH peer_id → JSON {name, last_seen}
         uidch:rtc:inbox:{room}:{peer} → LIST JSON signals (capped)
         uidch:rtc:publisher:{room}    → "peer ticket-id" of the WHIP publisher
@@ -1164,6 +1164,26 @@ class RedisRtcStore:
 
         self.r.transaction(write, key)
 
+    def inbox(self, room: str, peer_id: str, since: int = 0) -> list[dict[str, Any]]:
+        """Signals to ``peer_id`` after ``since``, in the order of their ids."""
+        out = []
+        for blob in self.r.lrange(self._ik(room, peer_id), 0, -1) or []:
+            try:
+                s = _serde.loads(blob)
+            except Exception:
+                continue
+            if int(s.get("id") or 0) > int(since):
+                out.append(
+                    {
+                        "id": s["id"],
+                        "from": s.get("from"),
+                        "kind": s.get("kind"),
+                        "payload": s.get("payload"),
+                    }
+                )
+        out.sort(key=lambda x: x["id"])
+        return out
+
     def poll(
         self,
         room: str,
@@ -1180,25 +1200,7 @@ class RedisRtcStore:
         room, peer_id = rtc_name(room or "default"), rtc_name(peer_id)
         self._join(room, peer_id, name, conn_id)
         roster = self._roster(room)
-        # drain inbox after since
-        ik = self._ik(room, peer_id)
-        raw_list = self.r.lrange(ik, 0, -1) or []
-        inbox = []
-        for blob in raw_list:
-            try:
-                s = _serde.loads(blob)
-            except Exception:
-                continue
-            if int(s.get("id") or 0) > int(since):
-                inbox.append(
-                    {
-                        "id": s["id"],
-                        "from": s.get("from"),
-                        "kind": s.get("kind"),
-                        "payload": s.get("payload"),
-                    }
-                )
-        inbox.sort(key=lambda x: x["id"])
+        inbox = self.inbox(room, peer_id, since)
         # publish roster to others (best-effort)
         for p in roster:
             if p["id"] != peer_id:
@@ -1236,11 +1238,14 @@ class RedisRtcStore:
             raise ValueError("kind must be offer|answer|ice|ice-done")
         payload = validate_signal_payload(kind, payload)
         ik = self._ik(room, to_peer)
+        seq = f"{self.prefix}seq:{room}"
+        ttl = int(self.signal_ttl_s * 2)
 
         def push(pipe: Any) -> int:
-            # The id is taken under WATCH, so ids rise within an inbox: a poller that
-            # has seen a higher one never misses this signal.
-            sid = int(pipe.incr(f"{self.prefix}seq"))
+            # The id is written with the signal, so ids rise within an inbox: a poller that
+            # has seen a higher one never misses this signal. Not below the clock: Redis may
+            # come back without the last ids, and open pages skip the ones they have seen.
+            sid = max(int(pipe.get(seq) or 0) + 1, int(time.time() * 1000))
             rec = {
                 "id": sid,
                 "from": from_peer,
@@ -1249,12 +1254,13 @@ class RedisRtcStore:
                 "ts": time.time(),
             }
             pipe.multi()
+            pipe.set(seq, sid, ex=ttl)
             pipe.rpush(ik, _serde.dumps(rec, default=str))
             pipe.ltrim(ik, -self.inbox_max, -1)
-            pipe.expire(ik, int(self.signal_ttl_s * 2))
+            pipe.expire(ik, ttl)
             return sid
 
-        sid = self.r.transaction(push, ik, value_from_callable=True)
+        sid = self.r.transaction(push, ik, seq, value_from_callable=True)
         msg = {
             "type": "signal",
             "id": sid,
