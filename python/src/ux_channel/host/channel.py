@@ -457,7 +457,7 @@ class Channel:
         from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, StateRevocationStore
 
         if isinstance(reg.revocations.store, MemoryRevocationStore):
-            if hasattr(ch.state, "set_if_absent") and hasattr(ch.state, "expire"):
+            if hasattr(ch.state, "set_if_absent"):
                 reg.revocations.store = StateRevocationStore(ch.state)
             elif (getattr(config, "environment", environment) if config else environment) == "production":
                 logging.getLogger("ux_channel.boot").warning(
