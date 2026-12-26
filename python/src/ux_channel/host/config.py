@@ -623,7 +623,7 @@ class ChannelConfig:
                 "with_redis() needs redis_url= or REDIS_URL env "
                 "(or config.redis_url already set)"
             )
-        return replace(self, allow_memory_stores=False, redis_url=str(url)).validate()
+        return replace(self, allow_memory_stores=False, redis_url=url).validate()
 
     def with_navigate_hosts(self, *hosts: str) -> "ChannelConfig":
         """Allow only these hosts for absolute http(s) navigate/push_url."""

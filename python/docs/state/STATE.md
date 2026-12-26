@@ -78,6 +78,12 @@ the same value. Use it only for state that really is global.
 3. `FileStateStore` on env `UXCOMPOSE_STATE_STORE` (serve-dev's shared sqlite).
 4. `MemoryStateStore`, one per process.
 
+Use one Redis server per app. The keys carry no app name, so two apps on one
+server share rooms, state and pushes. Another database number (`/1`) is not
+enough: Redis sends pub/sub messages across all of them. `redis_url=` takes a
+URL only; pass stores made with a Redis client of your own, such as
+`nonce_store=RedisNonceStore(client)`.
+
 `ChannelConfig.from_env()` fills `config.redis_url` from `REDIS_URL` first,
 then `UX_CHANNEL_REDIS_URL`.
 

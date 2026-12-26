@@ -10,7 +10,6 @@ import pytest
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.devtools.doctor import production_go_nogo
-from ux_channel.realtime.webrtc import get_rtc_store, reset_rtc_store
 from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
 from ux_channel.transport.outbox import attach_outbox
 
@@ -34,9 +33,6 @@ def one_redis(monkeypatch):
     fake = fakeredis.FakeRedis(decode_responses=True)
     monkeypatch.setattr("ux_channel.redis_extra._client", lambda url: fake)
     monkeypatch.setattr("ux_channel.host.channel._ping_redis", lambda url: None)
-    reset_rtc_store()
-    yield
-    reset_rtc_store()
 
 
 @pytest.mark.parametrize("where", ["env", "argument", "config", "env, secret only"])
@@ -52,7 +48,7 @@ def test_every_backend_and_the_doctor_see_the_redis_of_the_channel(where, one_re
     elif where == "config":
         start["config"] = ChannelConfig.production("s" * 32, redis_url=url)
     ch = Channel.boot(**start)
-    used = [ch.registry.nonce_store, ch.state, get_rtc_store(ch.config), attach_outbox(ch)]
+    used = [ch.registry.nonce_store, ch.state, ch.webrtc.store(), attach_outbox(ch)]
     assert [type(x).__name__ for x in used] == [
         "RedisNonceStore", "RedisStateStore", "RedisRtcStore", "RedisIntentOutbox"
     ]

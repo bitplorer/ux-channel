@@ -24,6 +24,11 @@ def resolve_redis_url(
     """The one Redis URL every backend uses: ``redis_url=`` > config > env ``REDIS_URL``."""
     if redis_url is None and config is not None:
         redis_url = getattr(config, "redis_url", None) or None
+    if not isinstance(redis_url, (str, type(None))):
+        raise TypeError(
+            f"redis_url= takes a URL, not a {type(redis_url).__name__}. To use a client of your "
+            "own, pass stores made with it, such as nonce_store=RedisNonceStore(client)"
+        )
     return redis_url or (os.environ.get("REDIS_URL") if auto_redis else None) or None
 
 
