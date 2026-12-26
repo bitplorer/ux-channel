@@ -263,7 +263,10 @@ def registry_push_bus(registry: Any) -> PushBus:
 
 
 def new_registry_bus(registry: Any) -> PushBus:
-    """The bus for a registry that has none: on its Redis, else the process bus."""
+    """The bus for a registry that has none: on its Redis, else the process bus.
+
+    A ``get_push_bus()`` taken before is then not this registry's bus.
+    """
     if _live_buses():
         return PushBus()
     bus = get_push_bus()
@@ -272,6 +275,7 @@ def new_registry_bus(registry: Any) -> PushBus:
 
         bus = RedisPushBus(registry.redis_url)
         set_push_bus(bus)
+        bus._owner = id(registry)  # get_push_bus drops it once the registry is collected
     return bus
 
 

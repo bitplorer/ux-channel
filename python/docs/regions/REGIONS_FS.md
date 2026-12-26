@@ -14,7 +14,6 @@ ChannelConfig.development(secret="...", regions="app.regions")
 ```bash
 uxchannel region add pay/desk --recipe payment
 uxchannel region list
-uxchannel region check
 ```
 
 ```python
