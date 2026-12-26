@@ -4,7 +4,7 @@ Demo of **duplex WebSocket** usability:
 
 | Feature | How |
 |---------|-----|
-| Auto-connect | `data-channel-ws` + `uidChannel.subscribeWs()` |
+| Auto-connect | `data-channel-ws` + `uxChannel.subscribeWs()` |
 | Multi-topic live morphs | ticker / tape / status / private over **one** socket |
 | Feeder | `PushBus.publish` → WS `type:result` → `applyResult` |
 | Actions | Region buttons with caps (Intent; client may use POST or WS) |

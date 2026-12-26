@@ -110,6 +110,7 @@ def _template(class_name: str, uid: str, recipe: str) -> str:
 from __future__ import annotations
 from typing import Any
 from ux_channel.host.region_component import Region
+from ux_channel.render import esc
 
 
 class {class_name}(Region):
@@ -123,7 +124,8 @@ class {class_name}(Region):
 
     def render(self, ctx: Any) -> str:
         step = self.state_get("pay_step", "review")
-        sel = self.state_get("selected_order_id", "")
+        # A region returns raw HTML: escape every value that a client can choose.
+        sel = esc(self.state_get("selected_order_id", ""))
         return (
             f'<div data-channel-id="{{self.uid}}">'
             f"step={{step}} selected={{sel}}</div>"
@@ -186,7 +188,7 @@ class {class_name}(Region):
     uid = "{uid}"
 
     def render(self, ctx: Any) -> str:
-        return f'<div data-channel-id="{{self.uid}}">{type(self).__name__}</div>'
+        return f'<div data-channel-id="{{self.uid}}">{{type(self).__name__}}</div>'
 
     @Region.action(summary="Sample action")
     def ping(self):

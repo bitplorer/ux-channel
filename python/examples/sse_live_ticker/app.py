@@ -3,7 +3,7 @@ SSE auto-tick — live board with zero clicks
 
 Demonstrates uxchannel server push:
   background feeder → ch.refresh(...) → PushBus.publish(topic, result)
-  browser EventSource(/ux-channel/push/{topic}) → uidChannel.applyResult(result)
+  browser EventSource(/ux-channel/push/{topic}) → uxChannel.applyResult(result)
 
 Optional actions: pause / resume / manual tick / change speed.
 
@@ -386,7 +386,7 @@ def index():
   <p class="lead">
     Server feeder publishes <code>Result</code> morphs on topic
     <code>{TOPIC}</code>. The browser only listens —
-    <code>EventSource</code> → <code>uidChannel.applyResult</code>.
+    <code>EventSource</code> → <code>uxChannel.applyResult</code>.
   </p>
   {ticker()}
   {status()}
@@ -403,7 +403,7 @@ def index():
     <code>feeder_loop</code> → <code>do_tick()</code> → <code>ch.refresh(live.ticker, live.status)</code>
     → <code>PushBus.publish("{TOPIC}", result)</code><br/>
     → <code>GET /ux-channel/push/{TOPIC}</code> (SSE)<br/>
-    → <code>uidChannel.applyResult(result)</code> (same ops as a click)
+    → <code>uxChannel.applyResult(result)</code> (same ops as a click)
   </div>
 </div>
 """
