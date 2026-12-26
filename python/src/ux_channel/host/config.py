@@ -352,9 +352,12 @@ class ChannelConfig:
         if self.action_timeout_s < 0:
             raise ValueError("action_timeout_s must be >= 0")
         mount_path(None, self)
-        low = [name for name in _AT_LEAST_1 if vars(self)[name] < 1]
+        low = [name for name in _AT_LEAST_1 if not vars(self)[name] >= 1]  # NaN too
         if low:
             raise ValueError(f"{', '.join(low)}: must be at least 1; leave it out for the default")
+        low = [n for n in ("max_ops", "max_html_bytes", "max_result_bytes") if not vars(self)[n] >= 0]
+        if low:
+            raise ValueError(f"{', '.join(low)}: must be at least 0")
         if not 0 <= self.trace_sample_rate <= 1:
             raise ValueError("trace_sample_rate must be from 0 to 1")
         if self.wire_engine not in ("auto", "orjson", "ujson", "stdlib"):
