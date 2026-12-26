@@ -1,8 +1,8 @@
 """Store expiry: per-visitor session values cannot pile up forever.
 
-``expire(key, ttl_s)`` sets a deadline. Any write clears it (as Redis ``SET``
-does). An expired key reads as missing, and a sweep deletes it, so visitors
-who never return do not grow the store without bound.
+A write with ``ttl_s=`` sets a deadline, one without it clears it (as Redis
+``SET`` does). An expired key reads as missing, and a sweep deletes it, so
+visitors who never return do not grow the store without bound.
 """
 
 from __future__ import annotations
@@ -46,8 +46,7 @@ def _stored(store) -> list[str]:
 
 
 def test_expired_key_reads_as_missing(store, clock):
-    store.set("k", 1)
-    store.expire("k", 10)
+    store.set("k", 1, ttl_s=10)
     clock[0] += 9
     assert store.get("k", "gone") == 1
     clock[0] += 2
@@ -57,16 +56,14 @@ def test_expired_key_reads_as_missing(store, clock):
 
 
 def test_a_write_clears_the_expiry(store, clock):
-    store.set("k", 1)
-    store.expire("k", 10)
+    store.set("k", 1, ttl_s=10)
     store.set("k", 2)
     clock[0] += 100
     assert store.get("k") == 2
 
 
 def test_edit_over_an_expired_key_commits(store, clock):
-    store.set("k", 5)
-    store.expire("k", 1)
+    store.set("k", 5, ttl_s=1)
     clock[0] += 2
     with store.edit("k", default=0) as slot:
         assert slot.value == 0
@@ -78,13 +75,11 @@ def test_sweep_deletes_expired_keys(store, clock):
     store.set("keep", "app-wide")  # never given an expiry
     n = stores._SWEEP_EVERY * 2
     for i in range(n):
-        store.set(f"v{i}", i)
-        store.expire(f"v{i}", 1)
+        store.set(f"v{i}", i, ttl_s=1)
     clock[0] += 5
     # Later visitors' writes trigger the sweep (no read of the old keys needed).
     for i in range(n * 2):
-        store.set(f"w{i}", i)
-        store.expire(f"w{i}", 1)
+        store.set(f"w{i}", i, ttl_s=1)
     # Every expired v* key is gone from storage, not only hidden.
     assert not [k for k in _stored(store) if k.startswith("v")]
     assert store.get("keep") == "app-wide"
@@ -152,8 +147,8 @@ def test_file_store_opens_a_file_from_before_expiry(tmp_path):
     s = FileStateStore(path)
     try:
         assert s.get("k") == 41
-        s.expire("k", 60)
-        assert s.get("k") == 41
+        assert s.change("k", lambda n: n + 1, ttl_s=60) == 42
+        assert s.get("k") == 42
     finally:
         s.close()
 

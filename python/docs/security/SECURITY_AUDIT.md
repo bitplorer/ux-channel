@@ -14,7 +14,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | Area | Verdict |
 |------|---------|
 | Capability tokens (action + args hash) | **Strong** when `require_cap=True` + long secret |
-| CSRF (browser JSON POST) | **Strong** in production (`X-UID-Channel` + origin rules) |
+| CSRF (browser JSON POST) | **Strong** in production (`X-Channel` + origin rules) |
 | Dangerous navigate schemes | **Blocked** (`javascript:`, `data:`, `//…`, etc.) |
 | Auth / roles on actions | **Fixed** — `auth=True` honors `dispatch(principal=…)` via ContextVar |
 | Async hooks on sync dispatch | **Fixed** — await when no event loop (no crash / dropped coro) |
@@ -41,7 +41,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | **Action timeout** | `action_timeout_s` | Hung async/sync handlers | Timeout → `timeout` |
 | **Internal error messages** | prod hides detail | Exception leakage | No `password=…` in prod |
 | **`auth=True` / roles** | opt-in | Unauthenticated / wrong-role actions | Principal via ContextVar |
-| **Rate limiting** | config hooks | Flooding (per process) | Memory limiter; Redis for multi-worker |
+| **Rate limiting** | per visitor and action, per address | Flooding, one visitor blocking the others | The limit per address is per process; the other one is shared with Redis |
 | **Agent / MCP token** | required for agent routes | Open agent surface | Config validate fails closed |
 | **Trace HTTP** | off / token in prod | PII leakage via inspector | Token required in production |
 
@@ -100,7 +100,7 @@ ASGI host ── origin + channel header + body limits
     ▼
 Capability verify ── action name + args hash (+ once/nonce) (+ optional sub)
     ▼
-before hooks ── rate limit, custom deny
+rate limit per visitor and action, before hooks ── custom deny
     ▼
 Action handler ── auth/roles, timeout, encode Result
     ▼
@@ -120,18 +120,39 @@ Client apply ops ── morph / toast / navigate (dangerous schemes already stri
 
 ## Production deploy checklist
 
-- [ ] `ChannelConfig.production(secret=…)` with **≥ 32-byte** random secret (`UX_CHANNEL_SECRET`)
-- [ ] `require_cap=True` (default) — never disable in public prod
-- [ ] `require_channel_header=True` (default)
+### The doctor checks
+
+`ch.doctor()` on your production Channel has one entry in `checks` for each row. A no-go sets `ok` to false; a hint does not.
+
+| Row | Result |
+|-----|--------|
+| `secret_length` | No-go: the secret is shorter than 32 |
+| `require_cap` | No-go: `require_cap=False` |
+| `require_channel_header` | No-go: `require_channel_header=False` |
+| `memory_stores` | No-go: `allow_memory_stores=True` while used once-Caps or idempotency keys stay in this process, also with one worker |
+| `redis_or_opt_in` | No-go: the same without `allow_memory_stores=True`. `Channel.boot` already refuses to start such a Channel |
+| `morph_html_policy` | Hint: the policy is `off`, which is not a sanitizer |
+| `agent_token` | No-go: `mount_agent_mcp=True` without `agent_token` |
+| `push_open` | No-go: `push_open=True` |
+| `trace_payloads` | Hint: `trace_enabled=True` while `trace_capture_payloads` is on (its default) |
+| `cek_extra` | No-go: `cek` is `adapt` or `require` and cek-host or cek-surface is missing |
+
+For `memory_stores` and `redis_or_opt_in` the doctor looks at the nonce and idempotency stores your Channel has. A Redis URL gives it shared ones, also when only the variable `REDIS_URL` is set. A store class of your own counts as shared; the doctor cannot tell.
+
+The command `uxchannel doctor` does not see your app: it checks a Channel it builds itself, a development one unless you pass `--env production`.
+
+### Check these yourself
+
+- [ ] The secret is random and comes from `UX_CHANNEL_SECRET`
 - [ ] Set `allowed_origins` to real site origins (or rely on same-origin + correct Host)
 - [ ] HTTPS only in front of the app
 - [ ] Escape **all** user-controlled strings in region HTML / notices
 - [ ] Validate navigate targets if absolute URLs are used
-- [ ] Multi-worker: Redis (or shared) for nonce, idempotency, rate limit, state
+- [ ] Multi-worker: a Redis URL, or shared stores of your own. With your own nonce and idempotency stores and no URL the doctor says ok, but the rate limits, pushes, WebRTC rooms, MCP sessions and the outbox stay in each worker. Without a shared `state=` so do the state and the revoked tickets: **a ticket revoked on one worker still works on the others**
 - [ ] `once=True` + shared nonce for payments / irreversible actions
 - [ ] Prefer `bind_cap_to_principal=True` for logged-in mutations
-- [ ] Agent/MCP: token + confirm secret + explicit allowlist
-- [ ] Trace / inspector off or token-gated; no payload capture in prod
+- [ ] Agent/MCP: confirm secret + explicit allowlist
+- [ ] Trace / inspector off or token-gated
 - [ ] Never `trusted_proxy=True` without edge XFF rewrite
 - [ ] Run `pytest` security suites in CI (`test_security_pentest`, enterprise pentest, chaos)
 
@@ -158,7 +179,7 @@ CI expectation: **gate green** (`make verify`). Security residuals: **`make veri
 1. ~~Optional **HTML sanitizer policy** for morph (strict mode) without breaking ux-dom.~~ **Done (opt-in)** — `ChannelConfig.morph_html_policy = "strict"` applies the full drop list. A channel with no policy, including `create_channel()` without a config, is `off` for patches and pushes. Off removes `on*`, `srcdoc`, and dangerous URLs and still carries `<script>` and other markup. It is not a sanitizer. A bare `PushBus()` or a stream with no channel is strict. Doctor warns when a channel is off. Both modes parse HTML with html5lib; the intake record is [html5lib-intake.md](html5lib-intake.md). Off mode still removes `on*`, `srcdoc`, and dangerous URLs. html5lib is a required runtime dependency. If it cannot be imported, the first failure logs `HTML patches refused until installed` once and the HTML patch is refused; later misses stay quiet. If the check cannot run, an HTML patch is refused. A serializer error or nesting deeper than 256 tags is refused and logged. A `to_dict()` failure on an outbound op is a noop and an error log. Nested SSE `ops` lists are filtered the same way as the top-level result. A plain swap, `set_text`, and `navigate` are unaffected. A missing import is a broken install. A new channel bus inherits that channel's policy and `navigate_allowed_hosts`.  
 2. ~~**Navigate host allowlist** config.~~ **Done** — `navigate_allowed_hosts` + production derives from `allowed_origins`.  
 3. Cap **binding to session cookie** / CSRF double-submit beyond custom header.  
-4. ~~First-class **Redis** rate limit + nonce in default production factory.~~ **Done** — `REDIS_URL` auto-wires nonce/rate/idempotency/push; `production()` default TTL 900s; `doctor --fail` refuses silent memory stores.  
+4. ~~First-class **Redis** rate limit + nonce in default production factory.~~ **Done** — `REDIS_URL` auto-wires nonce/rate/idempotency/push; `production()` default TTL 900s; production does not start without shared nonce and idempotency stores, unless `allow_memory_stores=True`.  
 5. ~~Structured **security event** log stream~~ **Done** — bus + emitters for cap/origin/CSRF/rate/role claim/agent confirm/WS.  
 6. Cap session binding (`bind_cap_to_principal=True` as production default when auth is always on). Recipe: `bind_cap_to_principal=True` on production config.
 

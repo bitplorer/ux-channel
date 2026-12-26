@@ -6,7 +6,7 @@ First principles
 Product UI is rendered by ux-dom (or templates). This module provides:
 
 - ``action_attrs`` / ``ControlAttrs`` — data-channel-* protocol attributes (ux-channel ownership — not data-dom-*)
-- ``form_open`` — progressive-enhance form with cap
+- ``form_open`` — form tag for ux-channel.js, with cap
 - ``button`` — **demo** raw HTML only (prefer ux-dom + control attrs)
 
 ``ch.control(...).as_dict()`` / ``.as_ux_dom()`` is the product API.
@@ -179,7 +179,11 @@ def form_open(
     uid_id: Optional[str] = None,
     **attrs: str,
 ) -> str:
-    """Open form tag with protocol attrs — still not a full form widget."""
+    """Open form tag with protocol attrs — still not a full form widget.
+
+    ux-channel.js posts it. To also work without JavaScript, a form needs ``action=`` and
+    hidden fields: docs/asgi/FASTAPI.md, "Forms without JavaScript".
+    """
     parts = [f'<form method="{attr_escape(method)}"']
     if class_name:
         parts.append(f' class="{attr_escape(class_name)}"')

@@ -51,7 +51,7 @@ def _install_doctor_go_nogo() -> None:
         report = orig(self)
         from ux_channel.devtools.doctor import merge_go_nogo
 
-        return merge_go_nogo(report, getattr(self, "config", None))
+        return merge_go_nogo(report, getattr(self, "config", None), self.registry)
 
     Channel.doctor = doctor  # type: ignore[method-assign]
 

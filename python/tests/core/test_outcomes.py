@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.host.testing import ChannelTest
 
@@ -73,6 +75,19 @@ def test_err_namespace():
 
     r = ch.fail.valid({"a": ["x"]}, region="F:root", html="<form></form>")
     assert not r.ok and r.error.code == "validation"
+
+
+def test_fail_valid_needs_no_region():
+    ch = Channel.boot(secret=SECRET)
+    r = ch.fail.valid({"email": ["required"]}, message="Check email")
+    assert (r.error.code, r.error.message, r.error.fields) == (
+        "validation",
+        "Check email",
+        {"email": ["required"]},
+    )
+    assert r.ops == []
+    with pytest.raises(TypeError, match="together"):
+        ch.fail.valid({"email": ["required"]}, region="F:root")
 
 
 def test_command_and_on_coexist():

@@ -11,13 +11,13 @@ from __future__ import annotations
 import gc
 import json
 import threading
-import time
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig, Result, swap
+from helpers.waiting import wait_until
+from ux_channel import Channel, ChannelConfig, Principal, Result, swap
 from ux_channel.transport import push as push_mod
 from ux_channel.transport.push import PushBus, get_push_bus, set_push_bus
 
@@ -43,6 +43,8 @@ def _boot(policy: str | None = "off", hosts: tuple[str, ...] = ()):
         "allow_memory_stores": True,
         "mount_agent_mcp": True,
         "agent_token": "agent-tok",
+        "agent_principal": Principal(id="agent"),
+        "agent_rooms": ("board",),
         "ws_require_origin": False,
         "navigate_allowed_hosts": hosts,
     }
@@ -53,22 +55,23 @@ def _boot(policy: str | None = "off", hosts: tuple[str, ...] = ()):
     return app, ch
 
 
-def _sse(client: TestClient, topic: str, sink: list[str], ready: threading.Event) -> None:
+def _sse(client: TestClient, topic: str, last: str, sink: list[str], ready: threading.Event) -> None:
+    """Read until *last* arrives, then close the stream."""
     with client.stream("GET", f"/ux-channel/push/{topic}") as resp:
         assert resp.status_code == 200, resp.status_code
         ready.set()
         for chunk in resp.iter_text():
             sink.append(chunk)
-            if len(sink) >= 4:
+            if last in _blob(sink):
                 return
 
 
-def _start_sse(client: TestClient, topic: str) -> tuple[list[str], threading.Thread, threading.Event]:
+def _start_sse(client: TestClient, topic: str, last: str) -> tuple[list[str], threading.Thread, threading.Event]:
     sink: list[str] = []
     ready = threading.Event()
-    thread = threading.Thread(target=_sse, args=(client, topic, sink, ready), daemon=True)
+    thread = threading.Thread(target=_sse, args=(client, topic, last, sink, ready), daemon=True)
     thread.start()
-    assert ready.wait(2), "SSE route did not open"
+    wait_until(ready.is_set, "SSE route did not open")
     return sink, thread, ready
 
 
@@ -76,10 +79,8 @@ def _blob(chunks: list[str]) -> str:
     return "".join(chunks)
 
 
-def _wait_blob(chunks: list[str], needle: str, timeout: float = 1.5) -> str:
-    deadline = time.time() + timeout
-    while time.time() < deadline and needle not in _blob(chunks):
-        time.sleep(0.05)
+def _wait_blob(chunks: list[str], needle: str) -> str:
+    wait_until(lambda: needle in _blob(chunks), f"{needle} did not arrive")
     return _blob(chunks)
 
 
@@ -99,8 +100,9 @@ def test_push_sse_a_does_not_receive_b_and_does_receive_itself() -> None:
     app_a, ch_a = _boot("strict", ("app.test",))
     _app_b, ch_b = _boot("off")
     client_a = TestClient(app_a)
-    sink_a, thread_a, _ = _start_sse(client_a, _TOPIC)
+    sink_a, thread_a, _ = _start_sse(client_a, _TOPIC, _A_MARK)
 
+    # The stream ends at its own message, so that one goes last: a leak comes before it.
     ch_b.live.publish(_TOPIC, result=Result.success(swap("#t", _B_CLICK)))
     ch_a.live.publish(_TOPIC, result=Result.success(swap("#t", f"<b>{_A_MARK}</b>")))
     got_a = _wait_blob(sink_a, _A_MARK)
@@ -110,9 +112,9 @@ def test_push_sse_a_does_not_receive_b_and_does_receive_itself() -> None:
     assert _B_MARK not in got_a, got_a
 
     client_b = TestClient(_app_b)
-    sink_b, thread_b, _ = _start_sse(client_b, _TOPIC)
-    ch_b.live.publish(_TOPIC, result=Result.success(swap("#t", _B_CLICK)))
+    sink_b, thread_b, _ = _start_sse(client_b, _TOPIC, _B_MARK)
     ch_a.live.publish(_TOPIC, result=Result.success(swap("#t", f"<b>{_A_MARK}</b>")))
+    ch_b.live.publish(_TOPIC, result=Result.success(swap("#t", _B_CLICK)))
     got_b = _wait_blob(sink_b, _B_MARK)
     thread_b.join(0.1)
     assert _B_MARK in got_b, got_b
@@ -124,7 +126,7 @@ def test_strict_push_sse_never_receives_b_onerror_or_evil_navigate() -> None:
     app_a, ch_a = _boot("strict", ("app.test",))
     app_b, ch_b = _boot("off")
     client_a = TestClient(app_a)
-    sink_a, thread_a, _ = _start_sse(client_a, _TOPIC)
+    sink_a, thread_a, _ = _start_sse(client_a, _TOPIC, "app.test")
     ch_b.live.publish(_TOPIC, result=Result.success(swap("#t", _B_ERROR)))
     ch_b.live.publish(
         _TOPIC, result=Result.success({"op": "navigate", "href": "https://evil.test/x"})
@@ -132,7 +134,7 @@ def test_strict_push_sse_never_receives_b_onerror_or_evil_navigate() -> None:
     ch_a.live.publish(
         _TOPIC, result=Result.success({"op": "navigate", "href": "https://app.test/ok"})
     )
-    got = _wait_blob(sink_a, "onerror")
+    got = _wait_blob(sink_a, "app.test")
     thread_a.join(0.1)
     assert "onerror" not in got.lower(), got
     assert "evil.test" not in got, got
@@ -152,8 +154,8 @@ def test_ws_a_does_not_receive_b_and_does_receive_itself() -> None:
             assert ws_b.receive_json()["type"] == "subscribed"
             ch_b.live.publish(_TOPIC, result=Result.success(swap("#t", _B_CLICK)))
             ch_a.live.publish(_TOPIC, result=Result.success(swap("#t", f"<b>{_A_MARK}</b>")))
-            got_a = _collect_ws(ws_a)
-            got_b = _collect_ws(ws_b)
+            got_a = _collect_ws(ws_a, _A_MARK)
+            got_b = _collect_ws(ws_b, _B_MARK)
     assert "onclick" not in got_a.lower(), got_a
     assert _A_MARK in got_a, got_a
     assert _B_MARK not in got_a, got_a
@@ -169,7 +171,7 @@ def test_mcp_a_does_not_receive_b_and_does_receive_itself() -> None:
     headers = {"Authorization": "Bearer agent-tok"}
     topic = "mcp.resource.board"
     client_a = TestClient(app_a)
-    sink_a, thread_a, _ = _start_mcp(client_a, topic, headers)
+    sink_a, thread_a, _ = _start_mcp(client_a, topic, _A_MARK, headers)
     ch_b.live.publish(topic, result=Result.success(swap("#t", _B_CLICK)))
     ch_a.live.publish(topic, result=Result.success(swap("#t", f"<b>{_A_MARK}</b>")))
     got_a = _wait_blob(sink_a, _A_MARK)
@@ -179,9 +181,9 @@ def test_mcp_a_does_not_receive_b_and_does_receive_itself() -> None:
     assert _B_MARK not in got_a, got_a
 
     client_b = TestClient(app_b)
-    sink_b, thread_b, _ = _start_mcp(client_b, topic, headers)
-    ch_b.live.publish(topic, result=Result.success(swap("#t", _B_CLICK)))
+    sink_b, thread_b, _ = _start_mcp(client_b, topic, _B_MARK, headers)
     ch_a.live.publish(topic, result=Result.success(swap("#t", f"<b>{_A_MARK}</b>")))
+    ch_b.live.publish(topic, result=Result.success(swap("#t", _B_CLICK)))
     got_b = _wait_blob(sink_b, _B_MARK)
     thread_b.join(0.1)
     assert _B_MARK in got_b, got_b
@@ -205,7 +207,7 @@ def test_set_push_bus_repoints_the_open_route() -> None:
     replacement = PushBus()
     set_push_bus(replacement)
     client = TestClient(app)
-    sink, thread, _ = _start_sse(client, _TOPIC)
+    sink, thread, _ = _start_sse(client, _TOPIC, _A_MARK)
     body = Result.success(swap("#t", f"<b>{_A_MARK}</b>")).to_dict()
     replacement.publish(_TOPIC, body)
     got = _wait_blob(sink, _A_MARK)
@@ -220,7 +222,7 @@ def test_one_channel_get_push_bus_matches_main() -> None:
     assert get_push_bus(ch) is ch.registry.push_bus
 
 
-def _collect_ws(ws, limit: int = 6) -> str:
+def _collect_ws(ws, needle: str, limit: int = 6) -> str:
     messages: list[str] = []
 
     def _read() -> None:
@@ -232,11 +234,12 @@ def _collect_ws(ws, limit: int = 6) -> str:
 
     thread = threading.Thread(target=_read, daemon=True)
     thread.start()
-    thread.join(0.6)
+    wait_until(lambda: needle in "".join(messages), f"{needle} did not arrive")
+    thread.join(0.6)  # time for a message that must not come
     return "".join(messages)
 
 
-def _start_mcp(client: TestClient, topic: str, headers: dict[str, str]):
+def _start_mcp(client: TestClient, topic: str, last: str, headers: dict[str, str]):
     sink: list[str] = []
     ready = threading.Event()
 
@@ -251,10 +254,10 @@ def _start_mcp(client: TestClient, topic: str, headers: dict[str, str]):
             ready.set()
             for chunk in resp.iter_text():
                 sink.append(chunk)
-                if len(sink) >= 4:
+                if last in _blob(sink):
                     return
 
     thread = threading.Thread(target=_run, daemon=True)
     thread.start()
-    assert ready.wait(2), "MCP subscribe did not open"
+    wait_until(ready.is_set, "MCP subscribe did not open")
     return sink, thread, ready

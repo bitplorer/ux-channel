@@ -35,13 +35,16 @@ def as_visitor(subject: str = VISITOR) -> Iterator[None]:
 
     Inside a dispatch the registry binds the dispatched Cap's own subject.
     """
-    from ux_channel.host.context import VerifiedContext, _verified
+    from ux_channel.host.context import ClientOps, VerifiedContext, _client_ops, _verified
 
-    token = _verified.set(VerifiedContext.from_claims({"action": "test", "subject": subject}))
+    ops = _client_ops.get() or ClientOps()
+    ops_token = _client_ops.set(ops)
+    token = _verified.set((ops, VerifiedContext.from_claims({"action": "test", "subject": subject})))
     try:
         yield
     finally:
         _verified.reset(token)
+        _client_ops.reset(ops_token)
 
 
 @contextmanager

@@ -21,6 +21,7 @@ Companion document stack: [STACK.md](../start/STACK.md) · checklist: [PRODUCTIO
 - [ ] HTTPS at the edge
 - [ ] Escape all user strings in region HTML
 - [ ] Multi-worker: Redis (`REDIS_URL` / `with_redis`) — never memory stores across workers
+- [ ] One Redis server per app: another database number does not separate pushes ([why](../state/STATE.md#which-store-holds-it))
 - [ ] `allowed_origins` if browser Origin ≠ Host
 - [ ] Never `trusted_proxy=True` without edge XFF rewrite
 - [ ] Probes: `GET /ux-channel/health`, `GET /ux-channel/ready`
@@ -40,6 +41,9 @@ ch = Channel.boot(
     config=ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]),
 )
 ```
+
+Both examples need `REDIS_URL` in the environment: production refuses to start unless its
+workers share the used once-Caps and idempotency keys.
 
 Or environment-driven:
 
@@ -73,11 +77,13 @@ gives each HTTP request a fresh context. It needs uvicorn 0.45 or newer.
 | Variable | Meaning |
 |----------|---------|
 | `UX_CHANNEL_SECRET` | **Required** HMAC secret (≥32) |
+| `REDIS_URL` | **Required** unless you pass shared stores or set `allow_memory_stores=True` (one worker) |
 | `UX_CHANNEL_ENV` | `production` / `development` |
 | `UX_CHANNEL_PATH` | Control-plane mount (default **`/ux-channel`**; not `/_uid`) |
-| `UX_CHANNEL_MAX_REQUEST_BYTES` | Body cap |
+| `UX_CHANNEL_MAX_REQUEST_BYTES` | Largest body of any POST route, forms and MCP calls included (default 256000). Counted while it arrives; more is a 413. It does not cover a form or stream that your own middleware or dependency reads first, nor how long a slow body may take: limit those in your proxy |
 | `UX_CHANNEL_ACTION_TIMEOUT_S` | Handler timeout |
-| `UX_CHANNEL_RATE_LIMIT_PER_MINUTE` | Rate limit |
+| `UX_CHANNEL_RATE_LIMIT_PER_MINUTE`, `UX_CHANNEL_RATE_LIMIT_BURST` | Calls of one visitor to one action (default 300, 60; 0 per minute = off). See [FASTAPI.md](../asgi/FASTAPI.md) |
+| `UX_CHANNEL_ADDRESS_LIMIT_PER_MINUTE`, `UX_CHANNEL_ADDRESS_LIMIT_BURST` | Calls of one address to all actions, per worker (default 3000, 600; 0 per minute = off) |
 | `UX_CHANNEL_ALLOWED_ORIGINS` | Comma-separated origins |
 | `UX_CHANNEL_HEALTH_LIST_ACTIONS` | List action names on /health (avoid public prod) |
 | `UX_CHANNEL_PUSH_TOKEN` | Shared SSE secret |
@@ -100,7 +106,7 @@ gives each HTTP request a fresh context. It needs uvicorn 0.45 or newer.
 <body data-channel-endpoint="/ux-channel/action">
 ```
 
-Prefer `ch.body_attr_string()` / `ch.scripts()`.
+Prefer `ch.body_attrs()` / `ch.runtime().scripts`.
 
 ## With ux-dom
 
@@ -120,5 +126,6 @@ See [STACK.md](../start/STACK.md). CSRF: host meta optional; **`X-Channel: 1` al
 |------|------|
 | `GET /ux-channel/health` | Liveness |
 | `GET /ux-channel/ready` | Readiness (stores) |
-| `uxchannel doctor` | DX snapshot |
+| `ch.doctor()` | Go/no-go for this Channel's config and stores: [the rows](../security/SECURITY_AUDIT.md#the-doctor-checks) |
+| `uxchannel doctor` | The same for a sample Channel, not your app |
 | `uxchannel dashboard` | Operator model (observe-only) |

@@ -10,27 +10,42 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import copy
+import functools
 import hashlib
 import inspect
 import json
 import logging
+import math
 import threading
 import time
 import weakref
-from typing import Any, Callable, Mapping, NamedTuple, Optional, Sequence, TYPE_CHECKING
+from contextlib import contextmanager
+from dataclasses import dataclass
+from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, TYPE_CHECKING
 
-from ux_channel.protocol.capability import CapError, CapService
+from ux_channel.protocol.capability import CapError, CapExpired, CapService
+from ux_channel.host.arguments import fit
 from ux_channel.host.context import (
+    NOT_GIVEN,
     ActionContext,
     AuthResolver,
     Principal,
     ClientOps,
     VerifiedContext,
+    _bind_identity,
     _client_ops,
+    _client_var,
+    _identity,
+    _principal_override,
+    _request_var,
     _verified,
+    action_signature,
     cap_subject,
+    check_signature,
+    server_params,
 )
 from ux_channel.protocol.navigate_markers import Navigate
 from ux_channel.protocol.errors import ActionError
@@ -49,7 +64,7 @@ def _trace_api():
 
     return _trace
 
-from ux_channel.host.idempotency import IdempotencyCapacityError, IdempotencyStore
+from ux_channel.host.idempotency import GUESTS, IdempotencyCapacityError, IdempotencyStore
 
 try:
     from redis.exceptions import RedisError as _RedisStoreError
@@ -57,6 +72,11 @@ except ImportError:  # pragma: no cover - redis extra is optional
 
     class _RedisStoreError(Exception):
         """Stand-in when the redis package is not installed."""
+from ux_channel.security.ratelimit import (
+    RateLimiter,
+    client_ip_from_scope,
+    visitor_key,
+)
 from ux_channel.security.limits import (
     DEFAULT_MAX_HTML_BYTES,
     DEFAULT_MAX_OPS,
@@ -100,7 +120,7 @@ def _refusal_snapshot(result: Result) -> Optional[Result]:
     )
 
 from ux_channel.protocol.json_codec import JsonLimitError, check_json_limits
-from ux_channel.protocol.types import Intent, Result
+from ux_channel.protocol.types import ErrorObject, Intent, Result
 
 if TYPE_CHECKING:
     from ux_channel.devtools.enterprise import ActionPolicy
@@ -108,9 +128,8 @@ if TYPE_CHECKING:
     from ux_channel.transport.ws_limits import WsRateLimiter
 
 ActionHandler = Callable[..., Any]
-_principal_override: contextvars.ContextVar = contextvars.ContextVar("uid_principal", default=None)
 logger = logging.getLogger("ux_channel.host.registry")
-_request_var: contextvars.ContextVar[Any] = contextvars.ContextVar("ux_channel_request", default=None)
+SYNC_LOCK_TIMEOUT_S = 30.0
 
 
 def _bound_origin_host(request: Any) -> str | None:
@@ -148,16 +167,45 @@ def _with_client_ops(result: Result) -> Result:
     return result
 
 
-class _IdemSlot(NamedTuple):
+@dataclass
+class _IdemSlot:
     """The idempotency reservation one dispatch holds."""
 
     key: str
     fingerprint: str
     token: str
+    done: bool = False  # the handler succeeded: never release it
 
 
 # Claims that change with every token of one signed-in user.
 _PER_TOKEN_CLAIMS = frozenset({"iat", "exp", "nbf", "jti"})
+
+
+class _CapRefused(ActionError):
+    """A Cap this dispatch refused itself, before its action."""
+
+
+def _expired(result: Result) -> bool:
+    return result.error is not None and result.error.code == "cap_expired"
+
+
+def _not_renewable(result: Result) -> Result:
+    """``cap_expired`` makes the page repeat the call. Only the dispatch that refused the
+    Cap may say it: from a handler or a hook it is about the Cap of another call."""
+    if _expired(result):
+        result.error = ErrorObject("unauthorized", result.error.message)
+    return result
+
+
+def _cap_refusal(exc: CapError) -> ActionError:
+    """The answer to a refused Cap. The action has not run in this call.
+
+    ``cap_expired`` lets the page get a new Cap. ``once`` tells it that an earlier
+    call may have used the old one.
+    """
+    if isinstance(exc, CapExpired):
+        return _CapRefused("cap_expired", str(exc), details={"once": bool(exc.claims.get("once"))})
+    return _CapRefused("unauthorized", str(exc))
 
 
 def _digest(value: Any) -> str:
@@ -181,30 +229,56 @@ def _checked_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
     return {k: v for k, v in meta.items() if v is not None}
 
 
+# What a registry without a config runs with; a config has a value for each.
+_WITHOUT_CONFIG: dict[str, Any] = {
+    "require_cap": True,
+    "max_html_bytes": DEFAULT_MAX_HTML_BYTES,
+    "max_ops": DEFAULT_MAX_OPS,
+    "max_result_bytes": DEFAULT_MAX_RESULT_BYTES,
+    "expose_internal_errors": False,
+    "action_timeout_s": 0.0,
+    "require_principal": False,
+}
+
+
+def _policy_before(intent: Intent, args: Any = None, principal: Any = None, **kw: Any) -> Optional[Result]:
+    """The process-wide policy engine, once rules are registered."""
+    from ux_channel.security.policy import get_policy
+
+    eng = get_policy()
+    if eng is None:
+        return None
+    ok, reason = eng.check_action(intent, principal)
+    if ok:
+        return None
+    _sec("policy_deny", action=getattr(intent, "action", ""), reason=reason)
+    return Result.failure("forbidden", reason or "policy denied")
+
+
 class ActionRegistry:
     """
     Named action table + capability service + hook pipeline.
 
     Parameters (via ``__init__`` / ``from_config``)
     ----------------------------------------------
-    secret / config:
+    secret:
         HMAC material for capabilities.
+    config:
+        The ``ChannelConfig``, once and for all: a registry without one takes that
+        of its first ``Channel`` or mount, but not after it answered a call or
+        signed a Cap. Another config, or an argument that says otherwise,
+        raises ``ValueError``.
     require_cap:
         Production True — reject missing/invalid caps.
     nonce_store / idempotency_store:
         Replay protection for once-caps (classic ``CapService`` / ``cek=off``)
-        and client idempotency keys. On ``cek=require``, Host consumes once
-        — Channel ``nonce_store`` is not re-consumed (cut #5A).
+        and client idempotency keys. On ``cek=require`` the Host consumes once
+        and records it in ``nonce_store`` when workers share that store. A
+        production config refuses a missing or in-process store.
     auth_resolver:
         Optional request → Principal.
     action_timeout_s:
         Wall-clock limit per action (0 = none).
-    sync_lock_timeout_s:
-        How long a cross-thread re-dispatch waits for the same action
-        owner's sync lock. Default 30s, or ``config.sync_lock_timeout_s``
-        when that attribute is set. The same thread may re-enter. Different
-        owners do not share a lock. On timeout the Result code is
-        ``timeout``. The waiter can still block until that deadline.
 
     Public methods
     --------------
@@ -223,31 +297,55 @@ class ActionRegistry:
         secret: str,
         *,
         renderer: Any = None,
-        require_cap: bool = True,
-        max_cap_age: int = 3600,
-        max_html_bytes: int = DEFAULT_MAX_HTML_BYTES,
-        max_ops: int = DEFAULT_MAX_OPS,
-        max_result_bytes: int = DEFAULT_MAX_RESULT_BYTES,
+        require_cap: Optional[bool] = None,
+        max_cap_age: Optional[int] = None,
+        max_html_bytes: Optional[int] = None,
+        max_ops: Optional[int] = None,
+        max_result_bytes: Optional[int] = None,
         verify_form_in_cap: bool = False,
-        expose_internal_errors: bool = False,
-        action_timeout_s: float = 0.0,
-        sync_lock_timeout_s: Optional[float] = None,
+        expose_internal_errors: Optional[bool] = None,
+        action_timeout_s: Optional[float] = None,
         config: Optional["ChannelConfig"] = None,
         nonce_store: Optional[NonceStore] = None,
         idempotency_store: Optional[IdempotencyStore] = None,
         auth_resolver: Optional[AuthResolver] = None,
-        require_principal: bool = False,
+        require_principal: Optional[bool] = None,
         previous_secrets: Optional[Sequence[str]] = None,
     ):
         from ux_channel.devtools.enterprise import AuditLog, PolicyRegistry
 
+        if max_cap_age is not None and max_cap_age < 1:
+            raise ValueError("max_cap_age must be at least 1; leave it out for the default")
+        self._nonce_store = nonce_store
+        self.idempotency_store = idempotency_store
+        # The one Redis URL of all stores; connect_stores sets it.
+        self.redis_url: Optional[str] = None
+        self._stores_connected = False
+        self._config: Optional["ChannelConfig"] = None
+        self._answered = False  # a call, or signed a Cap
+        given = {
+            "secret": secret,
+            "require_cap": require_cap,
+            "max_cap_age": max_cap_age,
+            "max_html_bytes": max_html_bytes,
+            "max_ops": max_ops,
+            "max_result_bytes": max_result_bytes,
+            "expose_internal_errors": expose_internal_errors,
+            "action_timeout_s": action_timeout_s,
+            "require_principal": require_principal,
+            "previous_secrets": None if previous_secrets is None else tuple(previous_secrets),
+        }
+        self._given = {name: value for name, value in given.items() if value is not None}
+        for name, value in _WITHOUT_CONFIG.items():
+            setattr(self, name, self._given.get(name, value))
         self._actions: dict[str, ActionHandler] = {}
+        self._signatures: dict[str, Any] = {}  # name -> check_signature(handler)
         self._action_meta: dict[str, dict[str, Any]] = {}
         self.policies = PolicyRegistry(self)
         self.audit_log = AuditLog()
         self._caps = CapService(
             secret,
-            max_age=max_cap_age,
+            max_age=3600 if max_cap_age is None else max_cap_age,
             previous_secrets=previous_secrets,
             nonce_store=nonce_store,
         )
@@ -256,38 +354,117 @@ class ActionRegistry:
 
             renderer = ChainRenderer(StringRenderer())
         self._renderer = renderer
-        self.require_cap = require_cap
-        self.max_html_bytes = max_html_bytes
-        self.max_ops = max_ops
-        self.max_result_bytes = max_result_bytes
         self.verify_form_in_cap = verify_form_in_cap
-        self.expose_internal_errors = expose_internal_errors
-        self.action_timeout_s = float(action_timeout_s or 0.0)
-        self.config = config
         self.hooks = HookList()
-        self._nonce_store = nonce_store
-        self.idempotency_store = idempotency_store
         self.auth_resolver = auth_resolver
-        self.require_principal = require_principal
-        # /ws connect and message limits; create_channel(config=...) sets it.
+        # The budget of a visitor for an action; connect_stores builds it.
+        self.action_limiter: Optional[RateLimiter] = None
+        # /ws connect and message limits; mount_channel builds it from the config.
         self.ws_limiter: Optional["WsRateLimiter"] = None
-        from ux_channel.devtools.ticket_revoke import revocations_from_config
+        # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
+        # Channel does not load the WebRTC module.
+        self.rtc_limiter: Optional[RateLimiter] = None
+        # Rooms of this Channel; ``get_rtc_store(registry)`` builds it on first use.
+        self.rtc_store: Any = None
+        # Apps with this registry between startup and shutdown; the last one closes it.
+        self.running_apps = 0
+        # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
+        self.mcp_sessions: Any = None
+        from ux_channel.devtools.ticket_revoke import TicketRevocationList
 
-        # Revoked tickets, in this process until create_channel (Redis) or
+        # Revoked tickets, in this process until connect_stores (Redis) or
         # Channel.boot (shared state store) gives the list a shared store.
-        self.revocations = revocations_from_config(config)
-        configured_lock = (
-            getattr(config, "sync_lock_timeout_s", None) if config is not None else None
-        )
-        chosen_lock = (
-            sync_lock_timeout_s if sync_lock_timeout_s is not None else configured_lock
-        )
-        # Per-owner sync lock. Default 30s. Cross-thread re-dispatch to the
-        # same owner waits only this long, then SyncLockTimeout.
-        self.sync_lock_timeout_s = float(30.0 if chosen_lock is None else chosen_lock)
+        self.revocations = TicketRevocationList()
+        # Per-owner sync lock: a re-dispatch from another thread to the same owner
+        # waits only this long, then SyncLockTimeout.
+        self.sync_lock_timeout_s = SYNC_LOCK_TIMEOUT_S
         self._owner_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
         self._owner_locks_guard = threading.Lock()
+        self._waiting: dict[str, object] = {}  # once-Caps (jti) of the sync actions under way
         # optional request stashed by host for auth_resolver
+        if config is not None:
+            from ux_channel.host.factory import connect_stores
+
+            connect_stores(self, config)
+
+    @property
+    def config(self) -> Optional["ChannelConfig"]:
+        """The one config of this registry; ``connect_stores`` settles it."""
+        return self._config
+
+    def refuse_other_config(self, config: Any) -> None:
+        """``ValueError`` if ``config`` cannot be, or is not, the one of this registry."""
+        if config is None or config is self._config:
+            return
+
+        def values(of: Any) -> dict[str, Any]:  # a list says the same as a tuple
+            return {n: tuple(v) if isinstance(v, list) else v for n, v in vars(of).items()}
+
+        theirs = values(config)
+        if self._config is not None:
+            mine = values(self._config)
+            other = [n for n in {**mine, **theirs} if mine.get(n) != theirs.get(n) and n != "redis_url"]
+            url = theirs.get("redis_url")
+            if url and url != self.redis_url:  # no URL in a config: none is named
+                other.append("redis_url")
+            if other:
+                raise ValueError(
+                    f"{', '.join(other)}: this registry already has a config that says otherwise. "
+                    "A registry has one config: give each mount the same, or none"
+                )
+        elif self._answered or self._stores_connected:
+            raise ValueError(
+                "this registry was already used without a config, so it cannot take one now. "
+                "Give the config to ActionRegistry, or to its first Channel or mount"
+            )
+        else:
+            said = {n: getattr(self, n) for n in _WITHOUT_CONFIG}
+            said = {n: v for n, v in said.items() if n in self._given or v != _WITHOUT_CONFIG[n]}
+            said = {**self._given, **said}
+            other = [n for n, v in said.items() if v != theirs[n]]
+            if other:
+                raise ValueError(
+                    f"{', '.join(other)}: config= says otherwise; set it on the ChannelConfig"
+                )
+
+    def _take_config(self, config: Any) -> None:
+        """Run by ``config`` from now on. What can refuse it comes first, the Cap host last of it."""
+        caps = CapService(
+            config.secret,
+            max_age=config.max_cap_age,
+            previous_secrets=config.previous_secrets,
+            nonce_store=self._nonce_store,
+        )
+        from ux_channel.cek.config import parse_cek
+        from ux_channel.devtools.observability import observability_after_hook
+        from ux_channel.devtools.trace import TraceConfig
+
+        trace = config.trace_enabled and TraceConfig(
+            enabled=True,
+            retain=int(config.trace_retain),
+            capture_payloads=bool(config.trace_capture_payloads),
+            sample_rate=float(config.trace_sample_rate),
+        )
+        if parse_cek(config.cek) != "off":
+            from ux_channel.cek.host_adapter import apply_host_adapter
+
+            apply_host_adapter(self, config)
+        if not self._cek_require_owns_once():
+            self._caps = caps
+        self._config = config
+        settings = vars(config)
+        vars(self).update({name: settings[name] for name in _WITHOUT_CONFIG})
+        # First: a hook of the app that answers must not skip a deny.
+        self.hooks.before.insert(0, _policy_before)
+        if trace:
+            _trace_api().get_tracer().configure(trace)
+        if config.log_actions:
+            self.after(
+                observability_after_hook(  # type: ignore[arg-type]
+                    log_slow_ms=config.log_slow_ms,
+                    log_all=config.environment == "development",
+                )
+            )
 
     def _cek_require_owns_once(self) -> bool:
         """True when registry._caps is the cek-runtime Host façade (cut #5A)."""
@@ -300,8 +477,9 @@ class ActionRegistry:
     @nonce_store.setter
     def nonce_store(self, store: Optional[NonceStore]) -> None:
         self._nonce_store = store
-        # Classic CapService only. require Host owns once — do not wire.
-        if not self._cek_require_owns_once():
+        if self._cek_require_owns_once():
+            self._caps.use_nonce_store(store)
+        else:
             self._caps.nonce_store = store
 
     @property
@@ -317,86 +495,18 @@ class ActionRegistry:
         config: "ChannelConfig",
         *,
         renderer: Any = None,
-        install_defaults: bool = True,
         nonce_store: Optional[NonceStore] = None,
         idempotency_store: Optional[IdempotencyStore] = None,
         auth_resolver: Optional[AuthResolver] = None,
     ) -> "ActionRegistry":
-        config.validate()
-        reg = cls(
+        return cls(
             config.secret,
             renderer=renderer,
-            require_cap=config.require_cap,
-            max_cap_age=config.max_cap_age,
-            max_html_bytes=config.max_html_bytes,
-            max_ops=config.max_ops,
-            max_result_bytes=config.max_result_bytes,
-            expose_internal_errors=config.expose_internal_errors,
-            action_timeout_s=config.action_timeout_s,
             config=config,
             nonce_store=nonce_store,
             idempotency_store=idempotency_store,
             auth_resolver=auth_resolver,
-            require_principal=bool(getattr(config, "require_principal", False)),
-            previous_secrets=tuple(getattr(config, "previous_secrets", ()) or ()),
         )
-        if install_defaults:
-            from ux_channel.devtools.observability import observability_after_hook
-            from ux_channel.security.ratelimit import MemoryRateLimiter, rate_limit_hook
-            from ux_channel.devtools.trace import TraceConfig
-
-            # Wave 5: policy engine (no-op until rules registered)
-            def _policy_before(intent, args=None, principal=None, **kw):
-                from ux_channel.security.policy import get_policy
-                eng = get_policy()
-                if eng is None:
-                    return None
-                ok, reason = eng.check_action(intent, principal)
-                if not ok:
-                    from ux_channel.protocol.types import Result
-                    from ux_channel.security.security_events import emit_security
-                    emit_security(
-                        "policy_deny",
-                        action=getattr(intent, "action", ""),
-                        reason=reason,
-                    )
-                    return Result.failure("forbidden", reason or "policy denied")
-                return None
-            reg.before(_policy_before)
-
-            if getattr(config, "trace_enabled", False):
-                _trace_api().get_tracer().configure(
-                    TraceConfig(
-                        enabled=True,
-                        retain=int(getattr(config, "trace_retain", 500) or 500),
-                        capture_payloads=bool(
-                            getattr(config, "trace_capture_payloads", True)
-                        ),
-                        sample_rate=float(getattr(config, "trace_sample_rate", 1.0) or 1.0),
-                    )
-                )
-            if config.rate_limit_per_minute > 0:
-                limiter = MemoryRateLimiter(
-                    rate_per_minute=config.rate_limit_per_minute,
-                    burst=float(config.rate_limit_burst),
-                )
-                reg.before(rate_limit_hook(limiter))  # type: ignore[arg-type]
-            if config.log_actions:
-                reg.after(
-                    observability_after_hook(  # type: ignore[arg-type]
-                        log_slow_ms=config.log_slow_ms,
-                        log_all=config.environment == "development",
-                    )
-                )
-        # One Cap machine: from_config honors config.cek (compose / lower-level
-        # path). create_channel may call apply_host_adapter again — idempotent.
-        from ux_channel.cek.config import parse_cek
-
-        if parse_cek(getattr(config, "cek", "require")) != "off":
-            from ux_channel.cek.host_adapter import apply_host_adapter
-
-            apply_host_adapter(reg, config)
-        return reg
 
     def action(
         self,
@@ -431,12 +541,14 @@ class ActionRegistry:
         **extra_meta: Any,
     ) -> None:
         name = validate_action_name(name)
+        checked = check_signature(fn)
         if name in self._actions:
             raise ValueError(f"action already registered: {name}")
         meta = {"idempotent": bool(idempotent) or bool(getattr(fn, "idempotent", False))}
         meta.update(_checked_meta(extra_meta))
         # Before the handler: a live registry never runs it without its policy.
         self._action_meta[name] = meta
+        self._signatures[name] = checked
         self._actions[name] = fn
         try:
             setattr(fn, "idempotent", meta["idempotent"])
@@ -452,6 +564,7 @@ class ActionRegistry:
         **extra_meta: Any,
     ) -> None:
         name = validate_action_name(name)
+        checked = check_signature(fn)
         prev = dict(self._action_meta.get(name, {}))
         flag = (
             bool(idempotent)
@@ -461,6 +574,7 @@ class ActionRegistry:
         prev["idempotent"] = flag
         prev.update(_checked_meta(extra_meta))
         self._action_meta[name] = prev
+        self._signatures[name] = checked
         self._actions[name] = fn
         try:
             setattr(fn, "idempotent", flag)
@@ -476,6 +590,7 @@ class ActionRegistry:
 
     def unregister(self, name: str) -> None:
         self._actions.pop(name, None)
+        self._signatures.pop(name, None)
         self._action_meta.pop(name, None)
 
     def is_idempotent(self, name: str) -> bool:
@@ -518,6 +633,7 @@ class ActionRegistry:
         The Cap of an action whose policy says ``once`` is always single-use.
         """
         action = validate_action_name(action)
+        self._answered = True
         if action not in self._actions:
             # Cap can be minted before handler registration in some boot orders;
             # still warn — unsigned-name typos ship dead controls to the browser.
@@ -539,23 +655,58 @@ class ActionRegistry:
     def mint_loose(self, action: str, **claims: Any) -> str:
         return self.mint(action, {}, **claims)
 
-    def bind_request(self, request: Any) -> None:
-        """Host calls this before dispatch so auth_resolver can read the request.
+    @contextmanager
+    def _dispatching(
+        self, principal: Optional[Principal], request: Any, client: Optional[str]
+    ) -> Iterator[None]:
+        """One dispatch, and who it is for. All of it ends here, before the host sends the answer.
 
-        Uses a ContextVar so concurrent ASGI tasks do not clobber each other.
+        A server can start the next request from inside the task that sends an
+        answer, with a copy of its context (uvicorn does), so nothing may stay bound.
         """
-        _request_var.set(request)
+        self._answered = True
+        own = principal is request is client is NOT_GIVEN
+        principal, request, client = (
+            None if v is NOT_GIVEN else v for v in (principal, request, client)
+        )
+        ops = ClientOps()
+        ops.parent = _client_ops.get()
+        bound = [(_client_ops, _client_ops.set(ops))]
+        if principal is not None or request is not None:
+            # A request of its own also replaces the principal of the dispatch around this one.
+            bound.append((_principal_override, _bind_identity(_principal_override, principal)))
+        if request is not None:
+            bound.append((_request_var, _bind_identity(_request_var, request)))
+            if client is None:
+                client = client_ip_from_scope(getattr(request, "scope", None) or {})
+        if client is None and not own:
+            client = _identity(_client_var) or "unknown"
+        # None: the app's own call, which has no limit.
+        bound.append((_client_var, _bind_identity(_client_var, client)))
+        try:
+            yield
+        finally:
+            # A task the action spawned keeps this list; closed, it drops.
+            ops.close()
+            for var, token in bound:
+                var.reset(token)
 
     def dispatch(
         self,
         intent: Intent | Mapping[str, Any],
         *,
-        principal: Optional[Principal] = None,
+        principal: Optional[Principal] = NOT_GIVEN,
+        request: Any = NOT_GIVEN,
+        client: Optional[str] = NOT_GIVEN,
     ) -> Result:
-        token = None
-        if principal is not None:
-            token = _principal_override.set(principal)
-        try:
+        """Run an Intent. ``request`` is what ``auth_resolver`` reads, if there is no ``principal``.
+
+        The rate limit counts per principal, else per client address: ``client``,
+        else the peer address of ``request`` (an ASGI request, with its ``scope``).
+        A call given none of the three is the app's own and has no limit, also when
+        an action or a hook makes it. ``None`` counts as given: a client nobody knows.
+        """
+        with self._dispatching(principal, request, client):
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
@@ -564,36 +715,51 @@ class ActionRegistry:
                 "ActionRegistry.dispatch() called from a running event loop; "
                 "use await registry.async_dispatch(intent) instead"
             )
-        finally:
-            if token is not None:
-                _principal_override.reset(token)
 
     async def async_dispatch(
         self,
         intent: Intent | Mapping[str, Any],
         *,
-        principal: Optional[Principal] = None,
+        principal: Optional[Principal] = NOT_GIVEN,
+        request: Any = NOT_GIVEN,
+        client: Optional[str] = NOT_GIVEN,
     ) -> Result:
         """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
-        token = None
-        if principal is not None:
-            token = _principal_override.set(principal)
-        try:
+        with self._dispatching(principal, request, client):
             return await self._async_dispatch(intent)
-        finally:
-            if token is not None:
-                _principal_override.reset(token)
 
     dispatch_async = async_dispatch
 
+    def _over_budget(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]:
+        """Count the call for its visitor; the refusal if it is one too many."""
+        client = _identity(_client_var)
+        if self.action_limiter is None or client is None:
+            return None
+        visitor = visitor_key(principal, client)
+        try:
+            wait = self.action_limiter.wait(f"{visitor}:{intent.action}")
+        except Exception:
+            # Not let through: without the shared count nothing limits the caller.
+            logger.exception("rate limiter failed; refusing action=%s", intent.action)
+            return Result.failure("unavailable", "rate limiter unavailable", retryable=True)
+        if not wait:
+            return None
+        _sec("rate_limited", action=intent.action, reason="rate limit", client=visitor)
+        return Result.failure(
+            "rate_limited",
+            "Too many requests — slow down and retry",
+            retryable=True,
+            retry_after=math.ceil(wait),
+        )
+
     def _resolve_principal(self) -> Optional[Principal]:
-        override = _principal_override.get()
+        override = _identity(_principal_override)
         if override is not None:
             return override
         if not self.auth_resolver:
             return None
         try:
-            return self.auth_resolver(_request_var.get())
+            return self.auth_resolver(_identity(_request_var))
         except Exception as exc:
             logger.exception("auth_resolver failed")
             _sec(
@@ -745,10 +911,20 @@ class ActionRegistry:
                 )
             verify_args = args if self.verify_form_in_cap else dict(intent.args)
             try:
+                if self.verify_form_in_cap and any(
+                    hasattr(v, "filename")  # an UploadFile; a repeated name is a list
+                    for value in args.values()
+                    for v in (value if isinstance(value, list) else [value])
+                ):
+                    raise CapError(
+                        "a Cap cannot cover an uploaded file (verify_form_in_cap=True): send the "
+                        "file to a route of its own, or set verify_form_in_cap=False and check "
+                        "the form fields in the handler"
+                    )
                 verify_kw: dict[str, Any] = {
                     "expected_sub": self._cap_expected_sub(principal),
-                    # Consume after the rate-limit hook. Burning the nonce here
-                    # makes a 429 retry look like a replay.
+                    # Consumed right before the handler. Burning the nonce here
+                    # makes the retry of a refused call look like a replay.
                     "consume_once": False,
                 }
                 if not self._cek_require_owns_once():
@@ -757,12 +933,16 @@ class ActionRegistry:
                     # A retry brings back its spent once-Cap. It gets the stored
                     # Result, or is refused when the Cap is consumed.
                     verify_kw["check_once"] = False
-                cap_data = self._caps.verify(
-                    intent.cap,
-                    intent.action,
-                    verify_args,
-                    **verify_kw,
-                )
+                late: Optional[CapExpired] = None
+                try:
+                    cap_data = self._caps.verify(
+                        intent.cap,
+                        intent.action,
+                        verify_args,
+                        **verify_kw,
+                    )
+                except CapExpired as exc:
+                    cap_data, late = exc.claims, exc
                 # A subject-bound Cap runs only for the authenticated principal
                 # it names (cek-host claims "subject", classic CapService "sub").
                 subject = cap_subject(cap_data)
@@ -772,6 +952,8 @@ class ActionRegistry:
                     # A blank subject names nobody, so no principal matches it.
                     if not subject.strip() or principal.id != subject:
                         raise CapError("subject bind mismatch")
+                if late is not None:
+                    raise late
                 tr.emit(
                     _trace_api().FrameKind.CAP_OK,
                     "capability verified",
@@ -788,12 +970,14 @@ class ActionRegistry:
                     action=intent.action,
                     ok=False,
                 )
+                refused = _cap_refusal(exc)
                 return (
                     intent,
                     args,
                     Result.failure(
-                        "unauthorized",
-                        str(exc),
+                        refused.code,
+                        refused.message,
+                        details=refused.details,
                         **{k: v for k, v in meta_base.items() if v is not None},
                     ),
                     principal,
@@ -866,6 +1050,7 @@ class ActionRegistry:
         handler_ran: bool = False,
     ) -> Result:
         tid = self._stamp_meta(intent, result, t0)
+        renewable = _expired(result) and not handler_ran  # before a hook can change it
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
             out = hook(intent, result)
@@ -878,6 +1063,8 @@ class ActionRegistry:
                     f"({getattr(hook, '__name__', type(hook).__name__)})"
                 )
             result = self._after_hook_result(intent, hook, result, out, refusal)
+        if not renewable:
+            result = _not_renewable(result)
         return self._seal(intent, result, tid, slot, handler_ran)
 
     async def _finalize_async(
@@ -890,12 +1077,15 @@ class ActionRegistry:
     ) -> Result:
         """``_finalize`` for ``async_dispatch``: awaits async after-hooks."""
         tid = self._stamp_meta(intent, result, t0)
+        renewable = _expired(result) and not handler_ran  # before a hook can change it
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
             out = hook(intent, result)
             if inspect.isawaitable(out):
                 out = await out
             result = self._after_hook_result(intent, hook, result, out, refusal)
+        if not renewable:
+            result = _not_renewable(result)
         return self._seal(intent, result, tid, slot, handler_ran)
 
     def _stamp_meta(self, intent: Intent, result: Result, t0: float) -> Any:
@@ -986,58 +1176,21 @@ class ActionRegistry:
                 )
             )
 
-        # Store a success. The caller's finally releases the slot on every
-        # path that did not replace the pending reservation, including this
-        # failure. A client must not see ok=True while the slot is still pending.
         # Store only a Result the handler produced. A replay hit is already
         # stored; a refusal or before-hook short-circuit never ran it. The flag
         # is a dispatch local, so an after-hook cannot change it.
         if slot and result.ok and handler_ran:
-            try:
-                self.idempotency_store.set(
-                    slot.key,
-                    {"fingerprint": slot.fingerprint, "result": result.to_dict()},
-                    ttl_s=3600,
-                    token=slot.token,
-                )
-            except IdempotencyCapacityError:
-                from ux_channel.protocol.error_map import ensure_error_meta
-
-                return ensure_error_meta(
-                    Result.failure(
-                        "unavailable",
-                        "idempotency store is full",
-                        retryable=True,
-                        action=intent.action,
-                        request_id=intent.request_id,
+            for _ in range(2):  # once more, for a connection that broke meanwhile
+                try:
+                    self.idempotency_store.set(
+                        slot.key,
+                        {"fingerprint": slot.fingerprint, "result": result.to_dict()},
+                        ttl_s=3600,
+                        token=slot.token,
                     )
-                )
-            except _RedisStoreError:
-                logger.exception("idempotency store failed")
-                from ux_channel.protocol.error_map import ensure_error_meta
-
-                return ensure_error_meta(
-                    Result.failure(
-                        "unavailable",
-                        "idempotency store failed",
-                        retryable=True,
-                        action=intent.action,
-                        request_id=intent.request_id,
-                    )
-                )
-            except Exception:
-                logger.exception("idempotency store failed")
-                from ux_channel.protocol.error_map import ensure_error_meta
-
-                return ensure_error_meta(
-                    Result.failure(
-                        "unavailable",
-                        "idempotency store failed",
-                        retryable=True,
-                        action=intent.action,
-                        request_id=intent.request_id,
-                    )
-                )
+                    break
+                except Exception:
+                    logger.exception("idempotency store failed after action=%s ran", intent.action)
 
         # Href check and strict morph/swap/toast strip. Same function as
         # PushBus.publish, including ops nested in seq / timer.set / invoke.
@@ -1058,7 +1211,7 @@ class ActionRegistry:
             list(result.ops),
             policy=policy,
             allowed_hosts=hosts,
-            origin_host=_bound_origin_host(_request_var.get()),
+            origin_host=_bound_origin_host(_identity(_request_var)),
         )
 
         tr = _trace_api().get_tracer()
@@ -1086,13 +1239,24 @@ class ActionRegistry:
 
         return ensure_error_meta(result)
 
-    def _encode(self, value: Any, intent: Intent, meta: dict[str, Any]) -> Result:
-        return _call_encode_result(
+    def _encode(
+        self, value: Any, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot]
+    ) -> Result:
+        """Encode what the handler returned, and keep the claim unless it says that it failed.
+
+        Whatever goes wrong from here on, a repeat must not run the work again.
+        """
+        if slot:
+            slot.done = True
+        result = _call_encode_result(
             value,
             renderer=self._renderer,
             default_target=intent.target,
             meta={k: v for k, v in meta.items() if v is not None},
         )
+        if slot:
+            slot.done = result.ok
+        return result
 
     def _internal_message(self, exc: BaseException) -> str:
         if self.expose_internal_errors:
@@ -1115,7 +1279,7 @@ class ActionRegistry:
             principal=principal,
             deadline_monotonic=deadline,
             idempotency_key=intent.idempotency_key,
-            request=_request_var.get(),
+            request=_identity(_request_var),
             verified=VerifiedContext.from_claims(cap_data) if cap_data else None,
         )
 
@@ -1125,30 +1289,29 @@ class ActionRegistry:
         args: Mapping[str, Any],
         ctx: Optional[ActionContext] = None,
     ) -> dict[str, Any]:
-        sig = inspect.signature(handler)
+        checked = self._signatures.get(ctx.action) if ctx is not None else None
+        if checked and checked[0] is handler:  # it can be replaced during a dispatch
+            _, sig, server = checked
+        else:
+            sig = action_signature(handler)
+            server = server_params(sig)
+        if (ctx is None or ctx.principal is None) and any(
+            kind is Principal and sig.parameters[name].default is inspect.Parameter.empty
+            for name, kind in server.items()
+        ):
+            # Before any argument: a guest does not learn which ones there are.
+            raise ActionError("unauthorized", "Please sign in")
         accepts_var_kw = any(
             p.kind == inspect.Parameter.VAR_KEYWORD for p in sig.parameters.values()
         )
         bound: dict[str, Any] = {}
         for name, param in sig.parameters.items():
-            # inject ActionContext by name or annotation
-            ann = param.annotation
-            wants_ctx = name == "ctx" or (
-                ann is not inspect.Parameter.empty
-                and (ann is ActionContext or getattr(ann, "__name__", "") == "ActionContext")
-            )
-            if wants_ctx and ctx is not None:
-                bound[name] = ctx
-                continue
-            # inject Principal when handler asks for it
-            wants_principal = name == "principal" or (
-                ann is not inspect.Parameter.empty
-                and (ann is Principal or getattr(ann, "__name__", "") == "Principal")
-            )
-            if wants_principal:
+            if name in server:
                 # Never bound from args: a client-sent "principal" is not one.
-                if ctx is not None and ctx.principal is not None:
-                    bound[name] = ctx.principal
+                # A RegionContext is made further in, by RegionBook.command.
+                value = {ActionContext: ctx, Principal: ctx and ctx.principal}.get(server[name])
+                if value is not None:
+                    bound[name] = value
                 continue
             if name in args:
                 bound[name] = args[name]
@@ -1160,38 +1323,35 @@ class ActionRegistry:
             ):
                 continue
             else:
-                raise TypeError(f"missing required argument: {name}")
+                raise ActionError("bad_request", f"invalid action arguments: missing required argument: {name}")
+        if not accepts_var_kw and (unknown := args.keys() - sig.parameters.keys()):
+            logger.debug("action %s has no parameter for %a", ctx and ctx.action, list(unknown))
         if accepts_var_kw:
             for k, v in args.items():
-                if k != "principal":
+                if k not in server and k not in ("ctx", "principal"):
                     bound.setdefault(k, v)
             # region wrappers expect principal in kwargs
             if ctx is not None and ctx.principal is not None:
                 bound["principal"] = ctx.principal
-        hints = {}
         try:
-            hints = {
-                k: v
-                for k, v in getattr(handler, "__annotations__", {}).items()
-                if k not in ("return", "ctx")
-            }
-        except Exception:
-            hints = {}
-        for k, v in list(bound.items()):
-            if k == "ctx":
+            sig.bind_partial(**bound)  # a RegionContext is still missing
+        except TypeError as exc:
+            raise ActionError("bad_request", f"invalid action arguments: {exc}") from exc
+        unfit: dict[str, list[str]] = {}
+        for name, param in sig.parameters.items():
+            if name in server or name not in bound or param.kind in (param.VAR_POSITIONAL, param.VAR_KEYWORD):
                 continue
-            ann = hints.get(k)
-            if ann is int and isinstance(v, str) and v.lstrip("-").isdigit():
-                bound[k] = int(v)
-            elif ann is float and isinstance(v, str):
-                try:
-                    bound[k] = float(v)
-                except ValueError:
-                    pass
-            elif ann is bool and isinstance(v, str):
-                bound[k] = v.lower() in ("1", "true", "yes", "on")
+            ann = param.annotation if param.default is not None else Optional[param.annotation]
+            try:
+                bound[name] = fit(bound[name], ann)
+            except ValueError as exc:
+                unfit[name] = [str(exc)]
+        if unfit:
+            raise ActionError("validation", "Invalid input", fields=unfit)
+        owner, precheck = getattr(handler, "_precheck", (None, None))  # pydantic_action
+        if owner is handler:
+            precheck(bound)
         return bound
-
 
     def _run_before_hooks_sync(
         self,
@@ -1254,16 +1414,6 @@ class ActionRegistry:
         return None
 
 
-    @property
-    def audit_log(self) -> Any:
-        return self._audit_log
-
-    @audit_log.setter
-    def audit_log(self, log: Any) -> None:
-        if inspect.iscoroutinefunction(log.emit):
-            raise TypeError("the audit log needs a plain emit(): an async one is never awaited")
-        self._audit_log = log
-
     def _audited(self, action: str) -> bool:
         return any(p.audit for p in self.policies.get(action))
 
@@ -1275,20 +1425,35 @@ class ActionRegistry:
         """
         from ux_channel.host.regions import _principal_scope
 
-        actor = getattr(principal, "id", None)
-        try:
+        def detail() -> dict[str, Any]:
             scope = _principal_scope(principal)
-            self.audit_log.emit(
-                action, actor=actor, tenant_id=scope.get("tenant_id"), roles=scope.get("roles")
-            )
+            return {"tenant_id": scope.get("tenant_id"), "roles": scope.get("roles")}
+
+        # The action ran, so its Result stands. A cancel of the caller is
+        # delivered at an await, never here, so this one is the sink's own.
+        with contextlib.suppress(Exception, asyncio.CancelledError):
+            self.emit_audit(action, getattr(principal, "id", None), detail)
+
+    def emit_audit(self, action: str, actor: Any, detail: Callable[[], Mapping[str, Any]]) -> Any:
+        """Write one record to ``audit_log``; report one that is lost, and raise."""
+        try:
+            out = self.audit_log.emit(action, actor=actor, **detail())
+            if inspect.isawaitable(out):
+                if inspect.iscoroutine(out):
+                    out.close()
+                raise TypeError("emit() returned an awaitable, which nothing awaits")
+            return out
         except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001
-            # The action ran, so its Result stands. A cancel of the caller is
-            # delivered at an await, never here, so this one is the sink's own.
             logger.exception("audit_failed action=%s actor=%s", action, actor)
             _sec("audit_failed", action=action, principal=actor, reason=type(exc).__name__)
+            raise
 
     def _call_sync_handler(
-        self, handler: ActionHandler, bound: dict[str, Any], ran: list[bool]
+        self,
+        handler: ActionHandler,
+        bound: dict[str, Any],
+        ran: list[bool],
+        claim: Callable[[], None],
     ) -> Any:
         """Run sync handler; apply timeout; never drop awaitables silently."""
         timeout = self.action_timeout_s if self.action_timeout_s and self.action_timeout_s > 0 else None
@@ -1302,7 +1467,7 @@ class ActionRegistry:
             ctx = contextvars.copy_context()
 
             def _run() -> Any:
-                return ctx.run(self._run_sync_handler, handler, bound, ran)
+                return ctx.run(self._run_sync_handler, handler, bound, ran, claim)
 
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
                 fut = pool.submit(_run)
@@ -1311,7 +1476,7 @@ class ActionRegistry:
                 except concurrent.futures.TimeoutError as exc:
                     raise TimeoutError("action timed out") from exc
         else:
-            value = self._run_sync_handler(handler, bound, ran)
+            value = self._run_sync_handler(handler, bound, ran, claim)
         if inspect.isawaitable(value):
             raise AsyncDispatchRequired(
                 "handler returned an awaitable; use await registry.async_dispatch(...) "
@@ -1331,9 +1496,6 @@ class ActionRegistry:
         if refusal is not None:
             _sec("policy_deny", action=intent.action, reason=refusal.error.message)
         return refusal
-
-    def _is_rate_limited(self, result: Result) -> bool:
-        return bool(result.error and result.error.code == "rate_limited")
 
     def _cap_expected_sub(self, principal: Optional[Principal]) -> Optional[str]:
         """Caller id the verifier checks a Cap subject against.
@@ -1357,15 +1519,10 @@ class ActionRegistry:
         args: dict[str, Any],
         principal: Optional[Principal],
         cap_data: Optional[dict],
-    ) -> Optional[Result]:
-        """Burn a once-cap. Call only after the rate-limit check has passed."""
+    ) -> None:
+        """Burn a once-cap, or raise. Call only when nothing but the action itself can refuse."""
         if not cap_data or not cap_data.get("once") or not intent.cap:
-            return None
-        meta = {
-            k: v
-            for k, v in {"action": intent.action, "request_id": intent.request_id}.items()
-            if v is not None
-        }
+            return
         verify_args = args if self.verify_form_in_cap else dict(intent.args)
         try:
             verify_kw: dict[str, Any] = {
@@ -1377,12 +1534,11 @@ class ActionRegistry:
             self._caps.verify(intent.cap, intent.action, verify_args, **verify_kw)
         except CapError as exc:
             _sec("cap_fail", action=intent.action, reason=str(exc))
-            return Result.failure("unauthorized", str(exc), **meta)
-        return None
+            raise _cap_refusal(exc) from exc
 
     def _idem_release(self, slot: Optional[_IdemSlot]) -> None:
         """Release only the reservation this dispatch holds."""
-        if slot is None:
+        if slot is None or slot.done:
             return
         try:
             self.idempotency_store.release(slot.key, slot.token)
@@ -1416,6 +1572,8 @@ class ActionRegistry:
         caller = _principal_scope(principal)
         caller.pop("roles", None)  # in the fingerprint: a role change is no new caller
         key = _digest([caller or intent.cap, intent.action, intent.idempotency_key])
+        known = caller and not getattr(principal, "guest", False)
+        key = f"{_digest(caller) if known else GUESTS}:{key}"
         claims = getattr(principal, "claims", None) or {}
         cap = cap_data or {}
         fingerprint = _digest(
@@ -1438,11 +1596,11 @@ class ActionRegistry:
         }
         try:
             claimed = store.claim(key)
-        except IdempotencyCapacityError:
+        except IdempotencyCapacityError as exc:
             return (
                 Result.failure(
                     "unavailable",
-                    "idempotency store is full",
+                    exc.reason,
                     retryable=True,
                     **meta,
                 ),
@@ -1480,7 +1638,7 @@ class ActionRegistry:
             return (
                 Result.failure(
                     "unavailable",
-                    "idempotency key in progress",
+                    "idempotency key in progress; if this lasts, the action may have run",
                     retryable=True,
                     **meta,
                 ),
@@ -1496,28 +1654,37 @@ class ActionRegistry:
         cap_data: Optional[dict],
         early: Optional[Result],
     ) -> tuple[Optional[Result], Optional[_IdemSlot]]:
-        """Rate-limit, then policy, then idempotency reserve, then once-consume.
+        """Before-hooks, then policy, then idempotency reserve.
 
-        A rate-limited request does not burn a once-cap. A full idempotency
-        map refuses the call before the handler and before the nonce burn.
+        The arguments come next, and a once-Cap is spent last, right before the
+        handler: a refused call can be corrected and sent again.
         """
         if early is not None:
-            if not self._is_rate_limited(early):
-                burned = self._consume_presented_once(intent, args, principal, cap_data)
-                if burned is not None:
-                    return burned, None
-            return early, None
+            if early.ok:  # the hook answered in place of the action
+                try:
+                    self._consume_presented_once(intent, args, principal, cap_data)
+                except ActionError as exc:
+                    meta = {"action": intent.action, "request_id": intent.request_id}
+                    return _call_encode_result(exc, renderer=self._renderer, meta=meta), None
+            return _not_renewable(early), None
         # Again: a before-hook may have waited while the action got a stricter policy.
         refusal = self._policy_refusal(intent, principal, cap_data)
         if refusal is not None:
             return refusal, None
-        stop, reserved = self._idem_begin(intent, principal, cap_data)
-        if stop is not None:
-            return stop, None
-        burned = self._consume_presented_once(intent, args, principal, cap_data)
-        if burned is not None:
-            return burned, reserved
-        return None, reserved
+        return self._idem_begin(intent, principal, cap_data)
+
+    def _wait_alone(self, cap_data: Optional[dict]) -> Optional[str]:
+        """Note that a call with this once-Cap goes to wait for its action's lock.
+
+        Raises for a second one: each would hold a thread while it waits. The
+        caller takes the returned key out of ``_waiting`` when its call ends.
+        """
+        if not cap_data or not cap_data.get("once"):
+            return None
+        mine, jti = object(), str(cap_data["jti"])
+        if self._waiting.setdefault(jti, mine) is not mine:
+            raise ActionError("unavailable", "a call with this capability is in progress", retryable=True)
+        return jti
 
     def _lock_for_key(self, key: Any) -> Optional[threading.RLock]:
         """Return the lock for ``key``, or None when ``key`` cannot be weak."""
@@ -1550,7 +1717,11 @@ class ActionRegistry:
             return lock
 
     def _run_sync_handler(
-        self, handler: ActionHandler, bound: dict[str, Any], ran: list[bool]
+        self,
+        handler: ActionHandler,
+        bound: dict[str, Any],
+        ran: list[bool],
+        claim: Callable[[], None],
     ) -> Any:
         """Run one sync handler under its owner's lock.
 
@@ -1558,11 +1729,14 @@ class ActionRegistry:
         plain function, the function itself. Different owners do not wait on
         each other. The lock is re-entrant, so the same thread may dispatch
         again. A cross-thread re-dispatch to the same owner waits up to
-        ``sync_lock_timeout_s`` (default 30s) and then raises
+        ``SYNC_LOCK_TIMEOUT_S`` (30s) and then raises
         ``SyncLockTimeout`` instead of waiting forever. It can still wait
         for that timeout. An owner that cannot be weakly referenced (a
         slotted instance with no ``__weakref__``) shares the lock of its
         type with every other such instance.
+
+        ``claim`` spends a once-Cap or raises. It runs under the lock: a call
+        that never gets the lock never started, and keeps its Cap.
 
         Appends to ``ran`` once the handler returned, also when dispatch has
         given up on it: a call that ran late still gets its audit record.
@@ -1572,6 +1746,7 @@ class ActionRegistry:
         if not lock.acquire(timeout=max(0.0, timeout)):
             raise SyncLockTimeout(timeout)
         try:
+            claim()
             value = handler(**bound)
         finally:
             lock.release()
@@ -1589,15 +1764,18 @@ class ActionRegistry:
         # (they read ContextVar; principal= on dispatch already set it).
         resolver_token = None
         verified_token = None
-        client_token = None
         slot: Optional[_IdemSlot] = None
+        waiting: Optional[str] = None
         ran: list[bool] = []
-        if principal is not None and _principal_override.get() is None:
-            resolver_token = _principal_override.set(principal)
+        if principal is not None and _identity(_principal_override) is None:
+            resolver_token = _bind_identity(_principal_override, principal)
         try:
-            early = self._run_before_hooks_sync(intent, args, principal, _cap)
+            early = self._over_budget(intent, principal) or self._run_before_hooks_sync(
+                intent, args, principal, _cap
+            )
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
+            audited = self._audited(intent.action)
             if handler is None and early is None:
                 return self._finalize(intent, self._unknown_action(intent), t0)
             stop, slot = self._admit_after_hooks(
@@ -1608,8 +1786,7 @@ class ActionRegistry:
 
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
-            verified_token = _verified.set(ctx.verified)
-            client_token = _client_ops.set(ClientOps())
+            verified_token = _verified.set((_client_ops.get(), ctx.verified))
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -1618,9 +1795,13 @@ class ActionRegistry:
                         f"action {intent.action!r} is async; use await registry.async_dispatch(...) "
                         "(sync dispatch does not run an event loop)"
                     )
-                value = self._call_sync_handler(handler, bound, ran)
+                claim = functools.partial(self._consume_presented_once, intent, args, principal, _cap)
+                waiting = self._wait_alone(_cap)
+                value = self._call_sync_handler(handler, bound, ran, claim)
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
+                if not isinstance(exc, _CapRefused):
+                    result = _not_renewable(result)
                 return self._finalize(intent, result, t0, slot=slot)
             except AsyncDispatchRequired:
                 raise
@@ -1631,16 +1812,6 @@ class ActionRegistry:
                         "timeout",
                         str(exc),
                         retryable=True,
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
-            except TypeError as exc:
-                return self._finalize(
-                    intent,
-                    Result.failure(
-                        "bad_request",
-                        f"invalid action arguments: {exc}",
                         **{k: v for k, v in meta.items() if v is not None},
                     ),
                     t0,
@@ -1670,7 +1841,7 @@ class ActionRegistry:
                 )
 
             try:
-                result = self._encode(value, intent, meta)
+                result = self._encode(value, intent, meta, slot)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("encode_error action=%s", intent.action)
                 return self._finalize(
@@ -1690,16 +1861,13 @@ class ActionRegistry:
                 handler_ran=True,
             )
         finally:
+            self._waiting.pop(waiting, None)
             self._idem_release(slot)
             if resolver_token is not None:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
-            if client_token is not None:
-                # A task the action spawned keeps this list; closed, it drops.
-                _client_ops.get().close()
-                _client_ops.reset(client_token)
-            if ran and self._audited(meta["action"]):
+            if ran and audited:
                 self._audit(meta["action"], principal)
 
     async def _join_through_cancel(self, work: "asyncio.Future[Any]") -> Any:
@@ -1730,7 +1898,7 @@ class ActionRegistry:
             if inspect.isawaitable(value):
                 value = await value
                 ran.append(True)
-            result = self._encode(value, intent, meta)
+            result = self._encode(value, intent, meta, slot)
             await self._finalize_committed(intent, result, t0, slot)
         except asyncio.CancelledError:
             raise
@@ -1778,15 +1946,18 @@ class ActionRegistry:
 
         resolver_token = None
         verified_token = None
-        client_token = None
         slot: Optional[_IdemSlot] = None
+        waiting: Optional[str] = None
         ran: list[bool] = []
-        if principal is not None and _principal_override.get() is None:
-            resolver_token = _principal_override.set(principal)
+        if principal is not None and _identity(_principal_override) is None:
+            resolver_token = _bind_identity(_principal_override, principal)
         try:
-            early = await self._run_before_hooks_async(intent, args, principal, _cap)
+            early = self._over_budget(intent, principal) or await self._run_before_hooks_async(
+                intent, args, principal, _cap
+            )
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
+            audited = self._audited(intent.action)
             if handler is None and early is None:
                 return await self._finalize_async(intent, self._unknown_action(intent), t0)
             stop, slot = self._admit_after_hooks(
@@ -1799,11 +1970,11 @@ class ActionRegistry:
 
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
-            verified_token = _verified.set(ctx.verified)
-            client_token = _client_ops.set(ClientOps())
+            verified_token = _verified.set((_client_ops.get(), ctx.verified))
 
             try:
                 bound = self._bind_args(handler, args, ctx)
+                claim = functools.partial(self._consume_presented_once, intent, args, principal, _cap)
                 tr = _trace_api().get_tracer()
                 tr.emit(
                     _trace_api().FrameKind.HANDLER_START,
@@ -1818,15 +1989,17 @@ class ActionRegistry:
                 )
                 t_handler = time.perf_counter()
                 if inspect.iscoroutinefunction(handler):
+                    claim()
                     value = await self._run_with_timeout(handler, bound)
                     ran.append(True)
                 else:
+                    waiting = self._wait_alone(_cap)
                     # Preserve ContextVars (principal) across threads
                     # (asyncio.to_thread does not copy context on all Pythons).
                     ctx_run = contextvars.copy_context()
                     work = asyncio.create_task(
                         asyncio.to_thread(
-                            ctx_run.run, self._run_sync_handler, handler, bound, ran
+                            ctx_run.run, self._run_sync_handler, handler, bound, ran, claim
                         )
                     )
                     try:
@@ -1854,6 +2027,8 @@ class ActionRegistry:
                 )
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
+                if not isinstance(exc, _CapRefused):
+                    result = _not_renewable(result)
                 return await self._finalize_async(
                     intent, result, t0, slot=slot
                 )
@@ -1864,16 +2039,6 @@ class ActionRegistry:
                         "timeout",
                         str(exc),
                         retryable=True,
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
-            except TypeError as exc:
-                return await self._finalize_async(
-                    intent,
-                    Result.failure(
-                        "bad_request",
-                        f"invalid action arguments: {exc}",
                         **{k: v for k, v in meta.items() if v is not None},
                     ),
                     t0,
@@ -1903,7 +2068,7 @@ class ActionRegistry:
                 )
 
             try:
-                result = self._encode(value, intent, meta)
+                result = self._encode(value, intent, meta, slot)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("encode_error action=%s", intent.action)
                 return await self._finalize_async(
@@ -1919,16 +2084,13 @@ class ActionRegistry:
                 intent, _with_client_ops(result), t0, slot
             )
         finally:
+            self._waiting.pop(waiting, None)
             self._idem_release(slot)
             if resolver_token is not None:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
-            if client_token is not None:
-                # A task the action spawned keeps this list; closed, it drops.
-                _client_ops.get().close()
-                _client_ops.reset(client_token)
-            if ran and self._audited(meta["action"]):
+            if ran and audited:
                 # In a thread: a slow sink does not hold the event loop. Shielded:
                 # a cancel of the caller does not drop the record.
                 await asyncio.shield(

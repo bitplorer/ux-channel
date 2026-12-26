@@ -6,8 +6,9 @@ require — registry._caps is this façade. One Cap machine (default).
 
 The Cap machine is **cek-runtime Host** (ADR 0008 / 0010 / 0011). Mint / verify
 / once-consume owner is the documented port Host (``cek_host.Host``) — one
-machine on ``registry._caps``. Channel ``nonce_store`` is not re-consumed on
-require (cut #5A). ``CEK_BIN`` / rust_wrap is kernel reachability only
+machine on ``registry._caps``. On require the Host records once-use in the
+Channel ``nonce_store`` when workers share it, else in its own memory.
+``CEK_BIN`` / rust_wrap is kernel reachability only
 (host-json is a fresh Host per call). ``cek_surface`` is compose only.
 
 Channel ops stay classic IR 0.1. Declared-catalog pairs only go through cek.project.
@@ -16,9 +17,11 @@ EffectGraph is L7 pre-project after Cap (see ``after_cek_cut2``).
 
 from __future__ import annotations
 
+import dataclasses
 import json
 import logging
 import math
+import re
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.cek.config import parse_cek, require_cek_installed
@@ -37,7 +40,14 @@ from ux_channel.cek.runtime_host import (
     previous_secrets_nonempty,
     refuse_previous_secrets_on_require,
 )
-from ux_channel.protocol.capability import CapError, cap_end, checked_extra
+from ux_channel.host.nonce import is_shared
+from ux_channel.protocol.capability import (
+    CapError,
+    CapExpired,
+    cap_end,
+    checked_extra,
+    remove_signed,
+)
 from ux_channel.protocol.types import ErrorObject, Result
 
 log = logging.getLogger("ux_channel.cek.host_adapter")
@@ -72,13 +82,30 @@ def require_cek_min() -> None:
         )
 
 
+class _NonceStoreOnce:
+    """A ``NonceStore`` as the Host's once record.
+
+    A nonce store cannot be asked without using the key up, so ``get`` never
+    says "used": the refusal comes when the Cap is consumed.
+    """
+
+    def __init__(self, store: Any) -> None:
+        self._store = store
+
+    def get(self, key: str) -> None:
+        return None
+
+    def set_if_absent(self, key: str, value: Any, *, ttl_s: float) -> bool:
+        return self._store.use_once(key, ttl_s=ttl_s)
+
+
 class CekHostCapService:
     """CapService-shaped façade over cek-runtime Host.
 
     One mint / verify / once-consume owner: the documented port Host
     (hex+HMAC), not itsdangerous and not a sibling ``RustHostKernel``.
-    ``kernel_ssot`` is always ``cek-runtime``. Channel ``nonce_store`` is
-    not wired and not re-consumed (cut #5A). Classic ``CapService`` +
+    ``kernel_ssot`` is always ``cek-runtime``. It records once-use in the
+    Channel ``nonce_store`` when workers share that. Classic ``CapService`` +
     ``nonce_store`` remain for ``cek=off``. ``previous_secrets`` is not a
     Host API — non-empty on this façade is a hard refuse (cut #5D).
     """
@@ -124,6 +151,11 @@ class CekHostCapService:
         once = StateStoreOnceBackend(store, ttl_s=self.max_age)
         self._host = port_host(self._host.secret, max_age=self.max_age, once=once)
         self._once = once
+
+    def use_nonce_store(self, store: Any) -> None:
+        """Record once-use in ``store`` if workers share it, else keep the current record."""
+        if is_shared(store):
+            self.use_once_store(_NonceStoreOnce(store))
 
     def hash_args(self, args: Mapping[str, Any] | None = None) -> str:
         # Seal canon is the Host's. Channel's hash_args stays on cek=off only.
@@ -175,6 +207,22 @@ class CekHostCapService:
         except Exception as exc:
             raise CapError(str(exc)) from exc
 
+    # Hex of the claims as JSON with sorted keys, so ``{"action":`` is first; then the HMAC.
+    _CAP = re.compile(r"(?<![0-9a-f])([0-9a-f]++)\.(?=[0-9a-f]{64})")
+
+    def remove_caps(self, text: str) -> str:
+        """``text`` without the Caps signed with this key, expired ones too."""
+        from cek_host import CapError as HostCapError
+
+        def ours(token: str) -> bool:
+            try:
+                self._host.caps.decode(token)
+            except HostCapError:
+                return False
+            return True
+
+        return remove_signed(text, self._CAP, ("7b22616374696f6e223a",), 64, ours)
+
     def verify(
         self,
         token: str,
@@ -194,6 +242,7 @@ class CekHostCapService:
         from cek_host import OnceUsed, StoreDown
 
         once = self._once
+        late: CapExpired | None = None
         try:
             claims = self._host.caps.verify(
                 token,
@@ -213,7 +262,10 @@ class CekHostCapService:
         except StoreDown as exc:
             raise CapError("once store down") from exc
         except Exception as exc:
-            raise CapError(str(exc)) from exc
+            claims = self._claims_if_only_late(token, action, args, expected_sub)
+            if claims is None:
+                raise CapError(str(exc)) from exc
+            late = CapExpired(str(exc), claims)
         claims.setdefault("sub", claims.get("subject"))  # CapService's claim name
         prefix = f"{claims.get('args_hash')}:"
         carriers = [s for s in map(str, claims.get("scopes") or ()) if s.startswith(prefix)]
@@ -228,10 +280,25 @@ class CekHostCapService:
             have = set(claims.get("scopes") or [])
             if "*" not in have and not have.issuperset(required_scopes):
                 raise CapError("capability missing required scopes")
+        if late is not None:
+            raise late
         # Host already consumed once (its OnceBackend: memory, or the shared
-        # StateStore after use_once_store). Do not
-        # re-consume on a Channel nonce_store — that is a second machine.
+        # store after use_once_store). Do not consume it a second time.
         return claims
+
+    def _claims_if_only_late(
+        self, token: str, action: str, args: Mapping[str, Any] | None, subject: str | None
+    ) -> dict[str, Any] | None:
+        """The claims of a refused Cap when its lifetime is the only reason, else None."""
+        caps = self._host.caps
+        try:
+            claims = dataclasses.replace(caps, now_fn=lambda: -math.inf).verify(
+                token, action, dict(args or {}), consume_once=False, subject=subject
+            )
+            end = cap_end(claims["not_after"], math.inf)  # raises for a wrong type
+            return claims if caps.now_fn() >= end else None
+        except Exception:
+            return None
 
     async def async_verify(
         self,
@@ -322,7 +389,7 @@ def _ensure_after_cek_cut2(registry: Any) -> None:
 def apply_host_adapter(registry: Any, config: Any) -> str:
     """Swap ``registry._caps`` when cek is adapt|require.
 
-    Idempotent: ``from_config`` and ``create_channel`` may both call this.
+    Idempotent.
     """
     mode = parse_cek(getattr(config, "cek", "off") if config is not None else "off")
     if mode == "off":
@@ -353,6 +420,7 @@ def apply_host_adapter(registry: Any, config: Any) -> str:
         previous_secrets=(),
     )
     if mode == "require":
+        adapted.use_nonce_store(getattr(registry, "nonce_store", None))
         registry._caps = adapted
         log.info(
             "cek=require: CapService → %s Host (mint owner=port Host, %s, ADR %s)",

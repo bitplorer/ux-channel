@@ -1,7 +1,12 @@
 """
 Lab cell workplace vertical — budgeted DUT flash + mesh membership.
 
-  PYTHONPATH=src uvicorn examples.workplace_lab.app:app --host 0.0.0.0 --port 8080
+A demo without a login: whoever opens the page is the technician, and logout only
+revokes the tickets. With UX_CHANNEL_ENV=production nobody is: every button and /api
+route answers 401 until `auth_resolver` returns the person who is logged in and the
+/api routes check that person.
+
+  PYTHONPATH=src uvicorn examples.workplace_lab.app:app --port 8080
 """
 
 from __future__ import annotations
@@ -12,8 +17,8 @@ from typing import Any, Optional
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
-from ux_channel import Channel, ChannelConfig, attach_audit
-from ux_channel.render.kit import script_tags
+from ux_channel import Channel, ChannelConfig, Principal, attach_audit
+from ux_channel.render.kit import attr_string, demo_scripts
 from ux_channel.io_adapters import LabDutAdapter
 from ux_channel.foundations.quantity import Quantity
 from ux_channel.workplace import (
@@ -23,6 +28,9 @@ from ux_channel.workplace import (
 )
 
 SECRET = os.environ.get("UX_CHANNEL_SECRET", "workplace-lab-secret-key-32bytes-min!!")
+ENV = os.environ.get("UX_CHANNEL_ENV", "development").lower()
+if ENV == "production":
+    SECRET = os.environ["UX_CHANNEL_SECRET"]  # the one above is public
 app = FastAPI(title="Workplace Lab")
 ch = Channel.boot(
     app,
@@ -38,24 +46,38 @@ attach_audit(ch)
 lab = LabDutAdapter(dut_id=os.environ.get("UID_DUT_ID", "dut-42"))
 
 RUNTIME: dict[str, Any] = {}
-RUNTIME["membership"] = issue_mesh_membership(
-    ch,
-    "lab-cell",
-    sub=os.environ.get("UID_LAB_TECH", "tech-1"),
-    scopes=["lab", "lab.flash", "view"],
-    trust={"bench": "A"},
-    max_age=900,
-)
-# Prefer ch.webrtc.issue_membership for the same shape:
-# RUNTIME["membership"] = ch.webrtc.issue_membership("lab-cell", sub="tech-1", scopes=[...])
-RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["membership"]).allow(lab)
+
+
+def _join(sub: str) -> None:
+    # ch.webrtc.issue_membership("lab-cell", ...) gives the same shape
+    RUNTIME["membership"] = issue_mesh_membership(
+        ch,
+        "lab-cell",
+        sub=sub,
+        scopes=["lab", "lab.flash", "view"],
+        trust={"bench": "A"},
+        max_age=900,
+    )
+    RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["membership"]).allow(lab)
+
+
+_join(os.environ.get("UID_LAB_TECH", "tech-1"))
+
+
+# Development only: this makes every visitor the member that wp.control signs for.
+if ENV != "production":
+    ch.registry.auth_resolver = lambda _request: Principal.of(RUNTIME["membership"].sub)
 
 
 def wp():
+    if not RUNTIME["wp"].claim.alive():  # no login here: the server renews its own desk
+        _join(RUNTIME["membership"].sub)
     return RUNTIME["wp"]
 
 
 def _hdr(x: Optional[str]) -> None:
+    if ENV == "production":  # these routes hand out tickets and rename the member
+        raise HTTPException(401, "the demo has no login")
     if x != "1":
         raise HTTPException(403, "X-Channel required")
 
@@ -74,7 +96,7 @@ def lab_flash() -> Any:
     try:
         out = wp().run_io("lab.dut", "flash", quantity=q)
     except Exception as exc:
-        return ch.fail.validation(str(exc))
+        return ch.fail.code("validation", str(exc))
     return ch.done(notice=f"flash ok {out.get('flash_count')}", refresh=["bench"])
 
 
@@ -101,14 +123,7 @@ async def api_membership(
     except Exception:
         body = {}
     sub = str((body or {}).get("sub") or RUNTIME["membership"].sub)[:64]
-    RUNTIME["membership"] = ch.webrtc.issue_membership(
-        "lab-cell",
-        sub=sub,
-        scopes=["lab", "lab.flash", "view"],
-        trust={"bench": "A"},
-        max_age=900,
-    )
-    RUNTIME["wp"] = workplace_from_membership(ch, RUNTIME["membership"]).allow(lab)
+    _join(sub)
     return JSONResponse(RUNTIME["membership"].to_dict())
 
 
@@ -150,8 +165,8 @@ def index() -> HTMLResponse:
     return HTMLResponse(
         f"""<!doctype html><html><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Lab Workplace</title>{script_tags(ch)}<style>{css}</style>
-</head><body {ch.body_attr_string()}>
+<title>Lab Workplace</title>{demo_scripts(ch)}<style>{css}</style>
+</head><body {attr_string(ch.body_attrs())}>
 <main>
 {bench_region(None)}
 <div class="card">

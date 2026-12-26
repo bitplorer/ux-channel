@@ -195,7 +195,7 @@ All three register into the same **RegionBook** (`ch.regions`): uid → loader/r
 **Preferred** (narrow surface — fewer footguns):
 
 ```python
-from ux_channel.host.api import Channel, ChannelConfig, Region, state, agents, attach_audit
+from ux_channel.api import Channel, ChannelConfig, Region, state, agents, attach_audit
 ```
 
 **Also frozen** (same objects):
@@ -242,7 +242,7 @@ Structure permanence: [STRUCTURE.md](STRUCTURE.md).
 ## 7. Import map by intent (not by alphabet)
 
 ```text
-DAY-1 (prefer: from ux_channel.host.api import …)
+DAY-1 (prefer: from ux_channel.api import …)
   Channel, ChannelConfig     boot façade
   Region                     class-style slot
   RegionBook, RegionContext  via regions / Channel

@@ -15,7 +15,7 @@ __all__ = ["list_resources", "read_resource"]
 
 def list_resources(
     *,
-    room: str = "",
+    rooms: Sequence[str] = (),
     region_uids: Sequence[str] = (),
     verticals: Sequence[str] = (),
     has_claim: bool = False,
@@ -40,7 +40,7 @@ def list_resources(
                 "mimeType": "application/json",
             }
         )
-    if room:
+    for room in rooms:
         out.append(
             {
                 "uri": f"uid://situation/{room}",
@@ -69,7 +69,7 @@ def list_resources(
 def read_resource(
     uri: str,
     *,
-    channel: Any = None,
+    rooms: Sequence[str] = (),
     room: str = "",
     scopes: Sequence[str] = (),
     sub: str = "",
@@ -81,6 +81,8 @@ def read_resource(
 ) -> dict[str, Any]:
     """
     Returns { uri, mimeType, text } or raises ValueError/PermissionError.
+    ``rooms`` are the ones whose situation and outbox may be read, ``region_uids``
+    the regions; none by default. ``region_html_fn`` paints one of them.
     """
     u = str(uri or "").strip()
     if u == "uid://verticals":
@@ -105,10 +107,10 @@ def read_resource(
         }
     if u.startswith("uid://situation/"):
         r = u.split("/", 3)[-1]
-        if room and r != room:
+        if r not in rooms:
             raise PermissionError("situation room mismatch")
 
-        facts: dict[str, Any] = {"room": r or room, "scopes": list(scopes)}
+        facts: dict[str, Any] = {"room": r, "scopes": list(scopes)}
         if situation_fn:
             try:
                 sit = situation_fn(facts)
@@ -125,22 +127,13 @@ def read_resource(
         }
     if u.startswith("uid://region/"):
         uid = u[len("uid://region/") :]
-        if region_uids and uid not in region_uids:
+        if uid not in region_uids:
             raise PermissionError(f"region not allowlisted: {uid}")
-        html = ""
-        if region_html_fn:
-            html = region_html_fn(uid) or ""
-        elif channel is not None and hasattr(channel, "regions"):
-            try:
-                html = channel.regions.render(uid)  # type: ignore[attr-defined]
-            except Exception:
-                book = getattr(channel, "regions", None)
-                if book and hasattr(book, "get"):
-                    reg = book.get(uid)
-                    if reg and callable(getattr(reg, "render", None)):
-                        html = reg.render(None)
+        html = region_html_fn(uid) if region_html_fn else ""
         return {"uri": u, "mimeType": "text/html", "text": html or f"<!-- empty {uid} -->"}
     if u.startswith("uid://outbox/"):
+        if u[len("uid://outbox/") :] not in rooms:
+            raise PermissionError("outbox room mismatch")
 
         summary: Any = {"pending": 0}
         if outbox_summary_fn:

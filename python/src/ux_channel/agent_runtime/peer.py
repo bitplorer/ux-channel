@@ -19,6 +19,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any, Mapping, Optional
 
+from ux_channel.host.context import NOT_GIVEN
 from ux_channel.protocol.types import Intent
 
 __all__ = ["AgentPeer", "dispatch_peer", "peer_intent"]
@@ -54,7 +55,7 @@ def dispatch_peer(
     args: Optional[Mapping[str, Any]] = None,
     *,
     peer: Optional[AgentPeer] = None,
-    principal: Any = None,
+    principal: Any = NOT_GIVEN,
     async_: bool = False,
 ) -> Any:
     """
@@ -74,7 +75,7 @@ def dispatch_peer(
             # A peer id is attribution, not identity: a Cap bound to it is refused
             # (subject bind mismatch) because no principal carries that id.
             sub = None
-            if principal is not None:
+            if principal is not None and principal is not NOT_GIVEN:
                 sub = getattr(principal, "id", None) or str(principal)
             # An unbound Cap is single-use, so a leaked one cannot be replayed.
             cap = mint_fn(action, args_d, sub=sub, once=sub is None)

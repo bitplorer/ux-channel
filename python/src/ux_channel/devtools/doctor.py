@@ -23,13 +23,19 @@ CHECKLIST = (
     "agent_token",
     "push_open",
     "trace_payloads",
-    "trusted_proxy",
     "cek_extra",
 )
 
 
-def production_go_nogo(config: Any) -> dict[str, Any]:
-    """Return ``{ok, go, no_go, checks, hints}`` for a ChannelConfig."""
+def production_go_nogo(config: Any, registry: Any = None) -> dict[str, Any]:
+    """Return ``{ok, go, no_go, checks, hints}`` for a ChannelConfig.
+
+    With the ``registry`` of a started Channel the Redis rows look at the stores
+    it has, else at the Redis URL that ``Channel.boot`` would use.
+    """
+    from ux_channel.host.factory import resolve_redis_url
+    from ux_channel.host.nonce import is_shared
+
     checks: list[dict[str, Any]] = []
     hints: list[str] = []
 
@@ -53,14 +59,12 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
     require_cap = bool(getattr(config, "require_cap", True))
     require_header = bool(getattr(config, "require_channel_header", True))
     allow_mem = bool(getattr(config, "allow_memory_stores", False))
-    redis_url = getattr(config, "redis_url", None)
     morph = str(getattr(config, "morph_html_policy", "off") or "off")
     mount_mcp = bool(getattr(config, "mount_agent_mcp", False))
     agent_token = getattr(config, "agent_token", None)
     push_open = bool(getattr(config, "push_open", False))
     trace_on = bool(getattr(config, "trace_enabled", False))
     trace_payloads = bool(getattr(config, "trace_capture_payloads", False))
-    trusted_proxy = bool(getattr(config, "trusted_proxy", False))
     cek = str(getattr(config, "cek", "off") or "off")
 
     if env == "production":
@@ -77,19 +81,22 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
         row(
             "require_channel_header",
             require_header,
-            "require_channel_header=False weakens CSRF (X-UID-Channel)",
+            "require_channel_header=False weakens CSRF (X-Channel)",
         )
-        durable = bool(redis_url)
+        if registry is None:
+            durable = bool(resolve_redis_url(None, config))
+        else:
+            durable = is_shared(registry.nonce_store) and is_shared(registry.idempotency_store)
         row(
             "memory_stores",
             (not allow_mem) or durable,
-            "production + allow_memory_stores without Redis is a no-go "
+            "production + allow_memory_stores without shared stores is a no-go "
             "(once/rate/state are process-local). Set REDIS_URL or drop the opt-in.",
         )
         row(
             "redis_or_opt_in",
             durable or allow_mem,
-            "production needs REDIS_URL or an explicit allow_memory_stores=True "
+            "production needs REDIS_URL, own shared stores or an explicit allow_memory_stores=True "
             "(single-worker only)",
         )
         row(
@@ -124,12 +131,6 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
             "trace_capture_payloads=True in production may record PII",
             fatal=False,
         )
-        row(
-            "trusted_proxy",
-            not trusted_proxy,
-            "trusted_proxy=True without edge XFF rewrite is spoofable",
-            fatal=False,
-        )
         if cek in ("adapt", "require"):
             from ux_channel.cek.config import cek_available
 
@@ -152,7 +153,6 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
         row("agent_token", True, "development", fatal=False)
         row("push_open", True, "development", fatal=False)
         row("trace_payloads", True, "development", fatal=False)
-        row("trusted_proxy", True, "development", fatal=False)
         row("cek_extra", True, f"cek={cek}", fatal=False)
         hints.append("development defaults: fine for local; use production() for deploy")
 
@@ -169,10 +169,12 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
     }
 
 
-def merge_go_nogo(report: Mapping[str, Any] | None, config: Any) -> dict[str, Any]:
+def merge_go_nogo(
+    report: Mapping[str, Any] | None, config: Any, registry: Any = None
+) -> dict[str, Any]:
     """Fold go/no-go into an existing Channel.doctor() dict."""
     body = dict(report or {})
-    gn = production_go_nogo(config)
+    gn = production_go_nogo(config, registry)
     body["go"] = gn["go"]
     body["no_go"] = gn["no_go"]
     body["checks"] = gn["checks"]

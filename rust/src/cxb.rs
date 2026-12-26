@@ -516,7 +516,8 @@ struct Dec<'a> {
 
 impl<'a> Dec<'a> {
     fn need(&self, n: usize) -> Result<(), CxbError> {
-        if self.i + n > self.data.len() {
+        // Not `self.i + n`: a declared length near the maximum overflows.
+        if n > self.data.len() - self.i {
             Err(CxbError::msg("CXB truncated"))
         } else {
             Ok(())
@@ -592,7 +593,7 @@ fn read_value(d: &mut Dec<'_>) -> Result<Value, CxbError> {
             if n > MAX_ARRAY {
                 return Err(CxbError::msg("CXB array too large"));
             }
-            let mut arr = Vec::with_capacity(n);
+            let mut arr = Vec::new(); // `n` is only declared
             for _ in 0..n {
                 arr.push(read_value(d)?);
             }
@@ -605,13 +606,11 @@ fn read_value(d: &mut Dec<'_>) -> Result<Value, CxbError> {
             }
             let mut obj = Map::new();
             for _ in 0..n {
-                let k = read_value(d)?;
-                let v = read_value(d)?;
-                let ks = match k {
-                    Value::String(s) => s,
-                    other => other.to_string(),
+                // The text of a map key would double at every level.
+                let Value::String(k) = read_value(d)? else {
+                    return Err(CxbError::msg("CXB map key is not a string"));
                 };
-                obj.insert(ks, v);
+                obj.insert(k, read_value(d)?);
             }
             Ok(Value::Object(obj))
         }
@@ -694,10 +693,13 @@ fn unwrap_frame(data: &[u8]) -> Result<Vec<u8>, CxbError> {
         return Ok(data.to_vec());
     }
     if data.starts_with(MAGIC_Z) {
-        let mut dec = ZlibDecoder::new(&data[4..]);
+        let mut dec = ZlibDecoder::new(&data[4..]).take(MAX_BLOB as u64 + 1);
         let mut plain = Vec::new();
         dec.read_to_end(&mut plain)
             .map_err(|e| CxbError::msg(format!("CXBZ decompress: {e}")))?;
+        if plain.len() > MAX_BLOB {
+            return Err(CxbError::msg("CXBZ frame unpacks to too much"));
+        }
         if plain.starts_with(MAGIC) {
             return Ok(plain);
         }
@@ -742,6 +744,10 @@ pub fn decode_cxb(data: &[u8]) -> Result<Value, CxbError> {
             .map_err(|_| CxbError::msg("table utf8"))?
             .to_string();
         d.i += ln;
+        // No encoder interns a longer one, and every use copies it.
+        if s.chars().count() > INTERN_MAX {
+            return Err(CxbError::msg("string table entry too long"));
+        }
         d.table.push(s);
     }
     let nfields = d.u16()? as usize;
@@ -799,5 +805,51 @@ mod tests {
         let last = blob.len() - 1;
         blob[last] ^= 0xff;
         assert!(decode_cxb(&blob).is_err());
+    }
+
+    /// A document frame: string table bytes, then the value of its one key `a`.
+    fn sealed(table: &[u8], value: &[u8]) -> Vec<u8> {
+        let mut out = [&MAGIC[..], &[KIND_DOC], table, &[0, 0, 1, 1, b'a'], value].concat();
+        let crc = crc32_payload(&out[4..]);
+        out.extend_from_slice(b"~CRC");
+        out.extend_from_slice(&crc.to_be_bytes());
+        out
+    }
+
+    #[test]
+    fn unpacking_stops_at_the_limit() {
+        let mut enc = ZlibEncoder::new(MAGIC_Z.to_vec(), Compression::fast());
+        enc.write_all(MAGIC).unwrap();
+        enc.write_all(&vec![0u8; MAX_BLOB]).unwrap();
+        let err = decode_cxb(&enc.finish().unwrap()).unwrap_err();
+        assert!(err.to_string().contains("too much"), "{err}");
+    }
+
+    #[test]
+    fn a_declared_length_is_not_trusted() {
+        let mut value = vec![W_OPMAP, 1, OP_FREE_KEY];
+        write_varint(&mut value, u64::MAX);
+        assert!(decode_cxb(&sealed(&[0], &value)).is_err());
+    }
+
+    #[test]
+    fn a_map_key_is_a_string() {
+        let ok = [W_MAP, 1, W_UTF8, 1, b'k', W_TRUE];
+        let doc = decode_cxb(&sealed(&[0], &ok)).unwrap();
+        assert_eq!(doc["a"], json!({"k": true}));
+        let nested = [W_MAP, 1, W_MAP, 0, W_NULL];
+        assert!(decode_cxb(&sealed(&[0], &nested)).is_err());
+    }
+
+    #[test]
+    fn a_table_entry_is_at_most_as_long_as_an_encoder_writes() {
+        let table = |n: usize| {
+            let mut t = vec![1];
+            write_varint(&mut t, n as u64);
+            t.extend(vec![b'x'; n]);
+            t
+        };
+        assert!(decode_cxb(&sealed(&table(INTERN_MAX), &[W_INTERN, 0, 0])).is_ok());
+        assert!(decode_cxb(&sealed(&table(INTERN_MAX + 1), &[W_INTERN, 0, 0])).is_err());
     }
 }
