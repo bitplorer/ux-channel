@@ -23,6 +23,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
 from ux_channel import Channel, ChannelConfig, Intent, Result, swap
 
 _SECRET = "chrome-payload-secret-32chars-min!"
@@ -73,6 +74,8 @@ def _boot(policy: str):
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token="agent-tok",
+        agent_principal=Principal(id="agent", scopes=()),
+        agent_rooms=(_MCP_TOPIC.removeprefix("mcp.resource."),),
         ws_require_origin=False,
     )
     ch = Channel.boot(app, config=cfg)

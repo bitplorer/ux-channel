@@ -210,6 +210,7 @@ def handle_sfu_token(
     host: str | None = None,
     client_key: str = "",
     revocations: Any = None,
+    limiter: Any = None,
 ) -> tuple[int, dict[str, Any]]:
     """
     Production-safe SFU join-token mint.
@@ -279,7 +280,7 @@ def handle_sfu_token(
         if not ok_t:
             return 403, {"ok": False, "error": reason_t or "invalid ticket"}
 
-    allowed, why = allow_rtc_traffic(config, ticket=tok, cost=3.0, client_key=client_key)
+    allowed, why = allow_rtc_traffic(limiter, ticket=tok, cost=3.0, client_key=client_key)
     if not allowed:
         return 429, {"ok": False, "error": why or "rate limited"}
 
