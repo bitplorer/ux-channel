@@ -157,6 +157,14 @@ A region is painted for the `agent_principal` itself: `ctx.principal` and `ctx.s
 gets, and `st.session` values are its own, never a visitor's. The read is refused with a message (403) for a uid that is
 not in `mcp_resource_regions`, for a region that reads a `ctx.scope["room_id"]` the agent has no claim for, and for one
 that raises `ActionError("forbidden", ...)`. `ctx.key("room_id")` gives `None` instead, so the region decides itself.
+A fault in the region's own code gives a 500 without its text; the text is in the server log.
+
+Buttons and forms in it carry no Cap, so the agent can read them but not press them: it runs an action only as a tool,
+under its own policy and confirmation.
+A fault in the region's own code gives a 500 without its text; the text is in the server log.
+
+Buttons and forms in it carry no Cap, so the agent can read them but not press them: it runs an action only as a tool,
+under its own policy and confirmation.
 
 **Quantity** remains effect authority via `Quantity.from_store` in handlers.
 Resources are observation only.

@@ -142,6 +142,8 @@ _principal_override: ContextVar[Any] = ContextVar("uid_principal", default=None)
 _request_var: ContextVar[Any] = ContextVar("ux_channel_request", default=None)
 # ``reading_as``: a list with its subject, emptied when the block ends.
 _reader: ContextVar[Any] = ContextVar("ux_channel_ssr_state_reader", default=None)
+# True while a region is painted for an agent: ``registry.mint`` then signs nothing.
+_no_caps: ContextVar[bool] = ContextVar("ux_channel_no_caps", default=False)
 
 
 def _bind_identity(var: ContextVar[Any], value: Any) -> Token[Any]:

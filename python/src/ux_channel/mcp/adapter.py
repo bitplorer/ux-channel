@@ -12,6 +12,7 @@ Also exposes a simple JSON-RPC 2.0 handler for embedding.
 
 from __future__ import annotations
 
+import logging
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.agent_runtime.runner import AgentRunner, ToolCall
@@ -20,6 +21,8 @@ from ux_channel.mcp.annotations import enrich_tools
 from ux_channel.mcp.subscribe import publish_effects_invalidation, subscribe_info
 from ux_channel.protocol.errors import ActionError
 from ux_channel.protocol.types import Result
+
+logger = logging.getLogger("ux_channel.mcp")
 
 
 class _NotInScope(KeyError):
@@ -144,9 +147,10 @@ class McpToolAdapter:
         )
 
     def _region_html(self, uid: str) -> str:
-        """Paint ``uid`` for the agent, with the scope a tool call of it has."""
+        """Paint ``uid`` for the agent, with the scope a tool call of it has and no Caps."""
         from ux_channel.host.regions import _principal_scope
-        from ux_channel.host.ssr_state import reading_as
+        from ux_channel.host.context import _no_caps
+        from ux_channel.host.ssr_state import no_visitor, reading_as
 
         principal = self.runner.session.principal
         book = getattr(self.channel, "regions", None)
@@ -154,8 +158,9 @@ class McpToolAdapter:
             raise ValueError(f"unknown region: {uid}")
         ctx = book.context(principal=principal)
         ctx.scope = _AgentScope(_principal_scope(principal))
+        token = _no_caps.set(True)
         try:
-            with reading_as(principal.id):
+            with no_visitor(), reading_as(principal.id):
                 return book.get(uid).html(ctx)
         except _NotInScope as exc:
             raise PermissionError(
@@ -164,6 +169,11 @@ class McpToolAdapter:
         except ActionError as exc:
             refused = exc.code in ("unauthorized", "forbidden")
             raise (PermissionError if refused else ValueError)(exc.message) from exc
+        except Exception as exc:  # its text can hold data; the routes show a ValueError's
+            logger.exception("region_render_failed uid=%s", uid)
+            raise RuntimeError(f"region {uid} could not be painted") from exc
+        finally:
+            _no_caps.reset(token)
 
     def _format_result(self, result: Result) -> dict[str, Any]:
         summary = "ok" if result.ok else f"error: {result.error.code if result.error else 'unknown'}"
