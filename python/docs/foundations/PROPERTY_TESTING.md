@@ -20,7 +20,7 @@ pytest tests/foundations/test_properties.py -q
 | Property | Module under test |
 |----------|-------------------|
 | Risky path segments always flagged | `path_is_risky` |
-| Quantity dict roundtrip / session refuse | `Quantity`, `refuse_*` |
+| Quantity dict roundtrip / client refuse | `Quantity`, `refuse_*` |
 | Cap sign↔verify; attenuation never widens | `attenuate` |
 | Envelope rejects foreign action/trust | `TreeEnvelope` |
 | `stable_uid` deterministic | `slot_compile` |

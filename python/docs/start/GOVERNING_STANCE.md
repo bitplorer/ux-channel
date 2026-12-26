@@ -20,7 +20,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 ## Opt-in shell (safe defaults when used)
 
 - `ChannelConfig.regions="app.regions"` — file discover
-- `uxchannel region add|list|check|recipes`
+- `uxchannel region add|list|show|recipes`
 - `agents.tools_for(region=, role=)` / `explain` / `history`
 - `ch.inspect` — read-only; prod off by default
 

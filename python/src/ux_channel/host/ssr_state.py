@@ -222,15 +222,6 @@ class SessionVar:
     def set(self, value: Union[Any, Mutator]) -> Any:
         """Set value, or ``set(fn)`` as mutator. Prefer ``map(fn)`` for transforms."""
         full = self._write_key()
-        if not (callable(value) and not isinstance(value, type)):
-            try:
-                from ux_channel.foundations.quantity import refuse_session_quantity
-                refuse_session_quantity(self.key, value)
-            except Exception as exc:
-                from ux_channel.foundations.quantity import QuantityError
-                if isinstance(exc, QuantityError):
-                    raise
-                pass
         if callable(value) and not isinstance(value, type):
             new = self._ui.ch.draft.change(
                 full, value, default=self.default  # type: ignore[arg-type]

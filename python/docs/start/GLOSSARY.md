@@ -13,7 +13,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | **I/O channel** | Capability-shaped authorization of I/O intents on mesh; **not** a device driver. See [IO_CHANNEL.md](../workplace/IO_CHANNEL.md). |
 | **IoRoomClaim** | Mesh membership + attenuated scopes (+ optional expiry). Membership ≠ trust. |
 | **IoAdapter** | Host-owned port that performs OS/hardware I/O after `IoGate.check`. |
-| **Quantity** | Store-grounded measure: `magnitude` + `unit` + `provenance`. Prefer `Quantity.from_store(...)`. Never bare in client/session. |
+| **Quantity** | Store-grounded measure: `magnitude` + `unit` + `provenance`. Prefer `Quantity.from_store(...)`. Never stored in a session or sent to the client. |
 | **QuantityBudget** | Ceiling on a quantity under a cap (`max_magnitude` + `unit`) |
 | **Capability (cap)** | HMAC token binding action + args |
 | **Channel** | Façade from `Channel.boot` |
