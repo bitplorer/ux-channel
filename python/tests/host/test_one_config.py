@@ -277,7 +277,7 @@ def test_every_way_applies_the_limits_and_the_engine(give):
     assert (now.batch_parallel, now.batch_parallel_limit) == (True, 6)
     assert get_policy().engine == "stdlib"
     give(other := ActionRegistry(SECRET), ChannelConfig.development(SECRET))
-    assert not hasattr(other, "_bulkhead")  # the limit of one registry is not that of the next
+    assert other._bulkhead is None  # the limit of one registry is not that of the next
     assert get_concurrency_settings() == now and get_policy().engine == "stdlib"
 
 
