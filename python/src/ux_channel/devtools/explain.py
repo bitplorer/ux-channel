@@ -22,7 +22,8 @@ TEACH: dict[str, str] = {
         "See: Channel.help('ux-dom-control')"
     ),
     "capability_expired": (
-        "Cap TTL elapsed — re-render the control (SSR/morph) to mint a fresh cap. "
+        "Cap TTL elapsed. ux-channel.js gets a fresh cap from the page and repeats the "
+        "call; any other client must re-render the control. "
         "Production default max_cap_age is 900s."
     ),
     "invalid_capability": (
@@ -108,6 +109,7 @@ def explain_code(code: str, *, message: str = "") -> dict[str, Any]:
         "authentication required": "unauthorized",
         "invalid capability": "invalid_capability",
         "capability expired": "capability_expired",
+        "cap_expired": "capability_expired",
         "args_hash": "cap_mismatch",
         "sealed-args": "cap_mismatch",
         "sealed_args": "unsigned_args",
