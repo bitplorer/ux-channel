@@ -9,5 +9,5 @@ Budgeted DUT flash under mesh membership.
 | `POST /api/logout` | `revoke_mesh_membership` |
 
 ```bash
-PYTHONPATH=src uvicorn examples.workplace_lab.app:app --host 0.0.0.0 --port 8080
+PYTHONPATH=src uvicorn examples.workplace_lab.app:app --port 8080
 ```

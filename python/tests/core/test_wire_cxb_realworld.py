@@ -136,7 +136,8 @@ class TestRealworldConcurrency(unittest.TestCase):
         for t in threads[1:]:
             t.join()
         stop.set()
-        threads[0].join(timeout=1)
+        threads[0].join(timeout=30)
+        self.assertFalse(threads[0].is_alive(), "the mutator hangs")
         self.assertEqual(errors, [])
 
 

@@ -30,13 +30,16 @@ import os
 import secrets
 import warnings
 from dataclasses import dataclass, replace
-from typing import Optional
+from typing import TYPE_CHECKING, Callable, Optional
 
 from ux_channel.security.limits import (
     DEFAULT_MAX_HTML_BYTES,
     DEFAULT_MAX_OPS,
     DEFAULT_MAX_RESULT_BYTES,
 )
+
+if TYPE_CHECKING:
+    from ux_channel.host.context import Principal
 
 # Reject trivial secrets in production mode
 _WEAK_SECRETS = frozenset(
@@ -52,6 +55,121 @@ _WEAK_SECRETS = frozenset(
         "x",
     }
 )
+
+
+# Lives, sizes and rates without a meaning for 0. Of the other limits, 0 turns off
+# rate_limit_per_minute, address_limit_per_minute, action_timeout_s and session_ttl_s.
+_AT_LEAST_1 = (
+    "max_cap_age", "push_ticket_max_age", "webrtc_ticket_max_age", "mcp_session_ttl_s",
+    "push_topic_max_len", "trace_retain", "webrtc_max_peers", "webrtc_peer_ttl_s",
+    "webrtc_signal_ttl_s", "webrtc_rate_per_minute", "webrtc_rate_burst",
+    "ws_max_subscriptions", "ws_max_message_bytes", "ws_connect_per_minute", "ws_messages_per_minute",
+)
+
+
+def _observe(value: object) -> str:
+    return str(value or "off").strip().lower()
+
+
+def _flag(raw: str) -> bool:
+    value = raw.strip().lower()
+    if value in ("1", "true", "yes", "on"):
+        return True
+    if value in ("0", "false", "no", "off"):
+        return False
+    raise ValueError(f"must be 1 or 0, not {raw!r}")
+
+
+def _names(raw: str) -> tuple[str, ...]:
+    return tuple(name.strip() for name in raw.split(",") if name.strip())
+
+
+def _hosts(raw: str) -> tuple[str, ...]:
+    return _names(raw.lower())
+
+
+# What from_env() reads: field -> (variable without the prefix, how to read it).
+_VARIABLES: dict[str, tuple[str, Callable[[str], object]]] = {
+    "require_cap": ("REQUIRE_CAP", _flag),
+    "max_cap_age": ("MAX_CAP_AGE", int),
+    "max_html_bytes": ("MAX_HTML_BYTES", int),
+    "max_ops": ("MAX_OPS", int),
+    "max_result_bytes": ("MAX_RESULT_BYTES", int),
+    "max_request_bytes": ("MAX_REQUEST_BYTES", int),
+    "action_timeout_s": ("ACTION_TIMEOUT_S", float),
+    "expose_internal_errors": ("EXPOSE_ERRORS", _flag),
+    "path": ("PATH", str),
+    "allowed_origins": ("ALLOWED_ORIGINS", _names),
+    "rate_limit_per_minute": ("RATE_LIMIT_PER_MINUTE", int),
+    "rate_limit_burst": ("RATE_LIMIT_BURST", int),
+    "address_limit_per_minute": ("ADDRESS_LIMIT_PER_MINUTE", int),
+    "address_limit_burst": ("ADDRESS_LIMIT_BURST", int),
+    "health_list_actions": ("HEALTH_LIST_ACTIONS", _flag),
+    "trace_enabled": ("TRACE", _flag),
+    "trace_http": ("TRACE_HTTP", _flag),
+    "trace_capture_payloads": ("TRACE_PAYLOADS", _flag),
+    "trace_token": ("TRACE_TOKEN", str),
+    "trace_sample_rate": ("TRACE_SAMPLE", float),
+    "agent_token": ("AGENT_TOKEN", str),
+    "agent_rooms": ("AGENT_ROOMS", _names),
+    "mount_agent_mcp": ("MOUNT_AGENT_MCP", _flag),
+    "mcp_verticals": ("MCP_VERTICALS", _names),
+    "mcp_session_ttl_s": ("MCP_SESSION_TTL_S", int),
+    "session_ttl_s": ("SESSION_TTL_S", int),
+    "mcp_resource_regions": ("MCP_RESOURCE_REGIONS", _names),
+    "agent_confirmation_secret": ("AGENT_CONFIRM", str),
+    "require_channel_header": ("REQUIRE_CHANNEL_HEADER", _flag),
+    "previous_secrets": ("PREVIOUS_SECRETS", _names),
+    "min_client_version": ("MIN_CLIENT_VERSION", str),
+    "push_token": ("PUSH_TOKEN", str),
+    "push_require_auth": ("PUSH_REQUIRE_AUTH", _flag),
+    "push_public_prefixes": ("PUSH_PUBLIC_PREFIXES", _names),
+    "push_allow_public": ("PUSH_ALLOW_PUBLIC", _flag),
+    "push_ticket_max_age": ("PUSH_TICKET_MAX_AGE", int),
+    "push_topic_max_len": ("PUSH_TOPIC_MAX_LEN", int),
+    "push_open": ("PUSH_OPEN", _flag),
+    "ws_enabled": ("WS_ENABLED", _flag),
+    "ws_allow_actions": ("WS_ALLOW_ACTIONS", _flag),
+    "ws_require_origin": ("WS_REQUIRE_ORIGIN", _flag),
+    "ws_max_subscriptions": ("WS_MAX_SUBSCRIPTIONS", int),
+    "ws_max_message_bytes": ("WS_MAX_MESSAGE_BYTES", int),
+    "ws_connect_per_minute": ("WS_CONNECT_PER_MINUTE", int),
+    "ws_messages_per_minute": ("WS_MESSAGES_PER_MINUTE", int),
+    "navigate_allowed_hosts": ("NAVIGATE_ALLOWED_HOSTS", _hosts),
+    "tenant_topic_prefix": ("TENANT_TOPIC_PREFIX", str),
+    "allow_memory_stores": ("ALLOW_MEMORY_STORES", _flag),
+    "redis_url": ("REDIS_URL", str),
+    "redis_prefix": ("REDIS_PREFIX", str),
+    "observe": ("OBSERVE", str),
+    "cek": ("CEK", str),
+    "morph_html_policy": ("MORPH_HTML_POLICY", str),
+}
+
+
+def mount_path(path: Optional[str], config: object) -> str:
+    """Where to mount: ``path``, else the config's.
+
+    ``ValueError`` when they differ, or without a ``/`` in front.
+    """
+
+    def clean(value: str) -> str:
+        value = str(value).rstrip("/") or "/ux-channel"
+        if not value.startswith("/"):
+            raise ValueError("path must start with /")
+        return value
+
+    configured = getattr(config, "path", None)
+    if path is None or not configured:
+        return clean(path or configured or "")
+    if clean(path) != clean(configured):
+        raise ValueError("path: config= says otherwise; set it on the ChannelConfig")
+    return clean(path)
+
+
+def check_environment(name: str) -> None:
+    """``ValueError`` for an unknown name: a misspelt "prod" must not run as development."""
+    if name not in ("development", "production"):
+        raise ValueError(f'environment must be "development" or "production", not {name!r}')
 
 
 @dataclass(frozen=True)
@@ -72,15 +190,18 @@ class ChannelConfig:
     max_request_bytes: int = 256_000
     # Soft timeout for action handlers (seconds); 0 = disabled
     action_timeout_s: float = 30.0
-    # Parallel dispatch policy (opt-in/out; defaults sensible)
-    parallel_enabled: bool = True
-    max_parallel_workers: int | None = None  # None = auto
-    parallel_min_items: int = 2
-    batch_parallel: bool = False  # concurrent items inside batch (opt-in)
-    batch_parallel_limit: int = 8
-    max_in_flight: int | None = None  # bulkhead; None = off
-    # Wire JSON codec: auto|orjson|ujson|stdlib (default auto = best available)
-    wire_engine: str = "auto"
+    # Parallel dispatch, one policy for the whole process: the last config that says something
+    # wins. None = UX_CHANNEL_PARALLEL, _MAX_WORKERS, _PARALLEL_MIN_ITEMS, _BATCH_PARALLEL and
+    # _BATCH_PARALLEL_LIMIT, else on, auto, 2, off and 8
+    parallel_enabled: bool | None = None
+    max_parallel_workers: int | None = None
+    parallel_min_items: int | None = None
+    batch_parallel: bool | None = None  # concurrent items inside batch
+    batch_parallel_limit: int | None = None
+    max_in_flight: int | None = None  # bulkhead; None = UX_CHANNEL_MAX_IN_FLIGHT, else off
+    # Wire JSON codec, for the whole process too: auto|orjson|ujson|stdlib.
+    # None = UX_CHANNEL_WIRE_ENGINE, else auto (best available)
+    wire_engine: str | None = None
     # Never leak exception strings to clients in production
     expose_internal_errors: bool = False
     # HTTP
@@ -88,9 +209,14 @@ class ChannelConfig:
     allowed_origins: tuple[str, ...] = ()
     # If True and allowed_origins empty, reject cross-site form POSTs with Origin
     enforce_same_origin: bool = True
-    # Rate limit (in-memory default; replace with Redis backend for multi-worker)
-    rate_limit_per_minute: int = 120
-    rate_limit_burst: int = 30
+    # Calls of one visitor (principal, else address) to one action; 0 = off.
+    # A text field that sends while its visitor types makes at most 200 a minute.
+    rate_limit_per_minute: int = 300
+    rate_limit_burst: int = 60
+    # Calls of one address to all actions, per worker; 0 = off. High: an office
+    # or a mobile network can be one address.
+    address_limit_per_minute: int = 3000
+    address_limit_burst: int = 600
     # Health
     health_list_actions: bool = False  # hide action names on public /health
     # Logging
@@ -99,18 +225,12 @@ class ChannelConfig:
     audit: bool = False
     # Opt-in file-based regions package (e.g. "app.regions")
     regions: str | tuple[str, ...] | None = None
-    regions_auto: bool = True
     regions_strict: bool = True
     # Live inspect (UX/AX/DX); None → on in development, off in production
     inspect_enabled: bool | None = None
-    inspect_scope: str = "ops.inspect"
     # Fail when two regions claim the same action wire name
     strict_action_names: bool = True
-    # fqn = {uid}.{method} default from Region.mount (already); method = short opt
-    action_name_policy: str = "fqn"
     log_slow_ms: float = 200.0
-    # Client static cache
-    static_max_age: int = 3600
     # Environment label
     environment: str = "production"
     # Wireshark-like action/bridge tracing (dev/staging; off in production())
@@ -126,6 +246,11 @@ class ChannelConfig:
     trace_sample_rate: float = 1.0
     # Agent / MCP HTTP surface
     agent_token: Optional[str] = None
+    # Who the agent_token holder is: id, scopes and claims (roles, tenant_id).
+    # Required with agent_token. A request can narrow it, never change or widen it.
+    agent_principal: Optional["Principal"] = None
+    # Rooms that holder may read and watch (empty = none)
+    agent_rooms: tuple[str, ...] = ()
     mount_agent_mcp: bool = False
     agent_confirmation_secret: Optional[str] = None
     # MCP vertical pack ids (empty = no pack filter)
@@ -135,7 +260,7 @@ class ChannelConfig:
     # Idle life of a per-visitor session value (seconds; each write restarts
     # it). Bounds the store against visitors who never return. 0 = forever.
     session_ttl_s: int = 7 * 24 * 3600
-    # Region uids exposeable as MCP resources
+    # Region uids an agent may read as MCP resources, painted for itself (empty = none)
     mcp_resource_regions: tuple[str, ...] = ()
     # CSRF: require X-Channel on JSON POSTs (production default True)
     require_channel_header: bool = True
@@ -196,13 +321,13 @@ class ChannelConfig:
     tenant_topic_prefix: str = ""
     allow_memory_stores: bool = False
     redis_url: Optional[str] = None
-    # Unified observability: off | dev | otel  (maps to trace flags)
+    # Names the app in Redis: a second app on the same Redis needs another one. Changing it
+    # starts with an empty Redis: used once-Caps and revoked tickets work again
+    # None = UX_CHANNEL_REDIS_PREFIX, else "uidch"
+    redis_prefix: Optional[str] = None
+    # off | dev | otel. The trace flags that are not given follow from it, see
+    # production() and development().
     observe: str = "off"
-    # Architecture opt-ins (ADR 0002/0005). Classic floor when peer lacks hello.
-    effects: str = "auto"  # auto | classic
-    proofs: str = "auto"  # auto | require | off
-    flow: str = "auto"  # alias of CEK trace (auto|off); wire key meta.flow_id
-    proof_secret: Optional[str] = None
     # CEK decide (ADR 0010). require = Cap machine is cek-runtime Host (default).
     # adapt = extra live, Channel CapService stays authority.
     # off = classic CapService (explicit escape; imports nothing).
@@ -211,46 +336,42 @@ class ChannelConfig:
     # Production factory leaves this off so ux-dom is not broken; doctor warns.
     morph_html_policy: str = "off"
 
-    @property
-    def trace(self) -> str:
-        """CEK **trace** correlation mode (VOCAB). ``flow`` / env ``FLOW`` are aliases."""
-        return self.flow
+    def __post_init__(self) -> None:
+        check_environment(self.environment)
+        from ux_channel.cek.config import parse_cek
+
+        # One spelling per value, so equal settings compare equal. None is the default.
+        object.__setattr__(self, "cek", parse_cek(self.cek))
+        object.__setattr__(self, "observe", _observe(self.observe))
+        if self.morph_html_policy is None:
+            object.__setattr__(self, "morph_html_policy", "off")
 
     def validate(self) -> "ChannelConfig":
         """Raise ValueError if config is unsafe for declared environment."""
-        obs = (self.observe or "off").lower()
-        if obs not in ("off", "dev", "otel"):
+        if self.observe not in ("off", "dev", "otel"):
             raise ValueError("observe must be off|dev|otel")
-        if self.effects not in ("auto", "classic"):
-            raise ValueError('effects must be "auto" or "classic"')
-        if self.proofs not in ("auto", "require", "off"):
-            raise ValueError('proofs must be "auto", "require", or "off"')
-        if self.flow not in ("auto", "off"):
-            raise ValueError('flow (trace alias) must be "auto" or "off"')
-        from ux_channel.cek.config import parse_cek
-
-        object.__setattr__(self, "cek", parse_cek(self.cek))
-        raw_policy = self.morph_html_policy
-        # None is main's default: off. Blank, whitespace, and any other
-        # string are a configuration error, including from the env var.
-        if raw_policy is None:
-            raw_policy = "off"
-        elif raw_policy not in ("off", "strict"):
+        if self.observe == "otel" and not self.trace_enabled:
+            raise ValueError('observe="otel" exports what tracing records: it needs trace_enabled=True')
+        if self.morph_html_policy not in ("off", "strict"):  # blank too, also from the environment
             raise ValueError('morph_html_policy must be "off" or "strict"')
-        object.__setattr__(self, "morph_html_policy", raw_policy)
-        if self.proof_secret is not None:
-            if self.proof_secret == self.secret:
-                raise ValueError("proof_secret must differ from cap secret")
-            if len(self.proof_secret) < 16:
-                raise ValueError("proof_secret must be at least 16 characters")
-        if self.proofs == "require" and not self.proof_secret:
-            raise ValueError("proofs=require needs proof_secret (separate from cap secret)")
+        if self.agent_token and not getattr(self.agent_principal, "id", None):
+            raise ValueError(
+                "agent_token needs agent_principal=Principal(id, scopes=...): who its holder "
+                "is (UX_CHANNEL_AGENT_ID, UX_CHANNEL_AGENT_SCOPES)"
+            )
+        if isinstance(self.agent_rooms, str):
+            raise ValueError('agent_rooms must be a tuple of names, such as ("pos",)')
         if self.environment == "production":
             if self.secret in _WEAK_SECRETS or len(self.secret) < 32:
                 raise ValueError(
                     "ChannelConfig.production requires secret length >= 32 "
                     "and not a known weak placeholder. "
                     "Generate with: secrets.token_urlsafe(48)"
+                )
+            if self.observe == "dev":
+                raise ValueError(
+                    'observe="dev" does nothing in production: set trace_enabled=True '
+                    "(and trace_http=True for the /trace routes)"
                 )
             if self.expose_internal_errors:
                 raise ValueError(
@@ -320,27 +441,32 @@ class ChannelConfig:
             raise ValueError("max_request_bytes too small")
         if self.action_timeout_s < 0:
             raise ValueError("action_timeout_s must be >= 0")
+        mount_path(None, self)
+        low = [name for name in _AT_LEAST_1 if not vars(self)[name] >= 1]  # NaN too
+        if low:
+            raise ValueError(f"{', '.join(low)}: must be at least 1; leave it out for the default")
+        low = [n for n in ("max_ops", "max_html_bytes", "max_result_bytes") if not vars(self)[n] >= 0]
+        if low:
+            raise ValueError(f"{', '.join(low)}: must be at least 0")
+        if not 0 <= self.trace_sample_rate <= 1:
+            raise ValueError("trace_sample_rate must be from 0 to 1")
+        if self.wire_engine not in (None, "auto", "orjson", "ujson", "stdlib"):
+            raise ValueError("wire_engine must be auto|orjson|ujson|stdlib")
+        if (self.sfu_provider or "none").lower() not in ("none", "mesh", "livekit"):
+            raise ValueError("sfu_provider must be none|mesh|livekit")
+        from ux_channel.security.ratelimit import action_limiter, address_limiter
+
+        action_limiter(self)  # ValueError for a limit that no call can pass
+        address_limiter(self)
         if self.session_ttl_s < 0:
             raise ValueError("session_ttl_s must be >= 0 (0 keeps session values forever)")
-        if parse_cek(self.cek) == "require" and any(
+        if self.cek == "require" and any(
             str(s).strip() for s in (self.previous_secrets or ()) if s is not None
         ):
             from ux_channel.cek.runtime_host import PREVIOUS_SECRETS_REQUIRE_MSG
 
             raise ValueError(PREVIOUS_SECRETS_REQUIRE_MSG)
         return self
-
-    @staticmethod
-    def _alias_trace_kw(kwargs: dict) -> dict:
-        """Accept ``trace=`` (CEK speech); stored field remains ``flow``."""
-        if "trace" not in kwargs:
-            return kwargs
-        trace = kwargs.pop("trace")
-        flow = kwargs.get("flow")
-        if flow is not None and flow != trace:
-            raise ValueError("ChannelConfig.trace and .flow aliases disagree")
-        kwargs["flow"] = trace
-        return kwargs
 
     @classmethod
     def production(cls, secret: str, **kwargs) -> "ChannelConfig":
@@ -356,8 +482,10 @@ class ChannelConfig:
         When ``allowed_origins`` is set and ``navigate_allowed_hosts`` is not,
         hostnames are derived so absolute navigate/push_url cannot open-redirect
         off-site (relative paths remain allowed).
+
+        ``observe="otel"`` turns on ``trace_enabled``, which the export needs,
+        without the payloads, unless they are given.
         """
-        kwargs = cls._alias_trace_kw(kwargs)
         kwargs.setdefault("audit", True)
         kwargs.setdefault("webrtc_require_ticket", True)
         kwargs.setdefault("webrtc_require_origin", True)
@@ -380,6 +508,9 @@ class ChannelConfig:
                     hosts.append(h)
             if hosts:
                 kwargs["navigate_allowed_hosts"] = tuple(hosts)
+        if _observe(kwargs.get("observe")) == "otel":
+            kwargs.setdefault("trace_enabled", True)
+            kwargs.setdefault("trace_capture_payloads", False)
         # observe defaults off; allow_memory_stores must be explicit
         # Stolen-cap residual: shorter default TTL (15 min) unless caller set one.
         kwargs.setdefault("max_cap_age", 900)
@@ -387,17 +518,22 @@ class ChannelConfig:
 
     @classmethod
     def development(cls, secret: str = "", **kwargs) -> "ChannelConfig":
-        """Local DX defaults; generates a secret if omitted."""
-        kwargs = cls._alias_trace_kw(kwargs)
+        """Local DX defaults; generates a secret if omitted.
+
+        ``observe`` other than ``off`` turns on ``trace_enabled`` and
+        ``trace_http``, unless they are given.
+        """
         sec = secret or ("dev-" + secrets.token_urlsafe(24))
+        traced = _observe(kwargs.get("observe", "dev")) != "off"
         kw = {
             "expose_internal_errors": True,
             "health_list_actions": True,
             "rate_limit_per_minute": 120_000,  # high for local/demo stress
             "rate_limit_burst": 50_000,
+            "address_limit_per_minute": 0,
             "environment": "development",
-            "trace_enabled": True,
-            "trace_http": True,
+            "trace_enabled": traced,
+            "trace_http": traced,
             "trace_capture_payloads": True,
             "require_channel_header": False,
             "allow_memory_stores": True,
@@ -407,14 +543,6 @@ class ChannelConfig:
             "webrtc_require_origin": False,
             **kwargs,
         }
-        # map observe → trace
-        obs = str(kw.get("observe", "dev")).lower()
-        if obs == "off":
-            kw["trace_enabled"] = False
-            kw["trace_http"] = False
-        elif obs in ("dev", "otel"):
-            kw["trace_enabled"] = True
-            kw["trace_http"] = True
         return cls(secret=sec, **kw).validate()
 
     @classmethod
@@ -427,126 +555,41 @@ class ChannelConfig:
 
         Required in production: ``UX_CHANNEL_SECRET`` (≥32 chars)
         Optional: ``UX_CHANNEL_ENV`` = production|development
+
+        A variable that is not set, or empty, leaves the default of
+        ``production()`` or ``development()``. ``ValueError`` names a variable
+        whose value cannot be read.
         """
         if prefix is None:
             prefix = "UX_CHANNEL_"
         if not prefix.endswith("_"):
             prefix = prefix + "_"
-        env = os.environ.get(f"{prefix}ENV", "production").lower()
+        env = (os.environ.get(f"{prefix}ENV") or "production").lower()
+        check_environment(env)
         secret = os.environ.get(f"{prefix}SECRET", "")
-        if not secret and env == "development":
-            return cls.development()
-        if not secret:
+        if not secret and env == "production":
             raise ValueError(f"{prefix}SECRET environment variable is required")
 
-        def _int(name: str, default: int) -> int:
-            raw = os.environ.get(f"{prefix}{name}")
-            return int(raw) if raw else default
+        given: dict[str, object] = {}
+        for name, (variable, parse) in _VARIABLES.items():
+            raw = os.environ.get(f"{prefix}{variable}")
+            # An empty security policy is an error, not the default.
+            if raw or (raw is not None and name in ("cek", "morph_html_policy")):
+                try:
+                    given[name] = parse(raw)
+                except ValueError as exc:
+                    raise ValueError(f"{prefix}{variable}: {exc}") from None
+        if url := os.environ.get("REDIS_URL"):
+            given["redis_url"] = url
+        scopes = _names(os.environ.get(f"{prefix}AGENT_SCOPES", ""))
+        if agent_id := os.environ.get(f"{prefix}AGENT_ID", "").strip():
+            from ux_channel.host.context import Principal
 
-        def _float(name: str, default: float) -> float:
-            raw = os.environ.get(f"{prefix}{name}")
-            return float(raw) if raw else default
-
-        origins = os.environ.get(f"{prefix}ALLOWED_ORIGINS", "")
-        origin_t = tuple(o.strip() for o in origins.split(",") if o.strip())
-
-        base = {
-            "secret": secret,
-            "require_cap": os.environ.get(f"{prefix}REQUIRE_CAP", "1") not in ("0", "false"),
-            "max_cap_age": _int("MAX_CAP_AGE", 3600),
-            "max_html_bytes": _int("MAX_HTML_BYTES", DEFAULT_MAX_HTML_BYTES),
-            "max_ops": _int("MAX_OPS", DEFAULT_MAX_OPS),
-            "max_result_bytes": _int("MAX_RESULT_BYTES", DEFAULT_MAX_RESULT_BYTES),
-            "max_request_bytes": _int("MAX_REQUEST_BYTES", 256_000),
-            "action_timeout_s": _float("ACTION_TIMEOUT_S", 30.0),
-            "expose_internal_errors": os.environ.get(f"{prefix}EXPOSE_ERRORS", "0")
-            in ("1", "true"),
-            "path": os.environ.get(f"{prefix}PATH", "/ux-channel"),
-            "allowed_origins": origin_t,
-            "rate_limit_per_minute": _int("RATE_LIMIT_PER_MINUTE", 120),
-            "rate_limit_burst": _int("RATE_LIMIT_BURST", 30),
-            "health_list_actions": os.environ.get(f"{prefix}HEALTH_LIST_ACTIONS", "0")
-            in ("1", "true"),
-            "environment": env if env in ("production", "development") else "production",
-            "trace_enabled": os.environ.get(f"{prefix}TRACE", "0") in ("1", "true"),
-            "trace_http": os.environ.get(f"{prefix}TRACE_HTTP", "0") in ("1", "true"),
-            "trace_capture_payloads": os.environ.get(f"{prefix}TRACE_PAYLOADS", "1")
-            not in ("0", "false"),
-            "trace_token": os.environ.get(f"{prefix}TRACE_TOKEN") or None,
-            "trace_sample_rate": float(os.environ.get(f"{prefix}TRACE_SAMPLE", "1") or 1),
-            "agent_token": os.environ.get(f"{prefix}AGENT_TOKEN") or None,
-            "mount_agent_mcp": os.environ.get(f"{prefix}MOUNT_AGENT_MCP", "0") in ("1", "true"),
-            "mcp_verticals": tuple(
-                x.strip() for x in (os.environ.get(f"{prefix}MCP_VERTICALS") or "").split(",") if x.strip()
-            ),
-            "mcp_session_ttl_s": int(os.environ.get(f"{prefix}MCP_SESSION_TTL_S") or "900"),
-            "session_ttl_s": _int("SESSION_TTL_S", 7 * 24 * 3600),
-            "mcp_resource_regions": tuple(
-                x.strip() for x in (os.environ.get(f"{prefix}MCP_RESOURCE_REGIONS") or "").split(",") if x.strip()
-            ),
-            "agent_confirmation_secret": os.environ.get(f"{prefix}AGENT_CONFIRM") or None,
-            "require_channel_header": os.environ.get(f"{prefix}REQUIRE_CHANNEL_HEADER", "1")
-            not in ("0", "false"),
-            # Classic CapService rotation (cek=off). validate() refuses this
-            # list when cek=require so env cannot hide an unwired window.
-            "previous_secrets": tuple(
-                s.strip() for s in (os.environ.get(f"{prefix}PREVIOUS_SECRETS") or "").split(",")
-                if s.strip()
-            ),
-            "min_client_version": os.environ.get(f"{prefix}MIN_CLIENT_VERSION") or None,
-            "push_token": os.environ.get(f"{prefix}PUSH_TOKEN") or None,
-            "push_require_auth": os.environ.get(f"{prefix}PUSH_REQUIRE_AUTH", "1")
-            not in ("0", "false")
-            if env == "production"
-            else os.environ.get(f"{prefix}PUSH_REQUIRE_AUTH", "0") in ("1", "true"),
-            "push_public_prefixes": tuple(
-                p.strip()
-                for p in (
-                    os.environ.get(f"{prefix}PUSH_PUBLIC_PREFIXES") or "public."
-                ).split(",")
-                if p.strip()
-            ),
-            "push_allow_public": os.environ.get(f"{prefix}PUSH_ALLOW_PUBLIC", "1")
-            not in ("0", "false"),
-            "push_ticket_max_age": _int("PUSH_TICKET_MAX_AGE", 300),
-            "push_topic_max_len": _int("PUSH_TOPIC_MAX_LEN", 128),
-            "push_open": os.environ.get(f"{prefix}PUSH_OPEN", "0") in ("1", "true"),
-            "ws_enabled": os.environ.get(f"{prefix}WS_ENABLED", "1") not in ("0", "false"),
-            "ws_allow_actions": os.environ.get(f"{prefix}WS_ALLOW_ACTIONS", "1")
-            not in ("0", "false"),
-            "ws_require_origin": os.environ.get(
-                f"{prefix}WS_REQUIRE_ORIGIN",
-                "1" if env == "production" else "0",
-            )
-            in ("1", "true"),
-            "ws_max_subscriptions": _int("WS_MAX_SUBSCRIPTIONS", 16),
-            "ws_max_message_bytes": _int("WS_MAX_MESSAGE_BYTES", 256_000),
-            "ws_connect_per_minute": _int("WS_CONNECT_PER_MINUTE", 60),
-            "ws_messages_per_minute": _int("WS_MESSAGES_PER_MINUTE", 600),
-            "navigate_allowed_hosts": tuple(
-                h.strip().lower()
-                for h in (os.environ.get(f"{prefix}NAVIGATE_ALLOWED_HOSTS") or "").split(",")
-                if h.strip()
-            ),
-            "tenant_topic_prefix": os.environ.get(f"{prefix}TENANT_TOPIC_PREFIX") or "",
-            "allow_memory_stores": os.environ.get(f"{prefix}ALLOW_MEMORY_STORES", "0")
-            in ("1", "true"),
-            "redis_url": os.environ.get("REDIS_URL") or os.environ.get(f"{prefix}REDIS_URL") or None,
-            "observe": os.environ.get(f"{prefix}OBSERVE", "off" if env == "production" else "dev"),
-            "effects": os.environ.get(f"{prefix}EFFECTS", "auto"),
-            "proofs": os.environ.get(f"{prefix}PROOFS", "auto"),
-            "flow": os.environ.get(f"{prefix}TRACE")
-            or os.environ.get(f"{prefix}FLOW", "auto"),
-            "proof_secret": os.environ.get(f"{prefix}PROOF_SECRET") or None,
-            "cek": os.environ.get(f"{prefix}CEK", "require"),
-            "morph_html_policy": os.environ.get(f"{prefix}MORPH_HTML_POLICY", "off"),
-        }
-        if base["environment"] == "development":
-            base.setdefault("allow_memory_stores", True)
-            if base.get("observe") == "off" and not os.environ.get(f"{prefix}OBSERVE"):
-                base["observe"] = "dev"
-            return cls.development(**{k: v for k, v in base.items() if k != "environment"})  # type: ignore[arg-type]
-        return cls.production(**{k: v for k, v in base.items() if k != "environment"})  # type: ignore[arg-type]
+            given["agent_principal"] = Principal(id=agent_id, scopes=scopes)
+        elif scopes:
+            raise ValueError(f"{prefix}AGENT_SCOPES: needs {prefix}AGENT_ID")
+        make = cls.development if env == "development" else cls.production
+        return make(secret, **given)  # type: ignore[arg-type]
 
     def with_secret(self, secret: str) -> "ChannelConfig":
         return replace(self, secret=secret).validate()
@@ -566,7 +609,7 @@ class ChannelConfig:
                 "with_redis() needs redis_url= or REDIS_URL env "
                 "(or config.redis_url already set)"
             )
-        return replace(self, allow_memory_stores=False, redis_url=str(url)).validate()
+        return replace(self, allow_memory_stores=False, redis_url=url).validate()
 
     def with_navigate_hosts(self, *hosts: str) -> "ChannelConfig":
         """Allow only these hosts for absolute http(s) navigate/push_url."""

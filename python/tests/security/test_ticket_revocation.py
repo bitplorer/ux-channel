@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import secrets
 import string
 import threading
 import time
@@ -15,11 +16,12 @@ from fastapi.testclient import TestClient
 from redis.exceptions import ConnectionError as RedisDown
 from starlette.websockets import WebSocketDisconnect
 
-from ux_channel import Channel, ChannelConfig
+from ux_channel import Channel, ChannelConfig, Principal
+from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
-from ux_channel.host.stores import FileStateStore
-from ux_channel.mcp.sessions import get_session_store, set_session_store
-from ux_channel.realtime.webrtc import reset_rtc_store
+from ux_channel.host.registry import ActionRegistry
+from ux_channel.host.stores import FileStateStore, MemoryStateStore
+from ux_channel.security import push_security
 from ux_channel.workplace import (
     WorkplaceTicketError,
     issue_mesh_membership,
@@ -27,6 +29,7 @@ from ux_channel.workplace import (
     workplace,
     workplace_from_membership,
 )
+from ux_channel.workplace import ticket as workplace_ticket
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
 REDIS = "redis://cache:6379/0"
@@ -41,12 +44,8 @@ def server(monkeypatch):
     )
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
-    reset_rtc_store()
-    set_session_store(None)
     yield server
     server.connected = True
-    reset_rtc_store()
-    set_session_store(None)
 
 
 def _boot(redis_url=None, path="/ux-channel", secret=SECRET, **extra):
@@ -88,8 +87,30 @@ async def _push(app, url, ticket, *, leave_at_start, headers=()):
         "scheme": "http", "http_version": "1.1", "asgi": {"version": "3.0"},
         "server": ("testserver", 80), "client": ("testclient", 1),
     }
-    await asyncio.wait_for(app(scope, receive, send), 5)
+    # Longer than the 15 s idle wait, which a test may skip on this loop's clock.
+    await asyncio.wait_for(app(scope, receive, send), 20)
     return status[0]
+
+
+def _when_idle(monkeypatch, ch, act):
+    """Call ``act`` each time a stream opened on ``ch`` from now on waits for a message.
+
+    Replacing ``asyncio.wait_for`` would also catch streams that other tests left open (#263).
+    """
+    bus = ch.registry.push_bus
+    join = bus.subscribe
+
+    def subscribe(topic, queue):
+        get = queue.get
+
+        def idle():
+            act()
+            return get()
+
+        queue.get = idle
+        return join(topic, queue)
+
+    monkeypatch.setattr(bus, "subscribe", subscribe)
 
 
 def _workplace(ch, ticket):
@@ -148,6 +169,37 @@ def test_stays_revoked_after_another_channel_boots_with_redis(server, door):
     assert not admitted(ch, app, ticket)
 
 
+@pytest.mark.parametrize("name", ["push", "workplace"])
+def test_revoking_one_ticket_leaves_its_twin_of_the_same_second(server, name, monkeypatch):
+    sign, admitted = DOORS[name]
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now)
+    ch, app = _boot()
+    ann, eve = sign(ch), sign(ch)
+    ch.revoke_ticket(eve)
+    assert not admitted(ch, app, eve)
+    assert admitted(ch, app, ann)
+
+
+@pytest.mark.parametrize("name", ["ws", "ws-without-topic", "push", "workplace"])
+def test_a_ticket_without_its_random_part_is_refused(server, name):
+    sign, admitted = DOORS[name]
+    ch, app = _boot()
+    module = workplace_ticket if name == "workplace" else push_security
+    signer = module._serializer(ch.config if name == "workplace" else SECRET)
+    claims = signer.loads(sign(ch))
+    assert admitted(ch, app, signer.dumps(claims))
+    claims.pop("jti", None)
+    assert not admitted(ch, app, signer.dumps(claims))
+
+
+def test_a_workplace_subject_is_never_cut(server):
+    ch, _ = _boot()
+    assert sign_workplace_ticket(ch.config, "desk", sub="x" * 128)
+    with pytest.raises(ValueError, match="128"):
+        sign_workplace_ticket(ch.config, "desk", sub="x" * 129)
+
+
 def test_another_spelling_of_a_revoked_ticket_is_refused(server, door):
     """Base64 has spare bits and optional padding, so a signature has several spellings."""
     sign, admitted = door
@@ -178,6 +230,7 @@ def test_same_ticket_content_under_another_secret_is_another_ticket(server, monk
     monkeypatch.setattr(time, "time", lambda: now)
     ch, _ = _boot(REDIS)
     other, other_app = _boot(REDIS, secret="another-secret-key-32chars-minimum!")
+    monkeypatch.setattr(secrets, "token_urlsafe", lambda n: "same")
     ticket, theirs = sign(ch), sign(other)
     assert ticket.rpartition(".")[0] == theirs.rpartition(".")[0]
     ch.revoke_ticket(ticket)
@@ -199,11 +252,11 @@ def test_production_boot_warns_when_revokes_stay_in_the_process(
 ):
     prod = {"secret": SECRET, "allow_memory_stores": True}
     Channel.boot(config=ChannelConfig.production(**prod))
-    assert "ticket revokes are kept in this process only" in caplog.text
+    assert "a ticket revoked on one worker still works on the others" in caplog.text
     caplog.clear()
     monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
     Channel.boot(config=ChannelConfig.production(**prod))
-    assert "ticket revokes" not in caplog.text
+    assert "revoked" not in caplog.text
 
 
 @pytest.mark.parametrize("kept_in", ["memory", "file", "redis"])
@@ -226,25 +279,21 @@ def test_a_second_revoke_never_shortens_the_first(server, monkeypatch, tmp_path,
     assert ch.registry.revocations.is_revoked("d.e.f")
 
 
-@pytest.mark.parametrize("step", ["set_if_absent", "get", "change", "set", "expire"])
-def test_a_shorter_revoke_at_the_same_moment_never_wins_in_a_file(tmp_path, step):
-    """Another process revokes for longer right after ``step`` of our revoke."""
+def test_a_shorter_revoke_at_the_same_moment_never_wins_in_a_file(tmp_path):
+    """Another process revokes for longer right before our write."""
     path, day = str(tmp_path / "state.sqlite"), 86400
     ours, theirs = FileStateStore(path), FileStateStore(path)
     StateRevocationStore(ours).revoke("t", ttl_s=30 * day)
-    real = getattr(ours, step)
+    real = ours.change
 
-    def then_theirs(*args, **kw):
-        setattr(ours, step, real)
-        out = real(*args, **kw)
+    def after_theirs(*args, **kw):
         StateRevocationStore(theirs).revoke("t", ttl_s=90 * day)
-        return out
+        return real(*args, **kw)
 
-    setattr(ours, step, then_theirs)
+    ours.change = after_theirs
     StateRevocationStore(ours).revoke("t", ttl_s=60 * day)
     ((exp,),) = theirs._conn.execute("SELECT exp FROM kv").fetchall()
-    if getattr(ours, step) == real:  # else our revoke does not use that step
-        assert exp - time.time() > 89 * day
+    assert exp - time.time() > 89 * day
 
 
 def test_a_shorter_revoke_at_the_same_moment_never_wins_in_redis(server, monkeypatch):
@@ -281,6 +330,40 @@ def test_stays_revoked_for_the_whole_life_of_the_ticket(server, monkeypatch, red
     monkeypatch.setattr(time, "time", lambda: now + 79_000)
     with pytest.raises(WorkplaceTicketError, match="revoked"):
         workplace_from_membership(ch, mem, attach=False)
+
+
+def _registry_without_config(cfg):
+    reg = ActionRegistry(SECRET)
+    mount_channel(app := FastAPI(), reg, config=cfg)
+    return reg, app
+
+
+def _registry_with_the_config(cfg):
+    reg = ActionRegistry.from_config(cfg)
+    mount_channel(app := FastAPI(), reg)
+    return reg, app
+
+
+@pytest.mark.parametrize("redis_url", [None, REDIS])
+@pytest.mark.parametrize("start", [_registry_without_config, _registry_with_the_config])
+def test_stays_revoked_as_long_as_the_mount_accepts_the_ticket(server, monkeypatch, start, redis_url):
+    if redis_url:
+        monkeypatch.setenv("REDIS_URL", redis_url)
+    day = 86400
+    cfg = ChannelConfig.development(
+        SECRET, redis_url=redis_url, push_require_auth=True, push_ticket_max_age=90 * day
+    )
+    reg, app = start(cfg)
+    revoked, valid = (push_security.sign_push_ticket(cfg, "t", sub=s) for s in "ab")
+    reg.revocations.revoke(revoked)
+    now = time.time()
+    monkeypatch.setattr(time, "time", lambda: now + 89 * day)
+
+    def status(ticket):
+        return asyncio.run(_push(app, "/ux-channel/push/t", ticket, leave_at_start=True))
+
+    assert status(valid) == 200
+    assert status(revoked) in (401, 403)
 
 
 def test_redis_down_refuses_a_ticket(server):
@@ -341,14 +424,8 @@ def test_revoke_from_another_thread_ends_an_idle_push_stream(server, monkeypatch
         worker.start()
         worker.join()
 
-    real = asyncio.wait_for
-
-    def wait_for(aw, timeout):
-        if timeout == 15.0:  # the stream goes idle: revoke once it is parked
-            asyncio.get_running_loop().call_soon(revoke)
-        return real(aw, timeout)
-
-    monkeypatch.setattr(asyncio, "wait_for", wait_for)
+    # call_soon: revoke once the stream is parked
+    _when_idle(monkeypatch, ch, lambda: asyncio.get_running_loop().call_soon(revoke))
     stream = _push(app, "/ux-channel/push/orders", ticket, leave_at_start=False)
     # Debug mode refuses loop calls from the wrong thread, so an unsafe wake-up is always
     # lost. That wedges the loop for good, hence the thread.
@@ -357,7 +434,7 @@ def test_revoke_from_another_thread_ends_an_idle_push_stream(server, monkeypatch
         target=lambda: ended.append(asyncio.run(stream, debug=True)), daemon=True
     )
     host.start()
-    host.join(10)
+    host.join(10)  # less than 15 s: after its idle wait the stream looks at the list anyway
     assert ended == [200]
 
 
@@ -387,7 +464,10 @@ def test_ws_message_after_a_revoke_on_another_worker_is_not_run(server):
 
 @pytest.fixture
 def mcp(server):
-    ch, app = _boot(mount_agent_mcp=True, agent_token="tok", require_channel_header=False)
+    ch, app = _boot(
+        mount_agent_mcp=True, agent_token="tok", require_channel_header=False,
+        agent_principal=Principal(id="bot", scopes=("pos",)), agent_rooms=("desk",),
+    )
     client = TestClient(app)
     session = client.post(
         "/ux-channel/mcp/session",
@@ -397,11 +477,11 @@ def mcp(server):
     return ch, app, client, session
 
 
-def test_mcp_refuses_a_revoked_workplace_ticket_on_every_route(mcp):
+def test_mcp_refuses_a_revoked_session_ticket_on_every_route(mcp):
     ch, app, client, session = mcp
-    bearer = {"Authorization": f"Bearer {session['workplace_ticket']}"}
+    bearer = {"Authorization": f"Bearer {session['ticket']}"}
     assert client.get("/ux-channel/mcp/resources", headers=bearer).status_code == 200
-    ch.revoke_ticket(session["workplace_ticket"])
+    ch.revoke_ticket(session["ticket"])
     routes = [
         (m, path) for path, ms in app.openapi()["paths"].items() if "/mcp/" in path for m in ms
     ]
@@ -411,15 +491,17 @@ def test_mcp_refuses_a_revoked_workplace_ticket_on_every_route(mcp):
 
 
 @pytest.mark.parametrize("by", ["ticket", "session_id"])
-def test_mcp_session_revoke_revokes_its_workplace_ticket(mcp, by):
+def test_mcp_session_revoke_ends_the_session(mcp, by):
     ch, _, client, session = mcp
-    assert _workplace(ch, session["workplace_ticket"])
+    bearer = {"Authorization": f"Bearer {session['ticket']}"}
+    assert client.get("/ux-channel/mcp/resources", headers=bearer).status_code == 200
     client.post(
         "/ux-channel/mcp/session/revoke",
         headers={"Authorization": "Bearer tok"},
         json={by: session[by]},
     ).raise_for_status()
-    assert not _workplace(ch, session["workplace_ticket"])
+    assert client.get("/ux-channel/mcp/resources", headers=bearer).status_code == 401
+    assert ch.registry.revocations.is_revoked(session["ticket"])
 
 
 def test_mcp_session_revoke_stores_only_tickets_this_channel_signed(mcp, monkeypatch):
@@ -442,7 +524,7 @@ def test_mcp_session_revoke_stores_only_tickets_this_channel_signed(mcp, monkeyp
     stranger = ChannelConfig.development(secret="another-secret-key-32chars-minimum!")
     for junk in ("x", "a.b.c", "é", sign_workplace_ticket(stranger, "desk")):
         assert post(junk) is False
-    assert stored == [] and not get_session_store()._revoked
+    assert stored == [] and not ch.registry.mcp_sessions._revoked
     for ticket in (
         ch.sign_push("orders"),
         ch.webrtc.sign_ticket("lobby"),
@@ -453,23 +535,37 @@ def test_mcp_session_revoke_stores_only_tickets_this_channel_signed(mcp, monkeyp
     assert len(stored) == 3
 
 
-def test_open_mcp_subscribe_stream_ends_after_a_revoke(mcp, monkeypatch):
+@pytest.mark.parametrize("end", ["revoke", "expire"])
+def test_open_mcp_subscribe_stream_ends_with_its_session(mcp, monkeypatch, end):
     ch, app, _, session = mcp
-    real, idles = asyncio.wait_for, []
+    idles = []
 
-    async def wait_for(aw, timeout):
-        if timeout != 15.0:
-            return await real(aw, timeout)
-        aw.close()
+    def idle():
         idles.append(1)
-        assert len(idles) == 1, "still open after the revoke"
-        ch.revoke_ticket(session["workplace_ticket"])
-        raise asyncio.TimeoutError
+        assert len(idles) == 1, f"still open after the {end}"
+        if end == "revoke":
+            ch.revoke_ticket(session["ticket"])
+        else:
+            monkeypatch.setattr("ux_channel.mcp.sessions.McpSession.alive", lambda self: False)
+        loop = asyncio.get_running_loop()
+        now = loop.time
+        loop.call_soon(lambda: setattr(loop, "time", lambda: now() + 15))  # the idle wait is over
 
-    monkeypatch.setattr(asyncio, "wait_for", wait_for)
+    _when_idle(monkeypatch, ch, idle)
     bearer = (b"authorization", f"Bearer {session['ticket']}".encode())
     stream = _push(
         app, "/ux-channel/mcp/resources/subscribe", "", leave_at_start=False, headers=[bearer]
     )
     assert asyncio.run(stream) == 200
     assert idles == [1]
+
+
+@pytest.mark.parametrize("change", [lambda self, key, mutator, *, default=None: None, None])
+def test_a_state_store_that_cannot_keep_a_revoke_is_refused_at_the_start(change):
+    class Shared(MemoryStateStore):
+        def set_if_absent(self, key, value, *, ttl_s):
+            return True
+
+    Shared.change = change
+    with pytest.raises(TypeError, match=r"^Shared\.change must take ttl_s="):
+        Channel.boot(config=ChannelConfig.development(SECRET), state=Shared())

@@ -93,8 +93,6 @@
     var drivers = options.drivers || {};
     var maxNodes = options.maxNodes || 256;
     var maxDepth = options.maxDepth || 16;
-    var proofsRequired = !!options.proofsRequired;
-    var proofVerify = options.proofVerify || null;
     var sessionId = options.sessionId || "default";
     var stampCheck = options.stampCheck || null;
     var gen = 1;
@@ -161,12 +159,6 @@
           ctx.log.push(["hook_before_err", String(e)]);
         }
       }
-      if (proofsRequired) {
-        if (!proofVerify || !proofVerify(result, sessionId, gen)) {
-          ctx.reject = "proof";
-          return;
-        }
-      }
       if (lock) throw new Error("single-flight");
       lock = true;
       try {
@@ -210,7 +202,6 @@
         profiles: options.profiles || ["web.v1"],
         features: options.features || ["seq", "invoke"],
         ir: "1",
-        effect_proof: !!(proofsRequired || proofVerify),
       };
     }
 

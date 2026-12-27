@@ -563,7 +563,11 @@ class IoAuditLog:
                 self._dropped += extra
 
     def since(self, n: int = 0) -> list[IoAuditRecord]:
-        """What came after the first ``n`` records ever made, as far as it is still kept."""
+        """What came after the first ``n`` records ever made, as far as it is still kept.
+
+        A reader that falls more than ``maxlen`` records behind misses some and
+        cannot tell.
+        """
         with self._lock:
             return self._rows[max(0, n - self._dropped) :]
 

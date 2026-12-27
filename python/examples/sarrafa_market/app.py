@@ -63,34 +63,46 @@ def _now() -> str:
     return datetime.now().strftime("%d %b %Y · %I:%M:%S %p")
 
 
-def _market() -> dict[str, Any]:
-    m = ch.draft.get("market")
-    if not m:
-        g = BASE["gold_24"]
-        s = BASE["silver"]
-        m = {
-            "city": "lucknow",
-            "gold_24": g,
-            "gold_22": round(g * 22 / 24, 2),
-            "gold_18": round(g * 18 / 24, 2),
-            "silver": s,
-            "prev_gold": g,
-            "prev_silver": s,
-            "history_gold": [g + random.uniform(-40, 40) for _ in range(24)],
-            "history_silver": [s + random.uniform(-2, 2) for _ in range(24)],
-            "ticks": 0,
-            "updated": _now(),
-            "trend": "flat",
-            # calculator
-            "calc_metal": "gold_22",
-            "calc_grams": 10.0,
-            "calc_making_pct": 12.0,
-            "calc_gst_pct": 3.0,
-        }
-        m["history_gold"][-1] = g
-        m["history_silver"][-1] = s
-        ch.draft.set("market", m)
+def _new_market() -> dict[str, Any]:
+    g = BASE["gold_24"]
+    s = BASE["silver"]
+    m = {
+        "city": "lucknow",
+        "gold_24": g,
+        "gold_22": round(g * 22 / 24, 2),
+        "gold_18": round(g * 18 / 24, 2),
+        "silver": s,
+        "prev_gold": g,
+        "prev_silver": s,
+        "history_gold": [g + random.uniform(-40, 40) for _ in range(24)],
+        "history_silver": [s + random.uniform(-2, 2) for _ in range(24)],
+        "ticks": 0,
+        "updated": _now(),
+        "trend": "flat",
+        # calculator
+        "calc_metal": "gold_22",
+        "calc_grams": 10.0,
+        "calc_making_pct": 12.0,
+        "calc_gst_pct": 3.0,
+    }
+    m["history_gold"][-1] = g
+    m["history_silver"][-1] = s
     return m
+
+
+def _market() -> dict[str, Any]:
+    return ch.draft.get("market") or _change(lambda m: None)
+
+
+def _change(edit: Any) -> dict[str, Any]:
+    """Edit the saved state in one step, so two actions at once both count."""
+
+    def run(m: dict[str, Any] | None) -> dict[str, Any]:
+        m = m or _new_market()
+        edit(m)
+        return m
+
+    return ch.draft.change("market", run)
 
 
 def _apply_city(m: dict[str, Any]) -> dict[str, float]:
@@ -239,8 +251,7 @@ class CityBar(Region):
         for key, info in CITIES.items():
             active = "active" if m["city"] == key else ""
             # each city button is a control
-            d = ch.control(set_city, trust_city=key).as_dict()
-            attrs = " ".join(f'{k}="{v}"' for k, v in d.items())
+            attrs = ch.control(set_city, trust_city=key)
             btns.append(
                 f'<button type="button" class="city-btn {active}" {attrs}>{info["name"]}</button>'
             )
@@ -263,35 +274,33 @@ class Calculator(Region):
             sel = " selected" if metal == k else ""
             opt_parts.append(f'<option value="{k}"{sel}>{lab}</option>')
         opts = "".join(opt_parts)
-        # form fields use free args (not trust) — signed empty trust, form merges carefully;
-        # we use dedicated actions with trust for metal and numeric from form.
+        # What the visitor types goes in form fields; signed args cannot change in the page.
         return f"""
         <div data-channel-id="{self.uid}" class="calc panel">
           <h2>Jewellery estimate</h2>
           <p class="hint">Rate × weight + making % + GST — hallmark board style</p>
+          <form {ch.control(run_calc)}>
           <div class="calc-grid">
             <label>Metal
-              <select id="calc-metal" data-channel-field="metal">
+              <select name="metal">
                 {opts}
               </select>
             </label>
             <label>Weight (grams)
-              <input id="calc-grams" type="number" step="0.01" min="0.1"
-                value="{m["calc_grams"]}" data-channel-field="grams"/>
+              <input name="grams" type="number" step="0.01" min="0.1"
+                value="{m["calc_grams"]}"/>
             </label>
             <label>Making charge %
-              <input id="calc-making" type="number" step="0.5" min="0"
-                value="{m["calc_making_pct"]}" data-channel-field="making_pct"/>
+              <input name="making_pct" type="number" step="0.5" min="0"
+                value="{m["calc_making_pct"]}"/>
             </label>
             <label>GST %
-              <input id="calc-gst" type="number" step="0.5" min="0"
-                value="{m["calc_gst_pct"]}" data-channel-field="gst_pct"/>
+              <input name="gst_pct" type="number" step="0.5" min="0"
+                value="{m["calc_gst_pct"]}"/>
             </label>
           </div>
-          <button type="button" class="btn primary" id="calc-run"
-            {ch.control(run_calc)}>
-            Recalculate
-          </button>
+          <button class="btn primary">Recalculate</button>
+          </form>
           <div class="calc-result">
             <div><span>Metal</span><strong>{_inr(c["metal_cost"])}</strong></div>
             <div><span>Making</span><strong>{_inr(c["making"])}</strong></div>
@@ -332,26 +341,28 @@ pulse = ch.use(Pulse, uid="board.pulse")
 @ch.on(name="Market.tick", refresh=[ticker, board, pulse, calc])
 def tick_market():
     """One simulated market tick (random walk)."""
-    m = _market()
-    m["prev_gold"] = m["gold_24"]
-    m["prev_silver"] = m["silver"]
-    dg = random.uniform(-28, 32)
-    ds = random.uniform(-1.2, 1.3)
-    m["gold_24"] = max(5000.0, m["gold_24"] + dg)
-    m["silver"] = max(40.0, m["silver"] + ds)
-    m["gold_22"] = round(m["gold_24"] * 22 / 24, 2)
-    m["gold_18"] = round(m["gold_24"] * 18 / 24, 2)
-    m["history_gold"] = (m["history_gold"] + [m["gold_24"]])[-24:]
-    m["history_silver"] = (m["history_silver"] + [m["silver"]])[-24:]
-    m["ticks"] = int(m["ticks"]) + 1
-    m["updated"] = _now()
-    if dg > 3:
-        m["trend"] = "up"
-    elif dg < -3:
-        m["trend"] = "down"
-    else:
-        m["trend"] = "flat"
-    ch.draft.set("market", m)
+
+    def edit(m):
+        m["prev_gold"] = m["gold_24"]
+        m["prev_silver"] = m["silver"]
+        dg = random.uniform(-28, 32)
+        ds = random.uniform(-1.2, 1.3)
+        m["gold_24"] = max(5000.0, m["gold_24"] + dg)
+        m["silver"] = max(40.0, m["silver"] + ds)
+        m["gold_22"] = round(m["gold_24"] * 22 / 24, 2)
+        m["gold_18"] = round(m["gold_24"] * 18 / 24, 2)
+        m["history_gold"] = (m["history_gold"] + [m["gold_24"]])[-24:]
+        m["history_silver"] = (m["history_silver"] + [m["silver"]])[-24:]
+        m["ticks"] = int(m["ticks"]) + 1
+        m["updated"] = _now()
+        if dg > 3:
+            m["trend"] = "up"
+        elif dg < -3:
+            m["trend"] = "down"
+        else:
+            m["trend"] = "flat"
+
+    m = _change(edit)
     return ch.done(notice=f"Board updated · {_inr(_apply_city(m)['gold_24'])}/g 24K")
 
 
@@ -359,10 +370,12 @@ def tick_market():
 def set_city(city: str = "lucknow"):
     if city not in CITIES:
         return ch.fail.valid({"city": ["unknown city"]})
-    m = _market()
-    m["city"] = city
-    m["updated"] = _now()
-    ch.draft.set("market", m)
+
+    def edit(m):
+        m["city"] = city
+        m["updated"] = _now()
+
+    _change(edit)
     return ch.done(notice=f"City → {CITIES[city]['name']}")
 
 
@@ -373,7 +386,6 @@ def run_calc(
     making_pct: float = 12.0,
     gst_pct: float = 3.0,
 ):
-    m = _market()
     if metal not in ("gold_24", "gold_22", "gold_18", "silver"):
         metal = "gold_22"
     try:
@@ -382,11 +394,14 @@ def run_calc(
         gst_pct = max(0.0, float(gst_pct))
     except (TypeError, ValueError):
         return ch.fail.valid({"grams": ["invalid"]})
-    m["calc_metal"] = metal
-    m["calc_grams"] = grams
-    m["calc_making_pct"] = making_pct
-    m["calc_gst_pct"] = gst_pct
-    ch.draft.set("market", m)
+
+    def edit(m):
+        m["calc_metal"] = metal
+        m["calc_grams"] = grams
+        m["calc_making_pct"] = making_pct
+        m["calc_gst_pct"] = gst_pct
+
+    m = _change(edit)
     total = _calc(m)["total"]
     return ch.done(notice=f"Estimate {_inr(total)}")
 
@@ -539,35 +554,8 @@ input, select {
 .foot { margin-top: 1.5rem; color: var(--muted); font-size: .78rem; }
 """
 
-CALC_JS = """
-<script>
-(function () {
-  function wireCalc() {
-    var btn = document.getElementById('calc-run');
-    if (!btn || btn._sarrafaWired) return;
-    btn._sarrafaWired = true;
-    btn.addEventListener('click', function () {
-      var metal = (document.getElementById('calc-metal') || {}).value || 'gold_22';
-      var grams = (document.getElementById('calc-grams') || {}).value || '10';
-      var making = (document.getElementById('calc-making') || {}).value || '12';
-      var gst = (document.getElementById('calc-gst') || {}).value || '3';
-      // merge into data-channel-args for this click
-      var args = {metal: metal, grams: Number(grams), making_pct: Number(making), gst_pct: Number(gst)};
-      btn.setAttribute('data-channel-args', JSON.stringify(args));
-    }, true);
-  }
-  document.addEventListener('DOMContentLoaded', wireCalc);
-  // re-wire after morphs
-  document.addEventListener('uid:after-apply', wireCalc);
-  setInterval(wireCalc, 800);
-})();
-</script>
-"""
-
-
 def _btn(label: str, action, *, primary: bool = False) -> str:
-    d = ch.control(action).as_dict()
-    attrs = " ".join(f'{k}="{v}"' for k, v in d.items())
+    attrs = ch.control(action)
     cls = "primary" if primary else ""
     return f'<button type="button" class="{cls}" {attrs}>{label}</button>'
 
@@ -586,7 +574,6 @@ def index():
                 raw("<title>Sarrafa Market · Lucknow board</title>"),
                 raw(f"<style>{CSS}</style>"),
                 raw(scripts),
-                raw(CALC_JS),
             ]
         )
         page = div(
@@ -636,7 +623,7 @@ def index():
         return HTMLResponse(
             f"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Sarrafa Market</title><style>{CSS}</style>{scripts}{CALC_JS}</head>
+<title>Sarrafa Market</title><style>{CSS}</style>{scripts}</head>
 <body {attr_string(ch.body_attrs())}>
 <div class="wrap">
   <div class="brand">

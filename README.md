@@ -84,7 +84,7 @@ Package map: [python/src/ux_channel/LAYERS.md](python/src/ux_channel/LAYERS.md).
 # product create-app: uxcompose create-app
 uxchannel create-app myapp
 cd myapp && pip install -r requirements.txt
-uvicorn app.main:app --reload   # click +1 — that is the first morph
+uvicorn app.main:app --reload --reset-contextvars   # click +1 — that is the first morph
 ```
 
 Do **not** ship `development(secret=…)` in production. Five-minute path: [START_HERE.md](START_HERE.md) is the only intro.

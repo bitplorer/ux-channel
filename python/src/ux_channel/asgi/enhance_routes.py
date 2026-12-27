@@ -7,9 +7,10 @@ Usage (after mount_channel)::
 
 Or rely on Channel.boot + the hooks below when using the patched fastapi host.
 """
-from __future__ import annotations
-
+# No `from __future__ import annotations`: FastAPI cannot resolve the local `Request`.
 from typing import Any
+
+MAX_HELLO_BYTES = 4096  # a hello with every surface and feature takes under 1 KB
 
 
 def mount_enhance_routes(
@@ -31,32 +32,34 @@ def mount_enhance_routes(
 
     from ux_channel.protocol.types import Result
     from ux_channel.wire.core import MEDIA_TYPES
-    from ux_channel.wire.negotiate import decode_http_body
-    from ux_channel.enhance.asgi_wire import resolve_enhance, handle_hello
+    from ux_channel.asgi.core import limited_body
+    from ux_channel.enhance.asgi_wire import handle_hello, resolve_enhance
     from ux_channel.enhance.attach import attach_enhance
-    from ux_channel.asgi.pipeline import headers_from_starlette
+    from ux_channel.asgi.pipeline import content_type_error, headers_from_starlette, json_object
 
     path = path.rstrip("/") or "/ux-channel"
     CHANNEL_JSON = MEDIA_TYPES["json"]
     router = APIRouter(prefix=path, tags=["ux-channel-enhance"])
 
+    def refuse(code: str, message: str, status: int) -> Response:
+        return JSONResponse(
+            Result.failure(code, message).to_dict(), status_code=status, media_type=CHANNEL_JSON
+        )
+
     @router.post("/hello")
     async def peer_hello(request: Request) -> Response:
         try:
-            raw = await request.body()
-            body = decode_http_body(raw or b"{}", content_type=request.headers.get("content-type"))
-        except Exception as exc:
-            return JSONResponse(
-                Result.failure("bad_request", f"invalid hello: {exc}").to_dict(),
-                status_code=400,
-                media_type=CHANNEL_JSON,
-            )
-        if not isinstance(body, dict):
-            return JSONResponse(
-                Result.failure("bad_request", "hello body must be an object").to_dict(),
-                status_code=400,
-                media_type=CHANNEL_JSON,
-            )
+            raw = await limited_body(request, MAX_HELLO_BYTES)
+        except ValueError:
+            return refuse("payload_too_large", "request too large", 413)
+        # As on the other routes, no body needs no type.
+        wrong_type = raw and content_type_error(request.headers.get("content-type"), "/hello")
+        if wrong_type:
+            return refuse("bad_request", wrong_type, 400)
+        try:
+            body = json_object(raw)
+        except ValueError as exc:
+            return refuse("bad_request", f"invalid hello: {exc}", 400)
         enh = resolve_enhance(registry=registry, app_state=getattr(request.app, "state", None))
         if enh is None:
             ch = getattr(registry, "channel", None) or getattr(request.app.state, "ux_channel", None)
@@ -68,13 +71,14 @@ def mount_enhance_routes(
                 status_code=503,
                 media_type=CHANNEL_JSON,
             )
-        ip = request.client.host if request.client else "unknown"
-        ack = handle_hello(
-            enh,
-            headers=headers_from_starlette(request.headers),
-            body=body,
-            client_ip=ip,
-        )
+        try:
+            ack = handle_hello(
+                enh,
+                headers=headers_from_starlette(request.headers),
+                body=body,
+            )
+        except (TypeError, ValueError) as exc:
+            return refuse("bad_request", f"invalid hello: {exc}", 400)
         return JSONResponse(ack, status_code=200, media_type=CHANNEL_JSON)
 
     app.include_router(router)
@@ -87,7 +91,6 @@ def project_result_for_request(
     request: Any,
     result: Any,
     intent: Any = None,
-    client_ip: str | None = None,
 ) -> Any:
     """Helper for hosts that want post-dispatch projection without patching fastapi."""
     from ux_channel.protocol.types import Result
@@ -103,6 +106,5 @@ def project_result_for_request(
         headers=headers,
         result=result,
         intent=intent,
-        client_ip=client_ip,
     )
     return Result.from_dict(projected)

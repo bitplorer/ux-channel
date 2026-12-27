@@ -6,6 +6,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
+from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel import ActionRegistry, Result, toast
 from ux_channel.agent_runtime import (
     AgentPolicy,
@@ -24,7 +26,6 @@ from ux_channel.mcp import (
     VerticalPack,
 )
 from ux_channel.mcp.confirm import mint_confirm_token, verify_confirm_token, args_hash
-from ux_channel.mcp.sessions import McpSessionStore, set_session_store, get_session_store
 from ux_channel.mcp.verticals import clear_verticals, filter_tools_by_verticals
 from ux_channel.protocol.ops import morph
 
@@ -33,7 +34,7 @@ SECRET = "test-secret-key-32chars-minimum!!"
 
 
 def _reg():
-    reg = ActionRegistry(secret=SECRET, require_cap=True)
+    reg = ActionRegistry(secret=SECRET, require_cap=True, nonce_store=MemoryNonceStore())
 
     @reg.action("Search.query")
     @agent_tool("Search", read_only=True, tags=("search", "vertical:pos"))
@@ -106,7 +107,7 @@ def test_confirm_token_roundtrip_and_replay():
         ttl_s=60,
     )
     assert exp > 0
-    store: set = set()
+    store = MemoryNonceStore()
     ok, reason = verify_confirm_token(
         SECRET,
         tok,
@@ -131,7 +132,7 @@ def test_confirm_token_roundtrip_and_replay():
     tok2, _ = mint_confirm_token(
         SECRET, action="Orders.cancel", arguments=args, session_id="s1", agent_id="bot"
     )
-    store2: set = set()
+    store2 = MemoryNonceStore()
     bad, _ = verify_confirm_token(
         SECRET,
         tok2,
@@ -189,7 +190,6 @@ def test_mcp_adapter_effects_envelope():
 def test_http_mcp_session_and_resources():
     clear_verticals()
     register_builtin_verticals(replace=True)
-    set_session_store(McpSessionStore())
 
     app = FastAPI()
     cfg = ChannelConfig.development(
@@ -197,6 +197,8 @@ def test_http_mcp_session_and_resources():
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token="dev-token",
+        agent_principal=Principal(id="bot-1", scopes=("pos",)),
+        agent_rooms=("pos",),
         agent_confirmation_secret=SECRET,
         mcp_verticals=("pos",),
         mcp_resource_regions=("cart",),
@@ -205,7 +207,6 @@ def test_http_mcp_session_and_resources():
         require_channel_header=False,
     )
     reg = _reg()
-    reg.config = cfg  # type: ignore[attr-defined]
     mount_channel(app, reg, config=cfg)
     app.state.uid_agent_policy = AgentPolicy.production(
         allow=["Search.query", "Orders.cancel", "lab_flash"],

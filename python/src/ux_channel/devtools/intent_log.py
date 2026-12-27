@@ -141,7 +141,8 @@ def attach_intent_log(
     if log is None and redis_url:
         from ux_channel.redis_extra import RedisIntentLog
 
-        bag: Any = RedisIntentLog(redis_url, maxlen=maxlen)
+        prefix = f"{channel.registry.redis_prefix}:ilog:"
+        bag: Any = RedisIntentLog(redis_url, prefix=prefix, maxlen=maxlen)
     else:
         bag = log if log is not None else MemoryIntentLog()
     reg = channel.registry

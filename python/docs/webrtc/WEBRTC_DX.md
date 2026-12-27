@@ -26,43 +26,47 @@ That is enough. ICE is **correct by construction**.
 
 | Name | What | Where it may appear |
 |------|------|---------------------|
-| **`ice.html()`** | STUN / credential-free | HTML, `data-channel-webrtc-ice`, `plugin.client.iceServers` |
+| **`ice.servers()`** | STUN / credential-free | HTML, `data-channel-webrtc-ice`, `plugin.client.iceServers` |
 | **`ice.live(sub=…)`** | STUN + short-lived TURN | Server only, or via **`ice.url`** after ticket |
 | **`ice.url`** | `GET …/rtc/ice` | Client fetches with ticket (`plugin.client.iceUrl`) |
 
 ```text
-html  →  always safe to embed
-live  →  never in data-* / SSR HTML
-url   →  browser path from html → live
+servers  →  always safe to embed
+live     →  never in data-* / SSR HTML
+url      →  browser path from servers → live
 ```
 
 **You do not decide where TURN passwords go.** They only exist on the `live` path.
 
 ```python
-ch.webrtc.ice.html()                 # public
+ch.webrtc.ice.servers()              # public
 ch.webrtc.ice.live(sub=user_id)      # authenticated mint
 ch.webrtc.ice.url                    # "/ux-channel/rtc/ice"
 ch.webrtc.ice.posture()              # {mode, urls, …} no secrets
 ```
 
-Aliases (same thing): `public_ice_servers` ≡ `ice.html`, `ice_servers` ≡ `ice.live`.
+Aliases (same thing): `public_ice_servers` ≡ `ice.servers`, `ice_servers` ≡ `ice.live`.
 
 ### Flexible overrides (power)
 
 ```python
 # Custom STUN list in config
 ChannelConfig(..., webrtc_ice_servers=({"urls": "stun:…"},))
+```
 
+```bash
 # Env TURN (preferred short-lived)
 UX_CHANNEL_TURN_URLS=turn:…
 UX_CHANNEL_TURN_SECRET=…          # coturn static-auth-secret
 UX_CHANNEL_TURN_TTL=300
+```
 
+```python
 # Skip live fetch: pass iceServers yourself (still your responsibility)
 ch.webrtc.session("r", iceServers=[...])  # via extra_client kwargs
 ```
 
-Legacy long-lived `UX_CHANNEL_TURN_USER` / `PASS` still work for `live()` but **never** enter `html()`.
+Legacy long-lived `UX_CHANNEL_TURN_USER` / `PASS` still work for `live()` but **never** enter `ice.servers()`.
 
 ---
 
@@ -71,8 +75,8 @@ Legacy long-lived `UX_CHANNEL_TURN_USER` / `PASS` still work for `live()` but **
 ```python
 p = ch.webrtc.plugin("lobby", sub=user_id)
 p.scripts_html   # head
-p.attr_string    # body (includes ice html + ice-url)
-p.client         # iceServers=html, iceUrl=url, ticket, paths
+p.attr_string    # body (includes ice servers + ice-url)
+p.client         # iceServers=servers, iceUrl=url, ticket, paths
 p.client_json    # compact JSON for host script tags
 ```
 

@@ -62,7 +62,7 @@ def main() -> int:
     from ux_channel import agents
     from ux_channel.foundations.quantity import Quantity
     from ux_channel.foundations.io_channel import IO_CONSTITUTION, IO_LAWS, attach_io_gate
-    from ux_channel.workplace import workplace, get_workplace, issue_mesh_membership, workplace_from_membership
+    from ux_channel.workplace import workplace, issue_mesh_membership, workplace_from_membership
 
     assert callable(agents)
     assert callable(Quantity.from_store)
@@ -86,7 +86,6 @@ def main() -> int:
         ch,
         ticket={"room": "audit-room", "peer_id": "p", "scopes": ["demo", "act"]},
     )
-    assert get_workplace(ch) is wp
     assert wp.allows_action("demo_act")
     assert wp.dispatch("demo_act", {"x": "1"}).ok
     from ux_channel.workplace import sign_workplace_ticket

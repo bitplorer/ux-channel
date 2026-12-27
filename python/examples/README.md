@@ -28,8 +28,10 @@ export PYTHONPATH=src
 | [ws_live_board](./ws_live_board/) | 8080 | WebSocket duplex + ux-dom |
 
 ```bash
-uvicorn examples.ws_live_board.app:app --host 0.0.0.0 --port 8080
+uvicorn examples.ws_live_board.app:app --reset-contextvars --host 0.0.0.0 --port 8080
 ```
+
+Add `--reset-contextvars` (uvicorn 0.45 or newer) to the command of each example: it keeps the `ContextVar`s of one request out of the next ([why](../docs/production/PRODUCTION.md#start-uvicorn-with---reset-contextvars)).
 
 Docs: [../docs/start/HOW_TO.md](../docs/start/HOW_TO.md) · [../docs/dx/EXAMPLES.md](../docs/dx/EXAMPLES.md)
 

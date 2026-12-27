@@ -61,7 +61,6 @@
     dedupeMs: 2500,
   };
   var recentToasts = Object.create(null);
-  var proofConfig = { required: false, secret: null, sessionId: "default", gen: 1 };
   var SIG_PREFIX = "channel:sig:";
 
   function hydrateSignalsFromStorage() {
@@ -102,11 +101,7 @@
     if (typeof opts.fieldErrors === "boolean") errorConfig.fieldErrors = opts.fieldErrors;
     if (typeof opts.logSize === "number" && opts.logSize > 0) errorConfig.logSize = opts.logSize;
     if (typeof opts.dedupeMs === "number" && opts.dedupeMs >= 0) errorConfig.dedupeMs = opts.dedupeMs;
-    if (opts.proofsRequired != null) proofConfig.required = !!opts.proofsRequired;
-    if (opts.proofSecret !== undefined) proofConfig.secret = opts.proofSecret ? String(opts.proofSecret) : null;
-    if (opts.sessionId != null) proofConfig.sessionId = String(opts.sessionId);
-    if (opts.gen != null) proofConfig.gen = Number(opts.gen) || 1;
-    return Object.assign({}, errorConfig, { proofsRequired: proofConfig.required });
+    return Object.assign({}, errorConfig);
   }
 
   function pushErrorLog(entry) {
@@ -1131,47 +1126,6 @@
     return "{" + keys.map(function (k) { return JSON.stringify(k) + ":" + canonicalJson(v[k]); }).join(",") + "}";
   }
 
-  function b64urlEncode(buf) {
-    var bin = "";
-    var bytes = new Uint8Array(buf);
-    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
-  }
-
-  function verifyEffectProof(result) {
-    if (!proofConfig.required) return Promise.resolve(true);
-    var eff = result && result.meta && result.meta.effect;
-    if (!eff || !proofConfig.secret || !global.crypto || !crypto.subtle) return Promise.resolve(false);
-    var core = { error: result.error == null ? null : result.error, ok: result.ok, ops: result.ops || [] };
-    var enc = new TextEncoder();
-    return crypto.subtle.digest("SHA-256", enc.encode(canonicalJson(core))).then(function (dig) {
-      var bh = Array.from(new Uint8Array(dig)).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
-      if (eff.body_hash !== bh) return false;
-      if (String(eff.session_id) !== String(proofConfig.sessionId)) return false;
-      if (Number(eff.gen) !== Number(proofConfig.gen)) return false;
-      if ((Date.now() / 1000) > Number(eff.exp)) return false;
-      var payload = {
-        body_hash: eff.body_hash,
-        exp: Number(eff.exp),
-        gen: Number(eff.gen),
-        jti: eff.jti,
-        kid: eff.kid,
-        session_id: eff.session_id
-      };
-      return crypto.subtle.importKey(
-        "raw",
-        enc.encode(String(proofConfig.secret)),
-        { name: "HMAC", hash: "SHA-256" },
-        false,
-        ["sign"]
-      ).then(function (key) {
-        return crypto.subtle.sign("HMAC", key, enc.encode(canonicalJson(payload)));
-      }).then(function (sig) {
-        return b64urlEncode(sig) === String(eff.sig || "");
-      });
-    }).catch(function () { return false; });
-  }
-
   function applyResult(result, applyOpts) {
     applyOpts = applyOpts || {};
     if (!result) return Promise.resolve(result);
@@ -1185,13 +1139,7 @@
       return Promise.resolve(result);
     }
 
-    return verifyEffectProof(result).then(function (okp) {
-      if (!okp) {
-        emitChannel("channel:proofRejected", { result: result });
-        return result;
-      }
-      return applyResultOps(result, applyOpts);
-    });
+    return Promise.resolve().then(function () { return applyResultOps(result, applyOpts); });
   }
 
   function applyResultOps(result, applyOpts) {
@@ -1210,7 +1158,7 @@
       var kind = (result.meta && result.meta.error_kind)
         || (err.code === "validation" ? "validation"
         : err.code === "render_error" ? "refresh"
-        : err.code === "unauthorized" || err.code === "forbidden" ? "auth"
+        : err.code === "unauthorized" || err.code === "forbidden" || err.code === "cap_expired" ? "auth"
         : err.code === "network" || err.code === "timeout" || err.code === "rate_limited" ? "network"
         : "protocol");
       var ops0 = result.ops || [];
@@ -1218,7 +1166,7 @@
         return o && o.op === "toast" && (o.level === "error" || o.level === "danger");
       });
       reportError(kind, {
-        message: err.message || err.code || "Error",
+        message: err.code === "cap_expired" ? EXPIRED_TEXT : err.message || err.code || "Error",
         code: err.code,
         error: err,
         result: result,
@@ -1248,7 +1196,7 @@
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             var r = applyOp(op);
             if (r && typeof r.then === "function") {
-              return Promise.resolve(r).then(function (v) {
+              var done = Promise.resolve(r).then(function (v) {
                 emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
                 return v;
               }).catch(function (e) {
@@ -1261,6 +1209,8 @@
                 });
                 emitChannel("channel:opError", { op: op, index: idx, error: e, result: result });
               });
+              // A library may load slowly or never. Only its own island waits for it.
+              return op.op === "bridge.mount" ? undefined : done;
             }
             emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             if (op.op === "navigate" || op.op === "reload") return new Promise(function () {});
@@ -1426,6 +1376,94 @@
   }
 
 
+  // --- Expired Caps ------------------------------------------------------
+  // A Cap lives for minutes, an open page for hours. The page asks for itself again,
+  // so the server decides who gets which Cap as on a first load, and only the Caps
+  // are taken from the answer: typed text, focus and scroll stay.
+  var EXPIRED_TEXT = "This page was open for too long. Reload it to go on.";
+  var sentCaps = Object.create(null); // Caps whose action may have run
+  var renewedCaps = Object.create(null); // old Cap -> new one
+  var renewals = 0;
+  var renewal = null; // the one that runs now: calls that expire together share it
+
+  function capControls(root) {
+    return qsa("[data-channel-action][data-channel-cap]", root);
+  }
+
+  function capKey(el) {
+    return el.getAttribute("data-channel-action") + "\n"
+      + canonicalJson(parseJSON(el.getAttribute("data-channel-args"), {}));
+  }
+
+  // The newest Cap after `cap`, for a call that waited while another one renewed. One
+  // that was sent stays: a newer one would hide that its action may have run.
+  function newestCap(cap) {
+    while (!sentCaps[cap] && renewedCaps[cap]) cap = renewedCaps[cap];
+    return cap;
+  }
+
+  function takeCaps(html) {
+    var fresh = Object.create(null);
+    capControls(new DOMParser().parseFromString(html, "text/html")).forEach(function (el) {
+      var key = capKey(el);
+      (fresh[key] = fresh[key] || []).push(el.getAttribute("data-channel-cap"));
+    });
+    capControls().forEach(function (el) {
+      var old = el.getAttribute("data-channel-cap");
+      var next = (fresh[capKey(el)] || []).shift(); // to one control only: it may be a once-Cap
+      if (!next || next === old) return;
+      renewedCaps[old] = next;
+      delete renewedCaps[next]; // from a cached page: it is the newest again, never a circle
+      if (!sentCaps[old]) el.setAttribute("data-channel-cap", next);
+    });
+    renewals++;
+  }
+
+  function renewCaps() {
+    if (renewal) return renewal;
+    var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, fetchTimeoutMs());
+    renewal = fetch(location.href, {
+      headers: { Accept: "text/html" },
+      credentials: "same-origin",
+      mode: "same-origin",
+      cache: "no-store",
+      redirect: "manual", // to the login: no Caps for this visitor
+      signal: ctrl ? ctrl.signal : undefined,
+    })
+      .then(function (res) {
+        if (res.ok) return res.text().then(takeCaps);
+      })
+      .catch(function (err) {
+        if (isDev()) console.warn("[ux-channel] caps not renewed", err);
+      })
+      .then(function () {
+        clearTimeout(timer);
+        renewal = null;
+      });
+    return renewal;
+  }
+
+  // Resolves to true once `intent` has a new Cap. `sentBefore`: an earlier call had the
+  // same Cap, so its action may have run and only the answer got lost. `seen`: the
+  // renewals there were when this call left.
+  function renewIntent(intent, error, sentBefore, seen) {
+    // Not said: the Cap ended while its call waited, which is noticed for once-Caps only.
+    var once = !error.details || error.details.once !== false;
+    if (sentBefore && (once || intent.idempotency_key)) return Promise.resolve(false);
+    var old = intent.cap;
+    delete sentCaps[old];
+    return (renewals > seen ? Promise.resolve() : renewCaps()).then(function () {
+      var next = newestCap(old);
+      if (renewals === seen || next === old) return false;
+      capControls().forEach(function (el) {
+        if (el.getAttribute("data-channel-cap") === old) el.setAttribute("data-channel-cap", next);
+      });
+      intent.cap = next;
+      return true;
+    });
+  }
+
   function postIntent(intent, attempt, holder) {
     attempt = attempt || 0;
     holder = holder || {};
@@ -1446,10 +1484,30 @@
       Accept: accept,
       "X-Channel-Client-Version": VERSION,
     });
+    intent.cap = newestCap(intent.cap);
+    var payload = JSON.stringify(intent);
+    var kept = holder.live ? new Blob([payload]).size : 0;
+    if (keepaliveBytes + kept > KEEPALIVE_MAX_BYTES) kept = 0;
+    keepaliveBytes += kept;
+    function release() { keepaliveBytes -= kept; kept = 0; }
+    var seen = renewals;
+    var sentBefore = !!sentCaps[intent.cap];
+    if (intent.cap) sentCaps[intent.cap] = 1;
+    // The second send after an expired Cap, else `show`. Null: nothing to renew.
+    function renewed(body, show) {
+      var error = (body && body.error) || {};
+      if (error.code === "validation" && !sentBefore) delete sentCaps[intent.cap]; // to be corrected
+      if (error.code !== "cap_expired" || holder.renewed || holder.replaced) return null;
+      holder.renewed = true; // once per call
+      return renewIntent(intent, error, sentBefore, seen).then(function (ok) {
+        return ok ? postIntent(intent, 0, holder) : show(body);
+      });
+    }
     return fetch(endpoint(), {
       method: "POST",
       headers: headers,
-      body: JSON.stringify(intent),
+      body: payload,
+      keepalive: kept > 0,
       credentials: "same-origin",
       signal: ctrl ? ctrl.signal : undefined,
     })
@@ -1463,9 +1521,11 @@
         }
         var ct = res.headers.get("content-type") || "";
         if (ct.indexOf("event-stream") !== -1) {
-          return res.text().then(function (text) {
+          return res.text().then(function show(text) {
             if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
             var parts = parseSSE(text);
+            var again = renewed(parts[0], function () { return show(text); });
+            if (again) return again;
             var chain = Promise.resolve();
             parts.forEach(function (body) {
               chain = chain.then(function () {
@@ -1488,7 +1548,11 @@
             return applyResult(body, { source: "http" }).then(function () { return body; });
           });
         }
-        return res.json().then(function (body) {
+        return res.json().then(function show(body) {
+          release();
+          var again = renewed(body, show);
+          if (again) return again;
+          if (holder.answered) holder.answered(); // applying it may never end (navigate, a hanging library)
           if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
           if (body && body.ok === undefined && res.status >= 400) {
             body = syntheticFailure(
@@ -1512,6 +1576,7 @@
       })
       .catch(function (err) {
         if (timer) clearTimeout(timer);
+        if (err && err.handled) throw err; // a second send has shown it
         if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
         var msg = err && err.name === "AbortError"
           ? ("Request timed out after " + ms + "ms")
@@ -1531,7 +1596,8 @@
           e.handled = true;
           throw e;
         });
-      });
+      })
+      .finally(release);
   }
 
   function enqueue(fn) {
@@ -1542,7 +1608,7 @@
   }
 
   function pump() {
-    while (active < concurrency() && queue.length) {
+    while ((leaving || active < concurrency()) && queue.length) {
       (function (item) {
         active++;
         Promise.resolve()
@@ -1561,7 +1627,6 @@
       profiles: ["web.v1"],
       features: ["seq", "invoke"],
       ir: "1",
-      effect_proof: !!proofConfig.required,
     };
   }
 
@@ -1603,14 +1668,18 @@
   var signalState = null;
   var signalSuppressClick = false;
   var signalInFlight = Object.create(null);
-  var signalDebounceTimers = Object.create(null);
+  var signalCooling = Object.create(null);
+  var signalPending = Object.create(null); // control key + signal -> { ctrl, signal, timer }
   var signalThrottleAt = Object.create(null);
+  var leaving = false; // the page goes away now: nothing may wait
   var SIGNAL_SWIPE_THRESHOLD = 48;
   var SIGNAL_AXIS_LOCK = 10;
   var SIGNAL_MIN_VELOCITY = 0.35;
   var SIGNAL_COOLDOWN_MS = 280;
   var SIGNAL_LONGPRESS_MS = 520;
-  var SIGNAL_DEBOUNCE_MS = 180;
+  var SIGNAL_DEBOUNCE_MS = { input: 300, change: 180 };
+  var KEEPALIVE_MAX_BYTES = 60000; // all running calls together; over 64 KiB the browser refuses the call
+  var keepaliveBytes = 0;
   var SIGNAL_LEAF = {
     "click": 1, "change": 1, "input": 1, "blur": 1, "longpress": 1,
     "swipe.left": 1, "swipe.right": 1, "swipe.up": 1, "swipe.down": 1
@@ -1766,10 +1835,17 @@
     return false;
   }
 
-  function hostKey(el) {
-    if (!el) return "anon";
+  function groupKey(el) {
     if (el.id) return "#" + el.id;
-    return "el:" + (el.getAttribute && el.getAttribute("data-channel-id") || "");
+    var region = el.closest("[data-channel-id]");
+    return "el:" + (region ? region.getAttribute("data-channel-id") : "");
+  }
+
+  function hostKey(el) {
+    if (el.id) return "#" + el.id;
+    // Without an id: what tells two fields or two rows apart and survives a morph.
+    return [groupKey(el), el.getAttribute("name"),
+      el.getAttribute("data-channel-action"), el.getAttribute("data-channel-args")].join("|");
   }
 
   function controlFromEl(el) {
@@ -1801,9 +1877,20 @@
     }
   }
 
-  function fireControl(el, signal) {
+  function liveForm(ctrl) {
+    var formObj = collectForm(ctrl);
+    var tag = (ctrl.tagName || "").toLowerCase();
+    if ((tag === "input" || tag === "textarea" || tag === "select") && ctrl.name) {
+      formObj = Object.assign({}, formObj || {});
+      if (formObj[ctrl.name] == null) formObj[ctrl.name] = ctrl.value;
+    }
+    return formObj;
+  }
+
+  // `form`: values taken earlier, by a blur call that had to wait.
+  function fireControl(el, signal, form) {
     var ctrl = controlFromEl(el);
-    if (!ctrl || isControlDisabled(ctrl)) return Promise.resolve();
+    if (!ctrl || (!form && isControlDisabled(ctrl))) return Promise.resolve();
     var action = ctrl.getAttribute("data-channel-action");
     if (!action) return Promise.resolve();
     var opts = signalOpts(ctrl, signal);
@@ -1813,11 +1900,26 @@
     // Intent (AbortController already on postIntent). Clicks still drop.
     var replace = (signal === "input" || signal === "change");
     var inflight = signalInFlight[key];
-    if (inflight && !replace) return Promise.resolve();
-    if (inflight && inflight.abort) {
+    if (inflight && !replace && !form && !(inflight.live && inflight.over)) {
+      if (inflight.live) {
+        // Its answer may set the field back, so the values are taken now. Newest wins.
+        dropPending(ctrl);
+        form = liveForm(ctrl) || {};
+        if (!inflight.sent && !inflight.passed) inflight.form = form;
+        else if (inflight.passed || JSON.stringify(form) !== JSON.stringify(inflight.form)) inflight.next = form;
+      }
+      return Promise.resolve();
+    }
+    // Not per row: the answer may have moved the next row under the second click.
+    var coolKey = groupKey(ctrl) + "|" + action + "|" + signal;
+    if (!replace && signalCooling[coolKey]) return Promise.resolve();
+    dropPending(ctrl, true); // this call has the latest text
+    if (replace && inflight && inflight.abort) {
       try { inflight.abort(); } catch (eAb) {}
     }
     var holder = {
+      ctrl: ctrl,
+      live: replace || signal === "blur", // carries text
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -1825,21 +1927,23 @@
     var cap = ctrl.getAttribute("data-channel-cap") || undefined;
     var target = ctrl.getAttribute("data-channel-target") || effectiveTarget(ctrl) || undefined;
     var idem = ctrl.getAttribute("data-channel-idempotency") || undefined;
-    var formObj = collectForm(ctrl);
-    var tag = (ctrl.tagName || "").toLowerCase();
-    if ((tag === "input" || tag === "textarea" || tag === "select") && ctrl.name) {
-      formObj = Object.assign({}, formObj || {});
-      if (formObj[ctrl.name] == null) formObj[ctrl.name] = ctrl.value;
-    }
+    holder.form = form || liveForm(ctrl);
     signalInFlight[key] = holder;
     if (opts.once) signalThrottleAt[key + "|once"] = 1;
     ctrl.setAttribute("aria-busy", "true");
     ctrl.classList.add("ux-busy");
-    return runAction(action, args, cap, target, {
-      idempotency_key: idem,
-      form: formObj,
-      abortHolder: holder,
-    })
+    // Once: leaving the page starts a call that still waits.
+    function run() {
+      if (holder.sent || holder.passed) return holder.sent || Promise.resolve();
+      return holder.sent = runAction(action, args, cap, target, {
+        idempotency_key: idem,
+        form: holder.form,
+        abortHolder: holder,
+      });
+    }
+    holder.run = run;
+    var answered = new Promise(function (resolve) { holder.answered = resolve; });
+    var done = (replace ? run() : afterLiveFields(ctrl, run, holder.live))
       .catch(function (err) {
         console.error("[ux-channel] signal", signal, err);
         if (!err || !err.handled) safeToast(String(err.message || err), "error");
@@ -1848,14 +1952,83 @@
         if (signalInFlight[key] !== holder) return;
         ctrl.removeAttribute("aria-busy");
         ctrl.classList.remove("ux-busy");
-        if (replace) {
-          delete signalInFlight[key];
-          return;
-        }
+        delete signalInFlight[key];
+        if (holder.live) return;
+        signalCooling[coolKey] = holder;
         setTimeout(function () {
-          if (signalInFlight[key] === holder) delete signalInFlight[key];
+          if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
         }, SIGNAL_COOLDOWN_MS);
       });
+    holder.first = Promise.race([answered, done]);
+    holder.settled = holder.first.then(function () {
+      holder.over = true;
+      sendNext(holder);
+      var now = signalInFlight[key];
+      return now && now !== holder ? now.settled : undefined;
+    });
+    return done;
+  }
+
+  function sendNext(holder) {
+    var form = holder.next;
+    holder.next = null;
+    if (form) fireControl(holder.ctrl, "blur", form);
+  }
+
+  // `passed`: a later call of the field goes out now, so an older text must not follow it.
+  function dropPending(ctrl, passed) {
+    Object.keys(signalPending).forEach(function (key) {
+      if (hostKey(signalPending[key].ctrl) !== hostKey(ctrl)) return;
+      clearTimeout(signalPending[key].timer);
+      delete signalPending[key];
+    });
+    Object.keys(signalInFlight).forEach(function (key) {
+      var holder = signalInFlight[key];
+      if (hostKey(holder.ctrl) !== hostKey(ctrl)) return;
+      holder.next = null;
+      if (passed && holder.live) holder.passed = true;
+    });
+  }
+
+  // Text that still waits for its delay goes out now. A "blur delay:" keeps its delay on blur.
+  function sendPending(ev) {
+    Object.keys(signalPending).forEach(function (key) {
+      var pending = signalPending[key];
+      if (!pending || (ev && ev.type === pending.signal)) return; // gone: an earlier one sent it
+      clearTimeout(pending.timer);
+      delete signalPending[key];
+      fireControl(pending.ctrl, pending.signal);
+    });
+  }
+
+  function onPageHide(ev) {
+    leaving = true;
+    sendPending(ev);
+    Object.keys(signalInFlight).forEach(function (key) {
+      var holder = signalInFlight[key];
+      if (holder.live) holder.run();
+      sendNext(holder);
+    });
+    leaving = false;
+  }
+
+  function regionOf(el) {
+    return (el.parentElement && el.parentElement.closest("[data-channel-id]")) || document.body;
+  }
+
+  // An action must not overtake the text typed before it. Up to three calls run at
+  // once, so it waits for the answers of the live fields in its component. A field's
+  // own blur call, which starts here too, has no `settled` yet.
+  // `live`: a blur call waits for one answer of each only, so two never wait for each other.
+  function afterLiveFields(el, run, live) {
+    sendPending();
+    var region = regionOf(el);
+    var running = Object.keys(signalInFlight).map(function (key) { return signalInFlight[key]; })
+      .filter(function (h) {
+        return h.live && h.settled && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
+      })
+      .map(function (h) { return live ? h.first : h.settled; });
+    return running.length && !leaving ? Promise.all(running).then(run) : run();
   }
 
   function scheduleSignal(el, signal) {
@@ -1872,16 +2045,20 @@
       return;
     }
     var delay = opts.delay;
-    if (delay == null && (signal === "input" || signal === "change")) delay = SIGNAL_DEBOUNCE_MS;
+    if (delay == null) delay = SIGNAL_DEBOUNCE_MS[signal];
     if (delay == null || delay <= 0) {
       fireControl(ctrl, signal);
       return;
     }
-    if (signalDebounceTimers[key]) clearTimeout(signalDebounceTimers[key]);
-    signalDebounceTimers[key] = setTimeout(function () {
-      delete signalDebounceTimers[key];
-      fireControl(ctrl, signal);
-    }, delay);
+    if (signalPending[key]) clearTimeout(signalPending[key].timer);
+    signalPending[key] = {
+      ctrl: ctrl,
+      signal: signal,
+      timer: setTimeout(function () {
+        delete signalPending[key];
+        fireControl(ctrl, signal);
+      }, delay),
+    };
   }
 
   function conventionSuffix(signal) {
@@ -2091,7 +2268,14 @@
   }
   function onInput(ev) { onFieldSignal(ev, "input"); }
   function onChange(ev) { onFieldSignal(ev, "change"); }
-  function onBlur(ev) { onFieldSignal(ev, "blur"); }
+  function onBlur(ev) {
+    onFieldSignal(ev, "blur");
+    sendPending(ev);
+  }
+  function onKeyDown(ev) {
+    // Inside a form the submit does it.
+    if (ev.key === "Enter" && !ev.isComposing && ev.target.tagName === "INPUT" && !ev.target.form) sendPending(ev);
+  }
 
   function onClick(ev) {
     if (signalSuppressClick) {
@@ -2111,8 +2295,9 @@
     var form = ev.target;
     if (!form || form.tagName !== "FORM") return;
     var action = form.getAttribute("data-channel-action");
-    if (!action) return;
+    if (!action) { sendPending(ev); return; }
     ev.preventDefault();
+    dropPending(form); // a live form: this submit sends the same fields
     var args = parseJSON(form.getAttribute("data-channel-args"), {});
     var cap = form.getAttribute("data-channel-cap") || undefined;
     var target = form.getAttribute("data-channel-target") || effectiveTarget(form) || undefined;
@@ -2136,7 +2321,9 @@
     };
     attachHello(intent);
     form.setAttribute("aria-busy", "true");
-    enqueue(function () { return postIntent(intent); })
+    afterLiveFields(form, function () {
+      return enqueue(function () { return postIntent(intent); });
+    })
       .catch(function (err) {
         console.error("[ux-channel]", err);
         if (!err || !err.handled) safeToast(String(err.message || err), "error");
@@ -2516,6 +2703,8 @@
     document.addEventListener("input", onInput, true);
     document.addEventListener("change", onChange, true);
     document.addEventListener("blur", onBlur, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    window.addEventListener("pagehide", onPageHide);
     // Adapters (builtins.js / widgets.js) often load *after* this file (defer order).
     // Scan now + after microtasks/ticks so late register() still mounts hosts.
     scanBridges();

@@ -5,8 +5,6 @@ adapter to it.
 """
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
 
 pytest.importorskip("starlette")
@@ -14,20 +12,22 @@ from starlette.applications import Starlette  # noqa: E402
 from starlette.testclient import TestClient  # noqa: E402
 
 from ux_channel.asgi.starlette import mount_channel_starlette  # noqa: E402
+from ux_channel.host.config import ChannelConfig  # noqa: E402
 from ux_channel.host.registry import ActionRegistry  # noqa: E402
 
+SECRET = "s" * 40
 HDRS = {"content-type": "application/json", "x-channel": "1"}
 
 
 def _post(config, origin):
     app = Starlette()
-    mount_channel_starlette(app, ActionRegistry("s" * 40), config=config)
+    mount_channel_starlette(app, ActionRegistry(SECRET), config=config)
     r = TestClient(app).post("/ux-channel/action", content=b'{"action":"x"}', headers={**HDRS, "origin": origin})
     return r.status_code, r.json()["error"]["message"]
 
 
-ALLOW = SimpleNamespace(allowed_origins=("https://good.example",), enforce_same_origin=True)
-SAME = SimpleNamespace(allowed_origins=(), enforce_same_origin=True)
+ALLOW = ChannelConfig.development(SECRET, allowed_origins=("https://good.example",))
+SAME = ChannelConfig.development(SECRET)
 
 
 @pytest.mark.parametrize("config", [ALLOW, SAME, None])

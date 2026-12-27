@@ -89,7 +89,7 @@ def _payment_world(ch: Channel):
     @ch.on
     def select_order(order_id: str = "ord_1"):
         if order_id not in orders:
-            return ch.fail.validation("unknown")
+            return ch.fail.code("validation", "unknown")
         st.shared("selected_order", "").set(order_id)
         st.shared("pay_step", "review").set("confirm")
         return ch.done(notice=f"selected {order_id}")
@@ -98,10 +98,10 @@ def _payment_world(ch: Channel):
     def pay_order(order_id: str = ""):
         oid = order_id or st.shared("selected_order", "").peek() or ""
         if oid not in orders:
-            return ch.fail.validation("need order")
+            return ch.fail.code("validation", "need order")
         o = orders[oid]
         if o["status"] != "open":
-            return ch.fail.validation(f"status {o['status']}")
+            return ch.fail.code("validation", f"status {o['status']}")
         st.db.guard({"order_id": oid})
         money = load_authority(oid)
         st.db.require(amount=float(money.magnitude))
@@ -114,10 +114,10 @@ def _payment_world(ch: Channel):
     def refund_order(order_id: str = ""):
         oid = order_id or st.shared("selected_order", "").peek() or ""
         if oid not in orders:
-            return ch.fail.validation("need order")
+            return ch.fail.code("validation", "need order")
         o = orders[oid]
         if o["status"] != "paid":
-            return ch.fail.validation("not paid")
+            return ch.fail.code("validation", "not paid")
         o["status"] = "refunded"
         o["revision"] += 1
         return ch.done(notice=f"refunded {oid}")
@@ -224,8 +224,8 @@ def test_money_invariants_client_and_session():
     st, _, _, _, _ = _payment_world(ch)
     with pytest.raises((ClientSafetyError, QuantityError)):
         st.client.set("payment.amount", 99)
-    with pytest.raises(QuantityError):
-        st.shared("amount", 0).set(50)
+    with pytest.raises(TypeError, match="type Quantity"):
+        st.shared("amount", 0).set(Quantity.from_store(50, "USD", source="db.order.1.amount"))
     # id chrome ok
     st.shared("order_id", "").set("ord_1")
     assert st.shared("order_id", "").peek() == "ord_1"

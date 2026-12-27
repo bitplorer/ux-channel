@@ -44,7 +44,7 @@ def counter(ctx):
 
 @ch.on("Counter.inc", refresh=[counter], idempotent=False)
 def counter_inc():
-    ch.draft.set("n", int(ch.draft.get("n", 0) or 0) + 1)
+    ch.draft.incr("n")
 
 
 @ch.on("Counter.boom")
