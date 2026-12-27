@@ -67,9 +67,10 @@ def _use_everything(ch, url):
     rtc.close()
 
 
-def _used(heard, client):
-    names = [m["channel"] for m in iter(heard.get_message, None)]
-    return {n.strip("{").split("}")[0] for n in [*names, *client.keys("*")] if not n.startswith("__key")}
+def _used(heard):
+    """Every channel used and every key written, also one that has expired since."""
+    names = [m["channel"].removeprefix("__keyspace@0__:") for m in iter(heard.get_message, None)]
+    return {n.strip("{").split("}")[0] for n in names if not n.startswith("__key")}
 
 
 @pytest.mark.parametrize("prefix", ["uidch", "shop"])
@@ -79,7 +80,7 @@ def test_every_key_and_every_message_starts_with_the_prefix(redis_at, prefix):
     heard.psubscribe("*")
     assert heard.get_message(timeout=5)["type"] == "psubscribe"
     _use_everything(_app(url, redis_prefix=prefix), url)
-    used = _used(heard, client)
+    used = _used(heard)
     assert {name.split(":")[0] for name in used} == {prefix}
     assert {name.split(":")[1] for name in used} == KINDS
 
