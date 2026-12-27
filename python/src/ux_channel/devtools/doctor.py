@@ -84,7 +84,9 @@ def _shared_prefix(registry: Any) -> str:
 
     def place(reg: Any) -> tuple[Any, ...]:
         at = parse_url(reg.redis_url)
-        return reg.redis_prefix, at.get("host", "localhost"), at.get("port", 6379), at.get("path"), at.get("db", 0)
+        host = at.get("host", "localhost")
+        host = "localhost" if host in ("127.0.0.1", "::1") else host
+        return reg.redis_prefix, host, at.get("port", 6379), at.get("path"), at.get("db", 0)
 
     # Without the database number: Redis sends pub/sub messages across all of them.
     mine = place(registry)

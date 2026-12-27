@@ -67,9 +67,10 @@ def _use_everything(ch, url):
     rtc.close()
 
 
-def _used(heard, client):
-    names = [m["channel"] for m in iter(heard.get_message, None)]
-    return {n.strip("{").split("}")[0] for n in [*names, *client.keys("*")] if not n.startswith("__key")}
+def _used(heard):
+    """Every channel used and every key written, also one that has expired since."""
+    names = [m["channel"].removeprefix("__keyspace@0__:") for m in iter(heard.get_message, None)]
+    return {n.strip("{").split("}")[0] for n in names if not n.startswith("__key")}
 
 
 @pytest.mark.parametrize("prefix", ["uidch", "shop"])
@@ -79,7 +80,7 @@ def test_every_key_and_every_message_starts_with_the_prefix(redis_at, prefix):
     heard.psubscribe("*")
     assert heard.get_message(timeout=5)["type"] == "psubscribe"
     _use_everything(_app(url, redis_prefix=prefix), url)
-    used = _used(heard, client)
+    used = _used(heard)
     assert {name.split(":")[0] for name in used} == {prefix}
     assert {name.split(":")[1] for name in used} == KINDS
 
@@ -158,6 +159,14 @@ def test_the_start_says_what_two_channels_share(redis_at, caplog, url, shared):
     (said,) = _start_warnings(caplog, url)
     assert "redis_prefix 'uidch'" in said and f"they share {shared}" in said
     assert "They differ" not in said
+
+
+def test_this_machine_is_one_server_under_each_of_its_names(redis_at, caplog):
+    doctor._started.clear()
+    for host in "localhost", "127.0.0.1", "[::1]":
+        ch = Channel.boot(config=ChannelConfig.development(SECRET, redis_url=f"redis://{host}/0"))
+        doctor._started.intersection_update([ch.registry])
+    assert caplog.text.count("another Channel in this process") == 2
 
 
 def test_the_start_names_the_push_rules_that_differ(redis_at, caplog):
