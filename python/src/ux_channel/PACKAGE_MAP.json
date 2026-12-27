@@ -157,6 +157,7 @@
     "host": [
       "action_catalog",
       "actions_file",
+      "arguments",
       "channel",
       "config",
       "context",
@@ -376,6 +377,7 @@
     "foundations.quantity": "foundations",
     "host.action_catalog": "host",
     "host.actions_file": "host",
+    "host.arguments": "host",
     "host.channel": "host",
     "host.config": "host",
     "host.context": "host",
@@ -607,5 +609,5 @@
       "extension_doors_A_to_G"
     ]
   },
-  "module_count": 191
+  "module_count": 192
 }

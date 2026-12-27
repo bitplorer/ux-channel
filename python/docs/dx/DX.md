@@ -41,13 +41,12 @@ Everything else is a **layer** (import when needed).
 
 ## Prefer → not (aliases)
 
-| Avoid (still works) | Prefer |
+| Avoid | Prefer |
 |---------------------|--------|
 | `ch.webrtc.plugin` | `ch.media.plugin(..., mode="mesh")` |
-| `ch.media.session` | `ch.media.plugin` |
-| `ch.button` / `ch.page` | ux-dom + `ch.control` |
+| `ch.button` / `ch.page` (removed) | ux-dom + `ch.control` |
 | Open `POST /sfu/token` | Server-side `ch.media.plugin(mode="sfu")` after auth |
-| `ch.sign` alone | `ch.control(...).cap` when you need the string |
+| `ch.mint` alone | `ch.control(...).cap` when you need the string |
 
 ## Strict hygiene
 
@@ -112,14 +111,14 @@ attrs.action         # action name
 
 ```python
 from ux_channel.render.kit import demo_button, demo_page
-# ch.button / ch.page were removed; use demo_button / demo_page
+# they replace the removed Channel methods button and page
 ```
 
 ## Bridges vs media (npm)
 
 See [BRIDGE_STRATEGY.md](../bridges/BRIDGE_STRATEGY.md).
 
-* Widgets: ``ch.bridge.host`` + ``packages/@ux-channel/…``
+* Widgets: ``ch.bridge.mount_spec`` + ``packages/@ux-channel/…``
 * Media: ``ch.media.plugin`` + app ``npm i livekit-client``
 * Protocol JS only in ``src/ux_channel/static/``
 

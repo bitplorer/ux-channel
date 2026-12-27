@@ -14,12 +14,16 @@
 //! - Oracle secret is PUBLIC (conformance only). Refused unless `UXC_ALLOW_ORACLE_SECRET=1`.
 
 use std::env;
+use std::io::Read;
 use std::sync::Arc;
 
 use serde_json::{json, Value};
 use tiny_http::{Header, Method, Response, Server, StatusCode};
 use ux_channel_rs::cap::{CapService, ORACLE_SECRET};
 use ux_channel_rs::Peer;
+
+/// Largest request body, as `max_request_bytes` in Python.
+const MAX_BODY: u64 = 256_000;
 
 /// Resolve classic-floor verify secret.
 ///
@@ -123,7 +127,7 @@ fn main() {
 
         let mut body = Vec::new();
         if method == Method::Post {
-            let _ = std::io::Read::read_to_end(&mut request.as_reader(), &mut body);
+            let _ = request.as_reader().take(MAX_BODY + 1).read_to_end(&mut body);
         }
 
         let response = match (method, path.as_str()) {
@@ -160,6 +164,14 @@ fn main() {
                     },
                 });
                 json_response(StatusCode(200), &body)
+            }
+            (Method::Post, _) if body.len() as u64 > MAX_BODY => {
+                let body = json!({
+                    "ok": false,
+                    "ops": [],
+                    "error": {"code": "payload_too_large", "message": "request too large"}
+                });
+                json_response(StatusCode(413), &body)
             }
             (Method::Post, "/ux-channel/action") => handle_action(&peer, &body),
             (Method::Options, _) => Response::from_data(vec![])

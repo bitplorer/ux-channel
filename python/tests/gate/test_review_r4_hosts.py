@@ -31,8 +31,7 @@ def _config() -> ChannelConfig:
 
 
 def _registry() -> ActionRegistry:
-    reg = ActionRegistry(secret=_SECRET, require_cap=False)
-    reg.config = _config()
+    reg = ActionRegistry(secret=_SECRET, config=_config())
 
     @reg.action("Go.there")
     def _go(href: str = "/ok") -> Result:
@@ -81,7 +80,7 @@ def _post_asgi(href: str) -> dict:
     reg = _registry()
 
     async def app(scope, receive, send):  # type: ignore[no-untyped-def]
-        await handle_action_asgi(scope, receive, send, reg, config=reg.config)
+        await handle_action_asgi(scope, receive, send, reg)
 
     client = StarletteClient(app, base_url="http://app.test")
     response = client.post(
@@ -155,7 +154,7 @@ def _post_style_asgi() -> str:
     reg = _registry()
 
     async def app(scope, receive, send):  # type: ignore[no-untyped-def]
-        await handle_action_asgi(scope, receive, send, reg, config=reg.config)
+        await handle_action_asgi(scope, receive, send, reg)
 
     response = StarletteClient(app).post(
         "/ux-channel/action",

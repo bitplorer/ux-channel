@@ -5,6 +5,9 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 A **region** is a morphable DOM slot identified by `data-channel-id`.
 
+What it returns is raw HTML: escape every value that a client can choose, with `esc` from
+`ux_channel.render`. An action's text arguments are such values, also when its Cap leaves them out.
+
 ## Function style
 
 ```python
@@ -40,6 +43,21 @@ badge = ch.use(CartBadge)
 ## Refresh behavior
 
 - `ch.done(refresh=[…])` / decorator `refresh=` re-runs loaders and emits morph ops.
+- A bare `ch.done()` uses the decorator's `refresh=` only in the handler itself. In
+  another task or thread (`gather`, `create_task`, `to_thread`) it refreshes nothing:
+  wait for the work, then `return ch.done()` in the handler.
+- Once a dispatch has ended, nothing copied from it carries identity: no Cap, principal,
+  request or session. A task that outlives its action names the caller itself:
+  `async_dispatch(intent, principal=...)`. Without it, the call has no principal.
+- A worker that serves several callers must start with an empty context. Otherwise it acts
+  as the caller that started it, with that caller's `st.session`, until that call ends:
+
+  ```python
+  asyncio.create_task(work(), context=contextvars.Context())
+  # in work(), for each job:
+  ch.done(refresh=[cart_badge], principal=job.principal, scope=job.scope)
+  ```
+
 - **Unknown** region uids are skipped (warning).
 - **Paint exceptions** on one region are skipped so other regions still update.
 

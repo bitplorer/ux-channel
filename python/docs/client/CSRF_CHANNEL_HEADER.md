@@ -14,11 +14,14 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 ```text
 Intent POST → must include X-Channel: 1  (JSON)
-Forms (urlencoded / multipart) → exempt (progressive enhance)
+Forms (urlencoded / multipart) → exempt (progressive enhance), on /action only
 ```
 
 ux-dom / `ch.control(...).as_ux_dom()` only paints **action + cap + args**.  
 No CSRF field on the button.
+
+`/action` and `/batch` ask for the header. The other POST routes ask for a token, a room ticket
+or an allowed Origin instead, and take no forms.
 
 ## Host CSRF (optional, any name)
 

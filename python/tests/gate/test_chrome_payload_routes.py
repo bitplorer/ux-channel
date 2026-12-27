@@ -16,13 +16,14 @@ import shutil
 import subprocess
 import tempfile
 import threading
-import time
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from helpers.waiting import wait_until
+from ux_channel.host.context import Principal
 from ux_channel import Channel, ChannelConfig, Intent, Result, swap
 
 _SECRET = "chrome-payload-secret-32chars-min!"
@@ -73,6 +74,8 @@ def _boot(policy: str):
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token="agent-tok",
+        agent_principal=Principal(id="agent", scopes=()),
+        agent_rooms=(_MCP_TOPIC.removeprefix("mcp.resource."),),
         ws_require_origin=False,
     )
     ch = Channel.boot(app, config=cfg)
@@ -145,16 +148,14 @@ def _push_htmls(client: TestClient, ch: Channel, payloads: list[str]) -> list[st
 
     thread = threading.Thread(target=_read, daemon=True)
     thread.start()
-    assert ready.wait(2), "push stream did not open"
+    wait_until(ready.is_set, "push stream did not open")
     bus = ch.registry.push_bus
     for index, html in enumerate(payloads, start=1):
         ch.live.publish(
             _TOPIC,
             result=Result.success(swap("#slot", html, swap="innerHTML")),
         )
-        deadline = time.time() + 2
-        while time.time() < deadline and "".join(sink).count("data: ") < index:
-            time.sleep(0.01)
+        wait_until(lambda: "".join(sink).count("data: ") >= index, f"push {index} did not arrive")
     thread.join(2)
     text = "".join(sink)
     found = []
@@ -185,7 +186,7 @@ def _ws_htmls(client: TestClient, ch: Channel, payloads: list[str]) -> list[str]
 
             thread = threading.Thread(target=_recv, daemon=True)
             thread.start()
-            thread.join(2)
+            wait_until(lambda: box, "no WebSocket message arrived")
             assert "msg" in box, box
             found.append(_html_of(box["msg"]))
     assert len(found) == len(payloads)
@@ -212,16 +213,14 @@ def _mcp_htmls(client: TestClient, ch: Channel, payloads: list[str]) -> list[str
 
     thread = threading.Thread(target=_read, daemon=True)
     thread.start()
-    assert ready.wait(2), "MCP subscribe did not open"
+    wait_until(ready.is_set, "MCP subscribe did not open")
     bus = ch.registry.push_bus
     for index, html in enumerate(payloads, start=1):
         ch.live.publish(
             _MCP_TOPIC, result=Result.success(swap("#slot", html, swap="innerHTML"))
         )
         # The hello event is the first data line.
-        deadline = time.time() + 2
-        while time.time() < deadline and "".join(sink).count("data: ") < index + 1:
-            time.sleep(0.01)
+        wait_until(lambda: "".join(sink).count("data: ") > index, f"MCP event {index} did not arrive")
     thread.join(2)
     found = []
     for line in "".join(sink).splitlines():

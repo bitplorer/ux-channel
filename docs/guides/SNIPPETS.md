@@ -47,7 +47,7 @@ pip install "ux-channel[asgi]"
 pip install "ux-channel[cek]"    # default Cap machine (cek-host + cek-surface)
 uxchannel create-app myapp
 cd myapp && pip install -r requirements.txt
-uvicorn app.main:app --reload
+uvicorn app.main:app --reload --reset-contextvars
 uxchannel doctor --fail
 ```
 
@@ -64,6 +64,7 @@ Learn: boot, region, on, control, done/fail, morph/toast. Do not import ActionRe
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from ux_channel import Channel, ChannelConfig, morph, toast
+from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI()
 ch = Channel.boot(
@@ -87,13 +88,11 @@ def ping():
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    attrs = ch.control(add, trust_product_id="sku").as_dict()
-    attr_s = " ".join(f'{k}="{v}"' for k, v in attrs.items())
     return (
         "<!doctype html>"
-        + "<html><head></head><body>"
+        + f"<html><head>{demo_scripts(ch)}</head><body {attr_string(ch.body_attrs())}>"
         + ch.html(badge)
-        + f'<button type="button" {attr_s}>Add</button>'
+        + f'<button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>'
         + "</body></html>"
     )
 ```
@@ -213,7 +212,7 @@ print(attrs.as_dict())       # {"data-channel-action": "...", "data-channel-cap"
 
 <a id="ch-ops-full"></a>
 
-Wire keys are immortal: op, target, html. Application handlers usually return ch.done() / ch.fail() rather than assembling this list by hand.
+Wire keys are immortal: op, target, html. Application handlers usually return ch.done() / ch.fail.*() rather than assembling this list by hand.
 
 ```python
 from ux_channel import (
@@ -225,10 +224,10 @@ ops = [
     morph("#cart", "<div id='cart'>1</div>"),
     swap("#panel", "<p>Hi</p>"),
     set_text("#count", "1"),
-    set_attr("#save", "disabled", "true"),
+    set_attr("#save", {"disabled": "true"}),
     toast("Saved"),
     focus("#q"),
-    scroll("#top"),
+    scroll(target="#top"),
     navigate("/orders"),
     push_url("/orders"),
     clear_errors(),
@@ -306,7 +305,7 @@ from ux_channel import http_status_for
 @ch.on
 def place(order_id: str = ""):
     if not order_id:
-        return ch.fail("invalid", message="order_id required")
+        return ch.fail.valid({"order_id": ["required"]}, message="order_id required")
     return ch.done()
 
 # http_status_for(error) maps protocol errors to HTTP for ASGI adapters

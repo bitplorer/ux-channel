@@ -9,7 +9,7 @@ from ux_channel import ActionRegistry, Result
 from ux_channel.devtools.otel import attach_otel, detach_otel, status
 from ux_channel.devtools.trace import ChannelTracer, FrameKind, TraceConfig
 from ux_channel.protocol.types import Intent
-from ux_channel.host.idempotency import MemoryIdempotencyStore
+from ux_channel.host.idempotency import IdempotencyCapacityError, MemoryIdempotencyStore
 
 pytest.importorskip("opentelemetry.sdk")
 
@@ -111,12 +111,12 @@ def test_a_second_intent_frame_in_a_dispatch_opens_no_second_span(reg, tracer, f
     assert root.attributes["ux.action"] == "emits"
 
 
-def test_a_failed_idempotency_store_is_named(reg, finished, monkeypatch):
-    def broken(*_args, **_kwargs):
-        raise RuntimeError("store is down")
+def test_a_full_idempotency_store_is_named(reg, finished, monkeypatch):
+    def full(*_args, **_kwargs):
+        raise IdempotencyCapacityError(1)
 
     reg.idempotency_store = MemoryIdempotencyStore()
-    monkeypatch.setattr(reg.idempotency_store, "set", broken)
+    monkeypatch.setattr(reg.idempotency_store, "claim", full)
     reg.register("once", Result.success, idempotent=True)
     intent = Intent(action="once", args={}, request_id="r1", idempotency_key="k")
     assert reg.dispatch(intent).error.code == "unavailable"
@@ -186,6 +186,33 @@ def test_two_calls_at_once_with_one_request_id(reg, finished):
         if s.name == "ux.channel.result.out"
     }
     assert results == roots and set(roots) == {"ping", "hold"}
+
+
+def test_a_frame_from_a_task_that_outlives_its_dispatch_opens_no_request_span(reg, tracer, finished, monkeypatch):
+    """The task has a copy of the ended dispatch, and sampling left that one without a span."""
+    tracer._config.sample_rate = 0.5
+    draw = [1.0]
+    monkeypatch.setattr("random.random", lambda: draw[0])
+    late = []
+
+    async def main():
+        go = asyncio.Event()
+
+        async def emit():
+            await asyncio.wait_for(go.wait(), WAIT_S)
+            tracer.emit(FrameKind.INTENT_IN, "late", action="late")
+
+        async def spawn():
+            late.append(asyncio.create_task(emit()))
+
+        reg.register("spawn", spawn)
+        assert (await reg.async_dispatch(_intent("spawn"))).ok
+        draw[0] = 0.0
+        go.set()
+        await late[0]
+
+    asyncio.run(main())
+    assert [s.name for s in finished()] == ["ux.channel.intent.in"]
 
 
 @pytest.mark.parametrize("kind", [FrameKind.HTTP, FrameKind.INTENT_IN])

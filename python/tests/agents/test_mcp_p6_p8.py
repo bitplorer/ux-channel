@@ -6,11 +6,13 @@ import asyncio
 import json
 import threading
 import time
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from ux_channel.host.context import Principal
 from ux_channel import ActionRegistry, Result, toast
 from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, ToolCall, agent_tool
 from ux_channel.asgi.fastapi import mount_channel
@@ -26,7 +28,6 @@ from ux_channel.mcp import (
 from ux_channel.mcp.sessions import (
     MemoryMcpSessionStore,
     RedisMcpSessionStore,
-    set_session_store,
     build_session_store,
 )
 from ux_channel.mcp.verticals import clear_verticals
@@ -108,7 +109,6 @@ def test_p6_adapter_list_includes_ux_channel_block():
 
 def test_p7_memory_session_chaos_concurrent():
     store = MemoryMcpSessionStore()
-    set_session_store(store)
     errors = []
     tickets = []
 
@@ -161,7 +161,7 @@ def test_p7_redis_session_store_if_available():
 
 def test_p8_subscribe_info_and_publish():
     set_push_bus(PushBus(MemoryPushBackend()))
-    info = subscribe_info(room="pos", session_id="sess1", uris=["uid://region/cart"])
+    info = subscribe_info(rooms=("pos",), session_id="sess1", uris=["uid://region/cart"])
     assert any("mcp.resource.pos" in t for t in info["topics"])
     assert info["sse"]
 
@@ -181,10 +181,16 @@ def test_p8_subscribe_info_and_publish():
     bus.unsubscribe(topic, q)
 
 
+def test_subscribe_info_keeps_a_room_name_whole_in_the_urls():
+    info = subscribe_info(rooms=("a&b#c",))
+    (topic,), (sse,), (push,) = info["topics"], info["sse"], info["push"]
+    assert parse_qs(urlsplit(sse).query) == {"topic": [topic]}
+    assert unquote(urlsplit(push).path) == f"/ux-channel/push/{topic}"
+
+
 def test_p8_http_subscribe_and_tool_invalidation():
     clear_verticals()
     register_builtin_verticals(replace=True)
-    set_session_store(MemoryMcpSessionStore())
     set_push_bus(PushBus(MemoryPushBackend()))
 
     app = FastAPI()
@@ -193,6 +199,8 @@ def test_p8_http_subscribe_and_tool_invalidation():
         allow_memory_stores=True,
         mount_agent_mcp=True,
         agent_token="tok",
+        agent_principal=Principal(id="b", scopes=("pos",)),
+        agent_rooms=("pos",),
         mcp_verticals=("pos",),
         mcp_resource_regions=("cart",),
         rate_limit_per_minute=0,
@@ -200,9 +208,9 @@ def test_p8_http_subscribe_and_tool_invalidation():
         require_channel_header=False,
         push_require_auth=False,
         push_allow_public=True,
+        require_cap=False,
     )
     reg = _reg()
-    reg.config = cfg  # type: ignore[attr-defined]
     mount_channel(app, reg, config=cfg)
     app.state.uid_agent_policy = AgentPolicy.production(
         allow=["pos_pay", "pos_queue_add"], confirm=[]

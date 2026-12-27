@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig
-from ux_channel.realtime.webrtc import get_rtc_store, reset_rtc_store
+from ux_channel.realtime.webrtc import rtc_store_from_config
 from ux_channel.realtime.webrtc_metrics import rtc_metrics
 from ux_channel.realtime.sfu import NullSfu, get_sfu, SfuConfig, LiveKitSfu
 
@@ -23,7 +23,6 @@ class TestP0ProductionTickets(unittest.TestCase):
         self.assertTrue(cfg.webrtc_require_origin)
 
     def test_ticket_flow_end_to_end(self):
-        reset_rtc_store()
         rtc_metrics.reset()
         app = FastAPI()
         cfg = ChannelConfig.development(
@@ -51,9 +50,8 @@ class TestP0ProductionTickets(unittest.TestCase):
 
 class TestP1Metrics(unittest.TestCase):
     def test_metrics_count_signals(self):
-        reset_rtc_store()
         rtc_metrics.reset()
-        store = get_rtc_store(
+        store = rtc_store_from_config(
             ChannelConfig.development(
                 secret="dev-secret-key-32chars-minimum!!!!",
                 allow_memory_stores=True,
@@ -69,7 +67,6 @@ class TestP1Metrics(unittest.TestCase):
 
 class TestP2WhipAndSfu(unittest.TestCase):
     def test_whip_disabled_by_default(self):
-        reset_rtc_store()
         app = FastAPI()
         Channel.boot(
             app,
@@ -84,7 +81,6 @@ class TestP2WhipAndSfu(unittest.TestCase):
         self.assertEqual(c.post("/ux-channel/whip/r", content=b"v=0\r\nm=audio 0 UDP/TLS/RTP/SAVPF 0\r\n").status_code, 404)
 
     def test_whip_enabled(self):
-        reset_rtc_store()
         app = FastAPI()
         Channel.boot(
             app,
@@ -103,7 +99,6 @@ class TestP2WhipAndSfu(unittest.TestCase):
 
     def test_sfu_null_and_token_route(self):
         self.assertIsInstance(get_sfu(None), NullSfu)
-        reset_rtc_store()
         app = FastAPI()
         Channel.boot(
             app,
@@ -118,11 +113,7 @@ class TestP2WhipAndSfu(unittest.TestCase):
         r = c.post("/ux-channel/sfu/token", json={"room": "x", "identity": "u"})
         self.assertEqual(r.status_code, 501)
 
-    def test_livekit_jwt_fallback(self):
-        try:
-            import jwt  # noqa: F401
-        except ImportError:
-            self.skipTest("PyJWT missing")
+    def test_livekit_jwt(self):
         sfu = LiveKitSfu(
             SfuConfig(
                 url="https://lk.example",
@@ -136,7 +127,6 @@ class TestP2WhipAndSfu(unittest.TestCase):
 
 class TestP0RedisOptional(unittest.TestCase):
     def test_redis_rtc_with_fakeredis_or_real(self):
-        reset_rtc_store()
         url = os.environ.get("REDIS_URL")
         if os.environ.get("UX_CHANNEL_RUN_REDIS_TESTS") == "1" and url:
             from ux_channel.redis_extra import RedisRtcStore

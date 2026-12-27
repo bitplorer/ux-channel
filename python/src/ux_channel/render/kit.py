@@ -304,9 +304,15 @@ def demo_page(
     """
     Minimal full HTML document for demos and scaffold templates.
 
-    ``*parts`` may be strings, region objects (``.html()``), or components.
+    ``*parts`` may be strings, ``@ch.region`` functions, region objects
+    (``.html()``), or components.
     """
-    body = "\n".join(_part_html(p) for p in parts if p is not None)
+    # The ``.html`` of an ``@ch.region`` function is a decorator, not its paint.
+    body = "\n".join(
+        ch.html(p) if hasattr(p, "island") else _part_html(p)
+        for p in parts
+        if p is not None
+    )
     scripts = demo_scripts(ch, bridge=bridge, inspector=inspector, dev=dev, webrtc=webrtc)
     attrs = ch.body_attrs(
         dev=dev,

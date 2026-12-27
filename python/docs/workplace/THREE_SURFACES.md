@@ -24,12 +24,17 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 from ux_channel.workplace import issue_mesh_membership, workplace_from_membership
 from ux_channel.io_adapters import ScannerAdapter
 
-mem = issue_mesh_membership(ch, "pos-desk", sub="clerk-1", scopes=["pos", "add", "scan"])
-wp = workplace_from_membership(ch, mem).allow(ScannerAdapter())
+scanner = ScannerAdapter()
+
+def desk():
+    mem = issue_mesh_membership(ch, "pos-desk", sub="clerk-1", scopes=["pos", "add", "scan"])
+    return workplace_from_membership(ch, mem, attach=False).allow(scanner)
 
 @ch.on
 def add_line(sku: str = ""):
     ...
+
+wp = desk()  # in each request, not once at start: the claim expires
 
 # 1) Button
 attrs = wp.control(add_line, trust_sku=sku).as_dict()

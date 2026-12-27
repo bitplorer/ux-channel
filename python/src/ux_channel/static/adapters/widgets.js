@@ -42,7 +42,12 @@
   }
   function once(key, fn) {
     global.__UX_WIDGET_LOAD__ = global.__UX_WIDGET_LOAD__ || {};
-    if (!global.__UX_WIDGET_LOAD__[key]) global.__UX_WIDGET_LOAD__[key] = fn();
+    if (!global.__UX_WIDGET_LOAD__[key]) {
+      global.__UX_WIDGET_LOAD__[key] = fn().catch(function (error) {
+        delete global.__UX_WIDGET_LOAD__[key]; // the next mount tries again
+        throw error;
+      });
+    }
     return global.__UX_WIDGET_LOAD__[key];
   }
 

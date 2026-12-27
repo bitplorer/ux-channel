@@ -145,11 +145,11 @@ def _set_attrs(span: Any, frame: TraceFrame) -> None:
 class _RequestSpan:
     """The span of one dispatch, current while it runs."""
 
-    def __init__(self, span: Any, scope: Any) -> None:
+    def __init__(self, span: Any, ops: Any) -> None:
         from opentelemetry import context, trace  # type: ignore[import-not-found]
 
         self.span = span
-        self.scope = scope
+        self.ops = ops  # one per dispatch
         self._current = context.attach(trace.set_span_in_context(span))
         self._bound = _request.set(self)
         _open.add(self)
@@ -161,7 +161,7 @@ class _RequestSpan:
         _open.discard(self)
         _request.reset(self._bound)
         context.detach(self._current)
-        result = self.scope.result
+        result = self.ops.result
         if result is None:
             self.span.set_status(Status(StatusCode.ERROR, "the call did not finish"))
         elif result.ok:
@@ -197,7 +197,7 @@ def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
             pass
         return False
 
-    from ux_channel.host.context import _scope
+    from ux_channel.host.context import _client_ops
 
     tr = tracer or get_tracer()
     otel = otel_trace.get_tracer("ux_channel", schema_url="")
@@ -206,15 +206,16 @@ def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
         kind = frame.kind or "custom"
 
         # Only a dispatch opens a request span, because only a dispatch ends it.
-        scope, request = _scope.get(), _request.get()
-        if kind == "intent.in" and scope is not None and (request is None or request.scope is not scope):
+        ops, request = _client_ops.get(), _request.get()
+        running = ops is not None and not ops.closed  # a late task has a copy of an ended one
+        if kind == "intent.in" and running and (request is None or request.ops is not ops):
             span = otel.start_span("ux.channel.request")
             if frame.request_id:
                 span.set_attribute("ux.request_id", frame.request_id)
             if frame.action:
                 span.set_attribute("ux.action", frame.action)
-            request = _RequestSpan(span, scope)
-            scope.at_end.append(request.end)
+            request = _RequestSpan(span, ops)
+            ops.on_end = request.end
 
         parent = None if request is None else otel_trace.set_span_in_context(request.span)
         with otel.start_as_current_span(f"ux.channel.{kind}", context=parent) as span:
