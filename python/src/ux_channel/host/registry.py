@@ -1996,16 +1996,18 @@ class ActionRegistry:
             if self._bulkhead is not None:
                 early = self._bulkhead.refuse(intent)
                 bulkhead = self._bulkhead if early is None else None
-            stores = [self.idempotency_store if intent.idempotency_key else None]
             counted = early is not None or bool(self.hooks.before)
-            if not counted:
-                stores.append(self.action_limiter)  # in one thread hop with the rest
-            elif early is None:
+            if early is None and counted:
                 early = await off_loop(
                     [self.action_limiter], self._over_budget, intent, principal
                 ) or await self._run_before_hooks_async(intent, args, principal, _cap)
-                if early is not None and early.ok:
-                    stores.append(self._once_store())  # the hook's answer spends the Cap
+            # What ``admit`` calls: a refusal none, and a hook's answer spends the Cap.
+            stores = [self._once_store()] if early is not None and early.ok else []
+            if early is None:
+                stores = [
+                    None if counted else self.action_limiter,
+                    self.idempotency_store if intent.idempotency_key else None,
+                ]
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
             audited = self._audited(intent.action)

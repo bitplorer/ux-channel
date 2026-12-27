@@ -256,8 +256,23 @@ def test_a_slot_comes_before_the_budget_and_goes_back_at_once(ch, way):
         assert reg._bulkhead.stats()["in_flight"] == 0
 
 
-def test_stores_in_memory_need_no_thread(ch, monkeypatch):
-    monkeypatch.setattr(off_loop, "_pool", None)
+@pytest.fixture
+def no_threads(monkeypatch):
+    class Pool:
+        def submit(self, *args, **kwargs):
+            pytest.fail("takes a thread")
+
+    monkeypatch.setattr(off_loop, "_pool", Pool())
+
+
+def test_a_full_channel_refuses_without_waiting_for_a_thread(ch, no_threads):
+    store = hold(ch, "claim")
+    assert all(ch.registry._bulkhead.try_acquire() for _ in range(8))
+    assert asyncio.run(call(ch)).error.message.startswith("channel at capacity")
+    assert store.calls == []
+
+
+def test_stores_in_memory_need_no_thread(ch, no_threads):
     assert asyncio.run(call(ch)).ok
 
 
