@@ -28,13 +28,17 @@ def _ours() -> tuple[tuple[type, ...], tuple[type, ...]]:
     """What wraps a store, and the stores in memory."""
     from ux_channel.cek.host_adapter import _NonceStoreOnce
     from ux_channel.cek.runtime_host import StateStoreOnceBackend
+    from ux_channel.devtools.intent_log import MemoryIntentLog
     from ux_channel.host.idempotency import MemoryIdempotencyStore
     from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
     from ux_channel.host.stores import MemoryStateStore
     from ux_channel.security.ratelimit import MemoryRateLimiter
+    from ux_channel.transport.intent_sync import MemoryIntentSyncBus
 
     return (_NonceStoreOnce, StateNonceStore, StateStoreOnceBackend), (
         MemoryIdempotencyStore,
+        MemoryIntentLog,
+        MemoryIntentSyncBus,
         MemoryNonceStore,
         MemoryRateLimiter,
         MemoryStateStore,

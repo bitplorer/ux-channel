@@ -1105,7 +1105,8 @@ class ActionRegistry:
         renewable = _expired(result) and not handler_ran  # before a hook can change it
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
-            out = hook(intent, result)
+            # ``_ux_store``: what our own hooks write to.
+            out = await off_loop([getattr(hook, "_ux_store", None)], hook, intent, result)
             if inspect.isawaitable(out):
                 out = await out
             result = self._after_hook_result(intent, hook, result, out, refusal)

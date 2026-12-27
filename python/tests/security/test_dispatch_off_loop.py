@@ -13,11 +13,13 @@ import threading
 import pytest
 
 from ux_channel import Channel, ChannelConfig, Intent, Principal, Result
+from ux_channel.devtools.intent_log import MemoryIntentLog, attach_intent_log
 from ux_channel.host import off_loop
 from ux_channel.host.idempotency import MemoryIdempotencyStore
 from ux_channel.host.nonce import StateNonceStore
 from ux_channel.host.stores import FileStateStore, MemoryStateStore
 from ux_channel.security.ratelimit import MemoryRateLimiter
+from ux_channel.transport.intent_sync import MemoryIntentSyncBus, attach_intent_sync
 
 HANG = 30  # only decides when a hang fails
 who = contextvars.ContextVar("who", default=None)
@@ -62,6 +64,19 @@ class HeldKeys(Held, MemoryIdempotencyStore):
         return self._call("release", *args, **kwargs)
 
 
+class HeldLog(Held, MemoryIntentLog):
+    def append(self, *args, **kwargs):
+        return self._call("append", *args, **kwargs)
+
+
+class HeldBus(Held, MemoryIntentSyncBus):
+    def next_seq(self):
+        return self._call("next_seq")
+
+    def publish(self, *args, **kwargs):
+        return self._call("publish", *args, **kwargs)
+
+
 class Nonces:  # not a MemoryNonceStore: the Cap Host uses only one that workers share
     def __init__(self) -> None:
         self.used = set()
@@ -104,6 +119,10 @@ def hold(ch, name):
     if name == "use_once":
         ch.registry.nonce_store = HeldNonces(name)
         return ch.registry.nonce_store
+    if name == "append":
+        return attach_intent_log(ch, log=HeldLog(name))
+    if name in ("next_seq", "publish"):
+        return attach_intent_sync(ch, bus=HeldBus(name))
     ch.registry.idempotency_store = HeldKeys(name)
     return ch.registry.idempotency_store
 
@@ -122,7 +141,7 @@ async def reached(store, first):
         pytest.fail(f"the call ended before the store: {first.result()}")
 
 
-EVERY_CALL = ["wait", "claim", "use_once", "set", "release"]
+EVERY_CALL = ["wait", "claim", "use_once", "append", "next_seq", "publish", "set", "release"]
 
 
 @pytest.mark.parametrize("before_hook", [False, True])
@@ -177,7 +196,7 @@ def test_a_cancel_waits_for_the_store_and_leaves_nothing_behind(ch, name):
     second = asyncio.run(main())
     if name in ("wait", "claim"):  # it never started: the Cap is unspent and the key is free
         assert second.ok and ch.ran == ["act"]
-    elif name == "set":  # it ran: a repeat gets its Result
+    elif name in ("append", "next_seq", "publish", "set"):  # it ran: a repeat gets its Result
         assert second.ok and ch.ran == ["act"]
     else:  # the Cap is spent, the key is free
         assert second.error.code == "unauthorized"
@@ -273,7 +292,19 @@ def test_a_full_channel_refuses_without_waiting_for_a_thread(ch, no_threads):
 
 
 def test_stores_in_memory_need_no_thread(ch, no_threads):
+    log, seen = attach_intent_log(ch), []
+    attach_intent_sync(ch, on_sync=seen.append)
     assert asyncio.run(call(ch)).ok
+    assert len(log) == len(seen) == 1
+
+
+def test_the_log_off_the_loop_names_the_principal_and_keeps_the_order_of_the_hooks(ch):
+    log = attach_intent_log(ch, log=HeldLog("nothing"))
+    ch.after(lambda intent, result: order.append(len(log)))
+    order = []
+    assert asyncio.run(call(ch)).ok
+    assert [entry.principal for entry in log.since()] == ["u1"]
+    assert order == [1]
 
 
 @pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
