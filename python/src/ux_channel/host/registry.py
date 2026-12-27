@@ -324,6 +324,7 @@ class ActionRegistry:
         self._stores_connected = False
         self._config: Optional["ChannelConfig"] = None
         self._answered = False  # a call, or signed a Cap
+        self.start_checked = False  # by ``check_start``
         given = {
             "secret": secret,
             "require_cap": require_cap,
@@ -670,6 +671,10 @@ class ActionRegistry:
         A server can start the next request from inside the task that sends an
         answer, with a copy of its context (uvicorn does), so nothing may stay bound.
         """
+        if not self.start_checked:  # no start ran, as for an app mounted inside another one
+            from ux_channel.devtools.doctor import check_start
+
+            check_start(self)
         self._answered = True
         own = principal is request is client is NOT_GIVEN
         principal, request, client = (
