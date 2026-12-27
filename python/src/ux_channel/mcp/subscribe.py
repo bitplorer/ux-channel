@@ -9,6 +9,7 @@ Topic scheme (public-safe prefixes for push_allow_public or ticketed):
 from __future__ import annotations
 
 from typing import Any, Mapping, Optional, Sequence
+from urllib.parse import quote
 
 from ux_channel.transport.push import get_push_bus
 
@@ -52,9 +53,9 @@ def subscribe_info(
         "uris": list(uris),
         "topics": topics,
         "sse": [
-            f"{sse_path_prefix}/mcp/resources/subscribe?topic={t}" for t in topics
+            f"{sse_path_prefix}/mcp/resources/subscribe?topic={quote(t, safe='')}" for t in topics
         ],
-        "push": [f"{sse_path_prefix}/push/{t}" for t in topics],
+        "push": [f"{sse_path_prefix}/push/{quote(t, safe='')}" for t in topics],
         "events": ["resource.updated", "effects", "keepalive"],
     }
 
