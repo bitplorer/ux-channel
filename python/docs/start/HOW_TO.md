@@ -329,7 +329,7 @@ from ux_channel.workplace import issue_mesh_membership, workplace_from_membershi
 
 # in each request, not once at start: the claim expires
 mem = issue_mesh_membership(ch, "pos", sub="c1", scopes=["pos", "add", "scan"])
-wp = workplace_from_membership(ch, mem, attach=False).allow(scanner)
+wp = workplace_from_membership(ch, mem).allow(scanner)
 wp.control(add_line, trust_sku="X")
 wp.dispatch("add_line", {"sku": "X"})
 ```

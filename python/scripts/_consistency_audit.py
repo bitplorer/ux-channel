@@ -90,12 +90,12 @@ def main() -> int:
     assert wp.dispatch("demo_act", {"x": "1"}).ok
     from ux_channel.workplace import sign_workplace_ticket
     tok = sign_workplace_ticket(ch.config, "audit-room", sub="p", scopes=["demo", "act"])
-    wp2 = workplace(ch, ticket_token=tok, attach=False)
+    wp2 = workplace(ch, ticket_token=tok)
     assert wp2.claim.room == "audit-room"
     assert wp.snapshot()["room"] == "audit-room"
     mem = issue_mesh_membership(ch, "mesh-r", sub="m1", scopes=["demo", "act"])
     assert mem.rtc_ticket and mem.workplace_ticket
-    wp_m = workplace_from_membership(ch, mem, attach=False)
+    wp_m = workplace_from_membership(ch, mem)
     assert wp_m.claim.room == "mesh-r"
 
     for gone in ("moat", "money", "authority", "widgets"):
