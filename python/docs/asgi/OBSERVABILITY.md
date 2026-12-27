@@ -49,7 +49,7 @@ pip install ux-channel[otel]
 ```python
 cfg = ChannelConfig.production(
     secret=...,
-    observe="otel",   # off | dev | otel
+    observe="otel",   # turns on trace_enabled, without payloads
     allow_memory_stores=True,  # or Redis
 )
 ch = Channel.boot(app, config=cfg)
