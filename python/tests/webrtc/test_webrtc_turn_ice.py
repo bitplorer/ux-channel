@@ -13,7 +13,7 @@ from fastapi.testclient import TestClient
 
 from ux_channel.devtools.ticket_revoke import TicketRevocationList
 from ux_channel import Channel, ChannelConfig
-from ux_channel.realtime.webrtc import reset_rtc_store, sign_rtc_ticket
+from ux_channel.realtime.webrtc import sign_rtc_ticket
 from ux_channel.realtime.webrtc_http import handle_rtc_ice
 from ux_channel.realtime.webrtc_turn import ice_servers_with_turn, mint_turn_credential, turn_configured
 
@@ -25,6 +25,16 @@ def test_mint_turn_credential_shape():
     # verify hmac
     digest = hmac.new(b"s3cret", u.encode(), hashlib.sha1).digest()
     assert c == base64.b64encode(digest).decode("ascii")
+
+
+@pytest.mark.parametrize("one, two", [("x" * 64 + "ann", "x" * 64 + "bob"), ("a|b", "ab"), ("a\ud800", "a")])
+def test_two_people_never_share_a_turn_user_name(one, two):
+    def name(user):
+        return mint_turn_credential(secret="s3cret", username=user, now=1_700_000_000)[0]
+
+    assert name(one) != name(two)
+    assert name(one) == name(one)
+    assert len(name(one).split(":")[1]) <= 64
 
 
 def test_ice_servers_with_rest_secret(monkeypatch):
@@ -43,7 +53,7 @@ def test_handle_rtc_ice_requires_ticket_in_prod():
     assert st == 403
     tok = sign_rtc_ticket(cfg, "lobby", sub="u1")
     st, body = handle_rtc_ice(
-        cfg, room="lobby", ticket=tok, sub="u1", revocations=TicketRevocationList()
+        cfg, room="lobby", ticket=tok, revocations=TicketRevocationList()
     )
     assert st == 200
     assert body["ok"] is True
@@ -53,7 +63,6 @@ def test_handle_rtc_ice_requires_ticket_in_prod():
 def test_http_ice_route_and_plugin_ice_url(monkeypatch):
     monkeypatch.setenv("UX_CHANNEL_TURN_URLS", "turn:t.example:3478")
     monkeypatch.setenv("UX_CHANNEL_TURN_SECRET", "sec")
-    reset_rtc_store()
     app = FastAPI()
     ch = Channel.boot(
         app,
@@ -69,7 +78,7 @@ def test_http_ice_route_and_plugin_ice_url(monkeypatch):
     assert "client_json" in p.as_dict()
     assert "data-channel-webrtc-ice-url" in ch.webrtc.body_attrs(room="lobby")
     c = TestClient(app)
-    r = c.get("/ux-channel/rtc/ice", params={"room": "lobby", "sub": "x"})
+    r = c.get("/ux-channel/rtc/ice", params={"room": "lobby"})
     assert r.status_code == 200
     data = r.json()
     assert data["ok"] and any(

@@ -20,7 +20,7 @@ Usage (preferred)::
 
         @Region.action                 # refreshes this region
         def add(self, product_id: str = "sku"):
-            self.ch.draft.set("n", self.ch.draft.get("n", 0) + 1)
+            self.ch.draft.incr("n")
 
     badge = CartBadge(ch).mount()
     return demo_page(ch, badge, demo_button(ch, "Add", badge.add, trust_product_id="sku"))  # or ux-dom
@@ -34,29 +34,19 @@ Also::
 
 from __future__ import annotations
 
+import copy
 import inspect
 import logging
 import re
+import threading
 from typing import Any, Callable, Optional, Sequence, Union
+
+from ux_channel.host.context import action_signature
 
 Handler = Callable[..., Any]
 log = logging.getLogger("ux_channel.region")
-
-
-def _publish_on_channel(ch: Any, topic: str, result: Any) -> None:
-    """Publish on this channel's bus. The process bus is only for no channel."""
-    bus = getattr(ch, "push_bus", None)
-    if bus is None:
-        reg = getattr(ch, "registry", None)
-        bus = getattr(reg, "push_bus", None) if reg is not None else None
-    if bus is None:
-        # transport/__init__.py imports the outbox, which imports the wire
-        # codec. A module-level import here makes `import ux_channel` load
-        # that stack, which longevity forbids.
-        from ux_channel.transport.push import get_push_bus
-
-        bus = get_push_bus()
-    bus.publish(topic, result)
+_BIND = threading.RLock()
+_mutating = threading.local()
 
 
 def _publish_refresh(ch: Any, topic: str, uids: list[str]) -> None:
@@ -65,7 +55,7 @@ def _publish_refresh(ch: Any, topic: str, uids: list[str]) -> None:
 
     with no_visitor():
         result = ch.refresh(*uids)
-    _publish_on_channel(ch, topic, result)
+    ch.push_bus.publish(topic, result)
 
 
 def class_to_uid(cls_or_name: Any) -> str:
@@ -250,21 +240,32 @@ class Region:
         return blob.get(key, default)
 
     def state_set(self, key: str, value: Any) -> None:
-        if self.ch is None:
-            raise RuntimeError("Region not bound to a Channel")
-        blob = self.ch.draft.get(self.state_key)
-        if not isinstance(blob, dict):
-            blob = {}
-        else:
-            blob = dict(blob)
-        blob[key] = value
-        self.ch.draft.set(self.state_key, blob)
+        self.state_change(key, lambda _old: value)
 
     def state_change(self, key: str, mutator: Any, *, default: Any = None) -> Any:
-        cur = self.state_get(key, default)
-        nxt = mutator(cur)
-        self.state_set(key, nxt)
-        return nxt
+        """Atomic. ``mutator`` must only return the new value.
+
+        Redis runs it again when another worker wrote first, and ``state_set`` or
+        ``state_change`` inside it raises ``RuntimeError``. Do not write
+        ``ch.draft`` there either.
+        """
+        if self.ch is None:
+            raise RuntimeError("Region not bound to a Channel")
+        if getattr(_mutating, "on", False):
+            raise RuntimeError(
+                "a function given to state_change must only return the new value, not write state. "
+                "Write it before or after the call"
+            )
+
+        def write(blob: Any) -> dict:
+            blob = blob if isinstance(blob, dict) else {}
+            _mutating.on = True
+            try:
+                return {**blob, key: mutator(blob.get(key, copy.deepcopy(default)))}
+            finally:
+                _mutating.on = False
+
+        return self.ch.draft.change(self.state_key, write)[key]
 
     def broadcast_on(self, *topics: str) -> "Region":
         """After actions, publish these live topics (multi-tab fan-out)."""
@@ -349,16 +350,6 @@ class Region:
         bound = unbound.__get__(owner, type(owner))
 
         def handler(*args: Any, **kwargs: Any) -> Any:
-            # drop ctx injection if method doesn't accept it
-            try:
-                sig = inspect.signature(bound)
-                if "ctx" not in sig.parameters:
-                    kwargs.pop("ctx", None)
-                if "principal" not in sig.parameters:
-                    kwargs.pop("principal", None)
-            except (TypeError, ValueError):
-                kwargs.pop("ctx", None)
-                kwargs.pop("principal", None)
             out = bound(*args, **kwargs)
             # Wave 2/3: live fan-out for multi-tab
             bcast = meta.get("broadcast")
@@ -386,56 +377,58 @@ class Region:
                         )
             return out
 
+        # So that ch.on binds the method's own parameters, ctx and principal too.
+        handler.__signature__ = action_signature(bound)  # type: ignore[attr-defined]
+        # Keeps an @agent_tool mark readable.
+        handler.__wrapped__ = bound  # type: ignore[attr-defined]
+
         # Register via product @ch.on — replace if remounting same wire name
         reg = ch.registry
-        if action_name in getattr(reg, "_actions", {}):
-            prev = reg.action_meta(action_name)
-            prev_uid = prev.get("region_uid")
-            strict = True
-            cfg = getattr(ch, "config", None)
-            if cfg is not None:
-                strict = bool(getattr(cfg, "strict_action_names", True))
-            if prev_uid and prev_uid != owner.uid and strict:
-                raise ValueError(
-                    f"action wire {action_name!r} already bound to region "
-                    f"{prev_uid!r}; cannot bind {owner.uid!r} "
-                    f"(set strict_action_names=False to override)"
-                )
+        with _BIND:  # another region must not take the name between check and swap
+            if action_name in getattr(reg, "_actions", {}):
+                prev = reg.action_meta(action_name)
+                prev_uid = prev.get("region_uid")
+                strict = True
+                cfg = getattr(ch, "config", None)
+                if cfg is not None:
+                    strict = bool(getattr(cfg, "strict_action_names", True))
+                if prev_uid and prev_uid != owner.uid and strict:
+                    raise ValueError(
+                        f"action wire {action_name!r} already bound to region "
+                        f"{prev_uid!r}; cannot bind {owner.uid!r} "
+                        f"(set strict_action_names=False to override)"
+                    )
+            deco = ch.on(
+                action_name,
+                refresh=rev,
+                notice=meta.get("notice"),
+                auth=bool(meta.get("auth")),
+                once=bool(meta.get("once")),
+                roles=meta.get("roles") or (),
+                audit=bool(meta.get("audit")),
+                replace=True,
+            )
+            registered = deco(handler)
+            summary = meta.get("summary")
+            if not summary:
+                summary = (inspect.getdoc(unbound) or "").strip().split(chr(10))[0]
+            scopes = tuple(getattr(type(owner), "scopes", ()) or ())
             try:
-                del ch.registry._actions[action_name]
-                ch.registry._action_meta.pop(action_name, None)
-            except KeyError:
-                pass
-        deco = ch.on(
-            action_name,
-            refresh=rev,
-            notice=meta.get("notice"),
-            auth=bool(meta.get("auth")),
-            once=bool(meta.get("once")),
-            roles=meta.get("roles") or (),
-            audit=bool(meta.get("audit")),
-        )
-        registered = deco(handler)
-        summary = meta.get("summary")
-        if not summary:
-            summary = (inspect.getdoc(unbound) or "").strip().split(chr(10))[0] or None
-        scopes = tuple(getattr(type(owner), "scopes", ()) or ())
-        try:
-            reg.update_action_meta(
-                action_name,
-                roles=list(meta.get("roles") or ()),
-                summary=summary,
-                ax=bool(meta.get("ax", True)),
-                region_uid=str(owner.uid),
-                scopes=list(scopes),
-                method=method_name,
-            )
-        except Exception:
-            log.exception(
-                "update_action_meta failed action=%s region=%s — tools_for may miss metadata",
-                action_name,
-                owner.uid,
-            )
+                reg.update_action_meta(
+                    action_name,
+                    roles=list(meta.get("roles") or ()),
+                    summary=summary,
+                    ax=bool(meta.get("ax", True)),
+                    region_uid=str(owner.uid),
+                    scopes=list(scopes),
+                    method=method_name,
+                )
+            except Exception:
+                log.exception(
+                    "update_action_meta failed action=%s region=%s — tools_for may miss metadata",
+                    action_name,
+                    owner.uid,
+                )
 
         # Wrapper object stampable for control / demo_button
         def public_action(*args: Any, **kwargs: Any) -> Any:

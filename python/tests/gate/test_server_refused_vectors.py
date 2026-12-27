@@ -8,13 +8,14 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 
 import fakeredis
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from helpers.waiting import wait_until
+from ux_channel.host.context import Principal
 from ux_channel import Channel, ChannelConfig, Result, swap
 from ux_channel.redis_extra import RedisPushBus
 from ux_channel.transport.stream import format_sse
@@ -68,6 +69,8 @@ def _boot(policy: str, *, redis: bool = False):
         push_require_auth=False,
         mount_agent_mcp=True,
         agent_token="agent-tok",
+        agent_principal=Principal(id="agent", scopes=()),
+        agent_rooms=(_MCP_TOPIC.removeprefix("mcp.resource."),),
     )
     ch = Channel.boot(app, config=cfg)
     holder = {"html": ""}
@@ -81,10 +84,8 @@ def _boot(policy: str, *, redis: bool = False):
         fake = fakeredis.FakeRedis(decode_responses=True)
         bus = RedisPushBus(fake)
         bus.morph_html_policy = policy
-        bus._policy_bound = True
         bus.navigate_allowed_hosts = ()
         ch.registry.push_bus = bus
-        ch.push_bus = bus
     return app, ch, holder, fake
 
 
@@ -133,11 +134,9 @@ def _push_blob(client: TestClient, ch: Channel, html: str) -> str:
 
     thread = threading.Thread(target=_read, daemon=True)
     thread.start()
-    assert ready.wait(2), "push stream did not open"
+    wait_until(ready.is_set, "push stream did not open")
     ch.live.publish(_TOPIC, result=Result.success(swap("#t", html, swap="innerHTML")))
-    deadline = time.time() + 2
-    while time.time() < deadline and "data: " not in "".join(sink):
-        time.sleep(0.01)
+    wait_until(lambda: "data: " in "".join(sink), "no push arrived")
     thread.join(0.2)
     return "".join(sink)
 
@@ -170,13 +169,11 @@ def _mcp_blob(client: TestClient, ch: Channel, html: str) -> str:
 
     thread = threading.Thread(target=_read, daemon=True)
     thread.start()
-    assert ready.wait(2), "MCP subscribe did not open"
+    wait_until(ready.is_set, "MCP subscribe did not open")
     ch.live.publish(
         _MCP_TOPIC, result=Result.success(swap("#t", html, swap="innerHTML"))
     )
-    deadline = time.time() + 2
-    while time.time() < deadline and "".join(sink).count("data: ") < 2:
-        time.sleep(0.01)
+    wait_until(lambda: "".join(sink).count("data: ") >= 2, "no MCP event arrived")
     thread.join(0.2)
     return "".join(sink)
 
@@ -200,15 +197,11 @@ def _redis_blob(policy: str, html: str) -> str:
 
     thread = threading.Thread(target=_read, daemon=True)
     thread.start()
-    assert ready.wait(2), "redis push stream did not open"
-    deadline = time.time() + 1.5
-    while time.time() < deadline and _TOPIC not in bus.backend._redis_topics:
-        time.sleep(0.01)
+    wait_until(ready.is_set, "redis push stream did not open")
+    wait_until(lambda: _TOPIC in bus.backend._redis_topics, "topic not joined on Redis")
     raw = {"ok": True, "ops": [swap("#t", html, swap="innerHTML")]}
     fake.publish(bus.backend._ch(_TOPIC), json.dumps(raw))
-    deadline = time.time() + 2
-    while time.time() < deadline and "data: " not in "".join(sink):
-        time.sleep(0.02)
+    wait_until(lambda: "data: " in "".join(sink), "no push arrived from Redis")
     thread.join(0.2)
     return "".join(sink)
 

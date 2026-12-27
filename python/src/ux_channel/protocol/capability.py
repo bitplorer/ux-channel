@@ -36,9 +36,10 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 import time
 import uuid
-from typing import Any, Mapping, Optional, Sequence
+from typing import Any, Callable, Mapping, Optional, Sequence
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
@@ -47,6 +48,14 @@ from ux_channel.protocol.errors import ChannelError
 
 class CapError(ChannelError):
     """Invalid, expired, or mismatched capability."""
+
+
+class CapExpired(CapError):
+    """A Cap that would pass every other check, but whose time is over."""
+
+    def __init__(self, message: str, claims: dict[str, Any]) -> None:
+        super().__init__(message)
+        self.claims = claims
 
 
 MAX_EXTRA_BYTES = 4096
@@ -78,6 +87,33 @@ def cap_end(not_after: Any, latest: float) -> float:
     ):
         raise CapError("capability not_after is not a finite number")
     return min(not_after, latest)
+
+
+def remove_signed(
+    text: str, shape: re.Pattern[str], starts: Sequence[str], size: int, ours: Callable[[str], bool]
+) -> str:
+    """``text`` without each token that is ``ours``.
+
+    ``shape`` matches a whole run of payload characters (group 1) up to the
+    signature of ``size`` characters. So a long text is read once, and text that
+    stands directly before a token cannot hide it.
+    """
+    out, end = [], 0
+    for m in shape.finditer(text):
+        stop = m.end() + size
+        for start in starts:
+            at = m.end(1)
+            # The last start first: the text before a token may hold more of them.
+            # shortcut: 16 tries, so a Cap whose ``extra`` holds more "action" objects stays.
+            for _ in range(16):
+                at = text.rfind(start, max(end, m.start() - 1), at)
+                if at < 0:
+                    break
+                if ours(text[at:stop]):
+                    out.append(text[end:at])
+                    end = stop
+                    break
+    return "".join(out) + text[end:]
 
 
 class CapService:
@@ -152,6 +188,24 @@ class CapService:
         payload = {k: v for k, v in payload.items() if v is not None}
         return self._ser.dumps(payload)
 
+    # The payload starts with the ``action`` claim, or is zlib data after a dot.
+    # Then a timestamp and a SHA-1 HMAC. HTML, JSON and URLs leave all of it as it is.
+    _CAP = re.compile(r"(?<![\w-])([\w-]++)\.[\w-]{4,8}\.(?=[\w-]{27})", re.ASCII)
+
+    def remove_caps(self, text: str) -> str:
+        """``text`` without the Caps signed with this key, expired ones too."""
+
+        def ours(token: str) -> bool:
+            for ser in (self._ser, *self._previous):
+                try:
+                    ser.loads(token)
+                    return True
+                except BadSignature:
+                    continue
+            return False
+
+        return remove_signed(text, self._CAP, ("eyJhY3Rpb24iO", ".eJ"), 27, ours)
+
     def verify(
         self,
         token: str,
@@ -176,13 +230,15 @@ class CapService:
             raise CapError("capability token required")
         age = max_age if max_age is not None else self._max_age
         data = None
+        late = False
         last_exc: Exception | None = None
         for ser in (self._ser, *self._previous):
             try:
                 data = ser.loads(token, max_age=age)
                 break
-            except SignatureExpired as exc:
-                raise CapError("capability expired — re-render control via ch.control") from exc
+            except SignatureExpired:
+                data, late = ser.loads(token), True
+                break
             except BadSignature as exc:
                 last_exc = exc
                 continue
@@ -190,8 +246,7 @@ class CapService:
             raise CapError("invalid capability — use ch.control, do not hand-build caps") from last_exc
 
         data["not_after"] = cap_end(data.get("not_after"), data.get("iat", 0) + age)
-        if time.time() >= data["not_after"]:
-            raise CapError("capability expired — re-render control via ch.control")
+        late = late or time.time() >= data["not_after"]
         if data.get("action") != action:
             raise CapError("capability action mismatch")
         expected = self.hash_args(args or {})
@@ -204,6 +259,8 @@ class CapService:
             have = set(data.get("scopes") or [])
             if "*" not in have and not set(required_scopes).issubset(have):
                 raise CapError("capability missing scopes")
+        if late:
+            raise CapExpired("capability expired — re-render control via ch.control", data)
 
         if data.get("once") and consume_once:
             store = nonce_store if nonce_store is not None else self.nonce_store

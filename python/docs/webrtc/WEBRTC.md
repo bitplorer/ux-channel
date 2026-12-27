@@ -86,14 +86,16 @@ await room.startMedia({ audio: true, video: true });
 ## Python / HTML wiring
 
 ```python
-str(ch.scripts())  # includes ux-webrtc.js when enabled
+from ux_channel.render.kit import attr_string, demo_scripts
+
+demo_scripts(ch)  # includes ux-webrtc.js when enabled
 
 # body attrs
-ch.body_attr_string(
+attr_string(ch.body_attrs(
     webrtc="call-room",
     webrtc_auto=True,
     webrtc_media="av",   # "audio" | "video" | "av"
-)
+))
 # → data-channel-webrtc-rtc data-channel-webrtc-room data-channel-webrtc-auto data-channel-webrtc-media
 
 ch.webrtc.body_attrs(room="lobby", auto=True, media="audio")
@@ -103,9 +105,7 @@ ch.webrtc.body_attrs(room="lobby", auto=True, media="audio")
 
 ## HTTP signaling API
 
-Unchanged:
-
-* `GET {path}/rtc?room=&peer=&name=&since=`
+* `GET {path}/rtc?room=&peer=&name=&since=`: use the `peer` of the answer as your id
 * `POST {path}/rtc` with `op: signal|leave`
 
 Media is negotiated inside SDP payloads (`kind: offer|answer`); ICE is `kind: ice`.

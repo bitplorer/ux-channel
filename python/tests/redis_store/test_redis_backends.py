@@ -16,7 +16,7 @@ from ux_channel.redis_extra import (
     RedisRateLimiter,
     RedisStateStore,
 )
-from ux_channel.transport.push import PushBus, set_push_bus, get_push_bus
+from ux_channel.transport.push import PushBus
 from ux_channel.protocol.types import Result
 from ux_channel.protocol.ops import toast
 from ux_channel import Channel, ChannelConfig
@@ -151,7 +151,7 @@ def test_tokenless_refresh_keeps_ttl_and_score():
 
 
 def test_redis_rate_limiter(r):
-    lim = RedisRateLimiter(r, rate_per_minute=5, burst=0)
+    lim = RedisRateLimiter(r, rate_per_minute=1, burst=5)
     for _ in range(5):
         assert lim.allow("ip:1") is True
     assert lim.allow("ip:1") is False
@@ -169,17 +169,16 @@ def test_redis_state_change(r):
 
 def test_redis_state_expire_and_writes_clear_it(r):
     st = RedisStateStore(r)
-    st.set("n", 1)
-    st.expire("n", 60)
+    st.set("n", 1, ttl_s=60)
     assert 0 < r.ttl(st._k("n")) <= 60
     for write in (
         lambda: st.set("n", 2),
         lambda: st.change("n", lambda x: (x or 0) + 1, default=0),
     ):
-        st.expire("n", 60)
+        st.set("n", 1, ttl_s=60)
         write()
         assert r.ttl(st._k("n")) == -1  # a write clears the expiry, as SET does
-    st.expire("n", 60)
+    st.set("n", 1, ttl_s=60)
     with st.edit("n", default=0) as slot:
         slot.value = 9
     assert r.ttl(st._k("n")) == -1
@@ -210,9 +209,7 @@ def test_with_redis_config_url_roundtrip():
     assert cfg.allow_memory_stores is False
 
 
-def test_boot_accepts_config_redis_url_memory_fallback():
-    """Without real redis URL reachable, FakeRedis via redis_url object path."""
-    # create_channel with FakeRedis as redis_url for nonce store path
+def test_production_starts_with_own_stores_and_no_url():
     from ux_channel.host.factory import create_channel
     from ux_channel.redis_extra import RedisNonceStore, RedisIdempotencyStore
 
@@ -222,8 +219,6 @@ def test_boot_accepts_config_redis_url_memory_fallback():
     reg, hub = create_channel(
         config=cfg,
         app=app,
-        redis_url=None,
-        auto_redis=False,
         nonce_store=RedisNonceStore(fake),
         idempotency_store=RedisIdempotencyStore(fake),
     )

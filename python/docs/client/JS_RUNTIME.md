@@ -99,7 +99,7 @@ Modifiers bind to the **preceding** signal:
 </div>
 ```
 
-Defaults when a modifier is omitted: `input`/`change` → `delay:180`;
+Defaults when a modifier is omitted: `input` → `delay:300`; `change` → `delay:180`;
 `longpress` → `delay:520`; swipe synthesizer → `threshold:48`.
 
 ### Value path
@@ -117,10 +117,55 @@ Implements: `static/ux-channel.js`
 `input` / `change` on the same control are latest-wins: a later signal
 aborts the in-flight fetch (the `AbortController` already on
 `postIntent`). The replaced Result does not morph and does not toast.
-Click, swipe, and longpress still drop while in-flight (no double submit).
+Click, swipe, and longpress still drop while in-flight (no double submit),
+and for 280 ms after the answer (`SIGNAL_COOLDOWN_MS`). A `blur` that
+comes while the call of the field runs waits for its answer, also for an error, and then
+sends the newest text, unless that call already had it.
 `delay:` is still the debounce before the first fire.
 
+Text that still waits for its `delay:` goes out at once, and only once, when the
+visitor presses Enter, leaves the field, submits a form, uses another control, or
+leaves the page. An action waits for the answers of the live fields in its
+component (nearest `data-channel-id`, else the page), so the server gets the text
+first. The calls of live fields use `keepalive` and survive leaving the page, up
+to 60 KB for all that run at once; what is over that can be lost there.
 
+Give live fields an `id`. Without one the client tells them apart by region,
+`name`, action and args, so two rows that differ only in a hidden field share one
+wait and only the last text is sent.
+
+
+
+### Expired Caps
+
+A Cap ends after `max_cap_age`, 15 minutes in production. A page that is open for
+longer goes on without a reload:
+
+1. The server refuses the call with `cap_expired`. The action has not run.
+2. The client loads the current address again (`GET`, no cache, same origin). Your app
+   checks visitor, login and roles as on a first load.
+3. It takes only the Caps from that HTML, for every control with the same action and
+   args. Typed text, focus and scroll stay, and no script of the fetched page runs.
+4. It sends the call once more, with the same idempotency key.
+
+The visitor is told to reload when there is no new Cap: the page redirects (the login
+ended), it cannot be loaded, it has no such control, or the second call is refused as
+expired too. `channel:error` then has the code `cap_expired`.
+
+- **The page must be safe to `GET` again**, as for a reload. A server or proxy must not
+  cache its HTML: the Caps in it would be the old ones, and the visitor is told to reload.
+- **A control gets a new Cap when the page, loaded again for this visitor, paints it.** A
+  button in an opened dialog does if the page keeps "open" in the visitor's session state.
+  A control that is only in an action's answer gets none.
+- **A once-Cap or a control with an idempotency key** is not renewed when an earlier
+  call with the same Cap may have run, for example because its answer got lost.
+- **Trusted Types:** a page that sends `require-trusted-types-for 'script'` needs a
+  `default` policy that lets the HTML of your app through, as for every morph. Without
+  one the visitor is told to reload.
+- **Controls with the same action and args** are matched in document order. Each new
+  Cap goes to one of them. If such Caps differ in their signed `extra`, give the
+  controls different args, so that each finds its own.
+- Actions that you send over `/ws` yourself are not repeated. They get `cap_expired`.
 
 ## Client persist vs morph restore-focus
 
@@ -235,7 +280,6 @@ Do not invent `data-channel-hydrate-signals` / `data-channel-restore-focus`
 ```bash
 PYTHONPATH=src python scripts/js_multi_live_chaos_server.py   # :8767
 node scripts/js_multi_live_chaos.mjs http://127.0.0.1:8767
-node scripts/js_live_chaos.mjs http://127.0.0.1:8766/         # single-script path
 ```
 
 See also [CSRF_CHANNEL_HEADER.md](CSRF_CHANNEL_HEADER.md) · `BRIDGES.md` if present ·

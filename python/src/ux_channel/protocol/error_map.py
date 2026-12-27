@@ -19,6 +19,7 @@ from ux_channel.protocol.types import Result
 ERROR_HTTP_STATUS: dict[str, int] = {
     # Auth / access
     "unauthorized": 401,
+    "cap_expired": 401,
     "forbidden": 403,
     "confirmation_required": 403,
     # Client request shape
@@ -56,6 +57,7 @@ RETRYABLE_CODES: frozenset[str] = frozenset(
 # Client error plane kinds (channel:error.kind)
 CODE_TO_KIND: dict[str, str] = {
     "unauthorized": "auth",
+    "cap_expired": "auth",
     "forbidden": "auth",
     "confirmation_required": "auth",
     "validation": "validation",
@@ -135,7 +137,7 @@ def ensure_error_meta(result: Result) -> Result:
     meta = dict(result.meta or {})
     meta.setdefault("error_kind", kind_for_code(code))
     meta.setdefault("http_status", http_status_for(result))
-    # Note: do NOT invent meta.retry_after here — only producers (rate_limit_hook,
+    # Note: do NOT invent meta.retry_after here — only producers (the rate limit,
     # app code) should set it. HTTP adapters default Retry-After header for 429
     # without mutating the body, so batch backoff is not forced to 5s.
     result.meta = meta

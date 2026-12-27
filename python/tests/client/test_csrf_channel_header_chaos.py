@@ -210,6 +210,17 @@ def test_chaos_mixed_traffic_header_is_hard_gate():
 
 
 
+def test_production_asks_for_the_header_by_itself():
+    app = FastAPI()
+    ch = Channel.boot(app, config=ChannelConfig.production(SECRET, allow_memory_stores=True))
+    hits: list[str] = []
+    ch.registry.register("add_item", lambda sku: hits.append(sku))
+    body = {"v": "1", "action": "add_item", "args": {"sku": "a"}, "cap": ch.mint("add_item", {"sku": "a"})}
+    client = TestClient(app)
+    assert client.post("/ux-channel/action", json=body).status_code == 403 and not hits
+    assert client.post("/ux-channel/action", json=body, headers={"X-Channel": "1"}).json()["ok"] and hits == ["a"]
+
+
 def test_require_channel_header_off_allows_json_without_header():
     app, ch, hits = _boot(require_channel_header=False)
     client = TestClient(app)

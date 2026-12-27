@@ -9,7 +9,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Region, Result
-from ux_channel.transport.push import MemoryPushBackend, PushBus, set_push_bus, get_push_bus
+from ux_channel.transport.push import PushBus
 from ux_channel.protocol.types import Result as R
 
 
@@ -71,8 +71,7 @@ def test_client_js_has_error_hooks():
 
 
 def test_push_drop_oldest_on_full_queue():
-    set_push_bus(PushBus(MemoryPushBackend()))
-    bus = get_push_bus()
+    bus = PushBus()
     q: asyncio.Queue = asyncio.Queue(maxsize=2)
 
     async def run():

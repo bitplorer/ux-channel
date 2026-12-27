@@ -112,7 +112,7 @@ def test_stream_filter_args_refuses_bogus() -> None:
         config = _Cfg()
 
     with pytest.raises(ValueError):
-        stream_filter_args(_Reg(), _Cfg())
+        stream_filter_args(_Reg())
 
 
 def test_development_config_accepts_the_lock_hosts() -> None:

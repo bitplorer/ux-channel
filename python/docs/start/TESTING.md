@@ -39,7 +39,7 @@ PYTHONPATH=src python -m pytest tests/security/test_production_0_1_lock.py -q
 ## Live harness (optional)
 
 ```bash
-PYTHONPATH=src python -m uvicorn examples.live_full_harness.app:app --host 0.0.0.0 --port 8090
+PYTHONPATH=src python -m uvicorn examples.live_full_harness.app:app --reset-contextvars --host 0.0.0.0 --port 8090
 ```
 
 See also: [PRODUCTION.md](../production/PRODUCTION.md) · [STACK.md](STACK.md).

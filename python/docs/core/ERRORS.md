@@ -21,6 +21,7 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | Code | HTTP | Kind | Default retryable |
 |------|------|------|-------------------|
 | `unauthorized` | 401 | auth | no |
+| `cap_expired` | 401 | auth | no; `ux-channel.js` [renews the Cap](../client/JS_RUNTIME.md#expired-caps) |
 | `forbidden` | 403 | auth | no |
 | `confirmation_required` | 403 | auth | no |
 | `bad_request` | 400 | protocol | no |
@@ -43,7 +44,7 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | Layer | Typical codes |
 |-------|----------------|
 | Preflight (origin, header, rate, size) | `forbidden`, `payload_too_large`, `rate_limited`, `upgrade_required` |
-| Cap / auth | `unauthorized` |
+| Cap / auth | `unauthorized`; `cap_expired` when the lifetime is the only reason |
 | Registry (unknown action, bad args) | `not_found`, `bad_request` |
 | Action `raise ActionError` / `ch.fail.*` | `validation`, `forbidden`, … |
 | Region paint total failure | `render_error` |
@@ -214,7 +215,7 @@ Uses `item_is_retryable(Result)`:
 ### Safety
 
 - **Default off** — actions may not be idempotent.
-- **Once-caps**: nonce is consumed on first verify; the same cap usually cannot be retried successfully. Sign a fresh cap or avoid once-caps for flaky batch items.
+- **Once-caps**: spent right before the action runs. A refused call (login, role, rate limit, arguments) keeps its cap, and so does one that did not get the action's lock in time; after the action has started, also when it fails, sign a fresh one.
 - `stop_on_error` runs **after** that item’s retry budget.
 - Prefer retries for pure reads / refresh actions.
 
@@ -308,7 +309,7 @@ batch backoff and clients treat it as a **minimum** wait (mode `max`, default).
 
 ```python
 return Result.failure("rate_limited", "slow down", retryable=True, retry_after=30)
-# rate_limit_hook sets retry_after from token refill interval
+# the limit per visitor sets retry_after to the wait until the next call fits
 # HTTP adapters default Retry-After: 5 header for 429 if meta omits it
 ```
 

@@ -8,9 +8,12 @@ Does not grow root ``__all__``.
 
 from __future__ import annotations
 
+import logging
+import threading
+import weakref
 from typing import Any, Mapping
 
-__all__ = ["production_go_nogo", "merge_go_nogo", "CHECKLIST"]
+__all__ = ["production_go_nogo", "merge_go_nogo", "check_start", "CHECKLIST"]
 
 # Mirrors python/docs/security/SECURITY_AUDIT.md → Production deploy checklist.
 CHECKLIST = (
@@ -23,13 +26,113 @@ CHECKLIST = (
     "agent_token",
     "push_open",
     "trace_payloads",
-    "trusted_proxy",
     "cek_extra",
+    "one_process",
 )
 
+# What a Redis URL would share between workers, the worst to miss first.
+_SHARED_BY_REDIS = {
+    # The one over a state store is as shared as that state.
+    "revoked tickets": lambda reg, ch: getattr(reg.revocations.store, "state", reg.revocations.store),
+    "state": lambda reg, ch: getattr(ch, "state", None),
+    "rate limits": lambda reg, ch: reg.action_limiter,
+    "room rate limits": lambda reg, ch: reg.rtc_limiter,
+    "pushes": lambda reg, ch: getattr(getattr(reg, "push_bus", None), "backend", None),
+    "WebRTC rooms": lambda reg, ch: reg.rtc_store,
+    "MCP sessions": lambda reg, ch: reg.mcp_sessions,
+    "outbox": lambda reg, ch: getattr(ch, "_intent_outbox", None),
+}
 
-def production_go_nogo(config: Any) -> dict[str, Any]:
-    """Return ``{ok, go, no_go, checks, hints}`` for a ChannelConfig."""
+
+def _kept(registry: Any, channel: Any) -> list[str]:
+    """What this Channel keeps in each worker: in our memory stores, or in an app's subclass of one."""
+    return [
+        name for name, store in _SHARED_BY_REDIS.items()
+        if any(c.__name__.startswith("Memory") for c in type(store(registry, channel)).__mro__)
+    ]
+
+
+def _one_process(kept: list[str]) -> str:
+    text = f"kept in this process only: {', '.join(kept)}. A restart forgets them and other workers do not see them"
+    if "revoked tickets" not in kept:
+        return text + ". With more than one worker, set REDIS_URL"
+    return (
+        text + ", so a ticket revoked on one worker still works on the others. "
+        "With more than one worker, set REDIS_URL; a shared state= covers state and revoked tickets"
+    )
+
+
+_started: weakref.WeakSet[Any] = weakref.WeakSet()
+_starting = threading.Lock()
+
+
+def _push_rules(config: Any) -> dict[str, Any]:
+    """What decides who may subscribe to a topic; without a config everyone may."""
+    return {} if config is None else {
+        "push_allow_public": config.push_allow_public,
+        "push_open": config.push_open,
+        "push_public_prefixes": config.push_public_prefixes,
+        "push_require_auth": config.push_require_auth,
+        "push_token": config.push_token,
+        "tenant_topic_prefix": config.tenant_topic_prefix,
+    }
+
+
+def _shared_prefix(registry: Any) -> str:
+    """A warning if a Channel that started before in this process has the same Redis and prefix, else ""."""
+    from redis.connection import parse_url
+
+    def place(reg: Any) -> tuple[Any, ...]:
+        at = parse_url(reg.redis_url)
+        host = at.get("host", "localhost")
+        host = "localhost" if host in ("127.0.0.1", "::1") else host
+        return reg.redis_prefix, host, at.get("port", 6379), at.get("path"), at.get("db", 0)
+
+    # Without the database number: Redis sends pub/sub messages across all of them.
+    mine = place(registry)
+    others = [reg for reg in _started if reg.redis_url and place(reg)[:-1] == mine[:-1]]
+    if not others:
+        return ""
+    shared = "pushes and live WebRTC signals"
+    if mine in map(place, others):
+        shared = "state, rooms, pushes and all else they keep there"
+    text = (
+        f"another Channel in this process uses the same Redis and redis_prefix {registry.redis_prefix!r}: "
+        f"they share {shared}, as two workers of one app do. Two apps need two prefixes"
+    )
+    ours, theirs = _push_rules(registry.config), [_push_rules(reg.config) for reg in others]
+    if differ := sorted({name for rules in theirs for name in ours | rules if ours.get(name) != rules.get(name)}):
+        text += f". They differ in {', '.join(differ)}: the most open rule decides who can read the shared topics"
+    return text
+
+
+def check_start(registry: Any) -> None:
+    """When an app starts, else at its first action: refuse regions that no Channel loaded, log what is not as safe as it looks."""
+    config = registry.config
+    if getattr(config, "regions", None) and registry.channel is None:
+        raise ValueError("regions: only a Channel loads them; use Channel.boot or Channel(registry)")
+    logger = logging.getLogger("ux_channel.boot")
+    if getattr(config, "audit", False) and registry.channel is None:
+        logger.warning("audit: nothing is recorded; use Channel.boot or Channel(registry)")
+    kept = _kept(registry, registry.channel)
+    if getattr(config, "environment", None) == "production" and "revoked tickets" in kept:
+        logger.warning(_one_process(kept))
+    with _starting:
+        if registry.redis_url and registry not in _started and (text := _shared_prefix(registry)):
+            logger.warning(text)
+        _started.add(registry)
+    registry.start_checked = True
+
+
+def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
+    """Return ``{ok, go, no_go, checks, hints}`` for a ChannelConfig.
+
+    With a started ``channel`` the Redis rows look at the stores it has, else at the Redis URL that ``Channel.boot`` would use.
+    """
+    from ux_channel.host.factory import redis_prefix, resolve_redis_url
+    from ux_channel.host.nonce import is_shared
+
+    registry = getattr(channel, "registry", None)
     checks: list[dict[str, Any]] = []
     hints: list[str] = []
 
@@ -53,14 +156,12 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
     require_cap = bool(getattr(config, "require_cap", True))
     require_header = bool(getattr(config, "require_channel_header", True))
     allow_mem = bool(getattr(config, "allow_memory_stores", False))
-    redis_url = getattr(config, "redis_url", None)
     morph = str(getattr(config, "morph_html_policy", "off") or "off")
     mount_mcp = bool(getattr(config, "mount_agent_mcp", False))
     agent_token = getattr(config, "agent_token", None)
     push_open = bool(getattr(config, "push_open", False))
     trace_on = bool(getattr(config, "trace_enabled", False))
     trace_payloads = bool(getattr(config, "trace_capture_payloads", False))
-    trusted_proxy = bool(getattr(config, "trusted_proxy", False))
     cek = str(getattr(config, "cek", "off") or "off")
 
     if env == "production":
@@ -77,19 +178,25 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
         row(
             "require_channel_header",
             require_header,
-            "require_channel_header=False weakens CSRF (X-UID-Channel)",
+            "require_channel_header=False weakens CSRF (X-Channel)",
         )
-        durable = bool(redis_url)
+        if registry is None:
+            durable = bool(resolve_redis_url(None, config))
+        else:
+            durable = is_shared(registry.nonce_store) and is_shared(registry.idempotency_store)
         row(
             "memory_stores",
             (not allow_mem) or durable,
-            "production + allow_memory_stores without Redis is a no-go "
+            "production + allow_memory_stores without shared stores is a no-go "
             "(once/rate/state are process-local). Set REDIS_URL or drop the opt-in.",
         )
+        url = resolve_redis_url(None, config) if registry is None else registry.redis_url
         row(
             "redis_or_opt_in",
             durable or allow_mem,
-            "production needs REDIS_URL or an explicit allow_memory_stores=True "
+            f"every key starts with {redis_prefix(config)}:, and a second app on this Redis needs another redis_prefix"
+            if url else
+            "production needs REDIS_URL, own shared stores or an explicit allow_memory_stores=True "
             "(single-worker only)",
         )
         row(
@@ -124,12 +231,6 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
             "trace_capture_payloads=True in production may record PII",
             fatal=False,
         )
-        row(
-            "trusted_proxy",
-            not trusted_proxy,
-            "trusted_proxy=True without edge XFF rewrite is spoofable",
-            fatal=False,
-        )
         if cek in ("adapt", "require"):
             from ux_channel.cek.config import cek_available
 
@@ -142,6 +243,12 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
             )
         else:
             row("cek_extra", True, "cek=off (explicit escape)", fatal=False)
+        if registry is not None:
+            kept = _kept(registry, channel)
+            row("one_process", not kept, _one_process(kept) if kept else "every store is shared", fatal=False)
+        else:
+            row("one_process", bool(resolve_redis_url(None, config)), "without REDIS_URL only the "
+                "stores you pass are shared between workers", fatal=False)
     else:
         row("secret_length", len(secret) >= 8, "dev secret too short", fatal=False)
         row("require_cap", True, "development — require_cap not gated", fatal=False)
@@ -152,8 +259,8 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
         row("agent_token", True, "development", fatal=False)
         row("push_open", True, "development", fatal=False)
         row("trace_payloads", True, "development", fatal=False)
-        row("trusted_proxy", True, "development", fatal=False)
         row("cek_extra", True, f"cek={cek}", fatal=False)
+        row("one_process", True, "development", fatal=False)
         hints.append("development defaults: fine for local; use production() for deploy")
 
     fatal_fail = [c for c in checks if (not c["ok"]) and c.get("fatal", True)]
@@ -169,10 +276,12 @@ def production_go_nogo(config: Any) -> dict[str, Any]:
     }
 
 
-def merge_go_nogo(report: Mapping[str, Any] | None, config: Any) -> dict[str, Any]:
+def merge_go_nogo(
+    report: Mapping[str, Any] | None, config: Any, channel: Any = None
+) -> dict[str, Any]:
     """Fold go/no-go into an existing Channel.doctor() dict."""
     body = dict(report or {})
-    gn = production_go_nogo(config)
+    gn = production_go_nogo(config, channel)
     body["go"] = gn["go"]
     body["no_go"] = gn["no_go"]
     body["checks"] = gn["checks"]

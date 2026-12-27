@@ -11,9 +11,8 @@ USAGE
 -----
 ::
 
-    from ux_channel.security.bulkhead import ConcurrencyLimiter, bulkhead_hook
-    lim = ConcurrencyLimiter(max_in_flight=64)
-    reg.before(bulkhead_hook(lim))
+    from ux_channel.security.bulkhead import install_bulkhead
+    lim = install_bulkhead(reg, max_in_flight=64)
 
 Or via Channel / factory ``max_in_flight=``.
 
@@ -22,8 +21,7 @@ Or via Channel / factory ``max_in_flight=``.
 from __future__ import annotations
 
 import threading
-import time
-from typing import Any, Callable, Optional
+from typing import Any, Optional
 
 from ux_channel.protocol.types import Intent, Result
 
@@ -42,11 +40,21 @@ class ConcurrencyLimiter:
         self.accepted = 0
         self.rejected = 0
         self.completed = 0
-        self.total_wait_ms = 0.0
 
-    def try_acquire(self, *, timeout_s: float = 0.0) -> bool:
-        ok = self._sem.acquire(blocking=timeout_s > 0, timeout=timeout_s if timeout_s > 0 else None)
-        if not ok:
+    def refuse(self, intent: Intent) -> Optional[Result]:
+        """None: the call has a slot, to be given back with ``release``. Else its answer."""
+        if self.try_acquire():
+            return None
+        return Result.failure(
+            "rate_limited",
+            "channel at capacity — retry shortly",
+            retryable=True,
+            action=intent.action,
+            request_id=intent.request_id,
+        )
+
+    def try_acquire(self) -> bool:
+        if not self._sem.acquire(blocking=False):
             with self._lock:
                 self.rejected += 1
             return False
@@ -75,66 +83,11 @@ class ConcurrencyLimiter:
             }
 
 
-def bulkhead_hook(
-    limiter: ConcurrencyLimiter,
-    *,
-    timeout_s: float = 0.0,
-) -> Callable[[Intent, dict[str, Any]], Optional[Result]]:
+def install_bulkhead(registry: Any, *, max_in_flight: int = 64) -> ConcurrencyLimiter:
+    """Cap the calls ``registry`` runs at once; return the limiter for stats/load tests.
+
+    Dispatch takes the slot and gives it back in its ``finally``, so a hook that
+    raises or a cancelled call cannot keep it.
     """
-    Before-hook: try to enter bulkhead. On reject → rate_limited Result.
-
-    Release is attached via after-hook — install both with ``install_bulkhead``.
-    """
-    # Store tokens on intent.meta so after-hook can release even if handler fails
-    def before(intent: Intent, args: dict[str, Any]) -> Optional[Result]:
-        t0 = time.perf_counter()
-        if not limiter.try_acquire(timeout_s=timeout_s):
-            return Result.failure(
-                "rate_limited",
-                "channel at capacity — retry shortly",
-                retryable=True,
-                action=intent.action,
-                request_id=intent.request_id,
-            )
-        wait_ms = (time.perf_counter() - t0) * 1000
-        limiter.total_wait_ms += wait_ms
-        meta = dict(intent.meta or {})
-        meta["_bulkhead"] = True
-        intent.meta = meta
-        return None
-
-    return before
-
-
-def bulkhead_after_hook(
-    limiter: ConcurrencyLimiter,
-) -> Callable[[Intent, Result], Result]:
-    def after(intent: Intent, result: Result) -> Result:
-        if intent.meta and intent.meta.get("_bulkhead"):
-            try:
-                limiter.release()
-            except Exception:
-                import logging
-
-                logging.getLogger("ux_channel.security.bulkhead").exception(
-                    "bulkhead release failed — concurrency slot may leak"
-                )
-            # scrub internal flag from outward meta if present on result
-        return result
-
-    return after
-
-
-def install_bulkhead(
-    registry: Any,
-    *,
-    max_in_flight: int = 64,
-    timeout_s: float = 0.0,
-) -> ConcurrencyLimiter:
-    """Attach before+after bulkhead hooks; return limiter for stats/load tests."""
-    lim = ConcurrencyLimiter(max_in_flight=max_in_flight)
-    registry.before(bulkhead_hook(lim, timeout_s=timeout_s))
-    registry.after(bulkhead_after_hook(lim))
-    # stash for introspection
-    registry._bulkhead = lim  # type: ignore[attr-defined]
-    return lim
+    registry._bulkhead = ConcurrencyLimiter(max_in_flight=max_in_flight)
+    return registry._bulkhead

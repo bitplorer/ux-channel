@@ -4,4 +4,4 @@
 IR classic leaves remain valid forever. Rich forms are projected opt-ins.
 
 ## Consequences
-Old peers never require upgrades for basic UI. `effects: "classic"` freezes encoding.
+Old peers never require upgrades for basic UI.

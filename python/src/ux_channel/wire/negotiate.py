@@ -16,6 +16,7 @@ from ux_channel.wire.core import (
     format_from_media_type,
     get_policy,
 )
+from ux_channel.wire.cxb import plain_frame
 
 __all__ = [
     "parse_accept",
@@ -72,10 +73,16 @@ def decode_http_body(
     *,
     content_type: str | None = None,
     complete: bool = True,
+    max_bytes: int = 256_000,
 ) -> Any:
-    """Decode HTTP body (complete recovery by default)."""
+    """Decode HTTP body (complete recovery by default).
+
+    *max_bytes* is the request limit (``ChannelConfig.max_request_bytes``). A
+    compressed CXB body must fit it unpacked too, whatever its Content-Type says.
+    """
     if not raw:
         return {}
+    raw = plain_frame(raw, max_bytes)
     return decode(raw, format=negotiate_request(content_type), complete=complete)
 
 

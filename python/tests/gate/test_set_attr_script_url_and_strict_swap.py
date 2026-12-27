@@ -33,7 +33,6 @@ from ux_channel.components.primitive import to_html
 from ux_channel.protocol import invoke, seq, timer_set
 from ux_channel.render.morph_policy import apply_morph_policy, strip_dangerous_html
 from ux_channel.security.security import sanitize_op_hrefs
-from ux_channel.transport.push import get_push_bus
 
 _SECRET = "h1h2-set-attr-secret-32chars-min!!"
 _STATIC = Path(__file__).resolve().parents[2] / "src" / "ux_channel" / "static"
@@ -743,8 +742,7 @@ def test_push_publish_filters_nested_swap_and_href() -> None:
         observe="off",
         allow_memory_stores=True,
     )
-    Channel.boot(app, config=cfg)
-    bus = get_push_bus()
+    bus = Channel.boot(app, config=cfg).push_bus
     queue: asyncio.Queue = asyncio.Queue()
     bus.subscribe("probe.push", queue)
     html = '<img src="x" onerror="alert(1)">'

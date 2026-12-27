@@ -143,29 +143,6 @@ def test_http_action_endpoint_with_header():
 
 
 
-def test_missing_channel_header_in_production_mode():
-    # temporarily production-like config
-    from ux_channel import ChannelConfig
-    old = ch.config
-    prod = ChannelConfig.production(SECRET, allow_memory_stores=True)
-    ch.config = prod
-    ch.registry.config = prod
-    try:
-        cap = ch.mint("add_item", {"sku": "sku-a"})
-        resp = client.post(
-            "/ux-channel/action",
-            headers={"content-type": "application/json"},
-            content=json.dumps({"v": "1", "action": "add_item", "args": {"sku": "sku-a"}, "cap": cap}),
-        )
-        # should fail closed without header when required
-        assert resp.status_code in (400, 403, 401, 422) or (
-            resp.status_code == 200 and resp.json().get("ok") is False
-        )
-    finally:
-        ch.config = old
-        ch.registry.config = old
-
-
 def test_refund_requires_admin_role():
     _sign_dispatch("add_item", {"sku": "sku-a"})
     _sign_dispatch("checkout", {"email": "a@b.co"})
