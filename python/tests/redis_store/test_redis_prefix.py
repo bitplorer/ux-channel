@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Intent, Principal
-from ux_channel.devtools.doctor import check_start
+from ux_channel.devtools import doctor
 from ux_channel.devtools.intent_log import attach_intent_log
 from ux_channel.realtime.webrtc import get_rtc_store
 from ux_channel.transport.intent_sync import attach_intent_sync
@@ -141,10 +141,11 @@ def test_closing_one_channel_leaves_the_bus_of_the_other(redis_at):
 
 def _start_warnings(caplog, url, **config):
     """What the start of a second Channel on ``url`` logs about the first, which has the defaults."""
+    doctor._started.clear()  # Channels of other tests that are not collected yet
     first = Channel.boot(config=ChannelConfig.development(SECRET, redis_url="redis://:pw@one-server/0"))
     caplog.clear()
     second = Channel.boot(config=ChannelConfig.development(SECRET, redis_url=url, **config))
-    check_start(second.registry)  # the start of another app with this registry says it only once
+    doctor.check_start(second.registry)  # the start of another app with this registry says it only once
     assert first.push_bus is not second.push_bus
     return [r.getMessage() for r in caplog.records if "another Channel" in r.getMessage()]
 
