@@ -20,6 +20,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, replace
 from typing import Any, Mapping, Optional, Sequence, Union
 
+from ux_channel.host.context import NOT_GIVEN
 from ux_channel.transport.batch import (  # noqa: F401
     DEFAULT_MAX_BATCH,
     dispatch_batch,
@@ -27,8 +28,6 @@ from ux_channel.transport.batch import (  # noqa: F401
 )
 from ux_channel.security.bulkhead import (  # noqa: F401
     ConcurrencyLimiter,
-    bulkhead_after_hook,
-    bulkhead_hook,
     install_bulkhead,
 )
 from ux_channel.protocol.types import Intent, Result
@@ -45,8 +44,6 @@ __all__ = [
     "map_dispatch",
     "ConcurrencyLimiter",
     "install_bulkhead",
-    "bulkhead_hook",
-    "bulkhead_after_hook",
     "dispatch_batch",
     "dispatch_batch_async",
     "DEFAULT_MAX_BATCH",
@@ -179,7 +176,7 @@ def dispatch_parallel(
     intents: Sequence[IntentLike],
     *,
     max_workers: Optional[int] = None,
-    principal: Any = None,
+    principal: Any = NOT_GIVEN,
     parallel: Optional[bool] = None,
 ) -> list[Result]:
     """Dispatch many Intents — parallel when policy allows, else sequential."""
@@ -211,7 +208,7 @@ async def dispatch_parallel_async(
     intents: Sequence[IntentLike],
     *,
     limit: Optional[int] = None,
-    principal: Any = None,
+    principal: Any = NOT_GIVEN,
     parallel: Optional[bool] = None,
 ) -> list[Result]:
     """Async dispatch many Intents — concurrent when policy allows."""
@@ -255,7 +252,7 @@ def map_dispatch(
     args_list: Sequence[Mapping[str, Any]],
     *,
     max_workers: Optional[int] = None,
-    principal: Any = None,
+    principal: Any = NOT_GIVEN,
     request_id_prefix: str = "par",
     parallel: Optional[bool] = None,
 ) -> list[Result]:

@@ -14,7 +14,7 @@ This layer **does** implement Caps (default decide is cek-runtime Host; `cek=off
 
 This layer **does not** implement HTML escaping of morph payloads, MorphState, or multi-tenant policy beyond Caps you mint.
 
-Do **not** ship `ChannelConfig.development(secret=…)` in production. Set `UX_CHANNEL_STRICT_DX=1` in CI. Run `uxchannel doctor --fail`.
+Do **not** ship `ChannelConfig.development(secret=…)` in production. Set `UX_CHANNEL_STRICT_DX=1` in CI. Check that `ch.doctor()["ok"]` is true on your production Channel.
 
 Deeper: [python/SECURITY.md](python/SECURITY.md), [python/docs/security/SECURITY_AUDIT.md](python/docs/security/SECURITY_AUDIT.md).
 

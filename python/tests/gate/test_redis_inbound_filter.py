@@ -9,12 +9,12 @@ from __future__ import annotations
 
 import json
 import threading
-import time
 
 import fakeredis
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from helpers.waiting import wait_until
 from ux_channel import Channel, ChannelConfig
 from ux_channel.redis_extra import RedisPushBus
 
@@ -36,10 +36,8 @@ def _boot(policy: str):
     fake = fakeredis.FakeRedis(decode_responses=True)
     bus = RedisPushBus(fake)
     bus.morph_html_policy = policy
-    bus._policy_bound = True
     bus.navigate_allowed_hosts = ()
     ch.registry.push_bus = bus
-    ch.push_bus = bus
     return app, bus, fake
 
 
@@ -61,11 +59,8 @@ def test_redis_inbound_onclick_is_filtered_on_push() -> None:
     ready = threading.Event()
     thread = threading.Thread(target=_sse, args=(client, sink, ready), daemon=True)
     thread.start()
-    assert ready.wait(2), "SSE route did not open"
-    deadline = time.time() + 1.5
-    while time.time() < deadline and _TOPIC not in bus.backend._redis_topics:
-        time.sleep(0.01)
-    assert _TOPIC in bus.backend._redis_topics
+    wait_until(ready.is_set, "SSE route did not open")
+    wait_until(lambda: _TOPIC in bus.backend._redis_topics, "topic not joined on Redis")
 
     raw = {
         "ok": True,
@@ -73,10 +68,7 @@ def test_redis_inbound_onclick_is_filtered_on_push() -> None:
     }
     fake.publish(bus.backend._ch(_TOPIC), json.dumps(raw))
 
-    deadline = time.time() + 2.0
-    while time.time() < deadline and _MARK not in "".join(sink):
-        time.sleep(0.05)
+    wait_until(lambda: _MARK in "".join(sink), "no push arrived from Redis")
     body = "".join(sink)
-    assert _MARK in body, body
     assert "onclick" not in body.lower(), body
     thread.join(timeout=1)

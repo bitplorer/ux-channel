@@ -8,16 +8,6 @@
 Wire-immortal alias: `meta.flow_id` maps to CEK `trace` (no wire break).
 Channel encode: `flow_id` → `trace` (`cek/encode.py`).
 
-## Config
-
-```text
-trace: "auto" | "off"     # primary speech (CEK VOCAB)
-flow:  "auto" | "off"     # alias of trace (ChannelConfig.flow / env FLOW)
-```
-
-- `auto` (default): host MAY set `meta.trace` (and alias `meta.flow_id` / `meta.step`)
-- `off`: host MUST NOT attach trace/flow meta
-
 ## Rules
 
 1. Each step is still Intent + Cap.

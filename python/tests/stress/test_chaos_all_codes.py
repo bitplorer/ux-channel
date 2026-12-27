@@ -70,7 +70,9 @@ def test_every_code_http_and_batch():
         assert res.status_code == status, code
         body = res.json()
         assert body["ok"] is False
-        assert body["error"]["code"] == code
+        # A handler cannot say that the Cap of its call has expired: it runs (#275).
+        answer = "unauthorized" if code == "cap_expired" else code
+        assert body["error"]["code"] == answer
         assert body["meta"]["error_kind"] == kind_for_code(code)
         if status == 429:
             assert res.headers.get("Retry-After")
@@ -80,7 +82,7 @@ def test_every_code_http_and_batch():
             [{"v": "1", "action": f"Z.{code}", "args": {}, "cap": cap}],
         )
         assert out["meta"]["http_status"] == status
-        assert out["meta"]["worst_code"] == code
+        assert out["meta"]["worst_code"] == answer
         assert out["meta"]["status_mode"] == "all_error"
 
 

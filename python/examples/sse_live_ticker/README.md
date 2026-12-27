@@ -7,7 +7,7 @@ feeder (asyncio) → ch.refresh → PushBus.publish
         ↓
 GET /ux-channel/push/live.board  (SSE)
         ↓
-EventSource → uidChannel.applyResult → morph regions
+EventSource → uxChannel.applyResult → morph regions
 ```
 
 ## Run

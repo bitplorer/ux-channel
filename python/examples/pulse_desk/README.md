@@ -35,9 +35,9 @@ print(Channel.describe())
 
 | Bug | Fix |
 |-----|-----|
-| Note field never sent | Use `ch.form(pulse)` + `type="submit"` so `Intent.form` merges freeform fields |
+| Note field never sent | Use `demo_form(ch, pulse)` + `type="submit"` so `Intent.form` merges freeform fields |
 | Cap sealed empty vs freeform | Empty-args cap; form fields not required in cap (`verify_form_in_cap=False`) |
 | Nested `data-channel-id` | Morph targets wrapper `pulse.badge` only — no inner id clash |
 | Call page `UxWebRTC is undefined` | Wait for deferred `ux-webrtc.js` (`bootWhenReady`) |
-| `ch.form(callable)` TypeError | Library: `Channel.form` resolves callables like `control` |
+| `demo_form` with a callable raised TypeError | Library: it resolves callables like `ch.control` |
 

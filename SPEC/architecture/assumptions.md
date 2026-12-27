@@ -9,6 +9,6 @@ These are **explicit** environmental or product assumptions. Ports MUST restate 
 5. **Flow durability** (resume after days) is application database state, not peer kernel state.  
 6. **Production Cap crypto** matches existing ux-channel CapService / Rust cap (itsdangerous-compatible); this package’s CapClaims helpers are order/semantics references.  
 7. **Peer honest claims** — lying about `web.v1` wastes ops; it does not grant Caps.  
-8. **Clock skew** for Cap/proof exp is bounded by deployment; prefer short TTLs.  
+8. **Clock skew** for Cap exp is bounded by deployment; prefer short TTLs.  
 9. **Browser document** exists only when web.v1 drivers are loaded in a browser (or test double).  
 10. **Idempotency-Key** semantics are host-defined and separate from once/jti.  

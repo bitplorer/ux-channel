@@ -6,11 +6,14 @@ Modular: does not depend on MCP transport; MCP adapter imports this.
 
 from __future__ import annotations
 
+import functools
 import inspect
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Callable, Optional
 
 from ux_channel.host.action_catalog import action_catalog
+from ux_channel.host.arguments import json_schema
+from ux_channel.host.context import action_signature, server_params
 from ux_channel.host.registry import ActionRegistry
 
 
@@ -37,6 +40,9 @@ def agent_tool(
     """
     Mark an action as agent/MCP-visible with richer metadata.
 
+    ``dangerous`` sticks: another mark on the function, or on a wrapper around
+    it, can add it but not take it away.
+
     Usage::
 
         @reg.action(\"Search.query\")
@@ -46,10 +52,11 @@ def agent_tool(
     """
 
     def deco(fn: Callable[..., Any]) -> Callable[..., Any]:
+        inner = tool_meta(fn)
         fn.__ux_tool__ = ToolMeta(  # type: ignore[attr-defined]
             description=description or (inspect.getdoc(fn) or fn.__name__),
             read_only=read_only,
-            dangerous=dangerous,
+            dangerous=dangerous or bool(inner and inner.dangerous),
             tags=tags,
             input_schema=input_schema,
         )
@@ -58,29 +65,41 @@ def agent_tool(
     return deco
 
 
+def tool_meta(fn: Any) -> Optional[ToolMeta]:
+    """The ``@agent_tool`` mark of a handler, also inside a decorator or a partial.
+
+    The outermost mark counts, but one ``dangerous`` mark anywhere inside is enough.
+    """
+    marks: list[ToolMeta] = []
+    seen: dict[int, Any] = {}  # a wrong update_wrapper call can make a circle
+    todo = [fn]
+    while todo:
+        fn = todo.pop()
+        if fn is None or id(fn) in seen:
+            continue
+        seen[id(fn)] = fn
+        mark = getattr(fn, "__ux_tool__", None)
+        if mark is not None:
+            marks.append(mark)
+        if isinstance(fn, functools.partial):
+            todo.append(fn.func)  # what runs; __wrapped__ can name another function
+        todo.append(getattr(fn, "__wrapped__", None))
+    if not marks:
+        return None
+    return replace(marks[0], dangerous=any(m.dangerous for m in marks))
+
+
 def _schema_from_signature(fn: Callable[..., Any]) -> dict[str, Any]:
     props: dict[str, Any] = {}
     required: list[str] = []
-    sig = inspect.signature(fn)
-    hints = getattr(fn, "__annotations__", {})
+    sig = action_signature(fn)
+    server = server_params(sig)
     for name, param in sig.parameters.items():
-        if name == "ctx":
+        if name in server:
             continue
         if param.kind in (inspect.Parameter.VAR_POSITIONAL, inspect.Parameter.VAR_KEYWORD):
             continue
-        ann = hints.get(name, param.annotation)
-        typ = "string"
-        if ann is int or ann == "int":
-            typ = "integer"
-        elif ann is float or ann == "float":
-            typ = "number"
-        elif ann is bool or ann == "bool":
-            typ = "boolean"
-        elif ann is dict or ann == "dict":
-            typ = "object"
-        elif ann is list or ann == "list":
-            typ = "array"
-        props[name] = {"type": typ, "description": name}
+        props[name] = {**json_schema(param.annotation), "description": name}
         if param.default is inspect.Parameter.empty:
             required.append(name)
     schema: dict[str, Any] = {"type": "object", "properties": props}
@@ -109,7 +128,7 @@ def tools_from_registry(
         fn = registry.get(name)
         if fn is None:
             continue
-        meta: Optional[ToolMeta] = getattr(fn, "__ux_tool__", None)
+        meta = tool_meta(fn)
         if only_marked and meta is None:
             continue
         desc = (meta.description if meta else None) or entry.get("doc") or name

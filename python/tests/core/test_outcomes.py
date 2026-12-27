@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.host.testing import ChannelTest
 
@@ -75,6 +77,19 @@ def test_err_namespace():
     assert not r.ok and r.error.code == "validation"
 
 
+def test_fail_valid_needs_no_region():
+    ch = Channel.boot(secret=SECRET)
+    r = ch.fail.valid({"email": ["required"]}, message="Check email")
+    assert (r.error.code, r.error.message, r.error.fields) == (
+        "validation",
+        "Check email",
+        {"email": ["required"]},
+    )
+    assert r.ops == []
+    with pytest.raises(TypeError, match="together"):
+        ch.fail.valid({"email": ["required"]}, region="F:root")
+
+
 def test_command_and_on_coexist():
     ch = Channel.boot(secret=SECRET)
 
@@ -96,12 +111,3 @@ def test_outcomes_bound_not_flow_module_name():
     assert not hasattr(ch, "flow")
     assert ch.fail is ch.outcomes.fail
     assert ch.done.__self__ is ch.outcomes
-
-
-def test_config_trace_aliases_flow():
-    cfg = ChannelConfig.development(secret=SECRET, trace="off")
-    assert cfg.trace == "off"
-    assert cfg.flow == "off"
-    cfg2 = ChannelConfig.development(secret=SECRET, flow="off")
-    assert cfg2.trace == "off"
-    assert cfg2.flow == "off"

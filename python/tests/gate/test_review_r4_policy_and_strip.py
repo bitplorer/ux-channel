@@ -83,7 +83,6 @@ def test_channel_bus_inherits_policy_and_a_bare_bus_is_strict() -> None:
     assert strict.morph_html_policy == "strict"
     bus = PushBus()
     bus.morph_html_policy = "off"
-    bus._policy_bound = True
     assert bus.outbound_policy() == "off"
     bare = PushBus()
     for bad in ("", " ", "nope"):

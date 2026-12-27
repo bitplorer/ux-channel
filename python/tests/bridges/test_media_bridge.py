@@ -69,6 +69,16 @@ def test_sfu_plugin_livekit():
     assert m.mode == "mesh"
 
 
+def test_an_sfu_plugin_joins_as_its_sub_or_as_a_guest_of_its_own():
+    _, ch = _boot(
+        sfu_provider="livekit", sfu_url="wss://example.livekit.cloud",
+        sfu_api_key="APItestkey", sfu_api_secret="secretsecretsecretsecret12",
+    )
+    one, two = (ch.media.plugin("lobby", name="ann").client["identity"] for _ in range(2))
+    assert one.startswith("guest.") and two.startswith("guest.") and one != two
+    assert ch.media.plugin("lobby", sub=" ann").client["identity"] == " ann"  # not the user "ann"
+
+
 def test_sfu_plugin_requires_config():
     app, ch = _boot()
     try:

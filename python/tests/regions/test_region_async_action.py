@@ -31,6 +31,10 @@ class Box(Region):
     async def private(self):
         self.log.append("private ran")
 
+    @Region.action
+    async def whose(self, ctx, principal, note: str):
+        self.log.append((ctx.principal.id, principal.id, note))
+
     @Region.action(broadcast="public.box")
     async def shout(self):
         await asyncio.sleep(0)
@@ -74,6 +78,11 @@ def test_auth_is_checked_before_it_runs(box):
     assert box.log == []
     assert asyncio.run(call(box, "private", principal=Principal(id="ann"))).ok
     assert box.log == ["private ran"]
+
+
+def test_it_gets_ctx_and_principal(box):
+    assert asyncio.run(call(box, "whose", principal=Principal(id="ann"), note="hi")).ok
+    assert box.log == [("ann", "ann", "hi")]
 
 
 def test_a_broadcast_goes_out_after_the_method_ended(box, monkeypatch):

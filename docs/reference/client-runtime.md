@@ -27,8 +27,8 @@ operations. Do not put `if (count > 3)` or routing rules in the handler.
 | Islands / fx | `uxBridge.register(pkg, impl)` |
 
 `configure` keeps the error-plane knobs that already existed on main
-(`autoToast`, `toastRefreshErrors`, `fieldErrors`, `logSize`, `dedupeMs`,
-proofs). It does not grow a hydrate or restore-focus knob.
+(`autoToast`, `toastRefreshErrors`, `fieldErrors`, `logSize`, `dedupeMs`).
+It does not grow a hydrate or restore-focus knob.
 
 `registerOp` returns `false` for **exact** core case names (`morph`, `swap`,
 `navigate`, `signal.set`, `bridge.mount`, `timer.set`, …). It is not a prefix

@@ -26,7 +26,7 @@ CSP · SafeStaticFile            CSRF header X-Channel
 
 | Concern | Owner | Peer |
 |---------|-------|------|
-| Full page HTML | **ux-dom** `Document` | channel injects scripts via `ch.scripts()` or `UxChannelRuntime` |
+| Full page HTML | **ux-dom** `Document` | channel injects scripts via `ch.runtime()` or `UxChannelRuntime` |
 | Live morph / signed actions | **ux-channel** | dom stamps `data-channel-*` via `ch.control(...).as_ux_dom()` |
 | Custom elements | **ux-dom** `XElement` | independent of channel |
 | Widget islands (Chart.js…) | **ux-channel** bridges + `uxBridge` | host element built in dom |

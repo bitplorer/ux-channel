@@ -21,6 +21,7 @@ from ux_channel import Channel, ChannelConfig
 from ux_channel.render.kit import (
     attr_string,
     demo_button,
+    demo_form,
     demo_page,
     demo_scripts,
     script_tags,
@@ -80,12 +81,9 @@ def activity_feed(ctx):
 
 @ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
 def pulse(note: str = ""):
-    n = int(ch.draft.get("pulses", 0) or 0) + 1
-    ch.draft.set("pulses", n)
-    feed = list(ch.draft.get("feed") or [])
+    n = ch.draft.incr("pulses")
     msg = (note or "").strip() or "Pulse"
-    feed.append(f"#{n} · {msg[:80]}")
-    ch.draft.set("feed", feed[-20:])
+    ch.draft.change("feed", lambda feed: [*feed, f"#{n} · {msg[:80]}"][-20:], default=[])
     return ch.done(notice=f"Pulse #{n}")
 
 
@@ -301,7 +299,7 @@ def desk():
     * reset stays a signed button control
     * no nested data-channel-id fighting morph targets
     """
-    form_open = ch.form(pulse, class_name="pulse-form")
+    form_open = demo_form(ch, pulse, class_name="pulse-form")
     reset_attrs = ch.control(reset_desk).as_dict()
     attr_s = " ".join(f'{k}="{_esc(str(v))}"' for k, v in reset_attrs.items())
 
@@ -359,7 +357,8 @@ def call():
     ticket = ""
     try:
         if getattr(ch.config, "webrtc_require_ticket", False):
-            ticket = ch.webrtc.sign_ticket(ROOM, sub="demo")
+            # No login here, so no sub: each page is its own peer owner.
+            ticket = ch.webrtc.sign_ticket(ROOM)
     except Exception:
         ticket = ""
 

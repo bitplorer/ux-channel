@@ -1,26 +1,29 @@
 """
 Claim-bound MCP sessions.
 
-Memory store (default) or Redis when ``redis_url`` is configured.
+Memory store (default) or Redis when ``redis_url`` is configured. Each Channel
+has its own, ``ch.registry.mcp_sessions``, set when the MCP routes are mounted.
 """
 
 from __future__ import annotations
 
 from ux_channel.protocol import serde as _serde
 
+import hashlib
+import hmac
 import secrets
 import threading
 import time
 from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional, Sequence
 
+from ux_channel.agent_runtime.session import CallCounter
+
 __all__ = [
     "McpSession",
     "McpSessionStore",
     "MemoryMcpSessionStore",
     "RedisMcpSessionStore",
-    "get_session_store",
-    "set_session_store",
     "build_session_store",
 ]
 
@@ -96,6 +99,7 @@ class MemoryMcpSessionStore:
         self._by_id: dict[str, McpSession] = {}
         self._lock = threading.RLock()
         self._revoked: set[str] = set()
+        self.count = CallCounter().count  # calls per caller, for AgentPolicy budgets
         self.max_sessions = max_sessions
         self.max_revoked = max_revoked
 
@@ -128,7 +132,7 @@ class MemoryMcpSessionStore:
             scopes=frozenset(str(s) for s in scopes),
             verticals=tuple(verticals),
             ticket=tok,
-            exp=time.time() + max(60.0, float(ttl_s)),
+            exp=time.time() + float(ttl_s),
             policy_allow=frozenset(str(a) for a in policy_allow),
         )
         with self._lock:
@@ -203,7 +207,7 @@ class RedisMcpSessionStore:
     ) -> McpSession:
         sid = secrets.token_urlsafe(16)
         tok = ticket or secrets.token_urlsafe(24)
-        ttl = int(max(60.0, float(ttl_s)))
+        ttl = max(1, int(ttl_s))
         sess = McpSession(
             session_id=sid,
             agent_id=agent_id,
@@ -221,6 +225,14 @@ class RedisMcpSessionStore:
         pipe.set(self._ikey(sid), tok, ex=ttl)
         pipe.execute()
         return sess
+
+    def count(self, key: str, ttl_s: float) -> int:
+        """Calls of ``key``, over all workers, since its first one at most ``ttl_s`` ago."""
+        name = f"{self.prefix}n:{key}"
+        pipe = self.r.pipeline()  # MULTI: a count is never left without an expiry
+        pipe.set(name, 0, nx=True, ex=max(1, int(ttl_s)))
+        pipe.incr(name)
+        return int(pipe.execute()[1])
 
     def _load_ticket(self, ticket: str) -> Optional[McpSession]:
         if self.r.sismember(self.revoked_key, ticket):
@@ -250,46 +262,30 @@ class RedisMcpSessionStore:
 
     def revoke(self, ticket_or_id: str) -> bool:
         sess = self.get_by_ticket(ticket_or_id) or self.get(ticket_or_id)
-        if sess is None:
-            self.r.sadd(self.revoked_key, ticket_or_id)
-            self.r.expire(self.revoked_key, 86400)
-            return False
-        pipe = self.r.pipeline()
-        pipe.sadd(self.revoked_key, sess.ticket, sess.session_id)
+        pipe = self.r.pipeline()  # MULTI: the list is never left without an expiry
+        pipe.sadd(self.revoked_key, *((sess.ticket, sess.session_id) if sess else (ticket_or_id,)))
         pipe.expire(self.revoked_key, 86400)
-        pipe.delete(self._tkey(sess.ticket), self._ikey(sess.session_id))
+        if sess:
+            pipe.delete(self._tkey(sess.ticket), self._ikey(sess.session_id))
         pipe.execute()
-        return True
+        return sess is not None
 
 
-_store: Any = None
-_store_lock = threading.Lock()
+def build_session_store(
+    redis_url: Optional[str] = None,
+    *,
+    prefix: str = "uidch",
+    secret: str = "",
+    agent_token: Optional[str] = None,
+    path: str = "",
+) -> Any:
+    """Construct Redis store when url given, else memory.
 
-
-def build_session_store(redis_url: Optional[str] = None) -> Any:
-    """Construct Redis store when url given, else memory (fallback on Redis errors)."""
+    ``secret``, ``agent_token`` and mount ``path`` name the Channel in Redis: its workers share
+    sessions, another Channel on the same Redis does not see them.
+    """
     if redis_url:
-        try:
-            return RedisMcpSessionStore(redis_url)
-        except Exception:
-            return MemoryMcpSessionStore()
+        name = f"mcp-sessions:{len(path)}:{path}{agent_token or ''}".encode("utf-8")
+        channel = hmac.new(str(secret).encode("utf-8"), name, hashlib.sha256).hexdigest()[:32]
+        return RedisMcpSessionStore(redis_url, prefix=f"{prefix}:mcp:sess:{channel}:")
     return MemoryMcpSessionStore()
-
-
-def get_session_store(*, redis_url: Optional[str] = None) -> Any:
-    """
-    Process-wide store. Pass redis_url on first call to select Redis backend;
-    later calls ignore redis_url unless store was reset via set_session_store(None).
-    """
-    global _store
-    with _store_lock:
-        if _store is None:
-            _store = build_session_store(redis_url)
-        return _store
-
-
-def set_session_store(store: Any) -> None:
-    """Replace process-wide store (tests / boot). Pass None to rebuild on next get."""
-    global _store
-    with _store_lock:
-        _store = store
