@@ -37,7 +37,7 @@ WRONG = [
 ]
 USERS = {
     "rooms": lambda url: rtc_store_from_config(None, redis_url=url),
-    "outbox": lambda url: attach_outbox(SimpleNamespace(registry=SimpleNamespace(redis_url=url))),
+    "outbox": lambda url: attach_outbox(SimpleNamespace(registry=SimpleNamespace(redis_url=url, redis_prefix="uidch"))),
     "mcp sessions": lambda url: build_session_store(url, secret="s"),
     "push": RedisPushBackend,
     "intent log": RedisIntentLog,

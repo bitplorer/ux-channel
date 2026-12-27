@@ -242,6 +242,10 @@ class ChannelConfig:
     tenant_topic_prefix: str = ""
     allow_memory_stores: bool = False
     redis_url: Optional[str] = None
+    # Names the app in Redis: a second app on the same Redis needs another one. Changing it
+    # starts with an empty Redis: used once-Caps and revoked tickets work again
+    # None = UX_CHANNEL_REDIS_PREFIX, else "uidch"
+    redis_prefix: Optional[str] = None
     # Unified observability: off | dev | otel  (maps to trace flags)
     observe: str = "off"
     # CEK decide (ADR 0010). require = Cap machine is cek-runtime Host (default).
@@ -582,6 +586,7 @@ class ChannelConfig:
             "allow_memory_stores": os.environ.get(f"{prefix}ALLOW_MEMORY_STORES", "0")
             in ("1", "true"),
             "redis_url": os.environ.get("REDIS_URL") or os.environ.get(f"{prefix}REDIS_URL") or None,
+            "redis_prefix": os.environ.get(f"{prefix}REDIS_PREFIX") or None,
             "observe": os.environ.get(f"{prefix}OBSERVE", "off" if env == "production" else "dev"),
             "cek": os.environ.get(f"{prefix}CEK", "require"),
             "morph_html_policy": os.environ.get(f"{prefix}MORPH_HTML_POLICY", "off"),

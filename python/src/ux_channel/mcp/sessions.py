@@ -274,6 +274,7 @@ class RedisMcpSessionStore:
 def build_session_store(
     redis_url: Optional[str] = None,
     *,
+    prefix: str = "uidch",
     secret: str = "",
     agent_token: Optional[str] = None,
     path: str = "",
@@ -286,5 +287,5 @@ def build_session_store(
     if redis_url:
         name = f"mcp-sessions:{len(path)}:{path}{agent_token or ''}".encode("utf-8")
         channel = hmac.new(str(secret).encode("utf-8"), name, hashlib.sha256).hexdigest()[:32]
-        return RedisMcpSessionStore(redis_url, prefix=f"uidch:mcp:sess:{channel}:")
+        return RedisMcpSessionStore(redis_url, prefix=f"{prefix}:mcp:sess:{channel}:")
     return MemoryMcpSessionStore()

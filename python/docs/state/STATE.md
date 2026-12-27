@@ -83,9 +83,14 @@ for something else such as a job queue: give the Channel its own URL then. The
 URL is settled with the config of the registry: a later `mount_channel` or `Channel`
 whose config names another one raises `ValueError`, as for every other setting.
 
-Use one Redis server per app. The keys carry no app name, so two apps on one
-server share rooms, state and pushes. Another database number (`/1`) is not
-enough: Redis sends pub/sub messages across all of them. `redis_url=` takes a
+Two apps on one Redis server need a different `ChannelConfig.redis_prefix` (or
+`UX_CHANNEL_REDIS_PREFIX`): every key and pub/sub channel starts with it. Two apps
+that both keep the default `uidch` share rooms, state and pushes, and nothing warns
+you. Another database number (`/1`) is not enough: Redis sends pub/sub messages
+across all of them. All workers of one app need the same prefix. Changing it on a
+running app is like an empty Redis: used once-Caps and revoked tickets that have not
+expired work again, and waiting outbox items stay behind. A store you pass yourself
+keeps the `prefix=` you gave it. `redis_url=` takes a
 URL only; pass stores made with a Redis client of your own, such as
 `nonce_store=RedisNonceStore(client)`.
 

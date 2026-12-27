@@ -260,7 +260,8 @@ def attach_intent_sync(
     """
     if bus is None:
         if redis_url is not None:
-            bus = RedisIntentSyncBus(redis_url, soft_fail=soft_fail)
+            prefix = f"{channel.registry.redis_prefix}:intent:sync:"
+            bus = RedisIntentSyncBus(redis_url, prefix=prefix, soft_fail=soft_fail)
         else:
             bus = MemoryIntentSyncBus()
 

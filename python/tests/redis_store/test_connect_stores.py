@@ -111,7 +111,9 @@ def test_every_store_is_on_the_one_redis(start, source, monkeypatch):
     kw = {"redis_url": URL} if source == "argument" else {}
     if source == "REDIS_URL":
         monkeypatch.setenv("REDIS_URL", URL)
-    reg = STARTS[start](_config(start, redis_url=URL if source == "config" else None), **kw)
+        monkeypatch.setenv("UX_CHANNEL_REDIS_PREFIX", "shop")
+    given = {"redis_url": URL, "redis_prefix": "shop"} if source == "config" else {}
+    reg = STARTS[start](_config(start, **given), **kw)
 
     want = list(STORES.items())
     if not start.startswith("Starlette"):
@@ -125,6 +127,8 @@ def test_every_store_is_on_the_one_redis(start, source, monkeypatch):
     if reg.ws_limiter is not None:
         stores.append(reg.ws_limiter)
     assert {_url_parts(store) for store in stores} == {URL}
+    app = "uidch" if source == "argument" else "shop"
+    assert {store.prefix.split(":")[0] for store in stores} == {app}
 
 
 @pytest.mark.parametrize("shared_state", [False, True])

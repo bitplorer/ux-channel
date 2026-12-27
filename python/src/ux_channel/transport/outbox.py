@@ -458,7 +458,8 @@ def attach_outbox(channel: Any, outbox: Optional[IntentOutbox] = None) -> Intent
         box = outbox
     else:
         if channel.registry.redis_url:
-            box = RedisIntentOutbox(channel.registry.redis_url)
+            reg = channel.registry
+            box = RedisIntentOutbox(reg.redis_url, prefix=f"{reg.redis_prefix}:outbox:")
         else:
             box = MemoryIntentOutbox()
     channel._intent_outbox = box

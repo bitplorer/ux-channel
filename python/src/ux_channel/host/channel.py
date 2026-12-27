@@ -225,12 +225,12 @@ def _ping_redis(redis_url: str) -> None:
         client.close()
 
 
-def _redis_state(redis_url: str, *, production: bool) -> Any:
+def _redis_state(redis_url: str, *, prefix: str, production: bool) -> Any:
     """``RedisStateStore`` on *redis_url*. Production also pings, to fail at boot."""
     try:
         from ux_channel.redis_extra import RedisStateStore
 
-        store = RedisStateStore(redis_url)
+        store = RedisStateStore(redis_url, prefix=f"{prefix}:state:")
         if production:
             _ping_redis(redis_url)
         return store
@@ -455,6 +455,7 @@ class Channel:
         if state is None and reg.redis_url:
             state = _redis_state(
                 reg.redis_url,
+                prefix=reg.redis_prefix,
                 production=(
                     getattr(config, "environment", environment) if config else environment
                 )

@@ -571,10 +571,11 @@ def rtc_limiter_from_config(config: Any, *, redis_url: str | None = None) -> Any
     rpm = float(getattr(config, "webrtc_rate_per_minute", 180) or 180)
     burst = float(getattr(config, "webrtc_rate_burst", 40) or 40)
     if redis_url:
+        from ux_channel.host.factory import redis_prefix
         from ux_channel.redis_extra import RedisRateLimiter
 
         # Channels may share a Redis: count per mount path, across that path's workers.
-        prefix = f"uidch:rtcrl:{getattr(config, 'path', '')}:"
+        prefix = f"{redis_prefix(config)}:rtcrl:{getattr(config, 'path', '')}:"
         return RedisRateLimiter(redis_url, rate_per_minute=rpm, burst=burst, prefix=prefix)
     from ux_channel.security.ratelimit import MemoryRateLimiter
 
@@ -689,9 +690,10 @@ def rtc_store_from_config(config: Any, *, redis_url: str | None = None) -> Any:
         "max_peers": int(getattr(config, "webrtc_max_peers", 8) or 8),
     }
     if redis_url and getattr(config, "webrtc_use_redis", None) is not False:
+        from ux_channel.host.factory import redis_prefix
         from ux_channel.redis_extra import RedisRtcStore
 
-        return RedisRtcStore(redis_url, **limits)
+        return RedisRtcStore(redis_url, prefix=f"{redis_prefix(config)}:rtc:", **limits)
     return MemoryRtcStore(**limits)
 
 

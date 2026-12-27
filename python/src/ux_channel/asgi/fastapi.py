@@ -966,6 +966,7 @@ def mount_channel(
         if registry.mcp_sessions is None:
             registry.mcp_sessions = build_session_store(
                 registry.redis_url,
+                prefix=registry.redis_prefix,
                 secret=getattr(config, "secret", ""),
                 agent_token=agent_token,
                 path=path,
