@@ -12,7 +12,7 @@ import threading
 
 import pytest
 
-from ux_channel import Channel, ChannelConfig, Intent, Principal, Result
+from ux_channel import ActionError, Channel, ChannelConfig, Intent, Principal, Result
 from ux_channel.devtools.intent_log import MemoryIntentLog, attach_intent_log
 from ux_channel.host import off_loop
 from ux_channel.host.idempotency import MemoryIdempotencyStore
@@ -201,6 +201,34 @@ def test_a_cancel_waits_for_the_store_and_leaves_nothing_behind(ch, name):
     else:  # the Cap is spent, the key is free
         assert second.error.code == "unauthorized"
         assert ch.ran == ([] if name == "use_once" else ["act"])
+
+
+@pytest.mark.parametrize("end", ["raises", "unknown", "bad cap"])
+def test_a_cancel_during_the_log_entry_does_not_skip_the_later_hooks(ch, end):
+    store, later = hold(ch, "append"), []
+    ch.after(lambda intent, result: later.append(result.ok))
+
+    @ch.on("raises")
+    async def raises():
+        raise ActionError("nope", "no")
+
+    async def main():
+        if end == "raises":
+            going = call(ch, "raises")
+        else:
+            intent = Intent(action=end if end == "unknown" else "act", cap="bad")
+            going = ch.registry.async_dispatch(intent, client="10.0.0.1")
+        first = asyncio.create_task(going)
+        await reached(store, first)
+        first.cancel()
+        await asyncio.sleep(0)
+        store.answers.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+
+    asyncio.run(main())
+    assert later == [False]
+    assert ch.registry._bulkhead.stats()["in_flight"] == 0
 
 
 def test_a_before_hook_that_answers_spends_the_cap_off_the_loop(ch):

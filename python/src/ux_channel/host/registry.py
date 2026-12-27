@@ -1092,7 +1092,7 @@ class ActionRegistry:
             result = _not_renewable(result)
         return self._seal(intent, result, tid, slot, handler_ran)
 
-    async def _finalize_async(
+    async def _finish(
         self,
         intent: Intent,
         result: Result,
@@ -1100,7 +1100,7 @@ class ActionRegistry:
         slot: Optional[_IdemSlot] = None,
         handler_ran: bool = False,
     ) -> Result:
-        """``_finalize`` for ``async_dispatch``: awaits async after-hooks."""
+        """``_finalize`` for ``async_dispatch``. Call it through ``_finalize_async``."""
         tid = self._stamp_meta(intent, result, t0)
         renewable = _expired(result) and not handler_ran  # before a hook can change it
         for hook in self.hooks.after:
@@ -1939,30 +1939,27 @@ class ActionRegistry:
                 value = await value
                 ran.append(True)
             result = self._encode(value, intent, meta, slot)
-            await self._finalize_committed(intent, result, t0, slot)
+            await self._finalize_async(intent, result, t0, slot, handler_ran=True)
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("sync handler cancelled action=%s", intent.action)
 
-    async def _finalize_committed(
+    async def _finalize_async(
         self,
         intent: Intent,
         result: Result,
         t0: float,
-        slot: Optional[_IdemSlot],
+        slot: Optional[_IdemSlot] = None,
+        handler_ran: bool = False,
     ) -> Result:
-        """Finalize a handler's Result even if this task is cancelled meanwhile.
+        """Finalize a Result even if this task is cancelled meanwhile.
 
-        An async after-hook awaits between the handler and the idempotency
-        store. A cancel there would free the slot, and a retry would run the
-        handler again. The caller still gets ``CancelledError``.
+        After-hooks await between the handler and the idempotency store. A
+        cancel there would skip the later hooks and free the slot, and a retry
+        would run the handler again. The caller still gets ``CancelledError``.
         """
-        fin = asyncio.create_task(
-            self._finalize_async(
-                intent, result, t0, slot=slot, handler_ran=True
-            )
-        )
+        fin = asyncio.create_task(self._finish(intent, result, t0, slot, handler_ran))
         try:
             await asyncio.wait({fin})
         except asyncio.CancelledError:
@@ -2140,8 +2137,8 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            return await self._finalize_committed(
-                intent, _with_client_ops(result), t0, slot
+            return await self._finalize_async(
+                intent, _with_client_ops(result), t0, slot, handler_ran=True
             )
         finally:
             try:
