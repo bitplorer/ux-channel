@@ -10,10 +10,10 @@ See ``Channel.describe()`` and docs/API_SURFACE.md."""
 from __future__ import annotations
 
 import logging
-from functools import cached_property
 import os
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
 from ux_channel.host.config import ChannelConfig
