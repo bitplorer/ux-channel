@@ -105,7 +105,7 @@ def _shared_prefix(registry: Any) -> str:
 
 
 def check_start(registry: Any) -> None:
-    """When an app starts: refuse regions that no Channel loaded, log what is not as safe as it looks."""
+    """When an app starts, else at its first action: refuse regions that no Channel loaded, log what is not as safe as it looks."""
     config = registry.config
     if getattr(config, "regions", None) and registry.channel is None:
         raise ValueError("regions: only a Channel loads them; use Channel.boot or Channel(registry)")
@@ -119,6 +119,7 @@ def check_start(registry: Any) -> None:
         if registry.redis_url and registry not in _started and (text := _shared_prefix(registry)):
             logger.warning(text)
         _started.add(registry)
+    registry.start_checked = True
 
 
 def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
