@@ -665,7 +665,7 @@ class ActionRegistry:
     @contextmanager
     def _dispatching(
         self, principal: Optional[Principal], request: Any, client: Optional[str]
-    ) -> Iterator[None]:
+    ) -> Iterator[ClientOps]:
         """One dispatch, and who it is for. All of it ends here, before the host sends the answer.
 
         A server can start the next request from inside the task that sends an
@@ -695,12 +695,18 @@ class ActionRegistry:
         # None: the app's own call, which has no limit.
         bound.append((_client_var, _bind_identity(_client_var, client)))
         try:
-            yield
+            yield ops
         finally:
-            # A task the action spawned keeps this list; closed, it drops.
-            ops.close()
-            for var, token in bound:
-                var.reset(token)
+            try:
+                if ops.on_end is not None:
+                    ops.on_end()
+            except Exception:  # the action may have run: its Result still stands
+                logger.exception("on_end of a dispatch failed")
+            finally:
+                # A task the action spawned keeps this list; closed, it drops.
+                ops.close()
+                for var, token in bound:
+                    var.reset(token)
 
     def dispatch(
         self,
@@ -717,11 +723,12 @@ class ActionRegistry:
         A call given none of the three is the app's own and has no limit, also when
         an action or a hook makes it. ``None`` counts as given: a client nobody knows.
         """
-        with self._dispatching(principal, request, client):
+        with self._dispatching(principal, request, client) as ops:
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
-                return self._dispatch_sync(intent)
+                ops.result = self._dispatch_sync(intent)
+                return ops.result
             raise RuntimeError(
                 "ActionRegistry.dispatch() called from a running event loop; "
                 "use await registry.async_dispatch(intent) instead"
@@ -736,8 +743,9 @@ class ActionRegistry:
         client: Optional[str] = NOT_GIVEN,
     ) -> Result:
         """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
-        with self._dispatching(principal, request, client):
-            return await self._async_dispatch(intent)
+        with self._dispatching(principal, request, client) as ops:
+            ops.result = await self._async_dispatch(intent)
+            return ops.result
 
     dispatch_async = async_dispatch
 
