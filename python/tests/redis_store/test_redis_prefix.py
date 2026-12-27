@@ -160,6 +160,14 @@ def test_the_start_says_what_two_channels_share(redis_at, caplog, url, shared):
     assert "They differ" not in said
 
 
+def test_this_machine_is_one_server_under_each_of_its_names(redis_at, caplog):
+    doctor._started.clear()
+    for host in "localhost", "127.0.0.1", "[::1]":
+        ch = Channel.boot(config=ChannelConfig.development(SECRET, redis_url=f"redis://{host}/0"))
+        doctor._started.intersection_update([ch.registry])
+    assert caplog.text.count("another Channel in this process") == 2
+
+
 def test_the_start_names_the_push_rules_that_differ(redis_at, caplog):
     (said,) = _start_warnings(
         caplog, "redis://one-server/0", push_public_prefixes=("board.",), push_token="hunter2pw", push_open=True,

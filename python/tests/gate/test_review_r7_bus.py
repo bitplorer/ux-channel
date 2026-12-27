@@ -5,27 +5,20 @@ A bus that has its own policy is left alone.
 
 from __future__ import annotations
 
-from ux_channel.host.config import ChannelConfig
+from ux_channel import ActionRegistry, ChannelConfig
 from ux_channel.transport.push import PushBus, registry_push_bus
 
 _SECRET = "q77b-secret-32chars-minimum!!!"
 
 
-class _Registry:
-    redis_url = push_bus = None
-
-    def __init__(self, policy: str) -> None:
-        self.config = ChannelConfig.development(
-            secret=_SECRET,
-            morph_html_policy=policy,
-            navigate_allowed_hosts=("cdn.test",),
-            observe="off",
-            allow_memory_stores=True,
-        )
-
-
-def _registry(policy: str) -> _Registry:
-    return _Registry(policy)
+def _registry(policy: str) -> ActionRegistry:
+    return ActionRegistry.from_config(ChannelConfig.development(
+        secret=_SECRET,
+        morph_html_policy=policy,
+        navigate_allowed_hosts=("cdn.test",),
+        observe="off",
+        allow_memory_stores=True,
+    ))
 
 
 def test_new_push_bus_inherits_the_channel_policy() -> None:

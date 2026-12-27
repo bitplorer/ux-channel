@@ -252,6 +252,23 @@ def test_what_the_app_gives_is_kept(monkeypatch):
     assert _url_parts(reg.idempotency_store) == URL
 
 
+@pytest.mark.parametrize("own", [False, True], ids=["ours", "of the app"])
+def test_a_config_that_comes_after_the_bus_is_refused(own):
+    reg = ActionRegistry(SECRET)
+    if own:
+        reg.push_bus = push.PushBus()
+    bus = push.registry_push_bus(reg)
+    with pytest.raises(ValueError, match="already used without a config"):
+        mount_channel(FastAPI(), reg, config=ChannelConfig.development(SECRET, morph_html_policy="strict"))
+    mount_channel(FastAPI(), reg)
+    assert reg.push_bus is bus
+
+
+def test_a_bus_built_before_the_mount_is_on_the_redis_of_the_environment(monkeypatch):
+    monkeypatch.setenv("REDIS_URL", URL)
+    assert type(push.registry_push_bus(ActionRegistry(SECRET)).backend).__name__ == "RedisPushBackend"
+
+
 def test_a_bare_mount_applies_its_push_policy_on_redis_too():
     cfg = ChannelConfig.development(SECRET, redis_url=URL, morph_html_policy="strict")
     reg = _from_config(cfg)

@@ -182,10 +182,14 @@ def registry_push_bus(registry: Any) -> PushBus:
     """The one bus of this registry, built on first use: on its Redis and prefix, else in this process.
 
     A bus that the app set stays, and takes the policy of the config if it has none.
+    This settles the config, as a mount does: one that says otherwise later is refused.
     """
     bus = getattr(registry, "push_bus", None)
     if bus is not None and hasattr(bus, "morph_html_policy"):
         return bus
+    from ux_channel.host.factory import connect_stores
+
+    connect_stores(registry, None)
     if bus is None:
         if registry.redis_url:
             from ux_channel.redis_extra import RedisPushBus
