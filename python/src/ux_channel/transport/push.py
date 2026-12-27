@@ -163,13 +163,13 @@ class PushBus:
 
 
 def stream_filter_args(registry: Any) -> tuple[str, tuple[str, ...]]:
-    """Policy and navigate hosts of this channel's config. Without a config the policy is off."""
+    """Policy and navigate hosts of this channel's config. Without a config the policy is strict."""
     cfg = getattr(registry, "config", None)
     if cfg is None:
-        return "off", ()
+        return "strict", ()
     raw = getattr(cfg, "morph_html_policy", None)
     if raw is None:
-        policy = "off"
+        policy = "strict"
     elif raw not in ("off", "strict"):
         raise ValueError('morph_html_policy must be "off" or "strict"')
     else:

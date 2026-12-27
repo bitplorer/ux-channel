@@ -769,14 +769,11 @@
       var root = guardRoot(raw);
       if (!root) return "";
       var stripped = stripRefusedAttrs(root);
-      if (treeHasRefused(root)) return "";
-      // The inert parser and a live innerHTML parse do not agree on noscript.
-      // A string that still looks refused, and that this parse did not strip,
-      // cannot be checked. Refuse it.
-      if (!stripped) return rawHasRefused(raw) ? "" : raw;
+      if (treeHasRefused(root) || hidesRefused(root)) return "";
+      if (!stripped && !fieldLooksRefused(root)) return raw;
       var cleaned = root.innerHTML;
       var again = guardRoot(cleaned);
-      if (!again || treeHasRefused(again) || rawHasRefused(cleaned)) return "";
+      if (!again || treeHasRefused(again) || hidesRefused(again)) return "";
       return cleaned;
     } catch (eGuard) {
       return "";
@@ -828,7 +825,7 @@
             break;
           }
         }
-        if (isEventOrSrcdoc(name) || dangerousUrlValue(name, attrValue)) {
+        if (isEventOrSrcdoc(name) || dangerousUrlValue(name, attrValue, el.tagName)) {
           el.removeAttribute(name);
           changed = true;
         }
@@ -848,10 +845,35 @@
       if (!el.attributes) continue;
       for (a = 0; a < el.attributes.length; a++) {
         attr = el.attributes[a];
-        if (isEventOrSrcdoc(attr.name) || dangerousUrlValue(attr.name, attr.value)) {
+        if (isEventOrSrcdoc(attr.name) || dangerousUrlValue(attr.name, attr.value, el.tagName)) {
           return true;
         }
       }
+    }
+    return false;
+  }
+
+  // Text here may be elements to the live parser: noscript with scripting on,
+  // style inside an svg, a template that the page clones. Refuse it. Ordinary
+  // text is only text to every parser, whatever it says, so it is not judged.
+  function hidesRefused(root) {
+    var hidden = root.querySelectorAll(
+      "style,script,noscript,template,xmp,iframe,noembed,noframes,plaintext"
+    );
+    var i;
+    for (i = 0; i < hidden.length; i++) {
+      if (rawHasRefused(hidden[i].innerHTML)) return true;
+    }
+    return false;
+  }
+
+  // An svg has a title of its own, whose content is elements. The serialized
+  // form of these two is escaped, so it is text there too.
+  function fieldLooksRefused(root) {
+    var fields = root.querySelectorAll("title,textarea");
+    var i;
+    for (i = 0; i < fields.length; i++) {
+      if (rawHasRefused(fields[i].textContent)) return true;
     }
     return false;
   }
@@ -873,10 +895,14 @@
     return false;
   }
 
-  function dangerousUrlValue(name, value) {
+  function dangerousUrlValue(name, value, tag) {
     var raw = String(value == null ? "" : value);
     if (!raw) return false;
-    if (isUrlAttr(name) && hrefHasControl(raw)) return true;
+    var isUrl = isUrlAttr(name);
+    // These hold a URL among other things, so it can be anywhere in the value.
+    var holdsUrl = /^(image)?srcset$/i.test(name) || /^(meta|animate\w*|set)$/i.test(tag);
+    if (!isUrl && !holdsUrl) return false;
+    if (isUrl && hrefHasControl(raw)) return true;
     var decoded = decodeUrlEntities(raw);
     var flat = "";
     var i = 0;
@@ -888,9 +914,8 @@
       flat += String.fromCodePoint(cp);
     }
     var low = flat.toLowerCase();
-    return low.indexOf("javascript:") !== -1
-      || low.indexOf("vbscript:") !== -1
-      || low.indexOf("data:text/html") !== -1;
+    if (isUrl && !holdsUrl) return /^(javascript:|vbscript:|data:text\/html)/.test(low);
+    return /javascript:|vbscript:|data:text\/html/.test(low);
   }
 
   function decodeUrlEntities(s) {

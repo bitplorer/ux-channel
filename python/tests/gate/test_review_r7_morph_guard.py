@@ -8,6 +8,7 @@ HTML is the raw corpus, not a server-stripped patch.
 
 from __future__ import annotations
 
+import html
 import json
 import os
 import shutil
@@ -87,7 +88,7 @@ def _chrome_bin() -> str:
     ):
         if Path(candidate).is_file():
             return candidate
-    found = shutil.which("google-chrome") or shutil.which("chrome")
+    found = shutil.which("google-chrome") or shutil.which("chrome") or shutil.which("msedge")
     if found:
         return found
     if os.environ.get("UX_CHANNEL_REQUIRE_CHROME") == "1":
@@ -96,20 +97,17 @@ def _chrome_bin() -> str:
     return ""
 
 
-@pytest.mark.parametrize("script", ("ux-channel.js", "ux-channel.min.js"))
-def test_raw_corpus_through_morph_has_no_hits(script: str) -> None:
+def _score(template: str, script: str, cases: object) -> dict:
+    """What the page wrote into #score."""
     binary = _chrome_bin()
-    assert len(PAYLOADS) == 70
     js = (_STATIC / script).resolve().as_uri()
-    encoded = json.dumps(list(PAYLOADS)).replace("<", "\\u003c")
-    page = _PAGE.format(js=js, cases=encoded)
+    encoded = json.dumps(cases).replace("<", "\\u003c")
+    page = template.format(js=js, cases=encoded)
     with tempfile.TemporaryDirectory() as tmp:
         path = Path(tmp) / "morph.html"
         path.write_text(page, encoding="utf-8")
         proc = subprocess.run(
             [
-                "timeout",
-                "30",
                 binary,
                 "--headless=new",
                 "--no-sandbox",
@@ -120,7 +118,8 @@ def test_raw_corpus_through_morph_has_no_hits(script: str) -> None:
                 path.as_uri(),
             ],
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            timeout=60,
             check=False,
         )
     text = proc.stdout
@@ -129,7 +128,65 @@ def test_raw_corpus_through_morph_has_no_hits(script: str) -> None:
     assert start >= 0, text[-1500:]
     raw = text[start + len(marker) : text.find("</pre>", start)]
     assert raw and raw != "PENDING", raw or text[-1500:]
-    score = json.loads(raw)
+    score = json.loads(html.unescape(raw))
     assert "error" not in score, score
+    return score
+
+
+@pytest.mark.parametrize("script", ("ux-channel.js", "ux-channel.min.js"))
+def test_raw_corpus_through_morph_has_no_hits(script: str) -> None:
+    assert len(PAYLOADS) == 70
+    score = _score(_PAGE, script, list(PAYLOADS))
     assert score["hits"] == [], score["hits"]
     assert score["attrs"] == [], score["attrs"][:20]
+
+
+_SWAP_PAGE = """<!doctype html>
+<html><body>
+<div id="html"></div><svg id="svg"></svg>
+<pre id="score">PENDING</pre>
+<script src="{js}"></script>
+<script>
+window.__hits = [];
+window.PWN = function (n) {{ window.__hits.push(n); }};
+(async function () {{
+  const out = [];
+  for (const [id, html] of {cases}) {{
+    await window.uxChannel.applyResult({{
+      ok: true, ops: [{{ op: "swap", target: "#" + id, swap: "innerHTML", html: html }}]
+    }});
+    await new Promise(function (r) {{ setTimeout(r, 30); }});
+    out.push(document.getElementById(id).innerHTML);
+  }}
+  document.getElementById("score").textContent = JSON.stringify({{ hits: window.__hits, out: out }});
+}})().catch(function (err) {{
+  document.getElementById("score").textContent = JSON.stringify({{ error: String(err) }});
+}});
+</script>
+</body></html>
+"""
+
+# Text, and attributes that are not URLs. Each arrives as it was sent.
+_KEPT = [
+    '<p>use onclick="x" here, or srcdoc, or javascript:x</p>',
+    "<p>&lt;img src=x onerror=x&gt;</p>",
+    '<p class="p-1 hover:bg-red" title="javascript: the good parts">x</p>',
+    '<a href="/find?q=javascript:">x</a>',
+    "<textarea>&lt;b onclick=x&gt;</textarea>",
+    "<style>p { color: red }</style>",
+]
+# Text to an html parser, and elements where they arrive: an svg, or with scripting on.
+_HIDDEN = [
+    ["svg", "<style><img src=x onerror=window.PWN(1)></style>"],
+    ["svg", "<title><img src=x onerror=window.PWN(2)></title>"],
+    ["html", '<noscript><p title="</noscript><img src=x onerror=window.PWN(3)>"></noscript>'],
+    ["html", "<template><img src=x onerror=window.PWN(4)></template>"],
+]
+
+
+@pytest.mark.parametrize("script", ("ux-channel.js", "ux-channel.min.js"))
+def test_the_guard_judges_markup_and_not_what_a_text_says(script: str) -> None:
+    score = _score(_SWAP_PAGE, script, [["html", kept] for kept in _KEPT] + _HIDDEN)
+    assert score["hits"] == []
+    assert score["out"][: len(_KEPT)] == _KEPT
+    assert not any("<img" in out for out in score["out"][len(_KEPT) :]), score["out"]

@@ -524,7 +524,7 @@ def _sanitize_one(
     op: Any,
     allowed_hosts: tuple[str, ...] | list[str] | None,
     *,
-    policy: str = "off",
+    policy: str = "strict",
     origin_host: str | None = None,
 ) -> Any:
     """Href-check one op and every op nested under ``ops``."""
@@ -569,7 +569,7 @@ def sanitize_op_hrefs(
     ops: list,
     *,
     allowed_hosts: tuple[str, ...] | list[str] | None = None,
-    policy: str = "off",
+    policy: str = "strict",
     origin_host: str | None = None,
 ) -> list:
     """Drop unsafe navigate/push_url hrefs and set_attr URL attributes.
@@ -586,7 +586,7 @@ def sanitize_op_hrefs(
 def filter_outbound_ops(
     ops: list,
     *,
-    policy: str = "off",
+    policy: str = "strict",
     allowed_hosts: tuple[str, ...] | list[str] | None = None,
     origin_host: str | None = None,
 ) -> list:

@@ -1,0 +1,173 @@
+"""Strict, the default, keeps ordinary markup and escaped text, and nothing gets round it (#306)."""
+
+from __future__ import annotations
+
+import html as stdlib_html
+import itertools
+import json
+import random
+from pathlib import Path
+
+import pytest
+
+from gate.test_strict_html_payloads import PAYLOADS, live_vectors
+from ux_channel import Channel, ChannelConfig, Result
+from ux_channel.protocol.types import Intent
+from ux_channel.render import morph_policy
+from ux_channel.render.morph_policy import apply_morph_policy, strip_dangerous_html, strip_off_html
+from ux_channel.security.security import _URL_ATTRS
+from ux_channel.transport.push import PushBus, stream_filter_args
+
+BOTH = pytest.mark.parametrize("strip", [strip_dangerous_html, strip_off_html], ids=["strict", "off"])
+# From the 265 patches that the kit of ux-compose sent in its tests: every element, and every
+# attribute whose value has a colon, a brace or a "<".
+KIT = json.loads((Path(__file__).with_name("kit_patches.json")).read_text(encoding="utf-8"))
+
+
+def _tree(html):
+    html_parser, _, builder, _ = morph_policy._import_html5lib()
+    return morph_policy._parse_fragment(html, html_parser, builder)
+
+
+def _same(left, right):
+    return morph_policy._same_tree(_tree(left), _tree(right))
+
+
+@pytest.mark.parametrize("make", [ChannelConfig.development, ChannelConfig.production])
+def test_an_app_that_sets_nothing_is_strict_in_every_environment(make):
+    config = make("s" * 32, allow_memory_stores=True, require_cap=False)
+    ch = Channel.boot(config=config)
+
+    @ch.on("Probe.go")
+    def go():
+        return Result.success({"op": "swap", "target": "#t", "html": '<iframe src="/x"></iframe><b>ok</b>'})
+
+    assert ch.registry.dispatch(Intent(action="Probe.go")).ops[0]["html"] == "<b>ok</b>"
+    assert apply_morph_policy([{"op": "swap", "html": "<base><b>ok</b>"}])[0]["html"] == "<b>ok</b>"
+
+
+@pytest.mark.parametrize("html", KIT)
+def test_strict_changes_no_patch_of_the_kit(html):
+    assert _same(strip_dangerous_html(html), html)
+
+
+@BOTH
+@pytest.mark.parametrize(
+    "attribute",
+    [
+        'class="p-1 hover:bg-red md:flex"', 'data-channel-id="Counter:root"', 'style="color:red"',
+        'style="background:url(/a.png)"', 'value="Time: 10:30"', 'title="javascript: the good parts"',
+        'data-ux-on="click:toggle"', 'aria-label="Note: onclick=x"', 'to="Ann: the boss"',
+        'srcset="a.png 1x, data:image/png;base64,AA 2x"', 'href="mailto:a@b.c"', 'src="data:image/png;base64,AA"',
+        'data-channel-args="{&quot;note&quot;: &quot;<b>&quot;}"', 'hidden="until-found"', "checked",
+    ],
+)
+def test_an_ordinary_attribute_stays(strip, attribute):
+    html = f"<x-a {attribute}>x</x-a>"
+    assert _same(strip(html), html) and strip(html) != ""
+
+
+SAID = ['<script>x</script>', '<img src=x onerror="x">', 'use onclick="x" here', "srcdoc", "javascript:x", "</p><b>", "-->"]
+
+
+@BOTH
+@pytest.mark.parametrize("said", SAID)
+@pytest.mark.parametrize("wrap", ["<p>{}</p>", "<textarea>{}</textarea>", "<title>{}</title>", '<input value="{}">'])
+def test_escaped_text_stays_whatever_it_says(strip, said, wrap):
+    html = wrap.format(stdlib_html.escape(said))
+    assert _same(strip(html), html) and strip(html) != ""
+
+
+@BOTH
+def test_a_field_keeps_the_empty_line_at_its_start(strip):
+    html = "<textarea>\n\nx</textarea><pre>\n\ny</pre>"
+    assert strip(html) == html
+
+
+@BOTH
+@pytest.mark.parametrize("message", ["Tom & Jerry", "2 < 3", "a > b"])
+def test_a_toast_is_shown_as_it_was_written(strip, message):
+    policy = "strict" if strip is strip_dangerous_html else "off"
+    assert apply_morph_policy([{"op": "toast", "message": message}], policy=policy)[0]["message"] == message
+
+
+@BOTH
+@pytest.mark.parametrize("name", sorted(_URL_ATTRS | {"xlink:href", "srcset", "imagesrcset"}))
+@pytest.mark.parametrize(
+    "url",
+    [
+        "javascript:x", "JaVaScRiPt:x", "&#106;avascript:x", "&#x6A;avascript&colon;x", "java&Tab;script:x",
+        "java&NewLine;script:x", "java&#13;script:x", "&#1;javascript:x", " javascript:x", "java&#0;script:x",
+        "vbscript:x", "data:text/html,x", "data:image/svg+xml,x", "&amp;#106;avascript:x",
+    ],
+)
+def test_a_url_attribute_with_a_script_goes(strip, name, url):
+    if "srcset" in name and url.startswith("java&"):
+        pytest.skip("white space ends a srcset URL, so this is no script URL")
+    assert _tree(strip(f'<p {name}="{url}">x</p>'))[0].attrib == {}
+
+
+@pytest.mark.parametrize(
+    "html",
+    [
+        "<script>x</script>", "<SCRIPT\n>x</script\t>", "<script>x", "<iframe src=/x></iframe>", "<object/>", "<embed>",
+        "<link rel=stylesheet href=//x>", "<meta http-equiv=refresh content=0>", "<base href=//x>", "<base/>",
+        "<svg><script>x</script></svg>", "<p onclick='x'></p>", "<p onclick=x></p>", "<p\nonclick\n=\n'x'></p>",
+        "<p a=''onclick=x></p>", "<p/onclick=x></p>", "<a href='javascript:x'></a>", "<a href=javascript:x></a>",
+    ],
+)
+def test_the_parser_finds_what_the_regular_expressions_looked_for(html):
+    """Every pattern of the net that was here, with the spellings it missed."""
+    out = _tree(strip_dangerous_html(html + "<b>ok</b>"))
+    assert not morph_policy._scrub(out)
+    assert {name for node in out.iter() for name in node.attrib} <= {"a"}
+
+
+@pytest.mark.parametrize("inside", ["<img src=x onerror=x>", "<iframe src=//x>", "<script>x</script>", "<style><b onclick=x>"])
+def test_a_style_that_hides_markup_goes(inside):
+    assert strip_dangerous_html(f"<style>{inside}</style><b>ok</b>") == "<b>ok</b>"
+    assert strip_dangerous_html('<style>@property --x{syntax:"<length>"}</style>') != ""
+
+
+def test_two_trees_with_the_same_html_are_not_the_same():
+    """The old check compared the HTML. Here it is equal, and only one tree has the element."""
+    text, element = _tree("<p></p>"), _tree("<p><i></i></p>")
+    text[0].text = "<i></i>"
+    assert not morph_policy._same_tree(text, element)
+
+
+PARTS = [
+    "<svg>", "<math>", "<mtext>", "<mglyph>", "<annotation-xml encoding=text/html>", "<foreignObject>", "<title>", "<desc>",
+    "<style>", "<table>", "<tr>", "<td>", "<select>", "<option>", "<form>", "<a>", "<p>", "<textarea>", "<noscript>",
+    "<template>", "<!--", "-->", "--!>", "<![CDATA[", "]]>", "</style>", "</svg>", "</math>", "</p>", "</form>", "</table>",
+    "</textarea>", "</title>", "</noscript>", '<a id="</style><img src=x onerror=x>">', "<img src=x onerror=x>",
+    "<a href=javascript:x>", "<iframe src=//x>", "<script>x</script>", "&lt;img src=x onerror=x&gt;", '<p title="-->">', "x",
+]
+
+
+def _mixed():
+    """The payloads in every wrapper, then random orders of the parts that make parsers disagree."""
+    wrappers = ["<svg>{}", "<math><mtext>{}", "<table>{}", "<select>{}", "<style>{}", "<svg><title>{}", "<form><p>{}"]
+    yield from (w.format(p) for w, p in itertools.product(wrappers, PAYLOADS))
+    rng = random.Random(303)
+    for _ in range(1500):
+        yield "".join(rng.choices(PARTS, k=rng.randint(3, 9)))
+
+
+def test_the_output_parses_to_a_clean_tree_that_stays_the_same():
+    kept = 0
+    for html in _mixed():
+        for strip in (strip_dangerous_html, strip_off_html):
+            out = strip(html)
+            kept += bool(out)
+            tree = _tree(out)
+            check = morph_policy._scrub if strip is strip_dangerous_html else morph_policy._scrub_attrs
+            check(tree)
+            assert morph_policy._same_tree(tree, _tree(out)), (html, out)
+            assert strip(out) == out, (html, out)
+        assert live_vectors(strip_dangerous_html(html)) == [], html
+    assert kept > 1000
+
+
+def test_a_bus_and_a_channel_without_a_config_are_strict():
+    assert PushBus().outbound_policy() == stream_filter_args(None)[0] == "strict"
