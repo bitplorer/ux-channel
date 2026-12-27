@@ -52,6 +52,7 @@ fetch("/save", {method: "POST", headers: {"X-Channel": "1", "Content-Type": "app
   `require_channel_header=False`. A plain `<form method="post">` cannot send it.
 - It asks on every method. A page that visitors open with a link does not send the header, so keep such
   a GET route out of a guarded router.
+- A WebSocket route in a guarded FastAPI router is always refused: keep it in a router of its own.
 - The Origin rule is that of the Channel's config: `allowed_origins`, else the same host
   (`enforce_same_origin`).
 
