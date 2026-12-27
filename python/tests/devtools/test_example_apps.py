@@ -22,12 +22,12 @@ EXAMPLES = REPO / "python" / "examples"
 FOLDERS = sorted(p.name for p in EXAMPLES.iterdir() if p.is_dir() and any(p.glob("*.py")))
 APPS = [n for n in FOLDERS if (EXAMPLES / n / "app.py").exists()]
 
-# These import ux-dom, a peer package that is not on PyPI, so CI cannot install it.
+# These import ux-dom, a peer package that is not on PyPI. CI runs them in a step of its own.
 NEEDS_UX_DOM = {"live_actions", "pulse_ux_dom", "ux_dom_dashboard", "ux_dom_shop", "ws_live_board"}
 # Their page only tells how to call them, or drives a call from script.
 NO_CONTROLS = {"agent_mcp", "mcp_verticals", "media_bridge", "webrtc_mesh", "webrtc_ready"}
-# Two empty forms and a button that shows what an error looks like; all others work.
-REFUSES = {"Contact.submit", "Login.save", "Counter.boom"}
+# Empty forms and buttons that show what an error looks like; all others work.
+REFUSES = {"Contact.submit", "Login.save", "checkout", "Counter.boom", "demo.fail"}
 DESKS = ["workplace_kit", "workplace_lab", "workplace_pos"]
 
 DOC_APPS = [

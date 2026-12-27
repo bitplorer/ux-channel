@@ -6,6 +6,7 @@ import asyncio
 import json
 import threading
 import time
+from urllib.parse import parse_qs, unquote, urlsplit
 
 import pytest
 from fastapi import FastAPI
@@ -178,6 +179,13 @@ def test_p8_subscribe_info_and_publish():
     assert item["event"] == "resource.updated"
     assert "uid://region/cart" in item["uris"]
     bus.unsubscribe(topic, q)
+
+
+def test_subscribe_info_keeps_a_room_name_whole_in_the_urls():
+    info = subscribe_info(rooms=("a&b#c",))
+    (topic,), (sse,), (push,) = info["topics"], info["sse"], info["push"]
+    assert parse_qs(urlsplit(sse).query) == {"topic": [topic]}
+    assert unquote(urlsplit(push).path) == f"/ux-channel/push/{topic}"
 
 
 def test_p8_http_subscribe_and_tool_invalidation():
