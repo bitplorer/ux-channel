@@ -53,7 +53,7 @@ from ux_channel.redis_extra import (
 from ux_channel.security.push_security import sign_push_ticket
 from ux_channel.security.ratelimit import MemoryRateLimiter
 from ux_channel.security.security import safe_href
-from ux_channel.transport.push import get_push_bus
+from ux_channel.transport.push import PushBus
 
 _SECRET = "dev-secret-key-32chars-minimum!!!!"
 _STATIC = Path(__file__).resolve().parents[2] / "src" / "ux_channel" / "static"
@@ -286,7 +286,7 @@ def test_reconnect_leave_drops_only_the_stale_connection() -> None:
 
 
 def test_revoked_ticket_unsubscribes_before_the_next_push() -> None:
-    bus = get_push_bus()
+    bus = PushBus()
     topic = f"public.revoke.{uuid.uuid4().hex}"
     ticket = f"ticket-{uuid.uuid4().hex}"
     q: asyncio.Queue = asyncio.Queue()
@@ -330,7 +330,7 @@ def test_revoked_ticket_closes_the_push_socket() -> None:
         assert ws.receive_json()["type"] == "hello"
         ws.send_json({"type": "subscribe", "topic": topic})
         assert ws.receive_json()["type"] == "subscribed"
-        get_push_bus().publish(topic, Result.success(toast("first-push")))
+        reg.push_bus.publish(topic, Result.success(toast("first-push")))
         seen = False
         for _ in range(6):
             msg = ws.receive_json()
@@ -349,7 +349,7 @@ def test_revoked_ticket_closes_the_push_socket() -> None:
 
         threading.Thread(target=_reader, daemon=True).start()
         reg.revocations.revoke(ticket)
-        get_push_bus().publish(topic, Result.success(toast("second-push")))
+        reg.push_bus.publish(topic, Result.success(toast("second-push")))
         closed = False
         # Less than the 20 s after which an idle socket checks the list by itself.
         deadline = time.time() + 15

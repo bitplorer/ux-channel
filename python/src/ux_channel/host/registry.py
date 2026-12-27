@@ -369,6 +369,8 @@ class ActionRegistry:
         self.rtc_limiter: Optional[RateLimiter] = None
         # Rooms of this Channel; ``get_rtc_store(registry)`` builds it on first use.
         self.rtc_store: Any = None
+        # Pushes of this Channel; ``registry_push_bus(registry)`` builds it on first use.
+        self.push_bus: Any = None
         # Apps with this registry between startup and shutdown; the last one closes it.
         self.running_apps = 0
         self.channel: Any = None  # its first Channel

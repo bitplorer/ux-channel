@@ -15,24 +15,15 @@ _pytest_plugins_disabled: list[str] = []
 
 
 @pytest.fixture(autouse=True)
-def _isolate_push_bus():
-    """Drop process push-bus state between tests.
+def _drop_past_apps():
+    """Empty FastAPI's caches of mounted endpoints between tests.
 
-    FastAPI caches each mounted endpoint, so a ``Channel.boot`` app stays
-    reachable after the test that created it. Owner tracking would then see
-    every past boot as live and ``get_push_bus()`` would raise. Two channels
-    booted inside one test are still live together and still raise.
-
-    The caches are emptied too: with every past app in memory, each garbage
-    collection took longer than the one before, up to a second per test.
+    They keep every past app in memory, and each garbage collection took longer
+    than the one before, up to a second per test.
     """
     from fastapi.dependencies import models as fastapi_models
 
-    from ux_channel.transport import push as push_mod
-
     def _wipe() -> None:
-        push_mod._bus = None
-        push_mod._owners.clear()
         for cached in vars(fastapi_models).values():
             if hasattr(cached, "cache_clear"):
                 cached.cache_clear()

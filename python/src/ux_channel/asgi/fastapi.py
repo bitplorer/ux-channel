@@ -38,7 +38,6 @@ from ux_channel.host.factory import connect_stores
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     close_channel_at_shutdown,
-    ensure_registry_push_bus,
     registry_push_bus,
     stream_filter_args,
 )
@@ -157,7 +156,7 @@ def mount_channel(
 
         registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=registry.redis_url)
 
-    ensure_registry_push_bus(registry)
+    registry_push_bus(registry)
     close_channel_at_shutdown(app, registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
 

@@ -244,19 +244,12 @@ def test_a_second_url_for_one_registry_is_an_error_without_the_urls(again, monke
 def test_what_the_app_gives_is_kept(monkeypatch):
     monkeypatch.setenv("REDIS_URL", URL)
     mine, limiter, bus = RedisNonceStore(OTHER), object(), push.PushBus(object())
-    push.set_push_bus(bus)
     reg = ActionRegistry(SECRET, nonce_store=mine)
+    reg.push_bus = bus
     reg.action_limiter = limiter
     mount_channel(FastAPI(), reg)
     assert (reg.nonce_store, reg.action_limiter, reg.push_bus) == (mine, limiter, bus)
     assert _url_parts(reg.idempotency_store) == URL
-
-
-def test_a_collected_registry_does_not_leave_its_redis_bus_to_the_next():
-    push.ensure_registry_push_bus(ActionRegistry.from_config(_config("", redis_url=URL)))
-    push._owners.clear()  # as if it was collected; pytest's log capture can keep it alive
-    bus = push.ensure_registry_push_bus(ActionRegistry.from_config(_config("")))
-    assert isinstance(bus.backend, push.MemoryPushBackend)
 
 
 def test_a_bare_mount_applies_its_push_policy_on_redis_too():

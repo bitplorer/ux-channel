@@ -1,14 +1,10 @@
 """Two channels in one process keep their push routes apart.
 
-A's ``/push`` SSE, ``/ws``, and MCP subscribe must read A's bus. Today
-``fastapi.py`` subscribes with ``get_push_bus()``, so after B boots the
-global bus is B's: A's subscribers receive B's unfiltered ``onclick`` and
-miss A's own publish.
+A's ``/push`` SSE, ``/ws``, and MCP subscribe read A's bus, not B's.
 """
 
 from __future__ import annotations
 
-import gc
 import json
 import threading
 
@@ -18,8 +14,7 @@ from fastapi.testclient import TestClient
 
 from helpers.waiting import wait_until
 from ux_channel import Channel, ChannelConfig, Principal, Result, swap
-from ux_channel.transport import push as push_mod
-from ux_channel.transport.push import PushBus, get_push_bus, set_push_bus
+from ux_channel.transport.push import PushBus
 
 _SECRET = "route-bus-secret-32chars-minimum!"
 _TOPIC = "board"
@@ -27,12 +22,6 @@ _B_MARK = "B-MARK-9f3c"
 _B_CLICK = f'<div onclick="window.PWN(1)">{_B_MARK}</div>'
 _B_ERROR = '<img src="x" onerror="window.PWN(2)">'
 _A_MARK = "A-MARK-9f3c"
-
-
-def _reset_push() -> None:
-    push_mod._bus = None
-    push_mod._owners.clear()
-    gc.collect()
 
 
 def _boot(policy: str | None = "off", hosts: tuple[str, ...] = ()):
@@ -82,13 +71,6 @@ def _blob(chunks: list[str]) -> str:
 def _wait_blob(chunks: list[str], needle: str) -> str:
     wait_until(lambda: needle in _blob(chunks), f"{needle} did not arrive")
     return _blob(chunks)
-
-
-@pytest.fixture(autouse=True)
-def _isolate_buses():
-    _reset_push()
-    yield
-    _reset_push()
 
 
 def test_push_sse_a_does_not_receive_b_and_does_receive_itself() -> None:
@@ -191,35 +173,16 @@ def test_mcp_a_does_not_receive_b_and_does_receive_itself() -> None:
     assert _A_MARK not in got_b, got_b
 
 
-def test_get_push_bus_raises_when_two_channels_are_booted() -> None:
-    _app_a, ch_a = _boot("strict", ("app.test",))
-    _app_b, ch_b = _boot("off")
-    with pytest.raises(RuntimeError, match="channel"):
-        get_push_bus()
-    assert get_push_bus(ch_a) is ch_a.registry.push_bus
-    assert get_push_bus(ch_b) is ch_b.registry.push_bus
-    assert get_push_bus(ch_a) is not get_push_bus(ch_b)
-
-
-def test_set_push_bus_repoints_the_open_route() -> None:
-    """``/push`` reads the registry bus, so ``set_push_bus`` must move it."""
+def test_the_open_route_reads_a_bus_that_the_app_set() -> None:
     app, ch = _boot("off")
-    replacement = PushBus()
-    set_push_bus(replacement)
+    replacement = ch.registry.push_bus = PushBus()
     client = TestClient(app)
     sink, thread, _ = _start_sse(client, _TOPIC, _A_MARK)
-    body = Result.success(swap("#t", f"<b>{_A_MARK}</b>")).to_dict()
-    replacement.publish(_TOPIC, body)
+    replacement.publish(_TOPIC, Result.success(swap("#t", f"<b>{_A_MARK}</b>")))
     got = _wait_blob(sink, _A_MARK)
     thread.join(0.1)
-    assert ch.registry.push_bus is replacement
+    assert ch.push_bus is replacement
     assert _A_MARK in got, got
-
-
-def test_one_channel_get_push_bus_matches_main() -> None:
-    _app, ch = _boot("off")
-    assert get_push_bus() is ch.registry.push_bus
-    assert get_push_bus(ch) is ch.registry.push_bus
 
 
 def _collect_ws(ws, needle: str, limit: int = 6) -> str:

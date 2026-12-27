@@ -32,7 +32,7 @@ from ux_channel.mcp.sessions import (
 )
 from ux_channel.mcp.verticals import clear_verticals
 from ux_channel.protocol.ops import morph
-from ux_channel.transport.push import get_push_bus, set_push_bus, PushBus, MemoryPushBackend
+from ux_channel.transport.push import PushBus
 
 SECRET = "test-secret-key-32chars-minimum!!"
 
@@ -160,16 +160,16 @@ def test_p7_redis_session_store_if_available():
 
 
 def test_p8_subscribe_info_and_publish():
-    set_push_bus(PushBus(MemoryPushBackend()))
     info = subscribe_info(rooms=("pos",), session_id="sess1", uris=["uid://region/cart"])
     assert any("mcp.resource.pos" in t for t in info["topics"])
     assert info["sse"]
 
     q: asyncio.Queue = asyncio.Queue()
-    bus = get_push_bus()
+    bus = PushBus()
     topic = "mcp.resource.pos"
     bus.subscribe(topic, q)
     n = publish_effects_invalidation(
+        bus,
         room="pos",
         session_id="sess1",
         effects={"ok": True, "regions": ["cart"]},
@@ -191,7 +191,6 @@ def test_subscribe_info_keeps_a_room_name_whole_in_the_urls():
 def test_p8_http_subscribe_and_tool_invalidation():
     clear_verticals()
     register_builtin_verticals(replace=True)
-    set_push_bus(PushBus(MemoryPushBackend()))
 
     app = FastAPI()
     cfg = ChannelConfig.development(
@@ -245,7 +244,7 @@ def test_p8_http_subscribe_and_tool_invalidation():
 
     # Subscribe bus directly + tool call publishes invalidation (no long SSE block)
     q: asyncio.Queue = asyncio.Queue()
-    bus = get_push_bus()
+    bus = reg.push_bus
     bus.subscribe("mcp.resource.pos", q)
     r = c.post(
         "/ux-channel/mcp/tools/call",

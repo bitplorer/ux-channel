@@ -319,47 +319,9 @@ def create_channel(
 
     # Importing transport.push at module level loads transport/__init__.py,
     # which pulls the outbox and the wire codec. Keep this local.
-    from ux_channel.transport.push import (
-        PushBus,
-        _live_buses,
-        attach_push_bus,
-        get_push_bus,
-        new_registry_bus,
-        set_push_bus,
-    )
+    from ux_channel.transport.push import registry_push_bus
 
-    # mount_channel may already have attached a bus. A bus owned by another
-    # channel stays untouched; this channel gets a new one. get_push_bus()
-    # raises once two channels are live, so don't call it in that case.
-    bus = getattr(reg, "push_bus", None)
-    if not isinstance(bus, PushBus):
-        bus = new_registry_bus(reg)
-    elif getattr(bus, "_owner", None) not in (None, id(reg)):
-        bus = PushBus()
-    cfg_bus = reg.config
-    if cfg_bus is None:
-        # A channel with no policy is off. Strict is opt-in.
-        bus.morph_html_policy = "off"
-        bus.navigate_allowed_hosts = ()
-    else:
-        raw_policy = getattr(cfg_bus, "morph_html_policy", None)
-        if raw_policy is None:
-            bus.morph_html_policy = "off"
-        elif raw_policy not in ("off", "strict"):
-            raise ValueError('morph_html_policy must be "off" or "strict"')
-        else:
-            bus.morph_html_policy = raw_policy
-        bus.navigate_allowed_hosts = tuple(
-            getattr(cfg_bus, "navigate_allowed_hosts", ()) or ()
-        )
-    bus._policy_bound = True
-    bus._owner = id(reg)
-    # Only the first live channel installs the process bus. A second call to
-    # set_push_bus would make get_push_bus() point at the newcomer.
-    if not any(other is not bus for other in _live_buses()):
-        if get_push_bus() is not bus:
-            set_push_bus(bus)
-    attach_push_bus(reg, bus)
+    registry_push_bus(reg)
 
     set_hub(hub)
     return reg, hub

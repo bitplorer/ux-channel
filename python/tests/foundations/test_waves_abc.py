@@ -6,7 +6,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ux_channel.transport.push import get_push_bus
+from ux_channel.transport.push import PushBus
 from ux_channel import (
     ActionContext,
     ActionRegistry,
@@ -108,7 +108,7 @@ def test_file_actions():
 
 @pytest.mark.asyncio
 async def test_push_bus():
-    bus = get_push_bus()
+    bus = PushBus()
     import asyncio
     q = asyncio.Queue()
     bus.subscribe("t1", q)

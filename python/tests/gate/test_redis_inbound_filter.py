@@ -36,10 +36,8 @@ def _boot(policy: str):
     fake = fakeredis.FakeRedis(decode_responses=True)
     bus = RedisPushBus(fake)
     bus.morph_html_policy = policy
-    bus._policy_bound = True
     bus.navigate_allowed_hosts = ()
     ch.registry.push_bus = bus
-    ch.push_bus = bus
     return app, bus, fake
 
 
