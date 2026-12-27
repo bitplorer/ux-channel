@@ -111,15 +111,18 @@ class ChannelConfig:
     max_request_bytes: int = 256_000
     # Soft timeout for action handlers (seconds); 0 = disabled
     action_timeout_s: float = 30.0
-    # Parallel dispatch policy (opt-in/out; defaults sensible)
-    parallel_enabled: bool = True
-    max_parallel_workers: int | None = None  # None = auto
-    parallel_min_items: int = 2
-    batch_parallel: bool = False  # concurrent items inside batch (opt-in)
-    batch_parallel_limit: int = 8
-    max_in_flight: int | None = None  # bulkhead; None = off
-    # Wire JSON codec: auto|orjson|ujson|stdlib (default auto = best available)
-    wire_engine: str = "auto"
+    # Parallel dispatch, one policy for the whole process: the last config that says something
+    # wins. None = UX_CHANNEL_PARALLEL, _MAX_WORKERS, _PARALLEL_MIN_ITEMS, _BATCH_PARALLEL and
+    # _BATCH_PARALLEL_LIMIT, else on, auto, 2, off and 8
+    parallel_enabled: bool | None = None
+    max_parallel_workers: int | None = None
+    parallel_min_items: int | None = None
+    batch_parallel: bool | None = None  # concurrent items inside batch
+    batch_parallel_limit: int | None = None
+    max_in_flight: int | None = None  # bulkhead; None = UX_CHANNEL_MAX_IN_FLIGHT, else off
+    # Wire JSON codec, for the whole process too: auto|orjson|ujson|stdlib.
+    # None = UX_CHANNEL_WIRE_ENGINE, else auto (best available)
+    wire_engine: str | None = None
     # Never leak exception strings to clients in production
     expose_internal_errors: bool = False
     # HTTP
@@ -143,7 +146,6 @@ class ChannelConfig:
     audit: bool = False
     # Opt-in file-based regions package (e.g. "app.regions")
     regions: str | tuple[str, ...] | None = None
-    regions_auto: bool = True
     regions_strict: bool = True
     # Live inspect (UX/AX/DX); None → on in development, off in production
     inspect_enabled: bool | None = None
@@ -360,7 +362,7 @@ class ChannelConfig:
             raise ValueError(f"{', '.join(low)}: must be at least 0")
         if not 0 <= self.trace_sample_rate <= 1:
             raise ValueError("trace_sample_rate must be from 0 to 1")
-        if self.wire_engine not in ("auto", "orjson", "ujson", "stdlib"):
+        if self.wire_engine not in (None, "auto", "orjson", "ujson", "stdlib"):
             raise ValueError("wire_engine must be auto|orjson|ujson|stdlib")
         if (self.sfu_provider or "none").lower() not in ("none", "mesh", "livekit"):
             raise ValueError("sfu_provider must be none|mesh|livekit")

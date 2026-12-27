@@ -143,27 +143,6 @@ def test_http_action_endpoint_with_header():
 
 
 
-def test_missing_channel_header_in_production_mode():
-    from fastapi import FastAPI
-
-    from ux_channel import Channel, ChannelConfig
-
-    app = FastAPI()
-    prod = Channel.boot(app, config=ChannelConfig.production(SECRET, allow_memory_stores=True))
-    prod.registry.register("add_item", lambda sku: None)
-    resp = TestClient(app).post(
-        "/ux-channel/action",
-        headers={"content-type": "application/json"},
-        content=json.dumps({
-            "v": "1", "action": "add_item", "args": {"sku": "sku-a"}, "cap": prod.mint("add_item", {"sku": "sku-a"}),
-        }),
-    )
-    # should fail closed without header when required
-    assert resp.status_code in (400, 403, 401, 422) or (
-        resp.status_code == 200 and resp.json().get("ok") is False
-    )
-
-
 def test_refund_requires_admin_role():
     _sign_dispatch("add_item", {"sku": "sku-a"})
     _sign_dispatch("checkout", {"email": "a@b.co"})

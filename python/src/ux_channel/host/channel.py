@@ -333,9 +333,48 @@ class Channel:
         attach_document(self)
         apply_surface(self)
         attach_live(self)
+        self._apply_config()
         # L4 product planes (webrtc / media / bridge) attach on first
         # attribute access via __getattr__ — see _LAZY_PLANES. Public
         # names stay identical; boot no longer imports those packages.
+
+    def _apply_config(self) -> None:
+        """Audit trail and region package: once per registry, on its first Channel."""
+        reg = self.registry
+        cfg, first = reg.config, reg.channel
+        _blog = logging.getLogger("ux_channel.boot")
+        try:
+            from ux_channel.devtools.agents_api import agents as _agents
+
+            _agents(self)
+        except Exception:
+            _blog.exception("agents façade attach failed (non-fatal)")
+        if getattr(cfg, "audit", False):
+            try:
+                if first is None:
+                    from ux_channel.devtools.audit import attach_audit
+
+                    attach_audit(self, redis_url=reg.redis_url)
+                else:
+                    self.audit, self.intent_log = first.audit, first.intent_log
+                    self.forensics = first.forensics
+            except Exception:
+                _blog.exception("audit attach failed — mutations may be unaudited")
+        from ux_channel.host.region_directory import attach_region_directory, boot_load_regions
+
+        if first is not None:
+            self.regions_dir = self.region_tree = first.regions_dir
+        try:
+            attach_region_directory(self)
+            if first is None:
+                boot_load_regions(self, cfg)
+        except Exception:
+            # regions is explicit opt-in — fail closed if strict
+            if getattr(cfg, "regions_strict", True):
+                raise
+            _blog.exception("regions load failed (regions_strict=False)")
+        if first is None:
+            reg.channel = self
 
     @property
     def config(self) -> Any:
@@ -412,10 +451,9 @@ class Channel:
         )
         config = reg.config  # with the Redis URL that is really used
         mount_path = getattr(config, "path", path) if config else path or "/ux-channel"
-        ch = cls(reg, config=config, hub=hub, path=mount_path, state=state)
         # Precedence: state= > Redis (reg.redis_url) > File (UXCOMPOSE_STATE_STORE) > Memory.
         if state is None and reg.redis_url:
-            ch.state = _redis_state(
+            state = _redis_state(
                 reg.redis_url,
                 production=(
                     getattr(config, "environment", environment) if config else environment
@@ -427,7 +465,8 @@ class Channel:
             if file_path:
                 from ux_channel.host.stores import FileStateStore
 
-                ch.state = FileStateStore(file_path)
+                state = FileStateStore(file_path)
+        ch = cls(reg, config=config, hub=hub, path=mount_path, state=state)
         # Without a shared nonce store, a shared state store (File / Redis)
         # records once-Cap use, so a once-Cap is not replayable per worker or
         # after a restart (ADR 0006). Memory has no set_if_absent: the Host
@@ -463,42 +502,7 @@ class Channel:
                     "ticket revokes are kept in this process only: a restart forgets them "
                     "and other workers do not see them. Set REDIS_URL or a shared state store"
                 )
-        # agents façade always available
-        import logging as _logging
-        _blog = _logging.getLogger("ux_channel.boot")
-        try:
-            from ux_channel.devtools.agents_api import agents as _agents
-
-            _agents(ch)
-        except Exception:
-            _blog.exception("agents façade attach failed (non-fatal)")
-        # audit trail when config.audit (production default)
-        cfg = config
-        if cfg is not None and getattr(cfg, "audit", False):
-            try:
-                from ux_channel.devtools.audit import attach_audit
-
-                attach_audit(ch, redis_url=reg.redis_url)
-            except Exception:
-                _blog.exception("audit attach failed — mutations may be unaudited")
-        # opt-in file-based regions shell
-        if cfg is not None and getattr(cfg, "regions", None):
-            try:
-                from ux_channel.host.region_directory import boot_load_regions
-
-                boot_load_regions(ch, cfg)
-            except Exception:
-                # regions is explicit opt-in — fail closed if strict
-                if getattr(cfg, "regions_strict", True):
-                    raise
-                _blog.exception("regions load failed (regions_strict=False)")
-        else:
-            try:
-                from ux_channel.host.region_directory import attach_region_directory
-
-                attach_region_directory(ch)
-            except Exception:
-                _blog.debug("region directory attach skipped", exc_info=True)
+        _blog = logging.getLogger("ux_channel.boot")
         # inspect helper (always bind; inspect_enabled gates use)
         try:
             from ux_channel.devtools.inspect_api import inspect_channel
@@ -513,10 +517,6 @@ class Channel:
             from ux_channel.enhance.attach import attach_enhance
 
             attach_enhance(ch)
-            try:
-                ch.registry.channel = ch  # type: ignore[attr-defined]
-            except Exception:
-                pass
         except Exception:
             _blog.exception("enhance plane attach failed (non-fatal)")
         return ch

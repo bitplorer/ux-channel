@@ -28,8 +28,6 @@ from ux_channel.transport.batch import (  # noqa: F401
 )
 from ux_channel.security.bulkhead import (  # noqa: F401
     ConcurrencyLimiter,
-    bulkhead_after_hook,
-    bulkhead_hook,
     install_bulkhead,
 )
 from ux_channel.protocol.types import Intent, Result
@@ -46,8 +44,6 @@ __all__ = [
     "map_dispatch",
     "ConcurrencyLimiter",
     "install_bulkhead",
-    "bulkhead_hook",
-    "bulkhead_after_hook",
     "dispatch_batch",
     "dispatch_batch_async",
     "DEFAULT_MAX_BATCH",
