@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import threading
+from concurrent.futures import ThreadPoolExecutor
 
 import pytest
 
@@ -18,7 +19,7 @@ from ux_channel.host import off_loop
 from ux_channel.host.idempotency import MemoryIdempotencyStore
 from ux_channel.host.nonce import StateNonceStore
 from ux_channel.host.stores import FileStateStore, MemoryStateStore
-from ux_channel.security.ratelimit import MemoryRateLimiter
+from ux_channel.security.ratelimit import MemoryRateLimiter, visitor_key
 from ux_channel.transport.intent_sync import MemoryIntentSyncBus, attach_intent_sync
 
 HANG = 30  # only decides when a hang fails
@@ -203,7 +204,7 @@ def test_a_cancel_waits_for_the_store_and_leaves_nothing_behind(ch, name):
         assert ch.ran == ([] if name == "use_once" else ["act"])
 
 
-@pytest.mark.parametrize("end", ["raises", "unknown", "bad cap"])
+@pytest.mark.parametrize("end", ["act", "raises", "unknown", "bad cap"])
 def test_a_cancel_during_the_log_entry_does_not_skip_the_later_hooks(ch, end):
     store, later = hold(ch, "append"), []
     ch.after(lambda intent, result: later.append(result.ok))
@@ -213,8 +214,8 @@ def test_a_cancel_during_the_log_entry_does_not_skip_the_later_hooks(ch, end):
         raise ActionError("nope", "no")
 
     async def main():
-        if end == "raises":
-            going = call(ch, "raises")
+        if end in ("act", "raises"):
+            going = call(ch, end)
         else:
             intent = Intent(action=end if end == "unknown" else "act", cap="bad")
             going = ch.registry.async_dispatch(intent, client="10.0.0.1")
@@ -227,8 +228,37 @@ def test_a_cancel_during_the_log_entry_does_not_skip_the_later_hooks(ch, end):
             await first
 
     asyncio.run(main())
-    assert later == [False]
+    assert later == [end == "act"]
     assert ch.registry._bulkhead.stats()["in_flight"] == 0
+
+
+@pytest.mark.parametrize("why", ["bad cap", "unknown", "full", "rate limit"])
+def test_the_entry_of_a_refused_call_takes_no_thread_from_a_good_one(ch, why, monkeypatch):
+    for pool in ("_pool", "_refused_pool"):
+        monkeypatch.setattr(off_loop, pool, ThreadPoolExecutor(1))
+    store, reg = hold(ch, "append"), ch.registry
+
+    async def main():
+        intent = Intent(action="unknown" if why == "unknown" else "act", cap="bad")
+        if why == "rate limit":
+            reg.action_limiter = MemoryRateLimiter(rate_per_minute=0.001, burst=1)
+            reg.action_limiter.wait(visitor_key(Principal(id="u1"), None) + ":act")
+        elif why == "full":
+            assert all(reg._bulkhead.try_acquire() for _ in range(8))
+        going = call(ch) if why in ("full", "rate limit") else reg.async_dispatch(intent)
+        refused = asyncio.create_task(going)
+        await reached(store, refused)
+        reg.action_limiter = None
+        if why == "full":
+            for _ in range(8):
+                reg._bulkhead.release()
+        assert (await asyncio.wait_for(call(ch), HANG)).ok
+        assert not refused.done()
+        store.answers.set()
+        assert not (await refused).ok
+
+    asyncio.run(main())
+    assert [entry.ok for entry in store.since()] == [True, False]  # none is lost
 
 
 def test_a_before_hook_that_answers_spends_the_cap_off_the_loop(ch):

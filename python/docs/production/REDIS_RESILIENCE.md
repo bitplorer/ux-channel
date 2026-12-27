@@ -40,8 +40,9 @@ spent, the Cap is used up and the action does not run: the visitor needs a new o
 
 More calls wait in line for a thread. Set `max_in_flight` to bound them: a call beyond it gets
 `rate_limited` at once, and does not count against the visitor's rate limit. A refused call is logged
-too, so with an intent log or intent sync its answer waits for that entry. `max_in_flight` does not bound
-the calls refused for a bad Cap: while Redis is slow, many of them make the good calls wait in line.
+too, so with an intent log or intent sync its answer waits for that entry. These
+entries have 4 threads of their own: many refused calls wait for each other, not the good calls for them.
+For the entry of a guest or of a refused call, `auth_resolver` can run in that thread.
 
 These still wait on the event loop: tickets, WebRTC rooms, MCP sessions, the limits of `/ws`, and state
 that an async handler or its region reads.

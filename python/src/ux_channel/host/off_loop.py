@@ -12,10 +12,12 @@ from typing import Any, Callable, Iterable
 
 
 def _new_pool() -> None:
-    global _pool
+    global _pool, _refused_pool
     # Of their own: slow handlers fill the loop's default threads. A call past the 32nd waits
     # for a thread; ``max_in_flight``, when it is set, bounds how many can wait.
     _pool = ThreadPoolExecutor(max_workers=32, thread_name_prefix="ux-store")
+    # For what the hooks write about a refused call: a flood of them holds up only itself.
+    _refused_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ux-refused")
 
 
 _new_pool()
@@ -68,7 +70,9 @@ async def join_through_cancel(work: "asyncio.Future[Any]") -> Any:
     return work.result()
 
 
-async def off_loop(stores: Iterable[Any], fn: Callable[..., Any], *args: Any) -> Any:
+async def off_loop(
+    stores: Iterable[Any], fn: Callable[..., Any], *args: Any, refused: bool = False
+) -> Any:
     """``fn(*args)``, in a thread if one of the ``stores`` it calls may wait.
 
     When the caller is cancelled, the call still runs to its end before the cancel goes on:
@@ -77,7 +81,9 @@ async def off_loop(stores: Iterable[Any], fn: Callable[..., Any], *args: Any) ->
     if not any(map(may_wait, stores)):
         return fn(*args)
     ctx = contextvars.copy_context()
-    work = asyncio.get_running_loop().run_in_executor(_pool, ctx.run, fn, *args)
+    work = asyncio.get_running_loop().run_in_executor(
+        _refused_pool if refused else _pool, ctx.run, fn, *args
+    )
     try:
         await asyncio.wait({work})  # a cancel of this task does not reach the work
     except asyncio.CancelledError:
