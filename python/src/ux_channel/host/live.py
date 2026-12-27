@@ -32,6 +32,7 @@ class LivePlane:
         self._bindings: Dict[str, List[str]] = {}
         self._presence: DefaultDict[str, Dict[str, float]] = defaultdict(dict)
         self._seq: Dict[str, int] = {}
+        self._order: Dict[str, threading.RLock] = {}
 
     def bind(self, topic: str, *uids: Any) -> "LivePlane":
         """Declare regions that refresh when ``topic`` is published."""
@@ -75,6 +76,11 @@ class LivePlane:
             n = int(self._seq.get(topic, 0)) + 1
             self._seq[topic] = n
             return n
+
+    def in_order(self, topic: str) -> threading.RLock:
+        """Held by an action from painting to publishing: the last push shows the newest state."""
+        with self._lock:
+            return self._order.setdefault(topic, threading.RLock())
 
     def publish(
         self,
