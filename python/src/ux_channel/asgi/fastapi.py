@@ -930,7 +930,7 @@ def mount_channel(
                     continue
                 tr.emit(
                     ev.get("kind") or "client",
-                    ev.get("summary") or "client event",
+                    (tr.config.capture_payloads and ev.get("summary")) or "client event",
                     request_id=ev.get("request_id"),
                     action=ev.get("action"),
                     duration_ms=ev.get("duration_ms"),

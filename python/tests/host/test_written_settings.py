@@ -8,7 +8,10 @@ from dataclasses import fields
 
 import pytest
 
+from ux_channel import Channel
+from ux_channel.devtools.trace import ChannelTracer, get_tracer, set_tracer
 from ux_channel.host.config import ChannelConfig
+from ux_channel.protocol.types import Result
 
 SECRET = "s" * 40
 FACTORIES = {"production": ChannelConfig.production, "development": ChannelConfig.development}
@@ -91,6 +94,85 @@ def test_the_export_in_production_has_something_to_export():
     config = ChannelConfig.production(SECRET, observe="otel")
     assert (config.trace_enabled, config.trace_capture_payloads, config.trace_http) == (True, False, False)
     assert ChannelConfig.production(SECRET, observe="otel", trace_capture_payloads=True).trace_capture_payloads
+
+
+@pytest.fixture
+def exported(monkeypatch):
+    """A production Channel that exports, and every frame its exporter gets."""
+    # The exporter itself is global to the process.
+    monkeypatch.setattr("ux_channel.host.factory._export_to_otel", lambda: None)
+    before = get_tracer()
+    set_tracer(ChannelTracer())
+    try:
+        config = ChannelConfig.production(SECRET, observe="otel", allow_memory_stores=True, trace_http=True, trace_token="t")
+        ch, frames = Channel.boot(config=config), []
+        get_tracer().subscribe(frames.append)
+        yield ch, frames
+    finally:
+        set_tracer(before)
+
+
+@pytest.mark.parametrize(
+    "op",
+    [
+        {"op": "toast", "message": "marker"},
+        {"op": "navigate", "href": "/notes?q=marker"},
+        {"op": "push_url", "href": "/notes?q=marker"},
+        {"op": "morph", "target": "#marker", "html": "<p>marker</p>"},
+        {"op": "swap", "target": "#marker", "html": "<p>marker</p>"},
+        {"op": "bridge.call", "id": "marker", "package": "marker", "method": "marker"},
+    ],
+    ids=lambda op: op["op"],
+)
+def test_the_export_in_production_has_no_text_of_an_answer(exported, op):
+    ch, frames = exported
+    get_tracer().record_result_ops(Result.success(op), request_id="r1", action="note.save")
+    (frame,) = frames
+    assert (frame.summary, frame.action, frame.request_id) == (f"op[0] {op['op']}", "note.save", "r1")
+    assert "marker" not in str(frame.to_dict())
+
+
+def test_the_export_in_production_has_no_text_of_a_call(exported):
+    ch, frames = exported
+
+    @ch.on("note.save")
+    def save(note: str):
+        return Result.success({"op": "toast", "message": note})
+
+    cap = ch.mint("note.save", {"note": "marker"})
+    call = {"args": {"note": "marker"}, "cap": cap, "target": "#marker", "idempotency_key": "marker"}
+    assert ch.registry.dispatch({"action": "note.save", "request_id": "r1", **call}).ok
+    assert {(f.action, f.request_id) for f in frames} == {("note.save", "r1")}
+    ch.registry.dispatch({"action": "note.save", **call, "args": {"note": "marker 2"}})
+    assert "marker" not in str([f.to_dict() for f in frames])
+
+
+def _post(ch, path, body):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    app = FastAPI()
+    Channel.boot(app, config=ch.config)
+    return TestClient(app).post(
+        f"/ux-channel/{path}", json=body, headers={"X-Channel": "1", "Authorization": "Bearer t"}
+    )
+
+
+@pytest.mark.parametrize("action", ["the marker", "marker" * 100])
+@pytest.mark.parametrize("request_id", ["a marker", {"a": "marker"}])
+def test_the_export_in_production_has_no_text_in_place_of_a_name(exported, action, request_id):
+    ch, frames = exported
+    assert _post(ch, "action", {"action": action, "request_id": request_id}).status_code == 400
+    assert [f.summary for f in frames] == ["POST action ?", "result ok=False ops=0"]
+    assert {(f.action, f.request_id) for f in frames} == {("?", None)}
+
+
+def test_the_export_in_production_has_no_text_of_a_browser_frame(exported):
+    ch, frames = exported
+    sent = {"kind": "a marker", "summary": "marker", "detail": {"a": "marker"}, "trace_id": "a marker"}
+    assert _post(ch, "trace/client", {"frames": [sent]}).json() == {"ok": True, "ingested": 1}
+    assert [f.summary for f in frames] == ["client event"]
+    assert "marker" not in str(frames[0].to_dict())
 
 
 @pytest.mark.parametrize("environment", FACTORIES)
@@ -203,6 +285,13 @@ def test_a_switch_reads_the_usual_words(monkeypatch, raw, value):
 def test_a_value_nobody_can_read_names_its_variable(monkeypatch, name):
     with pytest.raises(ValueError, match=f"UX_CHANNEL_{name}: "):
         _environment(monkeypatch, SECRET=SECRET, **{name: "maybe"})
+
+
+def test_agent_scopes_need_the_agent(monkeypatch):
+    with pytest.raises(ValueError, match="UX_CHANNEL_AGENT_SCOPES: needs UX_CHANNEL_AGENT_ID"):
+        _environment(monkeypatch, SECRET=SECRET, AGENT_SCOPES="pos")
+    config = _environment(monkeypatch, AGENT_ID="bot")
+    assert (config.agent_principal.id, config.agent_principal.scopes) == ("bot", ("pos",))
 
 
 def test_an_empty_variable_is_not_set(monkeypatch):

@@ -581,11 +581,13 @@ class ChannelConfig:
                     raise ValueError(f"{prefix}{variable}: {exc}") from None
         if url := os.environ.get("REDIS_URL"):
             given["redis_url"] = url
+        scopes = _names(os.environ.get(f"{prefix}AGENT_SCOPES", ""))
         if agent_id := os.environ.get(f"{prefix}AGENT_ID", "").strip():
             from ux_channel.host.context import Principal
 
-            scopes = _names(os.environ.get(f"{prefix}AGENT_SCOPES", ""))
             given["agent_principal"] = Principal(id=agent_id, scopes=scopes)
+        elif scopes:
+            raise ValueError(f"{prefix}AGENT_SCOPES: needs {prefix}AGENT_ID")
         make = cls.development if env == "development" else cls.production
         return make(secret, **given)  # type: ignore[arg-type]
 
