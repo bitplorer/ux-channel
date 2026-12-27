@@ -459,6 +459,7 @@ class RegionBook:
         toast_level: str = "info",
         policy: Any = None,
         idempotent: bool = False,
+        replace: bool = False,
     ):
         """
         Internal: register a mutation action that may revalidate regions.
@@ -583,7 +584,7 @@ class RegionBook:
             if sig is not None:
                 _wrapped.__signature__ = sig
             # Last: the registry reads the signature now.
-            return ch.registry.action(name, idempotent=idempotent, policy=policy)(_wrapped)
+            return ch.registry.action(name, idempotent=idempotent, policy=policy, replace=replace)(_wrapped)
 
         return decorator
 

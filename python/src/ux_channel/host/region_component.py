@@ -45,6 +45,7 @@ from ux_channel.host.context import action_signature
 
 Handler = Callable[..., Any]
 log = logging.getLogger("ux_channel.region")
+_BIND = threading.RLock()
 _mutating = threading.local()
 
 
@@ -244,14 +245,16 @@ class Region:
     def state_change(self, key: str, mutator: Any, *, default: Any = None) -> Any:
         """Atomic. ``mutator`` must only return the new value.
 
-        Redis runs it again when another worker wrote first, and a state write
-        inside it raises ``RuntimeError``.
+        Redis runs it again when another worker wrote first, and ``state_set`` or
+        ``state_change`` inside it raises ``RuntimeError``. Do not write
+        ``ch.draft`` there either.
         """
         if self.ch is None:
             raise RuntimeError("Region not bound to a Channel")
         if getattr(_mutating, "on", False):
             raise RuntimeError(
-                "a function given to state_change must only return the new value, not write state"
+                "a function given to state_change must only return the new value, not write state. "
+                "Write it before or after the call"
             )
 
         def write(blob: Any) -> dict:
@@ -381,54 +384,51 @@ class Region:
 
         # Register via product @ch.on — replace if remounting same wire name
         reg = ch.registry
-        if action_name in getattr(reg, "_actions", {}):
-            prev = reg.action_meta(action_name)
-            prev_uid = prev.get("region_uid")
-            strict = True
-            cfg = getattr(ch, "config", None)
-            if cfg is not None:
-                strict = bool(getattr(cfg, "strict_action_names", True))
-            if prev_uid and prev_uid != owner.uid and strict:
-                raise ValueError(
-                    f"action wire {action_name!r} already bound to region "
-                    f"{prev_uid!r}; cannot bind {owner.uid!r} "
-                    f"(set strict_action_names=False to override)"
-                )
+        with _BIND:  # another region must not take the name between check and swap
+            if action_name in getattr(reg, "_actions", {}):
+                prev = reg.action_meta(action_name)
+                prev_uid = prev.get("region_uid")
+                strict = True
+                cfg = getattr(ch, "config", None)
+                if cfg is not None:
+                    strict = bool(getattr(cfg, "strict_action_names", True))
+                if prev_uid and prev_uid != owner.uid and strict:
+                    raise ValueError(
+                        f"action wire {action_name!r} already bound to region "
+                        f"{prev_uid!r}; cannot bind {owner.uid!r} "
+                        f"(set strict_action_names=False to override)"
+                    )
+            deco = ch.on(
+                action_name,
+                refresh=rev,
+                notice=meta.get("notice"),
+                auth=bool(meta.get("auth")),
+                once=bool(meta.get("once")),
+                roles=meta.get("roles") or (),
+                audit=bool(meta.get("audit")),
+                replace=True,
+            )
+            registered = deco(handler)
+            summary = meta.get("summary")
+            if not summary:
+                summary = (inspect.getdoc(unbound) or "").strip().split(chr(10))[0]
+            scopes = tuple(getattr(type(owner), "scopes", ()) or ())
             try:
-                del ch.registry._actions[action_name]
-                ch.registry._action_meta.pop(action_name, None)
-            except KeyError:
-                pass
-        deco = ch.on(
-            action_name,
-            refresh=rev,
-            notice=meta.get("notice"),
-            auth=bool(meta.get("auth")),
-            once=bool(meta.get("once")),
-            roles=meta.get("roles") or (),
-            audit=bool(meta.get("audit")),
-        )
-        registered = deco(handler)
-        summary = meta.get("summary")
-        if not summary:
-            summary = (inspect.getdoc(unbound) or "").strip().split(chr(10))[0] or None
-        scopes = tuple(getattr(type(owner), "scopes", ()) or ())
-        try:
-            reg.update_action_meta(
-                action_name,
-                roles=list(meta.get("roles") or ()),
-                summary=summary,
-                ax=bool(meta.get("ax", True)),
-                region_uid=str(owner.uid),
-                scopes=list(scopes),
-                method=method_name,
-            )
-        except Exception:
-            log.exception(
-                "update_action_meta failed action=%s region=%s — tools_for may miss metadata",
-                action_name,
-                owner.uid,
-            )
+                reg.update_action_meta(
+                    action_name,
+                    roles=list(meta.get("roles") or ()),
+                    summary=summary,
+                    ax=bool(meta.get("ax", True)),
+                    region_uid=str(owner.uid),
+                    scopes=list(scopes),
+                    method=method_name,
+                )
+            except Exception:
+                log.exception(
+                    "update_action_meta failed action=%s region=%s — tools_for may miss metadata",
+                    action_name,
+                    owner.uid,
+                )
 
         # Wrapper object stampable for control / demo_button
         def public_action(*args: Any, **kwargs: Any) -> Any:
