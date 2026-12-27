@@ -43,6 +43,7 @@ def handle_hello(
     *,
     headers: Mapping[str, str],
     body: Mapping[str, Any],
+    address: str | None = None,
 ) -> dict[str, Any]:
     """Accept PeerHello; return ack with session_id + surface count.
 
@@ -54,7 +55,7 @@ def handle_hello(
     sid = str(body.get("session_id") or "") or session_id_from_headers(headers)
     if sid not in enhance.handshake.sessions:
         sid = secrets.token_urlsafe(16)
-    hello = enhance.accept_hello(sid, body)
+    hello = enhance.accept_hello(sid, body, address=address)
     return {
         "ok": True,
         "v": "1",

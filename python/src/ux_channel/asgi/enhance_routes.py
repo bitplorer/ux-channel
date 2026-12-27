@@ -11,7 +11,7 @@ Or rely on Channel.boot + the hooks below when using the patched fastapi host.
 from typing import Any
 
 MAX_HELLO_BYTES = 4096  # a hello with every surface and feature takes under 1 KB
-HELLOS_PER_MINUTE = 30  # per address: one alone cannot fill the table within the idle time
+HELLOS_PER_MINUTE = 30  # per address
 
 
 def mount_enhance_routes(
@@ -47,10 +47,7 @@ def mount_enhance_routes(
     CHANNEL_JSON = MEDIA_TYPES["json"]
     router = APIRouter(prefix=path, tags=["ux-channel-enhance"])
 
-    config = getattr(registry, "config", None) or config
-    limiter = None
-    if getattr(config, "address_limit_per_minute", 0):  # 0 turns the limits per address off
-        limiter = MemoryRateLimiter(rate_per_minute=HELLOS_PER_MINUTE, burst=HELLOS_PER_MINUTE)
+    limiter = MemoryRateLimiter(rate_per_minute=HELLOS_PER_MINUTE, burst=HELLOS_PER_MINUTE)
 
     def refuse(code: str, message: str, status: int) -> Response:
         return JSONResponse(
@@ -59,8 +56,13 @@ def mount_enhance_routes(
 
     @router.post("/hello")
     async def peer_hello(request: Request) -> Response:
-        refused = csrf_refused(headers_from_starlette(request.headers), config) or rate_limited(
-            limiter, client_ip_from_scope(request.scope, trusted_proxy)
+        # Read here: the Channel may get its config after this mount.
+        cfg = getattr(registry, "config", None) or config
+        address = None
+        if getattr(cfg, "address_limit_per_minute", 0):  # 0 turns the limits per address off
+            address = client_ip_from_scope(request.scope, trusted_proxy)
+        refused = csrf_refused(headers_from_starlette(request.headers), cfg) or (
+            rate_limited(limiter, address) if address else None
         )
         if refused:
             result, status, extra = refused
@@ -96,6 +98,7 @@ def mount_enhance_routes(
                 enh,
                 headers=headers_from_starlette(request.headers),
                 body=body,
+                address=address,
             )
         except (TypeError, ValueError) as exc:
             return refuse("bad_request", f"invalid hello: {exc}", 400)

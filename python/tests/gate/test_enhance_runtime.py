@@ -233,17 +233,23 @@ def test_a_hello_is_refused_when_all_sessions_are_in_use():
 
 @pytest.mark.parametrize("proxy, status", [(False, 429), (True, 200)])
 def test_an_address_has_its_own_budget_of_hellos(proxy, status):
-    app = FastAPI()
-    ch = Channel(ActionRegistry("s" * 40), config=ChannelConfig(secret="s" * 40, allow_memory_stores=True))
-    mount_enhance_routes(app, ch.registry, trusted_proxy=proxy)
+    app, registry = FastAPI(), ActionRegistry("s" * 40)
+    mount_enhance_routes(app, registry, trusted_proxy=proxy)
+    friend = "https://good.example"  # the config counts, also one that comes after the mount
+    ch = Channel(registry, config=ChannelConfig(
+        secret="s" * 40, allow_memory_stores=True, allowed_origins=(friend,)
+    ))
     client = TestClient(app)
 
     def hello(address):
-        return client.post("/ux-channel/hello", headers={"X-Channel": "1", "X-Forwarded-For": address})
+        headers = {"X-Channel": "1", "X-Forwarded-For": address, "Origin": friend}
+        return client.post("/ux-channel/hello", headers=headers)
 
     assert [hello("192.0.2.1").status_code for _ in range(HELLOS_PER_MINUTE)] == [200] * HELLOS_PER_MINUTE
     assert "retry-after" in hello("192.0.2.1").headers
     assert hello("192.0.2.2").status_code == status
+    counted = {s.address for s in ch.enhance.handshake.sessions.values()}
+    assert ("192.0.2.1" in counted) == proxy
 
 
 def test_a_hello_without_a_body_gets_a_session():
