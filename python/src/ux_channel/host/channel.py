@@ -393,8 +393,7 @@ class Channel:
         One that cannot be used, or that contradicts ``config=``, raises.
         """
         if config is None and environment in (None, "development"):
-            # trace: development() takes it as another name for flow
-            fields = {*ChannelConfig.__dataclass_fields__, "trace"} - set(_MOUNT_OPTIONS)
+            fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
             given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
             given.update(secret=secret, path=path, require_cap=require_cap)
             config = ChannelConfig.development(
@@ -675,10 +674,6 @@ class Channel:
             "bridge": (lambda b: b.diagnose() if b is not None else {})(getattr(self, "bridge", None)),
             "otel": __import__("ux_channel.devtools.otel", fromlist=["status"]).status(),
             "presence": getattr(getattr(self, "live", None), "presence_snapshot", lambda: {})(),
-            "effects": getattr(cfg, "effects", None) if cfg else None,
-            "proofs": getattr(cfg, "proofs", None) if cfg else None,
-            "trace": getattr(cfg, "trace", getattr(cfg, "flow", None)) if cfg else None,
-            "flow": getattr(cfg, "flow", None) if cfg else None,  # alias of CEK trace
             "once_jti_enforced": bool(
                 getattr(
                     self.registry,
@@ -686,7 +681,6 @@ class Channel:
                     getattr(self.registry, "nonce_store", None) is not None,
                 )
             ),
-            "proofs_configured": getattr(self, "proofs", None) is not None,
             "previous_secrets": diagnose_previous_secrets(cfg, self.registry),
         }
 

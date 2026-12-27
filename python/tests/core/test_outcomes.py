@@ -111,12 +111,3 @@ def test_outcomes_bound_not_flow_module_name():
     assert not hasattr(ch, "flow")
     assert ch.fail is ch.outcomes.fail
     assert ch.done.__self__ is ch.outcomes
-
-
-def test_config_trace_aliases_flow():
-    cfg = ChannelConfig.development(secret=SECRET, trace="off")
-    assert cfg.trace == "off"
-    assert cfg.flow == "off"
-    cfg2 = ChannelConfig.development(secret=SECRET, flow="off")
-    assert cfg2.trace == "off"
-    assert cfg2.flow == "off"

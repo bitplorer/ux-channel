@@ -147,14 +147,9 @@ class ChannelConfig:
     regions_strict: bool = True
     # Live inspect (UX/AX/DX); None → on in development, off in production
     inspect_enabled: bool | None = None
-    inspect_scope: str = "ops.inspect"
     # Fail when two regions claim the same action wire name
     strict_action_names: bool = True
-    # fqn = {uid}.{method} default from Region.mount (already); method = short opt
-    action_name_policy: str = "fqn"
     log_slow_ms: float = 200.0
-    # Client static cache
-    static_max_age: int = 3600
     # Environment label
     environment: str = "production"
     # Wireshark-like action/bridge tracing (dev/staging; off in production())
@@ -247,11 +242,6 @@ class ChannelConfig:
     redis_url: Optional[str] = None
     # Unified observability: off | dev | otel  (maps to trace flags)
     observe: str = "off"
-    # Architecture opt-ins (ADR 0002/0005). Classic floor when peer lacks hello.
-    effects: str = "auto"  # auto | classic
-    proofs: str = "auto"  # auto | require | off
-    flow: str = "auto"  # alias of CEK trace (auto|off); wire key meta.flow_id
-    proof_secret: Optional[str] = None
     # CEK decide (ADR 0010). require = Cap machine is cek-runtime Host (default).
     # adapt = extra live, Channel CapService stays authority.
     # off = classic CapService (explicit escape; imports nothing).
@@ -259,11 +249,6 @@ class ChannelConfig:
     # Morph / swap / toast HTML policy: off (default) | strict (strip script/on*).
     # Production factory leaves this off so ux-dom is not broken; doctor warns.
     morph_html_policy: str = "off"
-
-    @property
-    def trace(self) -> str:
-        """CEK **trace** correlation mode (VOCAB). ``flow`` / env ``FLOW`` are aliases."""
-        return self.flow
 
     def __post_init__(self) -> None:
         check_environment(self.environment)
@@ -273,12 +258,6 @@ class ChannelConfig:
         obs = (self.observe or "off").lower()
         if obs not in ("off", "dev", "otel"):
             raise ValueError("observe must be off|dev|otel")
-        if self.effects not in ("auto", "classic"):
-            raise ValueError('effects must be "auto" or "classic"')
-        if self.proofs not in ("auto", "require", "off"):
-            raise ValueError('proofs must be "auto", "require", or "off"')
-        if self.flow not in ("auto", "off"):
-            raise ValueError('flow (trace alias) must be "auto" or "off"')
         from ux_channel.cek.config import parse_cek
 
         object.__setattr__(self, "cek", parse_cek(self.cek))
@@ -290,13 +269,6 @@ class ChannelConfig:
         elif raw_policy not in ("off", "strict"):
             raise ValueError('morph_html_policy must be "off" or "strict"')
         object.__setattr__(self, "morph_html_policy", raw_policy)
-        if self.proof_secret is not None:
-            if self.proof_secret == self.secret:
-                raise ValueError("proof_secret must differ from cap secret")
-            if len(self.proof_secret) < 16:
-                raise ValueError("proof_secret must be at least 16 characters")
-        if self.proofs == "require" and not self.proof_secret:
-            raise ValueError("proofs=require needs proof_secret (separate from cap secret)")
         if self.agent_token and not getattr(self.agent_principal, "id", None):
             raise ValueError(
                 "agent_token needs agent_principal=Principal(id, scopes=...): who its holder "
@@ -406,18 +378,6 @@ class ChannelConfig:
             raise ValueError(PREVIOUS_SECRETS_REQUIRE_MSG)
         return self
 
-    @staticmethod
-    def _alias_trace_kw(kwargs: dict) -> dict:
-        """Accept ``trace=`` (CEK speech); stored field remains ``flow``."""
-        if "trace" not in kwargs:
-            return kwargs
-        trace = kwargs.pop("trace")
-        flow = kwargs.get("flow")
-        if flow is not None and flow != trace:
-            raise ValueError("ChannelConfig.trace and .flow aliases disagree")
-        kwargs["flow"] = trace
-        return kwargs
-
     @classmethod
     def production(cls, secret: str, **kwargs) -> "ChannelConfig":
         """Fail-closed production defaults.
@@ -433,7 +393,6 @@ class ChannelConfig:
         hostnames are derived so absolute navigate/push_url cannot open-redirect
         off-site (relative paths remain allowed).
         """
-        kwargs = cls._alias_trace_kw(kwargs)
         kwargs.setdefault("audit", True)
         kwargs.setdefault("webrtc_require_ticket", True)
         kwargs.setdefault("webrtc_require_origin", True)
@@ -464,7 +423,6 @@ class ChannelConfig:
     @classmethod
     def development(cls, secret: str = "", **kwargs) -> "ChannelConfig":
         """Local DX defaults; generates a secret if omitted."""
-        kwargs = cls._alias_trace_kw(kwargs)
         sec = secret or ("dev-" + secrets.token_urlsafe(24))
         kw = {
             "expose_internal_errors": True,
@@ -623,11 +581,6 @@ class ChannelConfig:
             in ("1", "true"),
             "redis_url": os.environ.get("REDIS_URL") or os.environ.get(f"{prefix}REDIS_URL") or None,
             "observe": os.environ.get(f"{prefix}OBSERVE", "off" if env == "production" else "dev"),
-            "effects": os.environ.get(f"{prefix}EFFECTS", "auto"),
-            "proofs": os.environ.get(f"{prefix}PROOFS", "auto"),
-            "flow": os.environ.get(f"{prefix}TRACE")
-            or os.environ.get(f"{prefix}FLOW", "auto"),
-            "proof_secret": os.environ.get(f"{prefix}PROOF_SECRET") or None,
             "cek": os.environ.get(f"{prefix}CEK", "require"),
             "morph_html_policy": os.environ.get(f"{prefix}MORPH_HTML_POLICY", "off"),
         }

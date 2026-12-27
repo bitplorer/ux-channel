@@ -93,5 +93,5 @@ cd rust && cargo run --bin uxc_check -- ../conformance
 - [`../SPEC/intent-result-ops.md`](../SPEC/intent-result-ops.md)
 - [`../SPEC/capability.md`](../SPEC/capability.md)
 - [`../SPEC/INVARIANTS.md`](../SPEC/INVARIANTS.md)
-- [`../SPEC/architecture/`](../SPEC/architecture/) — host/peer kernel, project, proofs, flow
+- [`../SPEC/architecture/`](../SPEC/architecture/) — host/peer kernel, project, flow
 - [`../python/docs/core/CXB.md`](../python/docs/core/CXB.md)
