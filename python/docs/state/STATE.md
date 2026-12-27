@@ -88,8 +88,8 @@ that both keep the default `uidch` share rooms, state and pushes, as two workers
 app do. For pushes that also means who can read them: each app lets in visitors by its
 own push settings (`push_public_prefixes`, `push_token`, …), so the most open one decides
 for both. Two apps, or two Channels for different visitors, need two prefixes. The start
-warns when it sees both in one process; across processes nothing does. Another database number (`/1`) is not enough: Redis sends pub/sub messages
-across all of them. All workers of one app need the same prefix. Changing it on a
+warns when it sees both in one process; across processes nothing does. Another database
+number (`/1`) is not enough: Redis sends pub/sub messages across all of them. All workers of one app need the same prefix. Changing it on a
 running app is like an empty Redis: used once-Caps and revoked tickets that have not
 expired work again, and waiting outbox items stay behind. A store you pass yourself
 keeps the `prefix=` you gave it. `redis_url=` takes a
