@@ -20,7 +20,7 @@ A demo without a login, to copy and put your login in: [`examples/workplace_kit/
 ## Run
 
 ```bash
-PYTHONPATH=src uvicorn examples.workplace_kit.app:app --port 8080
+PYTHONPATH=src uvicorn examples.workplace_kit.app:app --reset-contextvars --port 8080
 ```
 
 Here everybody who opens the page is the clerk, so it stays on your own machine.
@@ -34,7 +34,7 @@ export UX_CHANNEL_SECRET='…long…'
 export REDIS_URL=redis://…
 export UX_CHANNEL_AGENT_TOKEN='…'
 export UX_CHANNEL_ORIGIN=https://your.app
-uvicorn yourapp:app --host 0.0.0.0 --port 8080
+uvicorn yourapp:app --reset-contextvars --host 0.0.0.0 --port 8080
 ```
 
 ## Deploy notes (generic)
