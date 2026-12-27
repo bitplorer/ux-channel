@@ -53,11 +53,11 @@ Schema file: `uid-result.schema.json`.
 ### Client hooks (`ux-channel.js`)
 
 ```js
-uxChannel.on("uid:error", ({ result, error }) => { ... });
-uxChannel.on("uid:refreshErrors", ({ errors, result }) => { ... });
-uxChannel.on("uid:pushError", (d) => { ... });  // SSE transport / bad JSON
-uxChannel.on("uid:wsError", (d) => { ... });
-// also: uid:beforeApply, uid:afterApply, uid:applied, uid:push
+uxChannel.on("channel:error", ({ result, error }) => { ... });
+uxChannel.on("channel:refreshErrors", ({ errors, result }) => { ... });
+uxChannel.on("channel:pushError", (d) => { ... });  // SSE transport / bad JSON
+uxChannel.on("channel:wsError", (d) => { ... });
+// also: channel:beforeApply, channel:afterApply, channel:applied, channel:push
 ```
 
 See also [CLIENT_ERRORS.md](CLIENT_ERRORS.md) for the browser error plane.

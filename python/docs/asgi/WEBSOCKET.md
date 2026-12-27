@@ -160,5 +160,5 @@ Demo: `examples/ws_live_board/`
 - Push bus fan-out uses drop-oldest on full queues (same as SSE).
 - Client resubscribes tracked topics on reconnect/open.
 - `type:"result"` envelopes are applied via `applyResult` (same as HTTP/SSE).
-- `type:"error"` and transport failures emit `uid:error` / `uid:wsError`.
+- `type:"error"` and transport failures emit `channel:error` / `channel:wsError`.
 - Failed `render_error` Results still deliver to subscribers (clients toast error).

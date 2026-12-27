@@ -65,7 +65,7 @@ uxChannel.subscribePush({
 });
 uxChannel.unsubscribePush("live.board");
 
-document.addEventListener("uid:push", (ev) => {
+document.addEventListener("channel:push", (ev) => {
   console.log(ev.detail.topic, ev.detail.result);
 });
 ```
@@ -424,6 +424,6 @@ Tests: `tests/webrtc/test_push_security.py`.
 ## Refresh reliability
 
 - Server queues are bounded; on overflow the **oldest** event is dropped so clients prefer fresh morphs.
-- EventSource **auto-reconnects**; apps should listen to `uid:pushError` for health UI (not only console).
+- EventSource **auto-reconnects**; apps should listen to `channel:pushError` for health UI (not only console).
 - Keepalive comments (`: keepalive`) are ignored by browsers; they reset idle timeouts.
 - Prefer `public.*` or tickets; failed auth is HTTP 401 (not a hung stream).
