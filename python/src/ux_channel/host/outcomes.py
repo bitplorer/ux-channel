@@ -33,7 +33,7 @@ from contextlib import contextmanager
 from contextvars import ContextVar
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
-from ux_channel.host.context import _client_ops
+from ux_channel.host.context import _client_ops, action_signature
 from ux_channel.protocol.types import Result
 
 Handler = Callable[..., Any]
@@ -103,14 +103,17 @@ class Fail:
         self,
         fields: dict[str, list[str]],
         *,
-        region: str,
-        html: Any,
+        region: Optional[str] = None,
+        html: Any = None,
         message: str = "Please fix the highlighted fields",
         focus: Optional[str] = None,
         notice: bool = False,
     ) -> Result:
-        html_s = html if isinstance(html, str) else str(html)
-        b = self._ch.ui.region(region, html_s)
+        if (region is None) != (html is None):
+            raise TypeError("ch.fail.valid: pass region= and html= together, or neither")
+        b = self._ch.ui
+        if region is not None:
+            b.region(region, html if isinstance(html, str) else str(html))
         if focus:
             b.focus(focus, select=True)
         if notice:
@@ -181,7 +184,7 @@ class DraftBag:
             return store.edit_retry(key, fn, default=default, retries=retries)
         # Fallback: change if available (locked for memory)
         if hasattr(store, "change"):
-            return store.change(key, fn, default=default)
+            return self.change(key, fn, default=default)
         last = None
         for _ in range(retries):
             try:
@@ -390,8 +393,8 @@ def _principal_from_call(*args: Any, **kwargs: Any) -> Any:
         principal = getattr(ctx, "principal", None)
     if principal is None:
         try:
-            from ux_channel.host.registry import _principal_override
-            principal = _principal_override.get()
+            from ux_channel.host.context import _identity, _principal_override
+            principal = _identity(_principal_override)
         except Exception:
             principal = None
     return principal
@@ -549,9 +552,10 @@ def attach_outcomes(channel: Any) -> Outcomes:
                         return _finish(out)
 
             try:
-                user_fn.__signature__ = inspect.signature(fn)  # type: ignore[attr-defined]
-            except Exception:
+                user_fn.__signature__ = action_signature(fn)  # type: ignore[attr-defined]
+            except ValueError:
                 pass
+            user_fn.__wrapped__ = fn  # type: ignore[attr-defined]  # keeps @agent_tool readable
             user_fn.__name__ = getattr(fn, "__name__", action_name)
             user_fn.__doc__ = fn.__doc__
             if need_auth:
@@ -562,8 +566,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 revalidate=rev,
                 toast=notice,
                 toast_level=notice_level,
-                login=False,
-                policy=ActionPolicy(once=once, roles=roles or (), audit=audit),
+                policy=ActionPolicy(once=once, roles=roles or (), audit=audit, login=need_auth),
                 idempotent=idempotent,
             )(user_fn)
 

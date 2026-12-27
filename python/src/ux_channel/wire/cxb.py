@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import os
 import struct
+import zlib
 from typing import Any, Callable, Mapping, Optional, Sequence
 
 __all__ = [
@@ -54,7 +55,7 @@ MAX_STRING_TABLE = 100_000  # decode ceiling
 MAX_FIELDS = 100_000
 MAX_NEST_DEPTH = 64
 MAX_ARRAY_LEN = 1_000_000
-MAX_BLOB = 32 * 1024 * 1024  # 32 MiB single blob / decompress
+MAX_BLOB = 32 * 1024 * 1024  # 32 MiB single blob / unpacked frame (an HTTP body: its own limit)
 
 # Encode-side interning budgets (prevent side-effect bloat / O(n) surprises)
 MAX_INTERN_ENTRIES = 512       # distinct interned strings per message
@@ -748,12 +749,11 @@ def encode_cxb_python(
         enc.table_bytes = tmp.table_bytes
         out.extend(tmp.buf)
     raw = bytes(out)
-    import zlib as _zl
-    crc = _zl.crc32(raw[4:]) & 0xFFFFFFFF
+    crc = zlib.crc32(raw[4:]) & 0xFFFFFFFF
     raw = raw + b"~CRC" + struct.pack(">I", crc)
 
     if len(raw) >= CXBZ_MIN_PLAIN:
-        comp = _zl.compress(raw, level=CXBZ_ZLIB_LEVEL)
+        comp = zlib.compress(raw, level=CXBZ_ZLIB_LEVEL)
         zlen = len(comp) + 4  # CXBZ magic
         saved = len(raw) - zlen
         if saved >= CXBZ_MIN_SAVE and (len(raw) / zlen) >= CXBZ_MIN_RATIO:
@@ -821,6 +821,10 @@ class _Dec:
             self.need(ln)
             s = bytes(self.mv[self.i : self.i + ln]).decode("utf-8")
             self.i += ln
+            # No encoder interns a longer one. Each use costs 3 bytes here and
+            # the whole string once the document is written out.
+            if len(s) > INTERN_MAX_LEN:
+                raise ValueError("CXB string table entry too long")
             self.table.append(s)
 
     def value(self) -> Any:
@@ -875,8 +879,9 @@ class _Dec:
             out: dict[str, Any] = {}
             for _ in range(n):
                 k = self.value()
-                v = self.value()
-                out[str(k)] = v
+                if not isinstance(k, str):  # str() of a map key doubles at every level
+                    raise ValueError("CXB map key is not a string")
+                out[k] = self.value()
             return out
         if w == _W_FREE:
             ln = self.varint()
@@ -920,6 +925,24 @@ def is_cxb(data: bytes) -> bool:
     return m == MAGIC or m == MAGIC_Z
 
 
+def plain_frame(data: bytes, limit: int) -> bytes:
+    """*data*, with a ``CXBZ`` frame unpacked. More than *limit* bytes are never unpacked."""
+    if data[:4] != MAGIC_Z:
+        return data
+    unpacker = zlib.decompressobj()
+    try:
+        frame = unpacker.decompress(data[4:], limit + 1)
+    except zlib.error as exc:
+        raise ValueError(f"CXBZ decompress failed: {exc}") from exc
+    if len(frame) > limit:
+        raise ValueError(f"CXBZ frame unpacks to more than {limit} bytes")
+    if not unpacker.eof or unpacker.unused_data:
+        raise ValueError("CXBZ frame is cut off or has bytes after its end")
+    if frame[:4] != MAGIC:
+        raise ValueError("CXBZ payload not CXB1")
+    return frame
+
+
 def decode_cxb_python(data: bytes) -> Any:
     """Pure-Python CXB1 + CXBZ decoder (oracle / fallback).
 
@@ -928,28 +951,11 @@ def decode_cxb_python(data: bytes) -> Any:
     data = bytes(data)  # freeze shared buffers
     if not is_cxb(data):
         raise ValueError("not CXB (bad magic)")
-    if data[:4] == MAGIC_Z:
-        import zlib
-        if len(data) > MAX_BLOB:
-            raise ValueError("CXBZ frame too large")
-        try:
-            data = zlib.decompress(data[4:], max_length=MAX_BLOB)
-        except TypeError:
-            data = zlib.decompress(data[4:])
-            if len(data) > MAX_BLOB:
-                raise ValueError("CXBZ expand exceeds limit")
-        except zlib.error as exc:
-            raise ValueError(f"CXBZ decompress failed: {exc}") from exc
-        if len(data) > MAX_BLOB:
-            raise ValueError("CXBZ expand exceeds limit")
-        if data[:4] != MAGIC:
-            raise ValueError("CXBZ payload not CXB1")
+    data = plain_frame(data, MAX_BLOB)
 
     if len(data) >= 12 and data[-8:-4] == b"~CRC" and data[:4] == MAGIC:
-        import zlib as _zl
-
         body, stored = data[:-8], struct.unpack(">I", data[-4:])[0]
-        calc = _zl.crc32(body[4:]) & 0xFFFFFFFF
+        calc = zlib.crc32(body[4:]) & 0xFFFFFFFF
         if stored != calc:
             raise ValueError("CXB CRC mismatch (frame corrupted)")
         data = body
@@ -1027,6 +1033,7 @@ def decode_cxb(data: bytes) -> Any:
     data = bytes(data)
     if not is_cxb(data):
         raise ValueError("not CXB (bad magic)")
+    data = plain_frame(data, MAX_BLOB)  # here, so the limit holds for every backend
     if _cxb_impl_preference() != "python" and _native_decode is not None:
         try:
             return _native_decode(data)

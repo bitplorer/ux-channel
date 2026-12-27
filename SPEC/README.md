@@ -16,7 +16,7 @@
 | [../HOW_IT_WORKS.md](../HOW_IT_WORKS.md) | Human walkthrough (diagrams) | Guide |
 | [../REFERENCE.md](../REFERENCE.md) | HTTP API + recipes | Guide |
 | [../FAQ.md](../FAQ.md) | Short Q&A | Guide |
-| [architecture/](architecture/) | EffectGraph, project, proofs, flow correlation, peer kernel | Additive; classic floor stays |
+| [architecture/](architecture/) | EffectGraph, project, flow correlation, peer kernel | Additive; classic floor stays |
 | Package `docs/core/CXB.md` | Binary wire format (CXB1 / CXBZ) | Normative inside 0.1.0 package |
 | Package `docs/core/WIRE.md` | Multi-format wire surface | Supporting |
 

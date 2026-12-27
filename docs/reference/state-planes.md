@@ -30,6 +30,6 @@ from ux_channel.host.stores import MemoryStateStore, FileStateStore
 | `FileStateStore` | sqlite WAL, JSON values | serve-dev: `UXCOMPOSE_STATE_STORE` set, no `REDIS_URL`. `Channel.boot` opens it |
 | `RedisStateStore` | Redis, JSON values (`redis_extra`) | Product multi-worker (`REDIS_URL` / `redis_url=`) |
 
-File matches Redis's JSON domain (`default=str`), not pickle. `change()` is `BEGIN IMMEDIATE` across processes.
+All three keep JSON text and refuse the same values: see [STATE.md](../../python/docs/state/STATE.md#what-a-store-keeps). `change()` is `BEGIN IMMEDIATE` across processes.
 
 ---

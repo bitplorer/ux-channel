@@ -21,6 +21,7 @@ USAGE
 from __future__ import annotations
 
 import hashlib
+import inspect
 import logging
 import threading
 import time
@@ -114,18 +115,20 @@ class StateRevocationStore:
     PREFIX = "ticket/revoked/"
 
     def __init__(self, state: Any) -> None:
+        try:
+            inspect.signature(state.change).bind("key", max, ttl_s=max)
+        except (AttributeError, TypeError) as exc:
+            # Else the first revoke would fail, and its ticket stay valid.
+            raise TypeError(f"{type(state).__name__}.change must take ttl_s=, as StateStore.change does") from exc
         self.state = state
 
     def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
-        key, now = self.PREFIX + token_id, time.time()
-        if self.state.set_if_absent(key, now + ttl_s, ttl_s=ttl_s):
-            return
-        until = self.state.change(key, lambda old: max(old or 0, now + ttl_s))
-        self.state.expire(key, until - now)
-        # Our expire may have cut a longer revoke that landed after our change.
-        while (longer := self.state.get(key, 0)) > until:
-            until = longer
-            self.state.expire(key, until - now)
+        now = time.time()
+        self.state.change(
+            self.PREFIX + token_id,
+            lambda old: max(old or 0, now + ttl_s),
+            ttl_s=lambda until: until - now,
+        )
 
     def is_revoked(self, token_id: str) -> bool:
         return self.state.get(self.PREFIX + token_id) is not None
@@ -138,8 +141,9 @@ def signed_ticket(config: Any, ticket: str) -> bool:
     from ux_channel.workplace.ticket import WORKPLACE_TICKET_SALT
 
     secrets = [getattr(config, "secret", None), *(getattr(config, "previous_secrets", ()) or ())]
+    # validate() checks the signature only; loads_unsafe() also unpacks an unsigned payload.
     return any(
-        URLSafeTimedSerializer(str(secret), salt=salt).loads_unsafe(ticket)[0]
+        URLSafeTimedSerializer(str(secret), salt=salt).make_signer(salt).validate(ticket)
         for secret in secrets
         if secret
         for salt in (_PUSH_SALT, RTC_TICKET_SALT, WORKPLACE_TICKET_SALT)
@@ -150,12 +154,24 @@ class TicketRevocationList:
     """One Channel's revoked tickets; ``min_ttl_s`` must cover the life of any ticket."""
 
     def __init__(
-        self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _KEEP_S
+        self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _KEEP_S + _SKEW_S
     ) -> None:
         self.store: RevocationStore = store or MemoryRevocationStore()
         self.min_ttl_s = min_ttl_s
         self._hook_lock = threading.Lock()
         self._hooks: dict[str, list[Callable[[], None]]] = {}
+
+    def cover(self, config: Any) -> None:
+        """Keep revokes at least as long as ``config`` accepts a ticket.
+
+        Not those already stored, also by a worker whose config has shorter ages.
+        """
+        ages = (
+            float(getattr(config, "push_ticket_max_age", None) or 0),
+            float(getattr(config, "webrtc_ticket_max_age", None) or 0),  # workplace tickets too
+            float(getattr(config, "mcp_session_ttl_s", None) or 0),
+        )
+        self.min_ttl_s = max(self.min_ttl_s, max(ages) + _SKEW_S)
 
     def on_revoke(self, ticket: str, callback: Callable[[], None]) -> None:
         """Run ``callback`` on this process when ``ticket`` is revoked.
@@ -203,25 +219,11 @@ class TicketRevocationList:
     def is_revoked(self, ticket: str) -> bool:
         if not ticket:
             return False
-        return self.store.is_revoked(_token_id(ticket))
-
-
-def revocations_from_config(
-    config: Any, *, redis_url: Optional[str] = None
-) -> TicketRevocationList:
-    ages = (
-        float(getattr(config, name, None) or 0)
-        for name in (
-            "push_ticket_max_age",
-            "webrtc_ticket_max_age",
-            "workplace_ticket_max_age",
-            "mcp_session_ttl_s",
-        )
-    )
-    return TicketRevocationList(
-        RedisRevocationStore(redis_url) if redis_url else None,
-        min_ttl_s=max(_KEEP_S, *ages) + _SKEW_S,
-    )
+        try:
+            token_id = _token_id(ticket)
+        except UnicodeEncodeError:  # a lone surrogate from JSON: no ticket has one
+            return True
+        return self.store.is_revoked(token_id)
 
 
 def ticket_revoked(revocations: Optional[TicketRevocationList], ticket: str) -> bool:

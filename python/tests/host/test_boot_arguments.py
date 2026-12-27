@@ -18,7 +18,7 @@ SECRET = "test-secret-key-32chars-minimum!!"
 
 
 def _cfg(**kw) -> ChannelConfig:
-    kw = {"rate_limit_per_minute": 1, "rate_limit_burst": 1, **kw}
+    kw = {"address_limit_per_minute": 1, "address_limit_burst": 1, **kw}
     return ChannelConfig.development(secret=SECRET, enforce_same_origin=False, **kw)
 
 
@@ -200,14 +200,6 @@ def test_no_config_has_an_unknown_environment(name):
         ChannelConfig(secret=SECRET, environment=name)
     with pytest.raises(ValueError, match="environment must be"):
         dataclasses.replace(_cfg(), environment=name)
-
-
-@pytest.mark.parametrize("environment", ["development", "production"])
-def test_trace_is_another_name_for_flow(environment):
-    more = {"allow_memory_stores": True} if environment == "production" else {}
-    Channel.boot(secret=SECRET, environment=environment, trace="off", **more)
-    with pytest.raises(ValueError, match="trace"):
-        Channel.boot(secret=SECRET, environment=environment, trace="loud", **more)
 
 
 @both

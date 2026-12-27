@@ -22,7 +22,7 @@ JS apply lives in `static/ux-peer-kernel.js` and is droppable.
 3. applyOps.
 4. Release lock.
 
-Optional effect-proof verify lived on the deleted `arch/` plane. Historical:
+No peer checks a signature on a Result: the host makes none. Historical:
 [archive/historical/proof.md](archive/historical/proof.md).
 
 ## applyOp

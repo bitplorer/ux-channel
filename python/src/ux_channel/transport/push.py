@@ -12,6 +12,7 @@ import gc
 import threading
 import weakref
 from collections import defaultdict
+from contextlib import asynccontextmanager
 from typing import Any, DefaultDict, Optional, Protocol
 
 from ux_channel.protocol.types import Result
@@ -20,7 +21,8 @@ from ux_channel.security.security import filter_outbound_ops
 
 class PushBackend(Protocol):
     def publish(self, topic: str, payload: dict) -> int: ...
-    def subscribe_local(self, topic: str, queue: asyncio.Queue) -> None: ...
+    # On an event loop it may return a future, done once pushes of other workers arrive.
+    def subscribe_local(self, topic: str, queue: asyncio.Queue) -> asyncio.Future | None: ...
     def unsubscribe_local(self, topic: str, queue: asyncio.Queue) -> None: ...
 
 
@@ -125,8 +127,9 @@ class PushBus:
             raise ValueError('morph_html_policy must be "off" or "strict"')
         return str(raw)
 
-    def subscribe(self, topic: str, queue: asyncio.Queue) -> None:
-        self.backend.subscribe_local(topic, queue)
+    def subscribe(self, topic: str, queue: asyncio.Queue) -> asyncio.Future | None:
+        """A future, if any, is done once pushes of other workers arrive too."""
+        return self.backend.subscribe_local(topic, queue)
 
     def unsubscribe(self, topic: str, queue: asyncio.Queue) -> None:
         self.backend.unsubscribe_local(topic, queue)
@@ -155,6 +158,12 @@ class PushBus:
         if hasattr(b, "topics"):
             return b.topics()  # type: ignore[attr-defined]
         return []
+
+    def close(self) -> None:
+        """Let the backend send what waits and end its threads, if it has any."""
+        close = getattr(self.backend, "close", None)
+        if callable(close):
+            close()
 
 
 _bus: Optional[PushBus] = None
@@ -220,9 +229,7 @@ def get_push_bus(channel: Any = None) -> PushBus:
     return _bus
 
 
-def stream_filter_args(
-    registry: Any, config: Any = None
-) -> tuple[str, tuple[str, ...]]:
+def stream_filter_args(registry: Any) -> tuple[str, tuple[str, ...]]:
     """Policy and navigate hosts the action stream must use for this channel.
 
     The bus stamp wins. A channel with no bus and no config is off.
@@ -231,7 +238,7 @@ def stream_filter_args(
     if isinstance(bus, PushBus):
         hosts = tuple(getattr(bus, "navigate_allowed_hosts", ()) or ())
         return bus.outbound_policy(), hosts
-    cfg = getattr(registry, "config", None) or config
+    cfg = getattr(registry, "config", None)
     if cfg is None:
         return "off", ()
     raw = getattr(cfg, "morph_html_policy", None)
@@ -253,6 +260,23 @@ def registry_push_bus(registry: Any) -> PushBus:
     return bus
 
 
+def new_registry_bus(registry: Any) -> PushBus:
+    """The bus for a registry that has none: on its Redis, else the process bus.
+
+    A ``get_push_bus()`` taken before is then not this registry's bus.
+    """
+    if _live_buses():
+        return PushBus()
+    bus = get_push_bus()
+    if registry.redis_url and isinstance(bus.backend, MemoryPushBackend):
+        from ux_channel.redis_extra import RedisPushBus
+
+        bus = RedisPushBus(registry.redis_url, channel_prefix=f"{registry.redis_prefix}:push:")
+        set_push_bus(bus)
+        bus._owner = id(registry)  # get_push_bus drops it once the registry is collected
+    return bus
+
+
 def ensure_registry_push_bus(registry: Any) -> PushBus:
     """Attach a bus when ``mount_channel`` did not go through the factory.
 
@@ -263,10 +287,7 @@ def ensure_registry_push_bus(registry: Any) -> PushBus:
     existing = getattr(registry, "push_bus", None)
     if isinstance(existing, PushBus):
         return existing
-    if _live_buses():
-        bus = PushBus()
-    else:
-        bus = get_push_bus()
+    bus = new_registry_bus(registry)
     # A new bus takes this channel's policy. An already-bound bus stays.
     if not getattr(bus, "_policy_bound", False):
         cfg = getattr(registry, "config", None)
@@ -281,6 +302,37 @@ def ensure_registry_push_bus(registry: Any) -> PushBus:
             )
     attach_push_bus(registry, bus)
     return bus
+
+
+def close_channel_at_shutdown(app: Any, registry: Any) -> None:
+    """Close the registry's bus and RTC store when *app* shuts down, after its own lifespan.
+
+    Its start runs ``check_start``.
+
+    With more apps on one registry, the last one that runs does it.
+    """
+    from ux_channel.devtools.doctor import check_start
+
+    inner = app.router.lifespan_context
+
+    @asynccontextmanager
+    async def lifespan(app: Any):
+        try:
+            async with inner(app) as state:
+                check_start(registry)
+                registry.running_apps += 1
+                try:
+                    yield state
+                finally:
+                    registry.running_apps -= 1
+        finally:
+            if not registry.running_apps:
+                # Looked up now: boot may replace the bus, and the store is built on first use.
+                for part in (getattr(registry, "push_bus", None), getattr(registry, "rtc_store", None)):
+                    if hasattr(part, "close"):
+                        await asyncio.to_thread(part.close)
+
+    app.router.lifespan_context = lifespan
 
 
 def attach_push_bus(owner: Any, bus: PushBus) -> None:

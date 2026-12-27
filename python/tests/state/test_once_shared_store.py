@@ -153,7 +153,7 @@ def test_set_if_absent_sweeps_expired_rows(tmp_path):
     try:
         for i in range(300):  # once records already past their expiry
             assert s.set_if_absent(f"old{i}", 1, ttl_s=-1)
-        for i in range(300):  # no expire() call anywhere
+        for i in range(300):  # no other expiring write
             assert s.set_if_absent(f"new{i}", 1, ttl_s=60)
         expired = s._conn.execute(
             "SELECT COUNT(*) FROM kv WHERE exp IS NOT NULL AND exp <= ?", (time.time(),)
@@ -201,7 +201,7 @@ def test_file_set_if_absent_is_insert_if_absent(tmp_path):
         assert s.set_if_absent("k", 1, ttl_s=60) is True
         assert s.set_if_absent("k", 2, ttl_s=60) is False
         assert s.get("k") == 1
-        s.expire("k", -1)  # expired reads as missing, so it can be claimed again
+        s.set("k", 1, ttl_s=-1)  # expired reads as missing, so it can be claimed again
         assert s.set_if_absent("k", 3, ttl_s=60) is True
     finally:
         s.close()

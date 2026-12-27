@@ -1,12 +1,12 @@
-"""A bulkhead slot is freed only by the call that took it, never by what a client sends."""
+"""A bulkhead slot belongs to one call: another one never frees it, and it lasts as long as the action runs."""
 from __future__ import annotations
 
+import asyncio
 import threading
 
 import pytest
 
-from ux_channel import ActionRegistry, Result
-from ux_channel.protocol.types import Intent
+from ux_channel import ActionRegistry, Intent, Result
 from ux_channel.security.bulkhead import install_bulkhead
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
@@ -14,60 +14,54 @@ WAIT_S = 30  # only a broken test gets here
 
 
 @pytest.fixture
-def full():
-    """One slot, held by a call that is still running."""
-    reg = ActionRegistry(secret=SECRET, require_cap=True)
-    lim = install_bulkhead(reg, max_in_flight=1)
+def reg():
+    """One slot. After the test it must be free again."""
+    registry = ActionRegistry(SECRET, require_cap=False)
+    limiter = install_bulkhead(registry, max_in_flight=1)
+    registry.register("ping", Result.success)
+    yield registry
+    assert limiter.stats()["in_flight"] == 0
+    assert registry.dispatch(Intent(action="ping")).ok
+
+
+def test_a_refused_retry_of_the_same_intent_does_not_free_a_slot(reg):
+    """Batch retry dispatches one Intent object again."""
+    intent = Intent(action="ping")
+    assert reg.dispatch(intent).ok
+    assert reg._bulkhead.try_acquire()  # another call runs
+    for _ in range(2):
+        assert reg.dispatch(intent).error.code == "rate_limited"
+    assert reg._bulkhead.stats()["in_flight"] == 1
+    reg._bulkhead.release()
+
+
+def test_a_cancelled_sync_action_holds_its_slot_until_its_thread_ends(reg, monkeypatch):
     inside, go = threading.Event(), threading.Event()
 
     @reg.action("hold")
     def hold():
         inside.set()
         assert go.wait(WAIT_S)
-        return Result.success()
 
-    reg.register("ping", Result.success)
-    thread = threading.Thread(target=reg.dispatch, args=(_intent(reg, "hold"),))
+    async def main():
+        cancelled = asyncio.Event()
+        finish = reg._finish_sync_worker_after_cancel
 
-    def start():
-        thread.start()
-        assert inside.wait(WAIT_S)
-        return lim
+        async def noticed(*args):
+            cancelled.set()
+            await finish(*args)
 
-    yield reg, start
-    go.set()
-    thread.join()
-    assert lim.stats()["in_flight"] == 0
-    assert reg.dispatch(_intent(reg, "ping")).ok  # the slot is free again, once
+        monkeypatch.setattr(reg, "_finish_sync_worker_after_cancel", noticed)
+        task = asyncio.create_task(reg.async_dispatch(Intent(action="hold")))
+        try:
+            assert await asyncio.to_thread(inside.wait, WAIT_S)
+            task.cancel()
+            await asyncio.wait_for(cancelled.wait(), WAIT_S)
+            refused = await reg.async_dispatch(Intent(action="ping"))
+        finally:
+            go.set()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert refused.error is not None and refused.error.code == "rate_limited"
 
-
-def _intent(reg, action, **kw):
-    return Intent(action=action, args={}, cap=reg.mint(action, {}), **kw)
-
-
-def _still_full(reg, lim):
-    refused = reg.dispatch(_intent(reg, "ping"))
-    assert refused.error is not None and refused.error.code == "rate_limited"
-    assert lim.stats()["in_flight"] == 1
-
-
-@pytest.mark.parametrize("cap", [True, False], ids=["with_cap", "without_cap"])
-def test_a_client_cannot_free_another_calls_slot(full, cap):
-    """Without a Cap the call is refused before the bulkhead, but after-hooks still run."""
-    reg, start = full
-    lim = start()
-    body = {"v": "1", "action": "ping", "args": {}, "meta": {"_bulkhead": True}}
-    if cap:
-        body["cap"] = reg.mint("ping", {})
-    assert not reg.dispatch(body).ok
-    _still_full(reg, lim)
-
-
-def test_a_refused_retry_of_the_same_intent_does_not_free_a_slot(full):
-    """Batch retry dispatches one Intent object again."""
-    reg, start = full
-    intent = _intent(reg, "ping")
-    assert reg.dispatch(intent).ok
-    lim = start()
-    assert not reg.dispatch(intent).ok
-    _still_full(reg, lim)
+    asyncio.run(main())

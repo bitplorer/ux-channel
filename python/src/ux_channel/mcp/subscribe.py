@@ -9,6 +9,7 @@ Topic scheme (public-safe prefixes for push_allow_public or ticketed):
 from __future__ import annotations
 
 from typing import Any, Mapping, Optional, Sequence
+from urllib.parse import quote
 
 from ux_channel.transport.push import get_push_bus
 
@@ -34,7 +35,7 @@ def resource_topic_for_session(session_id: str) -> str:
 
 def subscribe_info(
     *,
-    room: str = "",
+    rooms: Sequence[str] = (),
     session_id: str = "",
     uris: Sequence[str] = (),
     sse_path_prefix: str = "/ux-channel",
@@ -45,20 +46,16 @@ def subscribe_info(
     Actual stream: GET {sse_path_prefix}/mcp/resources/subscribe?topic=...
     (also works with GET {sse_path_prefix}/push/{topic} when auth allows).
     """
-    topics = []
-    if room:
-        topics.append(resource_topic_for_room(room))
+    topics = [resource_topic_for_room(room) for room in rooms]
     if session_id:
         topics.append(resource_topic_for_session(session_id))
-    if not topics:
-        topics.append("mcp.resource.global")
     return {
         "uris": list(uris),
         "topics": topics,
         "sse": [
-            f"{sse_path_prefix}/mcp/resources/subscribe?topic={t}" for t in topics
+            f"{sse_path_prefix}/mcp/resources/subscribe?topic={quote(t, safe='')}" for t in topics
         ],
-        "push": [f"{sse_path_prefix}/push/{t}" for t in topics],
+        "push": [f"{sse_path_prefix}/push/{quote(t, safe='')}" for t in topics],
         "events": ["resource.updated", "effects", "keepalive"],
     }
 
@@ -70,7 +67,7 @@ def publish_resource_event(
     reason: str = "updated",
     meta: Optional[Mapping[str, Any]] = None,
 ) -> int:
-    """Publish a resource.updated event; returns subscriber hit count."""
+    """Publish a resource.updated event; returns the readers reached, on an event loop only those of this process."""
     bus = get_push_bus()
     payload = {
         "event": "resource.updated",

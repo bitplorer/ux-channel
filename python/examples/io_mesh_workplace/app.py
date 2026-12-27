@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from ux_channel import Channel, ChannelConfig, attach_audit, state
+from ux_channel.render import esc
 from ux_channel.render.kit import demo_button, script_tags
 from ux_channel.io_adapters import LabDutAdapter, LightsAdapter, ScannerAdapter
 from ux_channel.foundations.quantity import Quantity
@@ -67,7 +68,7 @@ def _wp_party():
         ticket={
             "room": "party",
             "peer_id": "guest-phone",
-            "scopes": ["lights"],
+            "scopes": ["lights", "view"],
             "exp": time.time() + 3600,
         },
         attach=False,
@@ -90,7 +91,7 @@ def _wp_lab():
 def add_line(sku: str = "") -> Any:
     code = (sku or "").strip()
     if not code:
-        return ch.fail.validation("sku required")
+        return ch.fail.code("validation", "sku required")
     CART[code] = CART.get(code, 0) + 1
     _notice(f"added {code} (qty {CART[code]})")
     return ch.done(notice=f"added {code}", refresh=["cart", "status"])
@@ -109,7 +110,7 @@ def lights_scene(scene: str = "party") -> Any:
     try:
         out = w.run_io("home.lights", "scene", [scene])
     except Exception as exc:
-        return ch.fail.validation(str(exc))
+        return ch.fail.code("validation", str(exc))
     _notice(f"lights {out}")
     return ch.done(notice=f"lights {out.get('scene')}", refresh=["party", "status"])
 
@@ -120,7 +121,7 @@ def lights_off() -> Any:
     try:
         w.run_io("home.lights", "scene", ["off"])
     except Exception as exc:
-        return ch.fail.validation(str(exc))
+        return ch.fail.code("validation", str(exc))
     return ch.done(notice="lights off", refresh=["party", "status"])
 
 
@@ -133,7 +134,7 @@ def lab_flash() -> Any:
     try:
         out = w.run_io("lab.dut", "flash", quantity=q)
     except Exception as exc:
-        return ch.fail.validation(str(exc))
+        return ch.fail.code("validation", str(exc))
     _notice(f"lab flash {out}")
     return ch.done(notice=f"flashed {out.get('dut_id')}", refresh=["lab", "status"])
 
@@ -156,7 +157,7 @@ def status_region(ctx: Any) -> str:
         f"<h2>Workplace · I/O mesh</h2>"
         f"<p class='muted'>room=<code>{snap['room']}</code> peer=<code>{snap['peer_id']}</code> "
         f"scopes={snap['scopes']}</p>"
-        f"<p><b>last:</b> {last}</p></div>"
+        f"<p><b>last:</b> {esc(last)}</p></div>"
     )
 
 
@@ -165,7 +166,7 @@ def cart_region(ctx: Any) -> str:
     if not CART:
         body = "<p class='muted'>cart empty — scan or add</p>"
     else:
-        rows = "".join(f"<li><code>{k}</code> × {v}</li>" for k, v in CART.items())
+        rows = "".join(f"<li><code>{esc(k)}</code> × {v}</li>" for k, v in CART.items())
         body = f"<ul>{rows}</ul>"
     return f'<div class="card" data-channel-id="cart"><h3>Cart</h3>{body}</div>'
 
@@ -177,7 +178,7 @@ def party_region(ctx: Any) -> str:
     return (
         f'<div class="card" data-channel-id="party"><h3>Party room</h3>'
         f"<p>on={st_['on']} scene=<b>{st_['scene']}</b></p>"
-        f"<p class='muted'>Workplace claim scopes: lights only</p></div>"
+        f"<p class='muted'>Workplace claim scopes: lights, view</p></div>"
     )
 
 
@@ -226,9 +227,9 @@ def index() -> HTMLResponse:
 <html lang="en"><head>
 <meta charset="utf-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Workplace · I/O mesh</title>
-{script_tags(ch)}
+{script_tags(ch.runtime())}
 <style>{css}</style>
-</head><body {ch.body_attr_string()}>
+</head><body data-channel-endpoint="{ch.path}/action" data-channel-dev data-channel-inspector>
 <main>
   {status_region(None)}
   {cart_region(None)}

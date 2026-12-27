@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from typing import Dict
 
 
@@ -11,10 +12,12 @@ class PrometheusMetrics:
     def __init__(self) -> None:
         self.counters: Dict[str, float] = {}
         self.timings: Dict[str, list] = {}
+        self._lock = threading.Lock()
 
     def incr(self, name: str, value: float = 1.0, **tags: str) -> None:
         key = _key(name, tags)
-        self.counters[key] = self.counters.get(key, 0.0) + value
+        with self._lock:
+            self.counters[key] = self.counters.get(key, 0.0) + value
 
     def timing(self, name: str, ms: float, **tags: str) -> None:
         key = _key(name, tags)

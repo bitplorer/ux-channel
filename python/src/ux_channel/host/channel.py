@@ -11,14 +11,13 @@ from __future__ import annotations
 
 import logging
 import os
-import warnings
 
 from dataclasses import dataclass, field
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
 from ux_channel.host.config import ChannelConfig
 from ux_channel.protocol.navigate_markers import Go
-from ux_channel.host.factory import _MOUNT_OPTIONS, create_channel, resolve_redis_url
+from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
 from ux_channel.render.html_safe import esc
 from ux_channel.protocol.ops import (
     Op,
@@ -215,10 +214,8 @@ WEBRTC_PUBLIC_API = (
 )
 
 
-def _ping_redis(redis_url: Any) -> None:
+def _ping_redis(redis_url: str) -> None:
     """Production boot: Redis must answer now, not on the first request."""
-    if not isinstance(redis_url, str):
-        return  # a client object the caller built (tests: fakeredis)
     import redis
 
     client = redis.Redis.from_url(redis_url, socket_connect_timeout=2, socket_timeout=2)
@@ -228,37 +225,18 @@ def _ping_redis(redis_url: Any) -> None:
         client.close()
 
 
-def _attach_redis_state(redis_url: Any, *, production: bool) -> Any:
-    """RedisStateStore on *redis_url*. Production raises on failure; dev warns, returns None."""
+def _redis_state(redis_url: str, *, prefix: str, production: bool) -> Any:
+    """``RedisStateStore`` on *redis_url*. Production also pings, to fail at boot."""
     try:
         from ux_channel.redis_extra import RedisStateStore
 
-        store = RedisStateStore(redis_url)
+        store = RedisStateStore(redis_url, prefix=f"{prefix}:state:")
         if production:
             _ping_redis(redis_url)
         return store
     except Exception as exc:
-        if production:
-            # Per-process state behind a Redis URL splits every visitor's
-            # session across workers. Refuse to boot. Type only: the error
-            # text can carry the URL and its password.
-            raise RuntimeError(
-                f"RedisStateStore attach failed: {type(exc).__name__}"
-            ) from exc
-        logging.getLogger("ux_channel.boot").error(
-            "RedisStateStore attach failed (%s): session state falls back to "
-            "UXCOMPOSE_STATE_STORE or per-process MEMORY (development only; "
-            "production refuses)",
-            type(exc).__name__,
-        )
-        warnings.warn(
-            "RedisStateStore attach failed; ch.state is not Redis (File if "
-            "UXCOMPOSE_STATE_STORE is set, else a per-process MemoryStateStore). "
-            "Production boot refuses this.",
-            RuntimeWarning,
-            stacklevel=3,
-        )
-        return None
+        # Type only: the error text can carry the URL and its password.
+        raise RuntimeError(f"RedisStateStore attach failed: {type(exc).__name__}") from exc
 
 
 class Channel:
@@ -322,8 +300,8 @@ class Channel:
         path: str = "/ux-channel",
         state: Any = None,
     ):
+        connect_stores(registry, config)
         self.registry = registry
-        self.config = config
         self.hub = hub
         self.path = path
         # Local import: transport.push pulls the wire codec. The registry
@@ -355,9 +333,53 @@ class Channel:
         attach_document(self)
         apply_surface(self)
         attach_live(self)
+        self._apply_config()
         # L4 product planes (webrtc / media / bridge) attach on first
         # attribute access via __getattr__ — see _LAZY_PLANES. Public
         # names stay identical; boot no longer imports those packages.
+
+    def _apply_config(self) -> None:
+        """Audit trail and region package: once per registry, on its first Channel."""
+        reg = self.registry
+        cfg, first = reg.config, reg.channel
+        _blog = logging.getLogger("ux_channel.boot")
+        try:
+            from ux_channel.devtools.agents_api import agents as _agents
+
+            _agents(self)
+        except Exception:
+            _blog.exception("agents façade attach failed (non-fatal)")
+        if getattr(cfg, "audit", False):
+            try:
+                if first is None:
+                    from ux_channel.devtools.audit import attach_audit
+
+                    attach_audit(self, redis_url=reg.redis_url)
+                else:
+                    self.audit, self.intent_log = first.audit, first.intent_log
+                    self.forensics = first.forensics
+            except Exception:
+                _blog.exception("audit attach failed — mutations may be unaudited")
+        from ux_channel.host.region_directory import attach_region_directory, boot_load_regions
+
+        if first is not None:
+            self.regions_dir = self.region_tree = first.regions_dir
+        try:
+            attach_region_directory(self)
+            if first is None:
+                boot_load_regions(self, cfg)
+        except Exception:
+            # regions is explicit opt-in — fail closed if strict
+            if getattr(cfg, "regions_strict", True):
+                raise
+            _blog.exception("regions load failed (regions_strict=False)")
+        if first is None:
+            reg.channel = self
+
+    @property
+    def config(self) -> Any:
+        """The one config of this Channel's registry."""
+        return self.registry.config
 
     # Optional L4 façades. Names stay on Channel (PUBLIC_API_FREEZE:
     # media / bridge). Attach is deferred so a headless Channel.boot()
@@ -410,17 +432,12 @@ class Channel:
         One that cannot be used, or that contradicts ``config=``, raises.
         """
         if config is None and environment in (None, "development"):
-            # trace: development() takes it as another name for flow
-            fields = {*ChannelConfig.__dataclass_fields__, "trace"} - set(_MOUNT_OPTIONS)
+            fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
             given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
             given.update(secret=secret, path=path, require_cap=require_cap)
             config = ChannelConfig.development(
                 **{k: v for k, v in given.items() if v is not None}
             )
-        # One URL for nonce / idempotency / push / MCP sessions (create_channel)
-        # and state. auto_redis=False turns all of that automatic wiring off.
-        auto_redis = kwargs.get("auto_redis", True)
-        redis_url = resolve_redis_url(redis_url, config, auto_redis=auto_redis)
         reg, hub = create_channel(
             secret=secret,
             config=config,
@@ -432,40 +449,40 @@ class Channel:
             require_cap=require_cap,
             **kwargs,
         )
+        config = reg.config  # with the Redis URL that is really used
         mount_path = getattr(config, "path", path) if config else path or "/ux-channel"
-        ch = cls(reg, config=config, hub=hub, path=mount_path, state=state)
-        # Precedence: state= > Redis (redis_url= > config.redis_url > env
-        # REDIS_URL; none with auto_redis=False) > File (UXCOMPOSE_STATE_STORE)
-        # > Memory. A dev Redis that fails to attach falls through to File.
-        redis_state = None
-        if state is None and redis_url and auto_redis:
-            redis_state = _attach_redis_state(
-                redis_url,
+        # Precedence: state= > Redis (reg.redis_url) > File (UXCOMPOSE_STATE_STORE) > Memory.
+        if state is None and reg.redis_url:
+            state = _redis_state(
+                reg.redis_url,
+                prefix=reg.redis_prefix,
                 production=(
                     getattr(config, "environment", environment) if config else environment
                 )
                 == "production",
             )
-            if redis_state is not None:
-                ch.state = redis_state
-        if state is None and redis_state is None:
+        elif state is None:
             file_path = os.environ.get("UXCOMPOSE_STATE_STORE")
             if file_path:
                 from ux_channel.host.stores import FileStateStore
 
-                ch.state = FileStateStore(file_path)
-        # A shared store (File / Redis) also records once-Cap use, so a
-        # once-Cap is not replayable per worker or after a restart (ADR 0006).
-        # Memory has no set_if_absent: the Host keeps its memory once set.
-        from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
+                state = FileStateStore(file_path)
+        ch = cls(reg, config=config, hub=hub, path=mount_path, state=state)
+        # Without a shared nonce store, a shared state store (File / Redis)
+        # records once-Cap use, so a once-Cap is not replayable per worker or
+        # after a restart (ADR 0006). Memory has no set_if_absent: the Host
+        # keeps its memory once set.
+        from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore, is_shared
         from ux_channel.host.stores import MemoryStateStore
 
-        if hasattr(ch.state, "set_if_absent") and isinstance(
-            reg.nonce_store, (MemoryNonceStore, type(None))
-        ):
+        host_shares = is_shared(reg.nonce_store)  # create_channel gave the Host this store
+        # By type: a subclass is the app's own store.
+        if hasattr(ch.state, "set_if_absent") and type(reg.nonce_store) is MemoryNonceStore:
             reg.nonce_store = StateNonceStore(ch.state)
         use_once_store = getattr(reg._caps, "use_once_store", None)
-        if use_once_store is not None and hasattr(ch.state, "set_if_absent"):
+        if host_shares:
+            pass
+        elif use_once_store is not None and hasattr(ch.state, "set_if_absent"):
             use_once_store(ch.state)
         elif use_once_store is not None and not isinstance(ch.state, MemoryStateStore):
             env = getattr(config, "environment", environment) if config else environment
@@ -479,49 +496,13 @@ class Channel:
         from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, StateRevocationStore
 
         if isinstance(reg.revocations.store, MemoryRevocationStore):
-            if hasattr(ch.state, "set_if_absent") and hasattr(ch.state, "expire"):
+            if hasattr(ch.state, "set_if_absent"):
                 reg.revocations.store = StateRevocationStore(ch.state)
-            elif (getattr(config, "environment", environment) if config else environment) == "production":
-                logging.getLogger("ux_channel.boot").warning(
-                    "ticket revokes are kept in this process only: a restart forgets them "
-                    "and other workers do not see them. Set REDIS_URL or a shared state store"
-                )
-        # agents façade always available
-        import logging as _logging
-        _blog = _logging.getLogger("ux_channel.boot")
-        try:
-            from ux_channel.devtools.agents_api import agents as _agents
+        if app is None:  # else the start of the app checks
+            from ux_channel.devtools.doctor import check_start
 
-            _agents(ch)
-        except Exception:
-            _blog.exception("agents façade attach failed (non-fatal)")
-        # audit trail when config.audit (production default)
-        cfg = config
-        if cfg is not None and getattr(cfg, "audit", False):
-            try:
-                from ux_channel.devtools.audit import attach_audit
-
-                attach_audit(ch, redis_url=redis_url)
-            except Exception:
-                _blog.exception("audit attach failed — mutations may be unaudited")
-        # opt-in file-based regions shell
-        if cfg is not None and getattr(cfg, "regions", None):
-            try:
-                from ux_channel.host.region_directory import boot_load_regions
-
-                boot_load_regions(ch, cfg)
-            except Exception:
-                # regions is explicit opt-in — fail closed if strict
-                if getattr(cfg, "regions_strict", True):
-                    raise
-                _blog.exception("regions load failed (regions_strict=False)")
-        else:
-            try:
-                from ux_channel.host.region_directory import attach_region_directory
-
-                attach_region_directory(ch)
-            except Exception:
-                _blog.debug("region directory attach skipped", exc_info=True)
+            check_start(reg)
+        _blog = logging.getLogger("ux_channel.boot")
         # inspect helper (always bind; inspect_enabled gates use)
         try:
             from ux_channel.devtools.inspect_api import inspect_channel
@@ -533,14 +514,9 @@ class Channel:
             _blog.exception("inspect helper bind failed")
         # Optional enhancement plane (handshake / continuations / recorder)
         try:
-            if cfg is None or getattr(cfg, "enhance", True) is not False:
-                from ux_channel.enhance.attach import attach_enhance
+            from ux_channel.enhance.attach import attach_enhance
 
-                attach_enhance(ch)
-                try:
-                    ch.registry.channel = ch  # type: ignore[attr-defined]
-                except Exception:
-                    pass
+            attach_enhance(ch)
         except Exception:
             _blog.exception("enhance plane attach failed (non-fatal)")
         return ch
@@ -585,8 +561,6 @@ class Channel:
         cfg = self.config
         env = getattr(cfg, "environment", None) if cfg else None
         if env == "production":
-            if getattr(cfg, "allow_memory_stores", False):
-                hints.append("production + allow_memory_stores: use Redis for multi-worker")
             if not getattr(cfg, "require_cap", True):
                 hints.append("require_cap=False weakens action integrity")
             if not getattr(cfg, "webrtc_require_ticket", False):
@@ -700,10 +674,6 @@ class Channel:
             "bridge": (lambda b: b.diagnose() if b is not None else {})(getattr(self, "bridge", None)),
             "otel": __import__("ux_channel.devtools.otel", fromlist=["status"]).status(),
             "presence": getattr(getattr(self, "live", None), "presence_snapshot", lambda: {})(),
-            "effects": getattr(cfg, "effects", None) if cfg else None,
-            "proofs": getattr(cfg, "proofs", None) if cfg else None,
-            "trace": getattr(cfg, "trace", getattr(cfg, "flow", None)) if cfg else None,
-            "flow": getattr(cfg, "flow", None) if cfg else None,  # alias of CEK trace
             "once_jti_enforced": bool(
                 getattr(
                     self.registry,
@@ -711,7 +681,6 @@ class Channel:
                     getattr(self.registry, "nonce_store", None) is not None,
                 )
             ),
-            "proofs_configured": getattr(self, "proofs", None) is not None,
             "previous_secrets": diagnose_previous_secrets(cfg, self.registry),
         }
 

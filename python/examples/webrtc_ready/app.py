@@ -9,7 +9,7 @@ from __future__ import annotations
 import json
 import os
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel, ChannelConfig
@@ -41,6 +41,14 @@ app = FastAPI(title="WebRTC Ready", version="0.1.0")
 ch = Channel.boot(app, config=cfg)
 
 
+def _plugin(request: Request, **kw):
+    """The room comes from the page's address: a name the plugin refuses is a 400."""
+    try:
+        return ch.webrtc.plugin(request.query_params.get("room") or "lobby", **kw)
+    except ValueError as exc:
+        raise HTTPException(400, str(exc)) from exc
+
+
 @app.get("/health")
 def health():
     return {"ok": True, "webrtc": ch.webrtc.diagnose()}
@@ -48,8 +56,7 @@ def health():
 
 @app.get("/plugin.json")
 def plugin_json(request: Request):
-    room = request.query_params.get("room") or "lobby"
-    return ch.webrtc.plugin(room, sub=request.query_params.get("user") or "").as_dict()
+    return _plugin(request, sub=request.query_params.get("user") or "").as_dict()
 
 
 def _host_page(p, *, title: str) -> str:
@@ -140,6 +147,5 @@ def _host_page(p, *, title: str) -> str:
 
 @app.get("/", response_class=HTMLResponse)
 def index(request: Request):
-    room = request.query_params.get("room") or "lobby"
-    p = ch.webrtc.plugin(room)
+    p = _plugin(request)
     return HTMLResponse(_host_page(p, title="Ready room"))
