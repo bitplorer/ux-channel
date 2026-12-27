@@ -16,7 +16,7 @@ from ux_channel.redis_extra import (
     RedisRateLimiter,
     RedisStateStore,
 )
-from ux_channel.transport.push import PushBus, set_push_bus, get_push_bus
+from ux_channel.transport.push import PushBus
 from ux_channel.protocol.types import Result
 from ux_channel.protocol.ops import toast
 from ux_channel import Channel, ChannelConfig

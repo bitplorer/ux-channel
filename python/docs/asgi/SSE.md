@@ -76,14 +76,13 @@ document.addEventListener("uid:push", (ev) => {
 
 ```python
 import asyncio
-from ux_channel.transport.push import get_push_bus
 
 async def feeder():
     while True:
         await asyncio.sleep(1.5)
         # update draft / DB …
         result = ch.refresh("live.ticker", "live.status")
-        get_push_bus().publish("live.board", result)
+        ch.push_bus.publish("live.board", result)
 
 # FastAPI lifespan: asyncio.create_task(feeder())
 ```
@@ -362,11 +361,9 @@ body = attr_string(ch.body_attrs(
 ### Example: publish safely
 
 ```python
-from ux_channel.transport.push import get_push_bus
-
 # After updating non-sensitive board state:
 result = ch.refresh("board.ticker", "board.rates")  # renderers must escape
-get_push_bus().publish("sarrafa.public", result)
+ch.push_bus.publish("sarrafa.public", result)
 ```
 
 ---

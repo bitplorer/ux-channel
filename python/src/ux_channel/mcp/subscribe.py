@@ -11,7 +11,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional, Sequence
 from urllib.parse import quote
 
-from ux_channel.transport.push import get_push_bus
+from ux_channel.transport.push import PushBus
 
 __all__ = [
     "resource_topic_for_room",
@@ -61,6 +61,7 @@ def subscribe_info(
 
 
 def publish_resource_event(
+    bus: PushBus,
     topic: str,
     *,
     uris: Sequence[str] = (),
@@ -68,7 +69,6 @@ def publish_resource_event(
     meta: Optional[Mapping[str, Any]] = None,
 ) -> int:
     """Publish a resource.updated event; returns the readers reached, on an event loop only those of this process."""
-    bus = get_push_bus()
     payload = {
         "event": "resource.updated",
         "uris": list(uris),
@@ -79,6 +79,7 @@ def publish_resource_event(
 
 
 def publish_effects_invalidation(
+    bus: PushBus,
     *,
     room: str = "",
     session_id: str = "",
@@ -95,6 +96,7 @@ def publish_effects_invalidation(
     n = 0
     if room:
         n += publish_resource_event(
+            bus,
             resource_topic_for_room(room),
             uris=uris,
             reason="tool_effects",
@@ -102,6 +104,7 @@ def publish_effects_invalidation(
         )
     if session_id:
         n += publish_resource_event(
+            bus,
             resource_topic_for_session(session_id),
             uris=uris,
             reason="tool_effects",

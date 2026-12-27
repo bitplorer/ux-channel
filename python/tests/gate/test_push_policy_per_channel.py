@@ -15,7 +15,7 @@ import pytest
 from fastapi import FastAPI
 
 from ux_channel import Channel, ChannelConfig, Result, swap
-from ux_channel.transport.push import PushBus, get_push_bus, set_push_bus
+from ux_channel.transport.push import PushBus
 
 _SECRET = "push-policy-per-channel-32chars!!"
 _HTML = '<img src="x" onerror="alert(1)">'
@@ -23,7 +23,7 @@ _SCRIPT = "<script>alert(1)</script><b>keep</b>"
 _topic_seq = 0
 
 
-def _boot(policy: str | None = "off", hosts: tuple[str, ...] = ()) -> PushBus:
+def _channel(policy: str | None = "off", hosts: tuple[str, ...] = ()) -> Channel:
     app = FastAPI()
     kwargs: dict[str, object] = {
         "secret": _SECRET,
@@ -34,10 +34,11 @@ def _boot(policy: str | None = "off", hosts: tuple[str, ...] = ()) -> PushBus:
     if policy is not None:
         kwargs["morph_html_policy"] = policy
     cfg = ChannelConfig.development(**kwargs)  # type: ignore[arg-type]
-    ch = Channel.boot(app, config=cfg)
-    bus = ch.registry.push_bus
-    assert isinstance(bus, PushBus)
-    return bus
+    return Channel.boot(app, config=cfg)
+
+
+def _boot(policy: str, hosts: tuple[str, ...] = ()) -> PushBus:
+    return _channel(policy, hosts).push_bus
 
 
 def _publish(bus: PushBus, op: dict) -> dict:
@@ -82,31 +83,14 @@ def test_two_channels_keep_their_own_push_policies() -> None:
     assert "<script" in still_open["ops"][0]["html"].lower()
 
 
-def test_set_push_bus_inherits_off_policy_and_hosts() -> None:
-    """A replacement bus keeps an off channel's policy.
-
-    Booting strict cannot see a mutant that skips the policy copy: a bare
-    ``PushBus`` with no attribute is already strict. Hosts are copied by the
-    following lines and stay on the replacement.
-    """
+def test_a_bus_the_app_sets_takes_the_policy_and_hosts_of_the_config() -> None:
+    """``off``: a bare ``PushBus`` is strict already, so ``strict`` would prove nothing."""
     hosts = ("app.test", "cdn.test")
-    _boot("off", hosts)
-    set_push_bus(PushBus())
-    bus = get_push_bus()
-    assert bus.outbound_policy() == "off"
-    assert bus.navigate_allowed_hosts == hosts
-
-
-def test_set_push_bus_after_boot_keeps_that_channels_policy() -> None:
-    _boot("strict", ("app.test",))
-    set_push_bus(PushBus())
-    bus = get_push_bus()
-    body = _publish(bus, swap("#t", _HTML))
-    assert "onerror" not in json.dumps(body).lower()
-    evil = _publish(bus, {"op": "navigate", "href": "https://evil.test/x"})
-    assert evil["ops"][0]["op"] == "noop"
-    allowed = _publish(bus, {"op": "navigate", "href": "https://app.test/ok"})
-    assert allowed["ops"][0]["href"].startswith("https://app.test/")
+    ch = _channel("off", hosts)
+    mine = ch.registry.push_bus = PushBus()
+    assert ch.push_bus is mine
+    assert mine.outbound_policy() == "off"
+    assert mine.navigate_allowed_hosts == hosts
 
 
 def test_missing_push_policy_is_strict() -> None:

@@ -34,7 +34,6 @@ from ux_channel.redis_extra import (
     RedisRtcStore,
 )
 from ux_channel.transport.intent_sync import IntentSyncMessage, RedisIntentSyncBus
-from ux_channel.transport.push import attach_push_bus
 
 HANG = 30  # only decides when a hang fails
 
@@ -184,7 +183,7 @@ def test_close_ends_while_redis_hangs(client, caplog, monkeypatch) -> None:
 @pytest.mark.parametrize("make, mount", [(FastAPI, mount_channel), (Starlette, mount_channel_starlette)])
 def test_the_app_closes_the_push_bus_after_its_own_shutdown(client, make, mount) -> None:
     registry = ActionRegistry("fork-and-close-secret-key-32-bytes!")
-    attach_push_bus(registry, RedisPushBus(client))
+    registry.push_bus = RedisPushBus(client)
     backend = registry.push_bus.backend
     other, inbox = RedisPushBackend(client), queue.Queue()
     other.subscribe_local("t", inbox)
@@ -228,7 +227,7 @@ def test_the_app_closes_its_rtc_store(client, monkeypatch, make, mount, own) -> 
 
 def test_the_last_app_of_a_registry_closes_it(client) -> None:
     registry = ActionRegistry("fork-and-close-secret-key-32-bytes!")
-    attach_push_bus(registry, RedisPushBus(client))
+    registry.push_bus = RedisPushBus(client)
     backend, store = registry.push_bus.backend, RedisRtcStore(client)
     registry.rtc_store = store
 

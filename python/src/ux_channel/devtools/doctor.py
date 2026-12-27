@@ -9,6 +9,8 @@ Does not grow root ``__all__``.
 from __future__ import annotations
 
 import logging
+import threading
+import weakref
 from typing import Any, Mapping
 
 __all__ = ["production_go_nogo", "merge_go_nogo", "check_start", "CHECKLIST"]
@@ -60,6 +62,50 @@ def _one_process(kept: list[str]) -> str:
     )
 
 
+_started: weakref.WeakSet[Any] = weakref.WeakSet()
+_starting = threading.Lock()
+
+
+def _push_rules(config: Any) -> dict[str, Any]:
+    """What decides who may subscribe to a topic; without a config everyone may."""
+    return {} if config is None else {
+        "push_allow_public": config.push_allow_public,
+        "push_open": config.push_open,
+        "push_public_prefixes": config.push_public_prefixes,
+        "push_require_auth": config.push_require_auth,
+        "push_token": config.push_token,
+        "tenant_topic_prefix": config.tenant_topic_prefix,
+    }
+
+
+def _shared_prefix(registry: Any) -> str:
+    """A warning if a Channel that started before in this process has the same Redis and prefix, else ""."""
+    from redis.connection import parse_url
+
+    def place(reg: Any) -> tuple[Any, ...]:
+        at = parse_url(reg.redis_url)
+        host = at.get("host", "localhost")
+        host = "localhost" if host in ("127.0.0.1", "::1") else host
+        return reg.redis_prefix, host, at.get("port", 6379), at.get("path"), at.get("db", 0)
+
+    # Without the database number: Redis sends pub/sub messages across all of them.
+    mine = place(registry)
+    others = [reg for reg in _started if reg.redis_url and place(reg)[:-1] == mine[:-1]]
+    if not others:
+        return ""
+    shared = "pushes and live WebRTC signals"
+    if mine in map(place, others):
+        shared = "state, rooms, pushes and all else they keep there"
+    text = (
+        f"another Channel in this process uses the same Redis and redis_prefix {registry.redis_prefix!r}: "
+        f"they share {shared}, as two workers of one app do. Two apps need two prefixes"
+    )
+    ours, theirs = _push_rules(registry.config), [_push_rules(reg.config) for reg in others]
+    if differ := sorted({name for rules in theirs for name in ours | rules if ours.get(name) != rules.get(name)}):
+        text += f". They differ in {', '.join(differ)}: the most open rule decides who can read the shared topics"
+    return text
+
+
 def check_start(registry: Any) -> None:
     """When an app starts: refuse regions that no Channel loaded, log what is not as safe as it looks."""
     config = registry.config
@@ -71,6 +117,10 @@ def check_start(registry: Any) -> None:
     kept = _kept(registry, registry.channel)
     if getattr(config, "environment", None) == "production" and "revoked tickets" in kept:
         logger.warning(_one_process(kept))
+    with _starting:
+        if registry.redis_url and registry not in _started and (text := _shared_prefix(registry)):
+            logger.warning(text)
+        _started.add(registry)
 
 
 def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:

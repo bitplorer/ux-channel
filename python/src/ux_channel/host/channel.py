@@ -304,13 +304,6 @@ class Channel:
         self.registry = registry
         self.hub = hub
         self.path = path
-        # Local import: transport.push pulls the wire codec. The registry
-        # already holds this channel's bus; attaching here follows set_push_bus.
-        bus = getattr(registry, "push_bus", None)
-        if bus is not None:
-            from ux_channel.transport.push import attach_push_bus
-
-            attach_push_bus(self, bus)
         if state is not None:
             self.state = state
         else:
@@ -337,6 +330,14 @@ class Channel:
         # L4 product planes (webrtc / media / bridge) attach on first
         # attribute access via __getattr__ — see _LAZY_PLANES. Public
         # names stay identical; boot no longer imports those packages.
+
+    @property
+    def push_bus(self) -> Any:
+        """Pushes of this Channel: ``ch.push_bus.publish(topic, result)``."""
+        # Local import: transport.push pulls the wire codec.
+        from ux_channel.transport.push import registry_push_bus
+
+        return registry_push_bus(self.registry)
 
     def _apply_config(self) -> None:
         """Audit trail and region package: once per registry, on its first Channel."""

@@ -31,7 +31,6 @@ from ux_channel.render.kit import (
     demo_scripts,
     script_tags,
 )
-from ux_channel.transport.push import get_push_bus
 from ux_channel.protocol.types import Result
 
 log = logging.getLogger("ws_live_board")
@@ -99,7 +98,7 @@ def _push(*uids: str, topic: str | None = None) -> None:
     result = ch.refresh(*uids)
     if not isinstance(result, Result) or not result.ops:
         return
-    bus = get_push_bus()
+    bus = ch.push_bus
     if topic:
         bus.publish(topic, result)
         return
@@ -326,7 +325,7 @@ async def _feeder() -> None:
                     s["shouts"] = s["shouts"][:20]
 
             s = _change(edit)
-            bus = get_push_bus()
+            bus = ch.push_bus
             bus.publish(TOPIC_TICKER, ch.refresh("ws.ticker"))
             bus.publish(TOPIC_STATUS, ch.refresh("ws.status"))
             if s["ticks"] % 5 == 0:

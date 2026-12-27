@@ -8,9 +8,7 @@ Server push bus — server-initiated Results.
 from __future__ import annotations
 
 import asyncio
-import gc
 import threading
-import weakref
 from collections import defaultdict
 from contextlib import asynccontextmanager
 from typing import Any, DefaultDict, Optional, Protocol
@@ -106,8 +104,6 @@ class PushBus:
         self.backend: PushBackend = backend or MemoryPushBackend()
         # Unset means strict. A channel stamps "off" or "strict"; a bare bus does not.
         self.navigate_allowed_hosts: tuple[str, ...] = ()
-        self._policy_bound = False
-        self._owner: int | None = None
         bind = getattr(self.backend, "bind_outbound_filter", None)
         if callable(bind):
             bind(self.filter_payload)
@@ -166,78 +162,8 @@ class PushBus:
             close()
 
 
-_bus: Optional[PushBus] = None
-_owners: list[weakref.ReferenceType[Any]] = []
-
-
-def _live_buses() -> list[PushBus]:
-    """Distinct buses still held by a live owner.
-
-    A registry and its Channel both attach the same bus, so they count once.
-    Dead owners are dropped and do not keep a collected channel's bus alive.
-    """
-    found: list[PushBus] = []
-    seen: set[int] = set()
-    alive: list[weakref.ReferenceType[Any]] = []
-    for ref in list(_owners):
-        owner = ref()
-        if owner is None:
-            continue
-        alive.append(ref)
-        bus = getattr(owner, "push_bus", None)
-        if not isinstance(bus, PushBus) or id(bus) in seen:
-            continue
-        seen.add(id(bus))
-        found.append(bus)
-    _owners[:] = alive
-    return found
-
-
-def get_push_bus(channel: Any = None) -> PushBus:
-    """Process bus when at most one channel is booted.
-
-    With two or more live channels this raises. Pass ``channel`` to take
-    that channel's bus. A bare bus with no channel is unchanged.
-    """
-    global _bus
-    if channel is not None:
-        bus = getattr(channel, "push_bus", None)
-        if not isinstance(bus, PushBus):
-            reg = getattr(channel, "registry", None)
-            reg_bus = getattr(reg, "push_bus", None) if reg is not None else None
-            bus = reg_bus if isinstance(reg_bus, PushBus) else None
-        if not isinstance(bus, PushBus):
-            raise RuntimeError("channel has no push bus")
-        return bus
-    live = _live_buses()
-    if len(live) > 1:
-        # Finished tests can leave a registry in a cycle until collection.
-        # Channels the caller still holds stay, and still raise.
-        gc.collect()
-        live = _live_buses()
-    if len(live) > 1:
-        raise RuntimeError(
-            "more than one channel is booted; pass the channel to get_push_bus(channel)"
-        )
-    if len(live) == 1:
-        return live[0]
-    # A collected channel must not leave its bus as the process singleton.
-    if _bus is not None and getattr(_bus, "_owner", None) is not None:
-        _bus = None
-    if _bus is None:
-        _bus = PushBus()
-    return _bus
-
-
 def stream_filter_args(registry: Any) -> tuple[str, tuple[str, ...]]:
-    """Policy and navigate hosts the action stream must use for this channel.
-
-    The bus stamp wins. A channel with no bus and no config is off.
-    """
-    bus = getattr(registry, "push_bus", None)
-    if isinstance(bus, PushBus):
-        hosts = tuple(getattr(bus, "navigate_allowed_hosts", ()) or ())
-        return bus.outbound_policy(), hosts
+    """Policy and navigate hosts of this channel's config. Without a config the policy is off."""
     cfg = getattr(registry, "config", None)
     if cfg is None:
         return "off", ()
@@ -253,54 +179,26 @@ def stream_filter_args(registry: Any) -> tuple[str, tuple[str, ...]]:
 
 
 def registry_push_bus(registry: Any) -> PushBus:
-    """The bus mounted for this registry. No process-bus fallback."""
+    """The one bus of this registry, built on first use: on its Redis and prefix, else in this process.
+
+    A bus that the app set stays, and takes the policy of the config if it has none.
+    This settles the config, as a mount does: one that says otherwise later is refused.
+    """
     bus = getattr(registry, "push_bus", None)
-    if not isinstance(bus, PushBus):
-        raise RuntimeError("channel has no push bus")
-    return bus
+    if bus is not None and hasattr(bus, "morph_html_policy"):
+        return bus
+    from ux_channel.host.factory import connect_stores
 
+    connect_stores(registry, None)
+    if bus is None:
+        if registry.redis_url:
+            from ux_channel.redis_extra import RedisPushBus
 
-def new_registry_bus(registry: Any) -> PushBus:
-    """The bus for a registry that has none: on its Redis, else the process bus.
-
-    A ``get_push_bus()`` taken before is then not this registry's bus.
-    """
-    if _live_buses():
-        return PushBus()
-    bus = get_push_bus()
-    if registry.redis_url and isinstance(bus.backend, MemoryPushBackend):
-        from ux_channel.redis_extra import RedisPushBus
-
-        bus = RedisPushBus(registry.redis_url, channel_prefix=f"{registry.redis_prefix}:push:")
-        set_push_bus(bus)
-        bus._owner = id(registry)  # get_push_bus drops it once the registry is collected
-    return bus
-
-
-def ensure_registry_push_bus(registry: Any) -> PushBus:
-    """Attach a bus when ``mount_channel`` did not go through the factory.
-
-    The first mount shares the process bus, which is main's one-channel
-    behaviour. A later mount gets its own bus and does not borrow another
-    channel's.
-    """
-    existing = getattr(registry, "push_bus", None)
-    if isinstance(existing, PushBus):
-        return existing
-    bus = new_registry_bus(registry)
-    # A new bus takes this channel's policy. An already-bound bus stays.
-    if not getattr(bus, "_policy_bound", False):
-        cfg = getattr(registry, "config", None)
-        raw = getattr(cfg, "morph_html_policy", None) if cfg is not None else None
-        if raw in ("off", "strict"):
-            bus.morph_html_policy = str(raw)
-        elif not hasattr(bus, "morph_html_policy"):
-            bus.morph_html_policy = "off"
-        if cfg is not None:
-            bus.navigate_allowed_hosts = tuple(
-                getattr(cfg, "navigate_allowed_hosts", ()) or ()
-            )
-    attach_push_bus(registry, bus)
+            bus = RedisPushBus(registry.redis_url, channel_prefix=f"{registry.redis_prefix}:push:")
+        else:
+            bus = PushBus()
+    bus.morph_html_policy, bus.navigate_allowed_hosts = stream_filter_args(registry)
+    registry.push_bus = bus
     return bus
 
 
@@ -333,38 +231,3 @@ def close_channel_at_shutdown(app: Any, registry: Any) -> None:
                         await asyncio.to_thread(part.close)
 
     app.router.lifespan_context = lifespan
-
-
-def attach_push_bus(owner: Any, bus: PushBus) -> None:
-    """Remember ``owner`` so a later ``set_push_bus`` can keep its policy."""
-    owner.push_bus = bus
-    _owners.append(weakref.ref(owner))
-
-
-def set_push_bus(bus: PushBus) -> None:
-    """Install ``bus``. An unbound replacement keeps the previous policy.
-
-    A bus a channel already stamped (``_policy_bound``) is left as that
-    channel configured it, so a second boot does not rewrite the first.
-    """
-    global _bus
-    prev = _bus
-    inherited = False
-    if prev is not None and bus is not prev and not getattr(bus, "_policy_bound", False):
-        if hasattr(prev, "morph_html_policy"):
-            bus.morph_html_policy = prev.morph_html_policy
-        elif hasattr(bus, "morph_html_policy"):
-            del bus.morph_html_policy
-        bus.navigate_allowed_hosts = tuple(
-            getattr(prev, "navigate_allowed_hosts", ()) or ()
-        )
-        bus._policy_bound = bool(getattr(prev, "_policy_bound", False))
-        bus._owner = getattr(prev, "_owner", None)
-        inherited = True
-    _bus = bus
-    if not inherited or prev is None:
-        return
-    for ref in list(_owners):
-        owner = ref()
-        if owner is not None and getattr(owner, "push_bus", None) is prev:
-            owner.push_bus = bus

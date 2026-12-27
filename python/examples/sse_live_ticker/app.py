@@ -30,7 +30,6 @@ from ux_channel.render.kit import (
     demo_scripts,
     script_tags,
 )
-from ux_channel.transport.push import get_push_bus
 
 TOPIC = "public.live.board"
 SECRET = "dev-secret-key-32chars-minimum!!!!"
@@ -157,7 +156,7 @@ def do_tick(*, notice: str | None = None) -> Any:
 
 def publish_board(result=None) -> int:
     result = result or ch.refresh(ticker, status)
-    return get_push_bus().publish(TOPIC, result)
+    return ch.push_bus.publish(TOPIC, result)
 
 
 async def feeder_loop(stop: asyncio.Event) -> None:
@@ -443,5 +442,5 @@ def health():
         "topic": TOPIC,
         "running": s["running"],
         "ticks": s["ticks"],
-        "subscribers": len(getattr(get_push_bus().backend, "_subs", {}).get(TOPIC, ())),
+        "subscribers": len(getattr(ch.push_bus.backend, "_subs", {}).get(TOPIC, ())),
     }

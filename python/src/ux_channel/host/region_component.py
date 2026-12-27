@@ -45,29 +45,13 @@ Handler = Callable[..., Any]
 log = logging.getLogger("ux_channel.region")
 
 
-def _publish_on_channel(ch: Any, topic: str, result: Any) -> None:
-    """Publish on this channel's bus. The process bus is only for no channel."""
-    bus = getattr(ch, "push_bus", None)
-    if bus is None:
-        reg = getattr(ch, "registry", None)
-        bus = getattr(reg, "push_bus", None) if reg is not None else None
-    if bus is None:
-        # transport/__init__.py imports the outbox, which imports the wire
-        # codec. A module-level import here makes `import ux_channel` load
-        # that stack, which longevity forbids.
-        from ux_channel.transport.push import get_push_bus
-
-        bus = get_push_bus()
-    bus.publish(topic, result)
-
-
 def _publish_refresh(ch: Any, topic: str, uids: list[str]) -> None:
     """Repaint ``uids`` for everyone on ``topic``: no visitor's session values."""
     from ux_channel.host.ssr_state import no_visitor
 
     with no_visitor():
         result = ch.refresh(*uids)
-    _publish_on_channel(ch, topic, result)
+    ch.push_bus.publish(topic, result)
 
 
 def class_to_uid(cls_or_name: Any) -> str:

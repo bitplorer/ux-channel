@@ -22,6 +22,7 @@ from ux_channel.mcp.annotations import enrich_tools
 from ux_channel.mcp.subscribe import publish_effects_invalidation, subscribe_info
 from ux_channel.protocol.errors import ActionError
 from ux_channel.protocol.types import Result, typed
+from ux_channel.transport.push import registry_push_bus
 
 logger = logging.getLogger("ux_channel.mcp")
 
@@ -224,16 +225,17 @@ class McpToolAdapter:
                 "room": self.room or None,
             },
         }
-        # P8: notify resource subscribers (best-effort)
+        # P8: notify resource subscribers. The tool has run, so a failure here is not its error.
         try:
             if effects.get("regions") or self.room:
                 publish_effects_invalidation(
+                    registry_push_bus(self.runner.registry),
                     room=self.room,
                     session_id=self.runner.session.session_id,
                     effects=effects,
                 )
         except Exception:
-            pass
+            logger.exception("resource subscribers were not told what the tool changed")
         return body
 
     async def handle_jsonrpc(self, message: Mapping[str, Any]) -> dict[str, Any]:

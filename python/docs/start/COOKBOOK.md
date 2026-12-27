@@ -67,10 +67,8 @@ r = client.post(
 ## Live board (SSE)
 
 ```python
-from ux_channel.transport.push import get_push_bus
-
 result = ch.refresh("board.ticker", "board.rates")
-get_push_bus().publish("sarrafa.board", result)
+ch.push_bus.publish("sarrafa.board", result)
 # HTML: attr_string(ch.body_attrs(push_topic="sarrafa.board"))
 ```
 

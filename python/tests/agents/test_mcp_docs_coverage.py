@@ -43,6 +43,7 @@ from ux_channel.mcp.sessions import (
 )
 from ux_channel.mcp.verticals import clear_verticals, get_vertical
 from ux_channel.transport.outbox import MemoryIntentOutbox, attach_outbox, get_outbox
+from ux_channel.transport.push import PushBus
 from ux_channel.protocol.types import Result
 from ux_channel.protocol.ops import toast
 from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, agent_tool
@@ -220,7 +221,7 @@ def test_session_store_and_subscribe_info():
     info = subscribe_info(rooms=("r",), session_id=s.session_id)
     assert any("mcp.resource.r" in t for t in info["topics"])
     assert info["sse"]
-    n = publish_effects_invalidation(room="r", effects={"regions": ["cart"], "ok": True})
+    n = publish_effects_invalidation(PushBus(), room="r", effects={"regions": ["cart"], "ok": True})
     assert n >= 0  # 0 if no subscribers
 
 

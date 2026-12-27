@@ -87,10 +87,9 @@ Same doors as SSE where applicable:
 
 ```python
 from ux_channel.render.kit import attr_string
-from ux_channel.transport.push import get_push_bus
 
 # Feeder (same as SSE)
-get_push_bus().publish("public.rates", ch.refresh(ticker))
+ch.push_bus.publish("public.rates", ch.refresh(ticker))
 
 # Private page
 ticket = ch.sign_ws("shop.lobby", sub=user_id)

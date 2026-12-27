@@ -76,8 +76,7 @@ the same value. Use it only for state that really is global.
 Every store of a Channel is on that one Redis: used once-Caps, idempotency keys,
 ticket revokes, rate limits, push, MCP sessions, WebRTC rooms and
 `attach_outbox`, however you start it (`Channel.boot`, `create_channel` or
-`mount_channel` with a registry). With several Channels in one process, only the first
-one pushes through Redis (#235). A store you pass yourself is kept. The URL is in
+`mount_channel` with a registry). A store you pass yourself is kept. The URL is in
 `ch.registry.redis_url`. A set `REDIS_URL` is always used, also when it is there
 for something else such as a job queue: give the Channel its own URL then. The
 URL is settled with the config of the registry: a later `mount_channel` or `Channel`
@@ -85,9 +84,12 @@ whose config names another one raises `ValueError`, as for every other setting.
 
 Two apps on one Redis server need a different `ChannelConfig.redis_prefix` (or
 `UX_CHANNEL_REDIS_PREFIX`): every key and pub/sub channel starts with it. Two apps
-that both keep the default `uidch` share rooms, state and pushes, and nothing warns
-you. Another database number (`/1`) is not enough: Redis sends pub/sub messages
-across all of them. All workers of one app need the same prefix. Changing it on a
+that both keep the default `uidch` share rooms, state and pushes, as two workers of one
+app do. For pushes that also means who can read them: each app lets in visitors by its
+own push settings (`push_public_prefixes`, `push_token`, …), so the most open one decides
+for both. Two apps, or two Channels for different visitors, need two prefixes. The start
+warns when it sees both in one process; across processes nothing does. Another database
+number (`/1`) is not enough: Redis sends pub/sub messages across all of them. All workers of one app need the same prefix. Changing it on a
 running app is like an empty Redis: used once-Caps and revoked tickets that have not
 expired work again, and waiting outbox items stay behind. A store you pass yourself
 keeps the `prefix=` you gave it. `redis_url=` takes a
