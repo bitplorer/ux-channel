@@ -78,5 +78,6 @@ def test_every_file_the_doctor_names_exists(make):
     paths = re.findall(r"[\w@./-]+(?:\.md\b|/\*)", text)
     assert len(paths) >= 3
     assert [p for p in paths if not list(REPO.glob(p))] == []
-    scripts = re.findall(r"[\w-]+\.js\b", text)
+    # Ours start with ux-. An app's bridge packages, such as chart.js, are in the report too.
+    scripts = re.findall(r"\bux-[\w-]+\.js\b", text)
     assert scripts and [s for s in scripts if not (STATIC / s).is_file()] == []
