@@ -114,6 +114,14 @@ def call(ch, action="act", key="k", **args):
     return ch.registry.async_dispatch(intent, principal=Principal(id="u1"), client="10.0.0.1")
 
 
+async def reached(store, first):
+    """Until ``first`` waits for the store; its error at once if it ended before."""
+    first.add_done_callback(lambda _: store.asked.set())
+    assert await asyncio.to_thread(store.asked.wait, HANG)
+    if first.done():
+        pytest.fail(f"the call ended before the store: {first.result()}")
+
+
 EVERY_CALL = ["wait", "claim", "use_once", "set", "release"]
 
 
@@ -127,7 +135,7 @@ def test_another_call_ends_while_a_store_waits(ch, name, before_hook):
     async def main():
         who.set("this visitor")
         first = asyncio.create_task(call(ch, fail=name == "release"))
-        assert await asyncio.to_thread(store.asked.wait, HANG)
+        await reached(store, first)
         assert (await asyncio.wait_for(call(ch, "other", key=None), HANG)).ok
         assert not first.done()
         store.answers.set()
@@ -154,7 +162,7 @@ def test_a_cancel_waits_for_the_store_and_leaves_nothing_behind(ch, name):
             return ch.registry.async_dispatch(intent, principal=Principal(id="u1"), client="10.0.0.1")
 
         first = asyncio.create_task(again())
-        assert await asyncio.to_thread(store.asked.wait, HANG)
+        await reached(store, first)
         for _ in range(2):  # a second cancel does not cut it short either
             first.cancel()
             await asyncio.sleep(0)

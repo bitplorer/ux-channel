@@ -29,6 +29,19 @@ A command that ran out of time may still have run. A call then goes like this:
 
 A push that ran out of time may also run later. See [What a push promises](#what-a-push-promises).
 
+## What waits meanwhile
+
+While one action waits for Redis, the worker goes on with the others. On an event loop the rate limit,
+the idempotency key and the once-Cap of an action are checked in a thread, 32 at a time per process.
+Only the stores in memory run on the loop; `FileStateStore` and a store of your own get a thread too.
+A cancelled call still ends its store call, then frees its key.
+
+More calls wait in line for a thread. Set `max_in_flight` to bound them: a call beyond it gets
+`rate_limited` at once, and does not count against the visitor's rate limit.
+
+These still wait on the event loop: tickets, WebRTC rooms, MCP sessions, the limits of `/ws`, the hooks
+of `attach_intent_log` and `attach_intent_sync`, and state that an async handler or its region reads.
+
 ## A wrong setting is not an outage
 
 When a Redis URL is set and cannot be used (not a Redis URL, an unknown option, the redis
