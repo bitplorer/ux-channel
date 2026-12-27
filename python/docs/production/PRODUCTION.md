@@ -74,6 +74,10 @@ gives each HTTP request a fresh context. It needs uvicorn 0.45 or newer.
 
 ## Environment variables
 
+`from_env()` starts from the defaults of `ChannelConfig.production()` or `ChannelConfig.development()`
+and changes only what a variable sets; an empty one counts as not set. Switches take `1`/`true`/`yes`/`on` or
+`0`/`false`/`no`/`off`. A value it cannot read stops the start and names the variable.
+
 | Variable | Meaning |
 |----------|---------|
 | `UX_CHANNEL_SECRET` | **Required** HMAC secret (≥32) |
@@ -84,11 +88,14 @@ gives each HTTP request a fresh context. It needs uvicorn 0.45 or newer.
 | `UX_CHANNEL_ACTION_TIMEOUT_S` | Handler timeout |
 | `UX_CHANNEL_RATE_LIMIT_PER_MINUTE`, `UX_CHANNEL_RATE_LIMIT_BURST` | Calls of one visitor to one action (default 300, 60; 0 per minute = off). See [FASTAPI.md](../asgi/FASTAPI.md) |
 | `UX_CHANNEL_ADDRESS_LIMIT_PER_MINUTE`, `UX_CHANNEL_ADDRESS_LIMIT_BURST` | Calls of one address to all actions, per worker (default 3000, 600; 0 per minute = off) |
-| `UX_CHANNEL_ALLOWED_ORIGINS` | Comma-separated origins |
+| `UX_CHANNEL_MAX_CAP_AGE` | Life of a Cap in seconds (default 900 in production, 3600 in development) |
+| `UX_CHANNEL_ALLOWED_ORIGINS` | Comma-separated origins. Absolute redirects stay on their hosts |
+| `UX_CHANNEL_NAVIGATE_ALLOWED_HOSTS` | Other hosts for absolute redirects, instead of those of the origins |
 | `UX_CHANNEL_HEALTH_LIST_ACTIONS` | List action names on /health (avoid public prod) |
 | `UX_CHANNEL_PUSH_TOKEN` | Shared SSE secret |
 | `UX_CHANNEL_PUSH_REQUIRE_AUTH` | Fail-closed SSE (default on in production) |
-| `UX_CHANNEL_OBSERVE` | `off` \| `dev` \| `otel` |
+| `UX_CHANNEL_OBSERVE` | `off` \| `otel`; `dev` only in development. `otel` turns tracing on, in production without payloads |
+| `UX_CHANNEL_TRACE`, `UX_CHANNEL_TRACE_HTTP` | Tracing and its `/trace` routes (default off in production, on in development) |
 | `UX_CHANNEL_MIN_CLIENT_VERSION` | Optional client gate |
 
 ## Scaling
