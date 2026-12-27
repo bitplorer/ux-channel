@@ -1,4 +1,4 @@
-"""Calls to a store that may wait, off the event loop: a slow Redis must not hold the worker."""
+"""Calls to a store that may wait, off the event loop: a slow one must not hold the worker."""
 
 from __future__ import annotations
 
@@ -25,16 +25,15 @@ if hasattr(os, "register_at_fork"):
 
 @functools.cache  # imported on first use: they import the registry
 def _ours() -> tuple[tuple[type, ...], tuple[type, ...]]:
-    """What wraps a store, and the stores in memory or in a file."""
+    """What wraps a store, and the stores in memory."""
     from ux_channel.cek.host_adapter import _NonceStoreOnce
     from ux_channel.cek.runtime_host import StateStoreOnceBackend
     from ux_channel.host.idempotency import MemoryIdempotencyStore
     from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
-    from ux_channel.host.stores import FileStateStore, MemoryStateStore
+    from ux_channel.host.stores import MemoryStateStore
     from ux_channel.security.ratelimit import MemoryRateLimiter
 
     return (_NonceStoreOnce, StateNonceStore, StateStoreOnceBackend), (
-        FileStateStore,
         MemoryIdempotencyStore,
         MemoryNonceStore,
         MemoryRateLimiter,
@@ -43,12 +42,12 @@ def _ours() -> tuple[tuple[type, ...], tuple[type, ...]]:
 
 
 def may_wait(store: Any) -> bool:
-    """False for no store and for ours in memory or in a file. A store of the app may wait."""
-    wrappers, local = _ours()
+    """False only for no store and for ours in memory: SQLite waits for a lock, Redis for the network."""
+    wrappers, memory = _ours()
     while type(store) in wrappers:
         store = store._store
     # By type: a subclass is the app's own store.
-    return store is not None and type(store) not in local
+    return store is not None and type(store) not in memory
 
 
 async def join_through_cancel(work: "asyncio.Future[Any]") -> Any:

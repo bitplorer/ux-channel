@@ -15,7 +15,8 @@ import pytest
 from ux_channel import Channel, ChannelConfig, Intent, Principal, Result
 from ux_channel.host import off_loop
 from ux_channel.host.idempotency import MemoryIdempotencyStore
-from ux_channel.host.stores import MemoryStateStore
+from ux_channel.host.nonce import StateNonceStore
+from ux_channel.host.stores import FileStateStore, MemoryStateStore
 from ux_channel.security.ratelimit import MemoryRateLimiter
 
 HANG = 30  # only decides when a hang fails
@@ -190,7 +191,9 @@ def test_a_state_store_of_the_app_is_asked_for_a_cap_off_the_loop():
 
         def set_if_absent(self, key, value, *, ttl_s):
             self._call("get", key)
-            return self.data.setdefault(key, value) is value
+            new = key not in self.data
+            self.data[key] = value
+            return new
 
         data = {}
 
@@ -210,6 +213,15 @@ def test_a_state_store_of_the_app_is_asked_for_a_cap_off_the_loop():
     ]
     assert first.ok and second.error.code == "unauthorized"
     assert state.calls
+
+
+def test_a_file_store_may_wait_and_ours_in_memory_does_not(tmp_path):
+    file = FileStateStore(tmp_path / "state.db")
+    try:
+        assert off_loop.may_wait(StateNonceStore(file))
+    finally:
+        file.close()
+    assert not off_loop.may_wait(StateNonceStore(MemoryStateStore()))
 
 
 @pytest.mark.parametrize("way", ["sync", "async"])
