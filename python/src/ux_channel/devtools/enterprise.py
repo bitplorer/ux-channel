@@ -27,12 +27,14 @@ class ActionPolicy:
     ``once``: a single-use Cap. ``roles``: any one of them. ``scopes``: all of
     them, held by the authenticated principal, never read from the Cap.
     ``audit``: record each call whose handler returned in the audit log.
+    ``login``: a principal with an id.
     """
 
     once: bool = False
     roles: tuple[str, ...] = ()
     scopes: tuple[str, ...] = ()
     audit: bool = False
+    login: bool = False
 
     def __post_init__(self) -> None:
         for name in ("roles", "scopes"):
@@ -151,7 +153,8 @@ class PolicyRegistry:
         for policy in self.get(action):
             if policy.once and not (claims and claims.get("once")):
                 return Result.failure("unauthorized", "action needs a single-use (once) capability")
-            if (policy.roles or policy.scopes) and principal is None:
+            signed_in = principal is not None and (principal.id or not policy.login)
+            if (policy.login or policy.roles or policy.scopes) and not signed_in:
                 return Result.failure("unauthorized", "Please sign in")
             if policy.roles and roles_of(principal).isdisjoint(policy.roles):
                 return Result.failure("forbidden", "insufficient role")
@@ -162,20 +165,12 @@ class PolicyRegistry:
 
 
 def attach_enterprise(channel: Any) -> None:
-    """Attach audit, policy, paginate; ensure nonce store for once-caps."""
-    from ux_channel.host.idempotency import MemoryIdempotencyStore
-    from ux_channel.host.nonce import MemoryNonceStore
-
+    """Attach audit, policy, paginate."""
     reg = channel.registry
-    if getattr(reg, "nonce_store", None) is None:
-        reg.nonce_store = MemoryNonceStore()
-    if getattr(reg, "idempotency_store", None) is None:
-        reg.idempotency_store = MemoryIdempotencyStore()
-
     channel.policies = reg.policies
 
     def audit(action: str, *, actor: Any = None, **detail: Any) -> AuditEvent:
-        return channel.audit_log.emit(action, actor=actor, **detail)
+        return reg.emit_audit(action, actor, lambda: detail)
 
     channel.audit = audit
     channel.paginate = paginate

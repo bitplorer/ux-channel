@@ -7,7 +7,6 @@ from fastapi import FastAPI
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.host.channel import CHANNEL_PUBLIC_API, WEBRTC_PUBLIC_API
-from ux_channel.realtime.webrtc import reset_rtc_store
 
 
 class TestPublicApi(unittest.TestCase):
@@ -26,7 +25,6 @@ class TestPublicApi(unittest.TestCase):
             # others need instance
 
     def test_public_api_on_instance(self):
-        reset_rtc_store()
         ch = Channel.boot(
             FastAPI(),
             config=ChannelConfig.development(

@@ -12,7 +12,6 @@ from ux_channel.devtools.ticket_revoke import TicketRevocationList
 from ux_channel import Channel, ChannelConfig, Result, morph, toast
 from ux_channel.render.kit import attr_string, demo_button, demo_page, demo_scripts, script_tags
 from ux_channel.asgi.fastapi import mount_channel
-from ux_channel.transport.push import get_push_bus
 from ux_channel.security.push_security import sign_push_ticket
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.security.ws_security import (
@@ -100,7 +99,7 @@ def test_ws_connect_unauthorized():
 
 
 def test_ws_hello_and_public_subscribe():
-    app, cfg, _ = _app()
+    app, cfg, reg = _app()
     c = TestClient(app)
     with c.websocket_connect("/ux-channel/ws?topics=public.live") as ws:
         hello = ws.receive_json()
@@ -110,7 +109,7 @@ def test_ws_hello_and_public_subscribe():
         assert sub["type"] == "subscribed"
         assert sub["topic"] == "public.live"
         # publish → result
-        get_push_bus().publish(
+        reg.push_bus.publish(
             "public.live", Result.success(morph(target="#x", html="<i>1</i>"))
         )
         # may get ping first if slow — read until result

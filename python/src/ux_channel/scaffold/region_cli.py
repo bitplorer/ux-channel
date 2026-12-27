@@ -73,25 +73,6 @@ def cmd_region(args: Any, *, get_log) -> int:
         print(f"region {target}\n  static tree under {root}; live: ch.inspect(...)")
         return 0
 
-    if action == "check":
-        errors = 0
-        if root.exists():
-            for f in root.rglob("*.py"):
-                if f.name == "__init__.py":
-                    continue
-                text = f.read_text(encoding="utf-8")
-                for bad in (
-                    'session("amount',
-                    "session('amount",
-                    'state_set("amount',
-                    "state_set('amount",
-                ):
-                    if bad in text:
-                        print(f"ERROR {f}: money-like session key")
-                        errors += 1
-        print("ok" if errors == 0 else f"issues: {errors}")
-        return 1 if errors and getattr(args, "strict", False) else 0
-
     if action == "inspect":
         raise DxUsageError(
             "use ch.inspect(uid) in-process",
@@ -100,7 +81,7 @@ def cmd_region(args: Any, *, get_log) -> int:
 
     raise DxUsageError(
         f"unknown region action {action}",
-        hint="add | list | show | check | recipes",
+        hint="add | list | show | recipes",
     )
 
 
@@ -110,6 +91,7 @@ def _template(class_name: str, uid: str, recipe: str) -> str:
 from __future__ import annotations
 from typing import Any
 from ux_channel.host.region_component import Region
+from ux_channel.render import esc
 
 
 class {class_name}(Region):
@@ -123,7 +105,8 @@ class {class_name}(Region):
 
     def render(self, ctx: Any) -> str:
         step = self.state_get("pay_step", "review")
-        sel = self.state_get("selected_order_id", "")
+        # A region returns raw HTML: escape every value that a client can choose.
+        sel = esc(self.state_get("selected_order_id", ""))
         return (
             f'<div data-channel-id="{{self.uid}}">'
             f"step={{step}} selected={{sel}}</div>"
@@ -170,11 +153,11 @@ class {class_name}(Region):
 
     @Region.action(summary="Increment")
     def inc(self):
-        self.state_set("n", int(self.state_get("n", 0) or 0) + 1)
+        self.state_change("n", lambda n: int(n or 0) + 1)
 
     @Region.action(ax=False, summary="Human-only")
     def toggle_help(self):
-        self.state_set("help", not bool(self.state_get("help", False)))
+        self.state_change("help", lambda on: not on)
 '''
     return f'''"""Region workplace."""
 from __future__ import annotations
@@ -186,7 +169,7 @@ class {class_name}(Region):
     uid = "{uid}"
 
     def render(self, ctx: Any) -> str:
-        return f'<div data-channel-id="{{self.uid}}">{type(self).__name__}</div>'
+        return f'<div data-channel-id="{{self.uid}}">{{type(self).__name__}}</div>'
 
     @Region.action(summary="Sample action")
     def ping(self):

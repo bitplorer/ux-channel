@@ -12,7 +12,7 @@ from ux_channel.devtools.ticket_revoke import TicketRevocationList
 from ux_channel import Channel, ChannelConfig, Result, morph
 from ux_channel.render.kit import attr_string, demo_button, demo_page, demo_scripts, script_tags
 from ux_channel.asgi.fastapi import mount_channel
-from ux_channel.transport.push import PushBus, get_push_bus
+from ux_channel.transport.push import PushBus
 from ux_channel.security.push_security import (
     PushAuthError,
     authorize_push_subscribe,

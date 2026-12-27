@@ -206,16 +206,13 @@ def attach_region_directory(channel: Any) -> RegionDirectory:
 
 
 def boot_load_regions(channel: Any, config: Any = None) -> None:
-    """Called from Channel.boot — no-op if regions not configured."""
+    """Called from Channel — no-op if regions not configured."""
     cfg = config or getattr(channel, "config", None)
     if cfg is None:
         return
     regions = getattr(cfg, "regions", None)
-    auto = getattr(cfg, "regions_auto", True)
-    if not regions and not auto:
-        return
     packages: list[str] = []
-    if regions is None:
+    if not regions:
         return  # opt-in: must set regions=
     if isinstance(regions, (list, tuple)):
         packages = [str(x) for x in regions]

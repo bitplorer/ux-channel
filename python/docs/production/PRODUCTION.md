@@ -21,6 +21,7 @@ Companion document stack: [STACK.md](../start/STACK.md) · checklist: [PRODUCTIO
 - [ ] HTTPS at the edge
 - [ ] Escape all user strings in region HTML
 - [ ] Multi-worker: Redis (`REDIS_URL` / `with_redis`) — never memory stores across workers
+- [ ] More than one app on a Redis server: each has its own `redis_prefix`; another database number does not separate pushes ([why](../state/STATE.md#which-store-holds-it))
 - [ ] `allowed_origins` if browser Origin ≠ Host
 - [ ] Never `trusted_proxy=True` without edge XFF rewrite
 - [ ] Probes: `GET /ux-channel/health`, `GET /ux-channel/ready`
@@ -41,6 +42,9 @@ ch = Channel.boot(
 )
 ```
 
+Both examples need `REDIS_URL` in the environment: production refuses to start unless its
+workers share the used once-Caps and idempotency keys.
+
 Or environment-driven:
 
 ```python
@@ -48,21 +52,50 @@ cfg = ChannelConfig.from_env()  # UX_CHANNEL_*
 ch = Channel.boot(app, config=cfg)
 ```
 
+## Start uvicorn with `--reset-contextvars`
+
+Without it, an HTTP request can start with the `ContextVar` values of the
+request before it on the same connection, which can be another visitor's: when
+it is pipelined, or when the one before it had a body over 64 KB. The flag
+gives each HTTP request a fresh context. It needs uvicorn 0.45 or newer.
+
+- A `ContextVar` your app sets while it is imported is not visible in HTTP
+  requests. Give it a `default=`, or use lifespan state (`request.state`).
+- `decimal.getcontext()` is such a `ContextVar`: a rounding mode or precision
+  set on it at import is lost in every HTTP request, without an error, and
+  prices can change (2.125 becomes 2.12 instead of 2.13). Set it on
+  `decimal.DefaultContext` instead, at import, before any thread starts.
+- uvicorn does not apply the flag to a WebSocket. Set your own `ContextVar`s
+  for each connection.
+- gunicorn has no such option. Use a subclass of its uvicorn worker with
+  `CONFIG_KWARGS = {**UvicornWorker.CONFIG_KWARGS, "reset_contextvars": True}`
+  (not tested). Take `UvicornWorker` from the `uvicorn-worker` package:
+  `uvicorn.workers` is deprecated.
+
 ## Environment variables
+
+`from_env()` starts from the defaults of `ChannelConfig.production()` or `ChannelConfig.development()`
+and changes only what a variable sets; an empty one counts as not set. Switches take `1`/`true`/`yes`/`on` or
+`0`/`false`/`no`/`off`. A value it cannot read stops the start and names the variable.
 
 | Variable | Meaning |
 |----------|---------|
 | `UX_CHANNEL_SECRET` | **Required** HMAC secret (≥32) |
-| `UX_CHANNEL_ENV` | `production` / `development` |
+| `REDIS_URL` | **Required** unless you pass shared stores or set `allow_memory_stores=True` (one worker) |
+| `UX_CHANNEL_ENV` | `production` (default) / `development`. Development is open, also with a secret: no `X-Channel` header needed, error texts go to the client, no limit per address. Not for a server that strangers can reach |
 | `UX_CHANNEL_PATH` | Control-plane mount (default **`/ux-channel`**; not `/_uid`) |
-| `UX_CHANNEL_MAX_REQUEST_BYTES` | Body cap |
+| `UX_CHANNEL_MAX_REQUEST_BYTES` | Largest body of any POST route, forms and MCP calls included (default 256000). Counted while it arrives; more is a 413. It does not cover a form or stream that your own middleware or dependency reads first, nor how long a slow body may take: limit those in your proxy |
 | `UX_CHANNEL_ACTION_TIMEOUT_S` | Handler timeout |
-| `UX_CHANNEL_RATE_LIMIT_PER_MINUTE` | Rate limit |
-| `UX_CHANNEL_ALLOWED_ORIGINS` | Comma-separated origins |
+| `UX_CHANNEL_RATE_LIMIT_PER_MINUTE`, `UX_CHANNEL_RATE_LIMIT_BURST` | Calls of one visitor to one action (default 300, 60; 0 per minute = off). See [FASTAPI.md](../asgi/FASTAPI.md) |
+| `UX_CHANNEL_ADDRESS_LIMIT_PER_MINUTE`, `UX_CHANNEL_ADDRESS_LIMIT_BURST` | Calls of one address to all actions, per worker (default 3000, 600; 0 per minute = off) |
+| `UX_CHANNEL_MAX_CAP_AGE` | Life of a Cap in seconds (default 900 in production, 3600 in development) |
+| `UX_CHANNEL_ALLOWED_ORIGINS` | Comma-separated origins. Absolute redirects stay on their hosts |
+| `UX_CHANNEL_NAVIGATE_ALLOWED_HOSTS` | Other hosts for absolute redirects, instead of those of the origins |
 | `UX_CHANNEL_HEALTH_LIST_ACTIONS` | List action names on /health (avoid public prod) |
 | `UX_CHANNEL_PUSH_TOKEN` | Shared SSE secret |
 | `UX_CHANNEL_PUSH_REQUIRE_AUTH` | Fail-closed SSE (default on in production) |
-| `UX_CHANNEL_OBSERVE` | `off` \| `dev` \| `otel` |
+| `UX_CHANNEL_OBSERVE` | `off` \| `otel`; `dev` only in development. `otel` turns tracing on, in production without payloads |
+| `UX_CHANNEL_TRACE`, `UX_CHANNEL_TRACE_HTTP` | Tracing and its `/trace` routes (default off in production, on in development) |
 | `UX_CHANNEL_MIN_CLIENT_VERSION` | Optional client gate |
 
 ## Scaling
@@ -80,7 +113,7 @@ ch = Channel.boot(app, config=cfg)
 <body data-channel-endpoint="/ux-channel/action">
 ```
 
-Prefer `ch.body_attr_string()` / `ch.scripts()`.
+Prefer `ch.body_attrs()` / `ch.runtime().scripts`.
 
 ## With ux-dom
 
@@ -100,5 +133,6 @@ See [STACK.md](../start/STACK.md). CSRF: host meta optional; **`X-Channel: 1` al
 |------|------|
 | `GET /ux-channel/health` | Liveness |
 | `GET /ux-channel/ready` | Readiness (stores) |
-| `uxchannel doctor` | DX snapshot |
+| `ch.doctor()` | Go/no-go for this Channel's config and stores: [the rows](../security/SECURITY_AUDIT.md#the-doctor-checks) |
+| `uxchannel doctor` | The same for a sample Channel, not your app |
 | `uxchannel dashboard` | Operator model (observe-only) |

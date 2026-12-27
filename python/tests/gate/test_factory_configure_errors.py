@@ -25,7 +25,7 @@ def test_production_invalid_wire_engine_raises(monkeypatch):
     cfg = ChannelConfig.production(
         SECRET,
         allow_memory_stores=True,
-        wire_engine="not-a-real-engine",
+        wire_engine="stdlib",
         cek="off",
     )
     with pytest.raises(ValueError, match="bad engine"):
@@ -44,7 +44,7 @@ def test_development_invalid_wire_engine_logs(monkeypatch, caplog):
     cfg = ChannelConfig.development(
         SECRET,
         allow_memory_stores=True,
-        wire_engine="not-a-real-engine",
+        wire_engine="stdlib",
         cek="off",
     )
     with caplog.at_level(logging.ERROR, logger="ux_channel.host.factory"):

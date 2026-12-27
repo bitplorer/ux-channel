@@ -1,12 +1,15 @@
 # Security model
 
-## Authority edges (only three)
+## Authority edges (only two)
 
 | Edge | Authorizes | Does not authorize |
 |------|------------|-------------------|
 | **Cap** | Running this `action` with these sealed args | Session identity alone |
 | **Bearer** (session) | Who is speaking | Money/delete actions without Cap when require_cap |
-| **Proof** | Applying this Result’s `ops` on the peer | Host handler execution |
+
+A Result is not signed: the browser applies what its endpoint answers. TLS keeps it whole on the way.
+The Origin check and the `X-Channel` header decide which pages may send an Intent; they say nothing
+about a Result.
 
 ## Fail-closed table
 
@@ -18,14 +21,20 @@
 | present Cap on open action, invalid | No handler (present-cap-must-verify) | `cap/present-bogus` |
 | once Cap, jti already consumed | No handler | `cap/once-replay` |
 | once Cap, nonce store unavailable | No handler | `cap/store-down` |
-| Proof required, verify fails | Apply **zero** ops | `proof/reject` |
 | Budget exceeded | Reject Result / do not apply | `apply/budget` |
 | Oracle/demo secret in prod | Runtime MUST refuse to serve | runtime health |
 
+## Who reads a push
+
+A host decides by its own settings who may subscribe to a topic. Hosts on the same Redis with the same
+`redis_prefix` are one app: they share state, rooms and pushes, in one process or in many. The most open
+of their push settings then decides who can read the shared topics. Two apps, or two Channels for
+different audiences, need two prefixes. Another Redis database number does not separate them.
+
 ## Key separation
 
-- **Cap secret** ≠ **proof signing key** ≠ **TLS** material.  
-- Rotation: Cap supports previous secrets window; proof uses `kid`.
+- **Cap secret** ≠ **TLS** material.  
+- Rotation: Cap supports previous secrets window.
 
 ## Assumptions (documented)
 

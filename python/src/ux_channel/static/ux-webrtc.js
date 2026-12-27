@@ -153,7 +153,8 @@
     this.rtcPath = (opts.rtcPath || "/ux-channel/rtc").replace(/\/$/, "");
     this.wsPath = opts.wsPath || (this.rtcPath + "/ws");
     this.room = opts.room || "default";
-    this.peer = opts.peerId || peerId();
+    this._askPeer = opts.peerId || peerId();
+    this.peer = this._askPeer; // the server may add the ticket owner's part: see _applyRoster
     this.name = opts.name || "";
     this.ticket = opts.ticket || "";
     this.since = 0;
@@ -201,7 +202,7 @@
     return (
       this.rtcPath +
       "?room=" + encodeURIComponent(this.room) +
-      "&peer=" + encodeURIComponent(this.peer) +
+      "&peer=" + encodeURIComponent(this._askPeer) +
       "&since=" + encodeURIComponent(String(this.since)) +
       (this.name ? "&name=" + encodeURIComponent(this.name) : "") +
       this._ticketQ()
@@ -239,7 +240,9 @@
     await this._postHttp(body);
   };
 
-  UidRtcRoom.prototype._applyRoster = function (peers) {
+  /** @param {string} [me] our id as the server knows it (hello, poll) */
+  UidRtcRoom.prototype._applyRoster = function (peers, me) {
+    if (me) this.peer = me;
     this.roster = peers || [];
     this.onRoster(this.roster.slice());
     var self = this;
@@ -254,7 +257,12 @@
 
   UidRtcRoom.prototype._ingestSignal = async function (s) {
     if (!s) return;
-    if (s.id && s.id > this.since) this.since = s.id;
+    if (s.id) {
+      // Handled already: the server sends signals in order, but a socket that opens
+      // again gets the whole inbox, and a poll may answer late. An offer must not run twice.
+      if (s.id <= this.since) return;
+      this.since = s.id;
+    }
     await this._handleSignal(s);
   };
 
@@ -270,7 +278,7 @@
         return;
       }
       var data = await json(res);
-      this._applyRoster(data.peers || []);
+      this._applyRoster(data.peers || [], data.peer);
       var signals = data.signals || [];
       for (var i = 0; i < signals.length; i++) await this._ingestSignal(signals[i]);
     } catch (e) {
@@ -288,7 +296,7 @@
         var path =
           self.wsPath +
           "?room=" + encodeURIComponent(self.room) +
-          "&peer=" + encodeURIComponent(self.peer) +
+          "&peer=" + encodeURIComponent(self._askPeer) +
           (self.name ? "&name=" + encodeURIComponent(self.name) : "") +
           self._ticketQ();
         var url = path.indexOf("ws") === 0 ? path : proto + "//" + host + path;
@@ -304,7 +312,6 @@
         ws.onopen = function () {
           self._ws = ws;
           self._wsRetries = 0;
-          if (!settled) { settled = true; clearTimeout(timer); resolve(true); }
         };
         ws.onerror = function () {
           if (!settled) { settled = true; clearTimeout(timer); resolve(false); }
@@ -329,7 +336,7 @@
                   // light presence timer like start()
                   self._timer = setInterval(function () {
                     if (self._ws && self._ws.readyState === 1) {
-                      self._ws.send(JSON.stringify({ op: "poll", since: self.since }));
+                      self._ws.send(JSON.stringify({ op: "poll" }));
                     } else {
                       self._poll();
                     }
@@ -344,7 +351,9 @@
           try { msg = JSON.parse(ev.data); } catch (_) { return; }
           var t = msg.type;
           if (t === "hello") {
-            self._applyRoster(msg.peers || []);
+            self._applyRoster(msg.peers || [], msg.peer);
+            // Joined only now: join() must return with the final room.peer.
+            if (!settled) { settled = true; clearTimeout(timer); resolve(true); }
             (msg.signals || []).forEach(function (s) { self._ingestSignal(s); });
           } else if (t === "roster") {
             self._applyRoster(msg.peers || []);
@@ -1158,7 +1167,7 @@
       var self2 = this;
       this._timer = setInterval(function () {
         if (self2._ws && self2._ws.readyState === 1) {
-          self2._ws.send(JSON.stringify({ op: "poll", since: self2.since }));
+          self2._ws.send(JSON.stringify({ op: "poll" }));
         } else {
           self2._poll();
         }

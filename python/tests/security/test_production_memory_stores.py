@@ -2,13 +2,15 @@
 
 from __future__ import annotations
 
-import logging
 import sys
 
+import fakeredis
 import pytest
 
-from ux_channel import ChannelConfig
+from ux_channel import Channel, ChannelConfig
 from ux_channel.devtools.doctor import production_go_nogo
+from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
+from ux_channel.transport.outbox import attach_outbox
 
 
 def test_production_defaults_disallow_memory():
@@ -22,6 +24,43 @@ def test_doctor_nogo_on_memory_without_redis():
     report = production_go_nogo(cfg)
     assert report["ok"] is False
     assert any("memory" in x.lower() or "redis" in x.lower() for x in report["no_go"])
+
+
+@pytest.fixture
+def one_redis(monkeypatch):
+    """Every Redis client of the package is this one."""
+    fake = fakeredis.FakeRedis(decode_responses=True)
+    monkeypatch.setattr("ux_channel.redis_extra._client", lambda url: fake)
+    monkeypatch.setattr("ux_channel.host.channel._ping_redis", lambda url: None)
+
+
+@pytest.mark.parametrize("where", ["env", "argument", "config", "env, secret only"])
+def test_every_backend_and_the_doctor_see_the_redis_of_the_channel(where, one_redis, monkeypatch):
+    url = "redis://cache:6379/0"
+    start = {"config": ChannelConfig.production("s" * 32)}
+    if where.startswith("env"):
+        monkeypatch.setenv("REDIS_URL", url)
+    if where == "env, secret only":
+        start = {"secret": "s" * 32, "environment": "production"}
+    elif where == "argument":
+        start["redis_url"] = url
+    elif where == "config":
+        start["config"] = ChannelConfig.production("s" * 32, redis_url=url)
+    ch = Channel.boot(**start)
+    used = [ch.registry.nonce_store, ch.state, ch.webrtc.store(), attach_outbox(ch)]
+    assert [type(x).__name__ for x in used] == [
+        "RedisNonceStore", "RedisStateStore", "RedisRtcStore", "RedisIntentOutbox"
+    ]
+    assert ch.doctor()["no_go"] == []
+
+
+def test_doctor_goes_with_own_shared_stores(one_redis, monkeypatch):
+    monkeypatch.delenv("REDIS_URL", raising=False)
+    stores = {
+        "nonce_store": RedisNonceStore("redis://cache"),
+        "idempotency_store": RedisIdempotencyStore("redis://cache"),
+    }
+    assert Channel.boot(config=ChannelConfig.production("s" * 32), **stores).doctor()["go"]
 
 
 def test_doctor_go_with_redis_url():
@@ -39,25 +78,11 @@ def test_boot_still_refuses_prod_without_durable_or_opt_in():
         create_channel(config=cfg, app=None, host=None)
 
 
-def test_production_redis_url_without_redis_extra_refuses(monkeypatch):
+@pytest.mark.parametrize("environment", ["production", "development"])
+@pytest.mark.parametrize("stores", [{}, {"nonce_store": object(), "idempotency_store": object()}])
+def test_a_redis_url_without_the_redis_extra_is_refused(environment, stores, monkeypatch):
     from ux_channel.host.factory import create_channel
 
     monkeypatch.setitem(sys.modules, "redis", None)  # import redis -> ImportError
-    cfg = ChannelConfig.production("s" * 32, redis_url="redis://localhost:6379/0")
-    with pytest.raises(RuntimeError, match=r"ux-channel\[redis\]"):
-        create_channel(config=cfg, app=None, host=None)
-    with pytest.raises(ImportError, match=r"ux-channel\[redis\]"):  # own nonce store: revokes
-        create_channel(config=cfg, app=None, host=None, nonce_store=object())
-
-
-def test_dev_redis_url_without_redis_extra_warns(monkeypatch, caplog):
-    from ux_channel.host.factory import create_channel
-
-    monkeypatch.setitem(sys.modules, "redis", None)
-    with caplog.at_level(logging.WARNING, logger="ux_channel.host.factory"):
-        create_channel("s" * 32, redis_url="redis://localhost:6379/0", app=None, host=None)
-    assert any(
-        r.levelno == logging.WARNING and "redis extra is missing" in r.getMessage()
-        for r in caplog.records
-    )
-    assert "ticket revokes stay per-process" in caplog.text
+    with pytest.raises(ImportError, match=r"ux-channel\[redis\]"):
+        create_channel("s" * 32, environment=environment, redis_url="redis://cache:6379/0", **stores)

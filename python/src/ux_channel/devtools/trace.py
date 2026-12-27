@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from ux_channel.protocol import serde as _serde
 
+import re
 import threading
 import time
 import uuid
@@ -163,6 +164,11 @@ class ChannelTracer:
             if random.random() > self._config.sample_rate:
                 return None
         kind_s = kind.value if isinstance(kind, FrameKind) else str(kind)
+        if not self._config.capture_payloads:
+            # The caller writes these too: a name may go out, a text may not.
+            kind_s, request_id, trace_id = _name(kind_s) or "custom", _name(request_id), _name(trace_id)
+            if action and not _name(action):
+                summary, action = summary.replace(str(action), "?"), "?"
         det = self._prepare_detail(detail or {})
         with self._lock:
             self._seq += 1
@@ -291,32 +297,31 @@ class ChannelTracer:
                 continue
             name = op.get("op", "?")
             summary = f"op[{i}] {name}"
-            if name in ("morph", "swap"):
+            bridge = str(name).startswith("bridge.")
+            if not self._config.capture_payloads:
+                pass  # the rest is content: targets, texts, addresses
+            elif name in ("morph", "swap"):
                 html = op.get("html") or ""
                 summary += f" target={op.get('target')} html_bytes={len(str(html).encode())}"
-            elif str(name).startswith("bridge."):
+            elif bridge:
                 summary += f" id={op.get('id')} pkg={op.get('package') or ''} method={op.get('method') or ''}"
-                self.emit(
-                    FrameKind.BRIDGE,
-                    summary,
-                    request_id=request_id,
-                    trace_id=trace_id,
-                    action=action,
-                    detail={"op": op if self._config.capture_payloads else {"op": name}},
-                )
-                continue
             elif name == "toast":
                 summary += f" {op.get('level', 'info')}: {op.get('message', '')[:80]}"
             elif name in ("navigate", "push_url"):
                 summary += f" → {op.get('href')}"
             self.emit(
-                FrameKind.OP,
+                FrameKind.BRIDGE if bridge else FrameKind.OP,
                 summary,
                 request_id=request_id,
                 trace_id=trace_id,
                 action=action,
-                detail={"index": i, "op": name, "target": op.get("target")},
+                detail={"op": op} if bridge else {"index": i, "op": name, "target": op.get("target")},
             )
+
+
+def _name(value: Any) -> Optional[str]:
+    """``value`` if it is a short name, such as an action or an id, else None."""
+    return value if isinstance(value, str) and re.fullmatch(r"[\w.:/-]{1,128}", value) else None
 
 
 def _redact(obj: Any, keys: Sequence[str]) -> Any:

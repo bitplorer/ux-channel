@@ -92,6 +92,7 @@ _SCAFFOLD = "\n".join(
         "from fastapi.responses import HTMLResponse",
         "",
         "from ux_channel import Channel, ChannelConfig",
+        "from ux_channel.render.kit import demo_button, demo_page",
         "",
         'app = FastAPI(title="uxchannel app")',
         'ch = Channel.boot(app, config=ChannelConfig.development(secret="{secret}", allow_memory_stores=True))',
@@ -105,7 +106,7 @@ _SCAFFOLD = "\n".join(
         "",
         "@ch.on(refresh=[counter])",
         "def inc():",
-        '    ch.draft.set("n", ch.draft.get("n", 0) + 1)',
+        '    ch.draft.incr("n")',
         "",
         "",
         '@app.get("/", response_class=HTMLResponse)',
@@ -115,7 +116,7 @@ _SCAFFOLD = "\n".join(
         "",
         'if __name__ == "__main__":',
         "    import uvicorn",
-        '    uvicorn.run(app, host="0.0.0.0", port=8080)',
+        '    uvicorn.run(app, host="0.0.0.0", port=8080, reset_contextvars=True)',
     ]
 ) + "\n"
 
@@ -182,7 +183,7 @@ def cmd_create_app(args: argparse.Namespace) -> int:
     print("next:")
     print(f"  cd {root}")
     print("  pip install -r requirements.txt")
-    print(f"  uvicorn app.main:app --host 0.0.0.0 --port {opts.port} --reload")
+    print(f"  uvicorn app.main:app --host 0.0.0.0 --port {opts.port} --reload --reset-contextvars")
     return 0
 
 
@@ -901,14 +902,13 @@ def main(argv: Optional[list[str]] = None) -> int:
         "region_action",
         nargs="?",
         default="list",
-        help="add | list | show | check | recipes",
+        help="add | list | show | recipes",
     )
     p.add_argument("path", nargs="?", help="path for add/show e.g. pay/desk")
     p.add_argument("--recipe", default="default", help="default|payment|learn|banner")
     p.add_argument("--out", default="app/regions", help="regions root directory")
     p.add_argument("--uid", default=None, help="freeze uid on generated class")
     p.add_argument("--force", action="store_true")
-    p.add_argument("--strict", action="store_true", help="check: exit 1 on issues")
     p.set_defaults(func=cmd_region)
 
     p = sub.add_parser(

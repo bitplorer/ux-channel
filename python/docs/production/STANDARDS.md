@@ -50,10 +50,10 @@ Not claimed: SIP (RFC 3261), Jingle, full WHIP media ingestion.
 
 | Spec / practice | Role |
 |-----------------|------|
-| STUN | Default public servers in `ice.html()` |
+| STUN | Default public servers in `ice.servers()` |
 | TURN (RFC 8656) | Relay via **your** coturn; we mint credentials only |
 | coturn static-auth-secret / REST | `UX_CHANNEL_TURN_SECRET` → time-bound username/credential |
-| HTML embedding | **Forbidden** for credentials — `ice.html()` only |
+| HTML embedding | **Forbidden** for credentials — `ice.servers()` only |
 
 ---
 
@@ -73,7 +73,7 @@ Not claimed: SIP (RFC 3261), Jingle, full WHIP media ingestion.
 
 | Draft | Our stance |
 |-------|------------|
-| draft-ietf-wish-whip / whep | **Helpers only** (`ux_channel.whip`) when `whip_enabled` — not a complete media ingestion server |
+| draft-ietf-wish-whip / whep | **Helpers only** (`ux_channel.whip`) when `whip_enabled` — not a complete media ingestion server. Same ticket, origin and rate checks as `/rtc` ([security](../webrtc/WEBRTC_SECURITY.md)) |
 | Production broadcast | Use `ux_channel.sfu` → LiveKit/etc. |
 
 ---

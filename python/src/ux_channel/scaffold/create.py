@@ -112,7 +112,7 @@ def create_app(opts: ScaffoldOptions) -> Path:
     for rel, content in files.items():
         path = root / rel
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(content, encoding="utf-8")
+        path.write_text(content, encoding="utf-8", newline="\n")  # LF: sh reads run.sh and .env
         if rel.endswith(".sh"):
             path.chmod(path.stat().st_mode | 0o111)
 
@@ -326,7 +326,7 @@ def _requirements(*, with_ux_dom: bool) -> str:
     lines = [
         "# Plug-and-play deps for the scaffolded app",
         "fastapi>=0.100",
-        "uvicorn[standard]>=0.27",
+        "uvicorn[standard]>=0.45",
         "ux-channel[fastapi]>=0.1.0",
     ]
     if with_ux_dom:
@@ -354,7 +354,7 @@ cd {opts.app_name}
 python -m venv .venv && source .venv/bin/activate
 pip install -r requirements.txt
 # secret already in .env from create-app
-uvicorn app.main:app --host 0.0.0.0 --port {port} --reload
+uvicorn app.main:app --host 0.0.0.0 --port {port} --reload --reset-contextvars
 ```
 
 Open http://127.0.0.1:{port}/
@@ -472,6 +472,7 @@ def get_channel_config() -> ChannelConfig:
     sfu_provider = "livekit" if sfu_url and sfu_key and sfu_secret else "none"
 
     return ChannelConfig.development(
+        environment=env,  # any other name raises
         secret=secret,
         allow_memory_stores=True,
         enforce_same_origin=False,
@@ -512,7 +513,7 @@ def _main_minimal(*, title: str, port: int, bridge: bool) -> str:
 
 Run::
 
-    uvicorn app.main:app --host 0.0.0.0 --port {port} --reload
+    uvicorn app.main:app --host 0.0.0.0 --port {port} --reload --reset-contextvars
 
 Mental model
 ------------
@@ -544,7 +545,7 @@ ch = Channel.boot(app, config=get_channel_config())
 def counter(ctx):
     """Live counter badge. ``ctx`` is reserved for future request scope."""
     n = ch.draft.get("n", 0)
-    return f'<strong data-channel-id="counter">{{n}}</strong>'
+    return f'<strong>{{n}}</strong>'
 
 
 # Actions — Intent → mutate → Result(ops) including region refresh
@@ -552,7 +553,7 @@ def counter(ctx):
 @ch.on(refresh=[counter], idempotent=False)
 def inc():
     """Increment. Non-idempotent so clients do not auto-retry blindly."""
-    ch.draft.set("n", int(ch.draft.get("n", 0) or 0) + 1)
+    ch.draft.incr("n")
 
 
 @ch.on(refresh=[counter], idempotent=False)
@@ -590,7 +591,7 @@ def index():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("app.main:app", host="0.0.0.0", port={port}, reload=True)
+    uvicorn.run("app.main:app", host="0.0.0.0", port={port}, reload=True, reset_contextvars=True)
 '''
 
 
@@ -608,6 +609,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel
+from ux_channel.render import esc
 from ux_channel.render.kit import demo_button, demo_page
 
 from app.config import get_channel_config
@@ -619,23 +621,22 @@ ch = Channel.boot(app, config=get_channel_config())
 @ch.region
 def stats(ctx):
     clicks = int(ch.draft.get("clicks", 0) or 0)
-    return f'<div data-channel-id="stats">Clicks: <b>{{clicks}}</b></div>'
+    return f'Clicks: <b>{{clicks}}</b>'
 
 
 @ch.region
 def feed(ctx):
     items = ch.draft.get("feed") or []
-    lis = "".join(f"<li>{{x}}</li>" for x in items[:8])
-    return f'<ul data-channel-id="feed">{{lis or "<li>empty</li>"}}</ul>'
+    # A region returns raw HTML: escape every value that a client can choose.
+    lis = "".join(f"<li>{{esc(x)}}</li>" for x in items[:8])
+    return f'<ul>{{lis or "<li>empty</li>"}}</ul>'
 
 
 @ch.on(refresh=[stats, feed], idempotent=False)
 def ping(msg: str = "ping"):
-    clicks = int(ch.draft.get("clicks", 0) or 0) + 1
-    ch.draft.set("clicks", clicks)
-    feed_items = list(ch.draft.get("feed") or [])
-    feed_items.insert(0, f"{{clicks}}: {{msg}}")
-    ch.draft.set("feed", feed_items[:20])
+    clicks = ch.draft.incr("clicks")
+    line = f"{{clicks}}: {{msg}}"
+    ch.draft.change("feed", lambda items: [line, *items][:20], default=[])
 
 
 @app.get("/health")
@@ -657,7 +658,7 @@ def index():
 if __name__ == "__main__":
     import uvicorn
 
-    uvicorn.run("app.main:app", host="0.0.0.0", port={port}, reload=True)
+    uvicorn.run("app.main:app", host="0.0.0.0", port={port}, reload=True, reset_contextvars=True)
 '''
 
 
@@ -724,7 +725,7 @@ if [ -f .env ]; then
   set +a
 fi
 export PORT="${{PORT:-{port}}}"
-exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --reload
+exec uvicorn app.main:app --host 0.0.0.0 --port "$PORT" --reload --reset-contextvars
 """
 
 

@@ -58,7 +58,7 @@ Extracted from root `START_HERE.md` (Phase 2 mixed-mode split). The 5-minute pat
 **Law** (both must obey): `SPEC/` + `conformance/` golden vectors.  
 If Python and Rust disagree, **vectors win**.
 
-Architecture (EffectGraph, proofs, flow correlation, peer kernel) is documented in
+Architecture (EffectGraph, flow correlation, peer kernel) is documented in
 [`SPEC/architecture/`](../../SPEC/architecture/README.md). Classic IR 0.1 clients stay on the floor.
 
 ---
