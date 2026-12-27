@@ -20,7 +20,7 @@ from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
 from ux_channel.host.registry import ActionRegistry
-from ux_channel.host.stores import FileStateStore
+from ux_channel.host.stores import FileStateStore, MemoryStateStore
 from ux_channel.security import push_security
 from ux_channel.workplace import (
     WorkplaceTicketError,
@@ -252,11 +252,11 @@ def test_production_boot_warns_when_revokes_stay_in_the_process(
 ):
     prod = {"secret": SECRET, "allow_memory_stores": True}
     Channel.boot(config=ChannelConfig.production(**prod))
-    assert "ticket revokes are kept in this process only" in caplog.text
+    assert "a ticket revoked on one worker still works on the others" in caplog.text
     caplog.clear()
     monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
     Channel.boot(config=ChannelConfig.production(**prod))
-    assert "ticket revokes" not in caplog.text
+    assert "revoked" not in caplog.text
 
 
 @pytest.mark.parametrize("kept_in", ["memory", "file", "redis"])
@@ -558,3 +558,14 @@ def test_open_mcp_subscribe_stream_ends_with_its_session(mcp, monkeypatch, end):
     )
     assert asyncio.run(stream) == 200
     assert idles == [1]
+
+
+@pytest.mark.parametrize("change", [lambda self, key, mutator, *, default=None: None, None])
+def test_a_state_store_that_cannot_keep_a_revoke_is_refused_at_the_start(change):
+    class Shared(MemoryStateStore):
+        def set_if_absent(self, key, value, *, ttl_s):
+            return True
+
+    Shared.change = change
+    with pytest.raises(TypeError, match=r"^Shared\.change must take ttl_s="):
+        Channel.boot(config=ChannelConfig.development(SECRET), state=Shared())
