@@ -17,7 +17,7 @@ Wire protocol version field: **`"v": "1"`**.
 | `request_id` | Correlation |
 | `form` | Progressive enhancement fields (do not override sealed trust) |
 | `idempotency_key` | Optional dedupe |
-| `meta` | Read by the host, never authority: `hello` (what the client can do; `ux-channel.js` always sends it), `trace`, `flow_id` |
+| `meta` | `hello` (what the client can do; `ux-channel.js` always sends it), `trace`, `flow_id`, and any key of your own. **Untrusted input from the browser:** never use it for identity or permission |
 
 ## Result
 
