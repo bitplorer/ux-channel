@@ -690,15 +690,16 @@ class ActionRegistry:
         try:
             yield ops
         finally:
-            if ops.on_end is not None:
-                try:
+            try:
+                if ops.on_end is not None:
                     ops.on_end()
-                except Exception:  # the action may have run: its Result still stands
-                    logger.exception("on_end of a dispatch failed")
-            # A task the action spawned keeps this list; closed, it drops.
-            ops.close()
-            for var, token in bound:
-                var.reset(token)
+            except Exception:  # the action may have run: its Result still stands
+                logger.exception("on_end of a dispatch failed")
+            finally:
+                # A task the action spawned keeps this list; closed, it drops.
+                ops.close()
+                for var, token in bound:
+                    var.reset(token)
 
     def dispatch(
         self,

@@ -8,6 +8,7 @@ import pytest
 from ux_channel import ActionRegistry, Result
 from ux_channel.devtools.otel import attach_otel, detach_otel, status
 from ux_channel.devtools.trace import ChannelTracer, FrameKind, TraceConfig
+from ux_channel.host.context import Principal, _client_ops
 from ux_channel.protocol.types import Intent
 from ux_channel.host.idempotency import IdempotencyCapacityError, MemoryIdempotencyStore
 
@@ -186,6 +187,47 @@ def test_two_calls_at_once_with_one_request_id(reg, finished):
         if s.name == "ux.channel.result.out"
     }
     assert results == roots and set(roots) == {"ping", "hold"}
+
+
+@pytest.mark.parametrize("error", [RuntimeError, SystemExit])
+def test_an_exporter_that_raises_leaves_nobody_bound(reg, finished, monkeypatch, error):
+    """The next call on this context would run as this visitor."""
+    seen = []
+
+    @reg.action("who")
+    def who(principal: Principal | None = None):
+        seen.append(principal and principal.id)
+
+    def export(*_args):
+        raise error("exporter")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SimpleSpanProcessor, "on_end", lambda self, span: export() if span.name == "ux.channel.request" else None)
+        if error is SystemExit:
+            with pytest.raises(SystemExit):
+                reg.dispatch(_intent("who"), principal=Principal("ana"))
+        else:
+            assert reg.dispatch(_intent("who"), principal=Principal("ana")).ok
+    assert _client_ops.get() is None
+    assert reg.dispatch(_intent("who")).ok
+    assert seen == ["ana", None]
+
+
+def test_a_span_opened_in_a_worker_thread_ends_too(reg, tracer, finished, monkeypatch):
+    """Sampling drops the frame of the call; a sync action, which runs in a thread, sends another."""
+    tracer._config.sample_rate = 0.5
+    draw = [1.0]
+    monkeypatch.setattr("random.random", lambda: draw[0])
+
+    def emits():
+        draw[0] = 0.0
+        tracer.emit(FrameKind.INTENT_IN, "again", action="again")
+        draw[0] = 1.0
+
+    reg.register("emits", emits)
+    assert asyncio.run(reg.async_dispatch(_intent("emits"))).ok
+    [root] = _requests(finished())
+    assert root.status.is_ok
 
 
 def test_a_frame_from_a_task_that_outlives_its_dispatch_opens_no_request_span(reg, tracer, finished, monkeypatch):

@@ -159,8 +159,11 @@ class _RequestSpan:
         from opentelemetry.trace import Status, StatusCode  # type: ignore[import-not-found]
 
         _open.discard(self)
-        _request.reset(self._bound)
-        context.detach(self._current)
+        try:
+            _request.reset(self._bound)
+            context.detach(self._current)
+        except ValueError:  # opened in a worker thread, whose context is gone
+            pass
         result = self.ops.result
         if result is None:
             self.span.set_status(Status(StatusCode.ERROR, "the call did not finish"))
