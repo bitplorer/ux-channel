@@ -27,6 +27,16 @@ def test_mint_turn_credential_shape():
     assert c == base64.b64encode(digest).decode("ascii")
 
 
+@pytest.mark.parametrize("one, two", [("x" * 64 + "ann", "x" * 64 + "bob"), ("a|b", "ab"), ("a\ud800", "a")])
+def test_two_people_never_share_a_turn_user_name(one, two):
+    def name(user):
+        return mint_turn_credential(secret="s3cret", username=user, now=1_700_000_000)[0]
+
+    assert name(one) != name(two)
+    assert name(one) == name(one)
+    assert len(name(one).split(":")[1]) <= 64
+
+
 def test_ice_servers_with_rest_secret(monkeypatch):
     monkeypatch.setenv("UX_CHANNEL_TURN_URLS", "turn:turn.example:3478")
     monkeypatch.setenv("UX_CHANNEL_TURN_SECRET", "static-auth-secret")

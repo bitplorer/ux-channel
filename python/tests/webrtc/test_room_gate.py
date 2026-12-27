@@ -728,8 +728,10 @@ def test_turn_credentials_name_the_owner_of_the_ticket_and_the_server_sets_their
 
     ch, client = _boot()
     guest = ch.webrtc.sign_ticket("lobby")
-    assert ask(client, ticket=ch.webrtc.sign_ticket("lobby", sub="bob")) == "bob"
-    assert ask(client, ticket=guest) == ask(client, ticket=guest) != "ann"
+    bob = ask(client, ticket=ch.webrtc.sign_ticket("lobby", sub="bob"))
+    assert re.fullmatch(r"bob-[0-9a-f]{16}", bob)
+    assert ask(client, ticket=guest) == ask(client, ticket=guest)
+    assert ask(client, ticket=guest).startswith("guest.")
     _, unchecked = _boot(webrtc_require_ticket=False)
     assert ask(unchecked).startswith("guest.") and ask(unchecked, ticket=guest) != ask(client, ticket=guest)
 
