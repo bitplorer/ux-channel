@@ -71,7 +71,6 @@ def _wp_party():
             "scopes": ["lights", "view"],
             "exp": time.time() + 3600,
         },
-        attach=False,
     ).allow(lights)
 
 
@@ -83,7 +82,6 @@ def _wp_lab():
             "peer_id": "tech-9",
             "scopes": ["lab", "lab.flash", "view"],
         },
-        attach=False,
     ).allow(lab)
 
 

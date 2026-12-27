@@ -158,7 +158,6 @@ def workplace_from_rtc(
     scopes: Sequence[str],
     peer_id: Optional[str] = None,
     max_age: Optional[int] = None,
-    attach: bool = True,
     **workplace_kwargs: Any,
 ) -> Any:
     """
@@ -176,14 +175,13 @@ def workplace_from_rtc(
         peer_id=peer_id,
         max_age=max_age,
     )
-    return workplace(channel, claim=claim, attach=attach, **workplace_kwargs)
+    return workplace(channel, claim=claim, **workplace_kwargs)
 
 
 def workplace_from_membership(
     channel: Any,
     membership: MeshMembership,
     *,
-    attach: bool = True,
     prefer: str = "workplace_ticket",
     **workplace_kwargs: Any,
 ) -> Any:
@@ -204,14 +202,12 @@ def workplace_from_membership(
             scopes=membership.scopes,
             peer_id=membership.sub,
             max_age=membership.max_age,
-            attach=attach,
             **workplace_kwargs,
         )
     return workplace(
         channel,
         ticket_token=membership.workplace_ticket,
         room=membership.room,
-        attach=attach,
         **workplace_kwargs,
     )
 

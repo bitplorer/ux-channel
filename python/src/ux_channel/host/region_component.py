@@ -34,6 +34,7 @@ Also::
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import inspect
 import logging
@@ -51,11 +52,8 @@ _mutating = threading.local()
 
 
 def _publish_refresh(ch: Any, topic: str, uids: list[str]) -> None:
-    """Repaint ``uids`` for everyone on ``topic``: no visitor's session values."""
-    from ux_channel.host.ssr_state import no_visitor
-
-    with no_visitor():
-        result = ch.refresh(*uids)
+    """Repaint ``uids`` for everyone on ``topic``: nothing of the visitor who acted."""
+    result = contextvars.Context().run(ch.refresh, *uids)
     ch.push_bus.publish(topic, result)
 
 

@@ -10,7 +10,7 @@ from hypothesis import given, settings, strategies as st
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.io_adapters import LabDutAdapter, LightsAdapter, ScannerAdapter
-from ux_channel.foundations.io_channel import IoChannelError, claim_from_ticket_claims
+from ux_channel.foundations.io_channel import IoChannelError, IoGate, attach_io_gate, claim_from_ticket_claims
 from ux_channel.foundations.quantity import Quantity
 from ux_channel.workplace import (
     Workplace,
@@ -182,6 +182,14 @@ def test_the_channel_keeps_no_members_workplace():
     assert (alice.claim.peer_id, bob.claim.peer_id) == ("alice", "bob")
     assert alice.gate is bob.gate and alice.io_audit is bob.io_audit
     assert [k for k, v in vars(ch).items() if isinstance(v, Workplace)] == []
+
+
+def test_a_gate_given_to_one_workplace_is_not_the_channels():
+    ch = _boot()
+    shared, own = attach_io_gate(ch), IoGate()
+    ticket = {"room": "pos", "peer_id": "alice", "scopes": ["pos"]}
+    assert workplace(ch, ticket=ticket, gate=own).gate is own
+    assert workplace(ch, ticket=ticket).gate is shared
 
 
 def test_workplace_allow_actions_deny():
