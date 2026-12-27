@@ -349,8 +349,7 @@ class Region:
         # Bind method to instance
         bound = unbound.__get__(owner, type(owner))
 
-        def handler(*args: Any, **kwargs: Any) -> Any:
-            out = bound(*args, **kwargs)
+        def fan_out() -> None:
             # Wave 2/3: live fan-out for multi-tab
             bcast = meta.get("broadcast")
             topics: list[str] = []
@@ -375,7 +374,20 @@ class Region:
                             action_name,
                             exc_info=True,
                         )
-            return out
+
+        # ``ch.on`` chooses the async path by the kind of function it gets.
+        if inspect.iscoroutinefunction(bound):
+
+            async def handler(*args: Any, **kwargs: Any) -> Any:
+                out = await bound(*args, **kwargs)
+                fan_out()
+                return out
+        else:
+
+            def handler(*args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]
+                out = bound(*args, **kwargs)
+                fan_out()
+                return out
 
         # So that ch.on binds the method's own parameters, ctx and principal too.
         handler.__signature__ = action_signature(bound)  # type: ignore[attr-defined]
