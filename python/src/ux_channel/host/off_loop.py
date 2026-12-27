@@ -1,0 +1,84 @@
+"""Calls to a store that may wait, off the event loop: a slow Redis must not hold the worker."""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import contextvars
+import functools
+import os
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Callable, Iterable
+
+
+def _new_pool() -> None:
+    global _pool
+    # Of their own: slow handlers fill the loop's default threads. A call past the 32nd waits
+    # for a thread; ``max_in_flight``, when it is set, bounds how many can wait.
+    _pool = ThreadPoolExecutor(max_workers=32, thread_name_prefix="ux-store")
+
+
+_new_pool()
+if hasattr(os, "register_at_fork"):
+    os.register_at_fork(after_in_child=_new_pool)  # a fork copies the pool, not its threads
+
+
+@functools.cache  # imported on first use: they import the registry
+def _ours() -> tuple[tuple[type, ...], tuple[type, ...]]:
+    """What wraps a store, and the stores in memory or in a file."""
+    from ux_channel.cek.host_adapter import _NonceStoreOnce
+    from ux_channel.cek.runtime_host import StateStoreOnceBackend
+    from ux_channel.host.idempotency import MemoryIdempotencyStore
+    from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
+    from ux_channel.host.stores import FileStateStore, MemoryStateStore
+    from ux_channel.security.ratelimit import MemoryRateLimiter
+
+    return (_NonceStoreOnce, StateNonceStore, StateStoreOnceBackend), (
+        FileStateStore,
+        MemoryIdempotencyStore,
+        MemoryNonceStore,
+        MemoryRateLimiter,
+        MemoryStateStore,
+    )
+
+
+def may_wait(store: Any) -> bool:
+    """False for no store and for ours in memory or in a file. A store of the app may wait."""
+    wrappers, local = _ours()
+    while type(store) in wrappers:
+        store = store._store
+    # By type: a subclass is the app's own store.
+    return store is not None and type(store) not in local
+
+
+async def join_through_cancel(work: "asyncio.Future[Any]") -> Any:
+    """Wait until ``work`` finishes, after this task was cancelled.
+
+    A further cancel is not passed on to ``work``, so it runs to
+    completion. The caller re-raises ``CancelledError``.
+    """
+    while not work.done():
+        try:
+            await asyncio.wait({work})
+        except asyncio.CancelledError:
+            pass  # keep the cancel count for timeout()/TaskGroup; caller re-raises
+    return work.result()
+
+
+async def off_loop(stores: Iterable[Any], fn: Callable[..., Any], *args: Any) -> Any:
+    """``fn(*args)``, in a thread if one of the ``stores`` it calls may wait.
+
+    When the caller is cancelled, the call still runs to its end before the cancel goes on:
+    what it took from a store is known then, and can be given back.
+    """
+    if not any(map(may_wait, stores)):
+        return fn(*args)
+    ctx = contextvars.copy_context()
+    work = asyncio.get_running_loop().run_in_executor(_pool, ctx.run, fn, *args)
+    try:
+        await asyncio.wait({work})  # a cancel of this task does not reach the work
+    except asyncio.CancelledError:
+        with contextlib.suppress(Exception):
+            await join_through_cancel(work)
+        raise
+    return work.result()

@@ -1,0 +1,261 @@
+"""An async dispatch does not hold the event loop while a store waits, and loses nothing by it."""
+
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import json
+import os
+import subprocess
+import sys
+import threading
+
+import pytest
+
+from ux_channel import Channel, ChannelConfig, Intent, Principal, Result
+from ux_channel.host import off_loop
+from ux_channel.host.idempotency import MemoryIdempotencyStore
+from ux_channel.host.stores import MemoryStateStore
+from ux_channel.security.ratelimit import MemoryRateLimiter
+
+HANG = 30  # only decides when a hang fails
+who = contextvars.ContextVar("who", default=None)
+
+
+class Held:
+    """A store of the app: its first call of ``held`` answers only once ``answers`` is set."""
+
+    def __init__(self, held: str, **options) -> None:
+        super().__init__(**options)
+        self.held, self.asked, self.answers = held, threading.Event(), threading.Event()
+        self.calls, self.seen = [], []
+
+    def _call(self, name, *args, **kwargs):
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            pytest.fail(f"{name} runs on the event loop")
+        self.calls.append(name)
+        self.seen.append(who.get())
+        if name == self.held and not self.asked.is_set():
+            self.asked.set()
+            assert self.answers.wait(HANG)
+        return getattr(super(), name)(*args, **kwargs)
+
+
+class HeldLimiter(Held, MemoryRateLimiter):
+    def wait(self, *args, **kwargs):
+        return self._call("wait", *args, **kwargs)
+
+
+class HeldKeys(Held, MemoryIdempotencyStore):
+    def claim(self, *args, **kwargs):
+        return self._call("claim", *args, **kwargs)
+
+    def set(self, *args, **kwargs):
+        return self._call("set", *args, **kwargs)
+
+    def release(self, *args, **kwargs):
+        return self._call("release", *args, **kwargs)
+
+
+class Nonces:  # not a MemoryNonceStore: the Cap Host uses only one that workers share
+    def __init__(self) -> None:
+        self.used = set()
+
+    def use_once(self, key, *, ttl_s=3600):
+        return key not in self.used and not self.used.add(key)
+
+
+class HeldNonces(Held, Nonces):
+    def use_once(self, *args, **kwargs):
+        return self._call("use_once", *args, **kwargs)
+
+
+@pytest.fixture(params=["require", "off"])
+def ch(request):
+    ch = Channel.boot(
+        config=ChannelConfig.development(
+            "off-loop-secret-32-bytes-long!!!", cek=request.param, max_in_flight=8
+        )
+    )
+    ch.ran = []
+
+    @ch.on("act")
+    async def act(fail: bool = False):
+        ch.ran.append("act")
+        if fail:
+            return ch.fail("no")
+
+    @ch.on("other")
+    async def other():
+        return None
+
+    return ch
+
+
+def hold(ch, name):
+    if name == "wait":
+        ch.registry.action_limiter = HeldLimiter(name, rate_per_minute=600, burst=60)
+        return ch.registry.action_limiter
+    if name == "use_once":
+        ch.registry.nonce_store = HeldNonces(name)
+        return ch.registry.nonce_store
+    ch.registry.idempotency_store = HeldKeys(name)
+    return ch.registry.idempotency_store
+
+
+def call(ch, action="act", key="k", **args):
+    once = {"cap": ch.registry.mint(action, args, once=True)}
+    intent = Intent(action=action, args=args, idempotency_key=key, **once)
+    return ch.registry.async_dispatch(intent, principal=Principal(id="u1"), client="10.0.0.1")
+
+
+EVERY_CALL = ["wait", "claim", "use_once", "set", "release"]
+
+
+@pytest.mark.parametrize("before_hook", [False, True])
+@pytest.mark.parametrize("name", EVERY_CALL)
+def test_another_call_ends_while_a_store_waits(ch, name, before_hook):
+    store = hold(ch, name)
+    if before_hook:
+        ch.before(lambda intent, args: None)
+
+    async def main():
+        who.set("this visitor")
+        first = asyncio.create_task(call(ch, fail=name == "release"))
+        assert await asyncio.to_thread(store.asked.wait, HANG)
+        assert (await asyncio.wait_for(call(ch, "other", key=None), HANG)).ok
+        assert not first.done()
+        store.answers.set()
+        assert (await first).ok is (name != "release")
+
+    asyncio.run(main())
+    assert set(store.seen) == {"this visitor"}  # the thread has the context of the call
+    assert ch.registry._bulkhead.stats()["in_flight"] == 0
+
+
+@pytest.mark.parametrize("name", EVERY_CALL)
+def test_a_cancel_waits_for_the_store_and_leaves_nothing_behind(ch, name):
+    store = hold(ch, name)
+
+    async def main():
+        intent = Intent(
+            action="act",
+            args={"fail": True} if name == "release" else {},
+            idempotency_key="k",
+            cap=ch.registry.mint("act", {"fail": True} if name == "release" else {}, once=True),
+        )
+
+        def again():
+            return ch.registry.async_dispatch(intent, principal=Principal(id="u1"), client="10.0.0.1")
+
+        first = asyncio.create_task(again())
+        assert await asyncio.to_thread(store.asked.wait, HANG)
+        for _ in range(2):  # a second cancel does not cut it short either
+            first.cancel()
+            await asyncio.sleep(0)
+            assert not first.done()
+        assert ch.registry._bulkhead.stats()["in_flight"] == 1
+        store.answers.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert ch.registry._bulkhead.stats()["in_flight"] == 0
+        return await again()
+
+    second = asyncio.run(main())
+    if name in ("wait", "claim"):  # it never started: the Cap is unspent and the key is free
+        assert second.ok and ch.ran == ["act"]
+    elif name == "set":  # it ran: a repeat gets its Result
+        assert second.ok and ch.ran == ["act"]
+    else:  # the Cap is spent, the key is free
+        assert second.error.code == "unauthorized"
+        assert ch.ran == ([] if name == "use_once" else ["act"])
+
+
+def test_a_before_hook_that_answers_spends_the_cap_off_the_loop(ch):
+    store = hold(ch, "use_once")
+    store.answers.set()
+    ch.before(lambda intent, args: Result.success())
+    assert asyncio.run(call(ch, key=None)).ok
+    assert store.calls == ["use_once"] and ch.ran == []
+
+
+def test_a_state_store_of_the_app_is_asked_for_a_cap_off_the_loop():
+    class State(Held, MemoryStateStore):
+        def get(self, *args, **kwargs):
+            return self._call("get", *args, **kwargs)
+
+        def set_if_absent(self, key, value, *, ttl_s):
+            self._call("get", key)
+            return self.data.setdefault(key, value) is value
+
+        data = {}
+
+    state = State("nothing")
+    ch = Channel.boot(
+        config=ChannelConfig.development("off-loop-secret-32-bytes-long!!!"), state=state
+    )
+
+    @ch.on("act")
+    async def act():
+        return None
+
+    cap = ch.registry.mint("act", {}, once=True)
+    first, second = [
+        asyncio.run(ch.registry.async_dispatch(Intent(action="act", cap=cap)))
+        for _ in range(2)
+    ]
+    assert first.ok and second.error.code == "unauthorized"
+    assert state.calls
+
+
+@pytest.mark.parametrize("way", ["sync", "async"])
+def test_a_slot_comes_before_the_budget_and_goes_back_at_once(ch, way):
+    reg = ch.registry
+    reg.require_cap = False
+    reg.register("act2", lambda: None)
+    reg.action_limiter = MemoryRateLimiter(rate_per_minute=0.001, burst=1)
+
+    def go():
+        intent = Intent(action="act2")
+        if way == "sync":
+            return reg.dispatch(intent, client="10.0.0.1")
+        return asyncio.run(reg.async_dispatch(intent, client="10.0.0.1"))
+
+    held = [reg._bulkhead.try_acquire() for _ in range(8)]
+    assert all(held)
+    assert go().error.message.startswith("channel at capacity")
+    for _ in held:
+        reg._bulkhead.release()
+    assert go().ok  # the refusal for a full channel took nothing from the budget
+    for _ in range(20):  # more than there are slots
+        assert go().error.message.startswith("Too many requests")
+        assert reg._bulkhead.stats()["in_flight"] == 0
+
+
+def test_stores_in_memory_need_no_thread(ch, monkeypatch):
+    monkeypatch.setattr(off_loop, "_pool", None)
+    assert asyncio.run(call(ch)).ok
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="needs os.fork")
+def test_a_forked_worker_has_threads_of_its_own():
+    script = """
+import asyncio, json, os
+from ux_channel.host.off_loop import off_loop
+
+class Store: pass
+
+def ask(): return asyncio.run(asyncio.wait_for(off_loop([Store()], os.getpid), 30))
+
+assert ask() == os.getpid()
+child = os.fork()
+os.write(1, (json.dumps(ask() == os.getpid()) + chr(10)).encode())
+if child:
+    os.waitpid(child, 0)
+"""
+    done = subprocess.run([sys.executable, "-c", script], capture_output=True, text=True, timeout=120)
+    assert list(map(json.loads, done.stdout.splitlines())) == [True, True], done.stderr
