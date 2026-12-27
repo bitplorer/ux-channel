@@ -174,13 +174,13 @@ def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
         row(
             "require_cap",
             require_cap,
-            "every action needs a Cap",
+            "require_cap is on",
             "require_cap=False is not shippable — keep True; use ch.control",
         )
         row(
             "require_channel_header",
             require_header,
-            "every POST needs X-Channel",
+            "require_channel_header is on",
             "require_channel_header=False weakens CSRF (X-Channel)",
         )
         url = resolve_redis_url(None, config) if registry is None else registry.redis_url
@@ -222,6 +222,7 @@ def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
             bool(agent_token) or not mount_mcp,
             "agent/MCP needs agent_token" if mount_mcp else "agent/MCP not mounted",
             "mount_agent_mcp=True requires agent_token (fail closed)",
+            fatal=mount_mcp,
         )
         row(
             "push_open",
