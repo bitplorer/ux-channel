@@ -413,8 +413,9 @@ def workplace(
     * ``ticket=`` — mapping → ``claim_from_mapping``
     * ``ticket_token=`` — signed workplace ticket (``sign_workplace_ticket``)
 
-    When ``attach=True`` (default), stores as ``channel._workplace`` and
-    reuses/attaches process-level IoGate / IoAuditLog.
+    The IoGate and IoAuditLog are the channel's, shared by all members. ``gate=``
+    becomes the channel's gate when ``attach=True`` (default). The Workplace is one
+    member's: keep what this returns, the channel does not.
     """
     saved_token = ticket_token
     if claim is None and ticket_token is not None:
@@ -448,23 +449,4 @@ def workplace(
         io_audit=audit,
         membership_ticket=saved_token,
     )
-    if attach:
-        channel._workplace = wp
     return wp
-
-
-
-
-def attach_workplace(channel: Any, wp: Workplace) -> Workplace:
-    """Attach workplace + its IoGate (and audit) to ``channel``."""
-    channel._workplace = wp
-    attach_io_gate(channel, wp.gate)
-    if wp.io_audit is not None:
-        attach_io_audit(channel, wp.io_audit)
-    return wp
-
-
-def get_workplace(channel: Any) -> Optional[Workplace]:
-    """Return the Workplace attached to ``channel``, if any."""
-    w = getattr(channel, "_workplace", None)
-    return w if isinstance(w, Workplace) else None
