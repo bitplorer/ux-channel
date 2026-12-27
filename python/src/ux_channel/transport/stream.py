@@ -2,7 +2,7 @@
 Some actions (reports, multi-step dashboards) should update the UI **before**
 the final answer: toast \"Working…\", then morph a panel, then toast \"Done\".
 HTTP JSON returns one body; Server-Sent Events allow **ordered chunks** that
-the client applies incrementally (see RESULT.md stream envelope).
+the client applies incrementally (see python/docs/core/RESULT.md stream envelope).
 Extends the protocol…"""
 
 from __future__ import annotations

@@ -43,7 +43,7 @@ Class style::
         @Region.action(refresh=True)
         def add(self, product_id: str): ...
 
-See: docs/REGIONS.md, docs/COURSE.md.
+See: python/docs/regions/REGIONS.md, python/docs/start/COURSE.md.
 """
 
 

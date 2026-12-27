@@ -11,7 +11,7 @@ Under concurrency use atomic APIs::
     ch.draft.change(key, lambda v: (v or 0) + 1)
     with ch.draft.edit(key) as slot: ...
 
-Bare get+set races. See docs/COURSE.md and draft RMW notes in SECURITY_AUDIT.
+Bare get+set races. See python/docs/start/COURSE.md and draft RMW notes in SECURITY_AUDIT.
 
 Values: what comes back is equal to what went in, but a tuple comes back as a
 list. A write of anything else raises ``TypeError`` (``dump_value``).
@@ -369,7 +369,7 @@ class FileStateStore:
     ``UXCOMPOSE_STATE_STORE``. ``Channel.boot`` opens this store when
     that env is set and no Redis store is attached. The order is ``state=`` >
     Redis (``redis_url=`` > ``config.redis_url`` > env
-    ``REDIS_URL``) > File > Memory; see docs/state/STATE.md.
+    ``REDIS_URL``) > File > Memory; see python/docs/state/STATE.md.
     Reuses ``EditSlot`` /
     ``StateConflict`` from this module.
 

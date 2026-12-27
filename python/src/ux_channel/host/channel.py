@@ -4,7 +4,7 @@
 * Does **not** own HTML trees (ux-dom / templates do).
 * Owns registration, capabilities, ephemeral draft, Results, live plane.
 
-See ``Channel.describe()`` and docs/API_SURFACE.md."""
+See ``Channel.describe()`` and python/docs/start/API_SURFACE.md."""
 
 
 from __future__ import annotations
@@ -287,7 +287,7 @@ class Channel:
     ------
     L2 core attaches at boot (regions, outcomes, live, document, mint policy).
     L4 planes (``ch.webrtc``, ``ch.media``, ``ch.bridge``) attach on first
-    use — same public names. Map: ``ux_channel/LAYERS.md``.
+    use — same public names. Map: ``python/src/ux_channel/LAYERS.md``.
     FastAPI is an L3 adapter (``asgi/``), not the protocol.
     """
 
