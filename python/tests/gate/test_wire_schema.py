@@ -49,7 +49,7 @@ def problems(rule, value, at="$"):
         "allOf": lambda rules: [p for r in rules for p in problems(r, value, at)],
         "oneOf": lambda rules: [] if sum(not problems(r, value, at) for r in rules) == 1 else [f"{at}: not one of them"],
         "type": lambda t: [] if any(_is(value, n) for n in ([t] if isinstance(t, str) else t)) else [f"{at}: not {t}"],
-        "const": lambda want: [] if value == want else [f"{at}: not {want!r}"],
+        "const": lambda want: [] if type(value) is type(want) and value == want else [f"{at}: not {want!r}"],
         "enum": lambda want: [] if value in want else [f"{at}: not in {want}"],
         "minimum": lambda low: [] if value >= low else [f"{at}: below {low}"],
         "minLength": lambda n: [] if len(value) >= n else [f"{at}: too short"],
@@ -133,6 +133,23 @@ def test_a_streamed_result(ch, host, action, args):
     assert answer.headers["content-type"].startswith("text/event-stream")
     (line,) = [ln for ln in answer.text.splitlines() if ln.startswith("data:")]
     valid("ResultStreamEnvelope", json.loads(line[5:]))
+
+
+@pytest.mark.parametrize("action", ["ok", "boom"])
+def test_a_result_over_the_websocket(ch, action):
+    with TestClient(_fastapi(ch)).websocket_connect("/ux-channel/ws?topics=public.x") as ws:
+        ws.send_json({"type": "intent", "v": "1", "action": action})
+        while (message := ws.receive_json())["type"] in ("hello", "subscribed"):
+            pass
+    valid("SocketResult", message)
+
+
+def test_a_socket_result_has_the_fields_of_a_result():
+    assert set(DEFS["SocketResult"]["properties"]) == {"type", *DEFS["Result"]["properties"]}
+
+
+def test_true_is_not_one():
+    assert problems({"const": True}, 1) and problems({"const": 1}, True)
 
 
 def test_a_stream_of_results():

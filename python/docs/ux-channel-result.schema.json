@@ -622,11 +622,26 @@
       }
     },
 
+    "SocketResult": {
+      "type": "object",
+      "required": ["type", "v", "ops"],
+      "additionalProperties": false,
+      "description": "A Result over the WebSocket: the client tells it from the other messages by type. WEBSOCKET.md lists those.",
+      "properties": {
+        "type": { "const": "result" },
+        "v": { "const": "1" },
+        "ok": { "type": "boolean", "default": true },
+        "ops": { "type": "array", "items": { "$ref": "#/$defs/Op" } },
+        "error": { "$ref": "#/$defs/ErrorObject" },
+        "meta": { "$ref": "#/$defs/Meta" }
+      }
+    },
+
     "ResultStreamEnvelope": {
       "type": "object",
       "required": ["v", "stream"],
       "additionalProperties": false,
-      "description": "SSE/WebSocket framing: each event data is a Result or a chunk.",
+      "description": "SSE framing: each event data is a Result or a chunk.",
       "properties": {
         "v": { "const": "1" },
         "stream": { "const": true },
@@ -698,7 +713,7 @@
       "type": "object",
       "required": ["v", "action"],
       "additionalProperties": false,
-      "description": "Client → server action invocation (application/ux-channel+json request body).",
+      "description": "Client → server action invocation (application/ux-channel+json request body). Over the WebSocket the same fields stand next to type: intent.",
       "properties": {
         "v": { "const": "1" },
         "action": {
