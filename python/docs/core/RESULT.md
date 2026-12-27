@@ -17,6 +17,7 @@ Wire protocol version field: **`"v": "1"`**.
 | `request_id` | Correlation |
 | `form` | Progressive enhancement fields (do not override sealed trust) |
 | `idempotency_key` | Optional dedupe |
+| `meta` | Read by the host, never authority: `hello` (what the client can do; `ux-channel.js` always sends it), `trace`, `flow_id` |
 
 ## Result
 
@@ -37,6 +38,8 @@ Wire protocol version field: **`"v": "1"`**.
 | `navigate` / `push_url` | Navigation (unsafe schemes stripped) |
 | `swap` | outerHTML-style swap |
 | `bridge.*` | npm bridge lifecycle |
+| `signal.set` | Set `path` to `value`; `null` clears it |
+| `seq` / `timer.set` / `timer.clear` / `invoke` | Ops that carry or cancel other ops |
 | `noop` | Dropped / no-op |
 
 Schema file: [`ux-channel-result.schema.json`](../ux-channel-result.schema.json).
@@ -65,4 +68,4 @@ See also [CLIENT_ERRORS.md](CLIENT_ERRORS.md) for the browser error plane.
 
 ## Batch envelope
 
-See [ERRORS.md — Batch envelope status](ERRORS.md#batch-envelope-status).
+`BatchRequest` and `BatchResult` in the schema file. See [ERRORS.md — Batch envelope status](ERRORS.md#batch-envelope-status).

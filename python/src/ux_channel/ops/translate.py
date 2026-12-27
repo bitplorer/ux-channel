@@ -48,7 +48,7 @@ def to_classic(ops: Sequence[Op | dict[str, Any]]) -> list[dict[str, Any]]:
             continue
         body: dict[str, Any] = {"op": classic}
         for k, v in op.payload.items():
-            if v is not None:
+            if v is not None or k == "value":  # a signal can be set to None
                 if classic == "swap" and k == "mode":
                     body["swap"] = v
                 elif classic == "morph" and k == "html":

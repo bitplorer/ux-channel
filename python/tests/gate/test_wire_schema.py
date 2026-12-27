@@ -1,7 +1,4 @@
-"""What goes over the wire is valid under ``docs/ux-channel-result.schema.json`` (#301).
-
-A strict xfail is a known difference: its mark has to go with the fix.
-"""
+"""What goes over the wire is valid under ``docs/ux-channel-result.schema.json`` (#301, #305)."""
 
 from __future__ import annotations
 
@@ -23,6 +20,9 @@ from ux_channel.asgi.core import handle_action_asgi
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.asgi.starlette import mount_channel_starlette
 from ux_channel.devtools.codegen import generate_ts_client
+from ux_channel.host.state_planes import ClientPlane
+from ux_channel.ops.catalog import Op
+from ux_channel.ops.translate import to_classic
 from ux_channel.protocol import ops
 from ux_channel.protocol.types import Result
 from ux_channel.render.kit import attr_string
@@ -70,10 +70,6 @@ def problems(rule, value, at="$"):
 
 def valid(name, body):
     assert problems(DEFS[name], json.loads(json.dumps(body))) == []
-
-
-def differs(*values, why):
-    return pytest.param(*values, marks=pytest.mark.xfail(strict=True, raises=AssertionError, reason=why))
 
 
 @pytest.fixture
@@ -146,17 +142,31 @@ def test_a_stream_of_results():
     assert [(c["v"], c["chunk"], c["done"]) for c in chunks] == [("1", 0, False), ("1", 1, True)]
 
 
-def test_the_results_in_a_batch(ch):
-    calls = [{"v": "1", "action": "ok"}, {"v": "1", "action": "no.such"}]
-    batch = _post(_fastapi(ch), "batch", {"intents": calls}).json()["batch"]
-    assert len(batch) == 2
-    for result in batch:
-        valid("Result", result)
+OPTIONS = {
+    "merge_ops": False, "stop_on_error": True, "retry_retryable": True, "max_retries": 2,
+    "retry_backoff_ms": 0.5, "retry_backoff_max_ms": 1, "retry_backoff_strategy": "exponential",
+    "retry_backoff_factor": 1.5, "retry_after_mode": "ignore", "retry_require_idempotent": False,
+}  # fmt: skip
 
 
-@pytest.mark.xfail(strict=True, reason="the schema does not describe the batch envelope")
-def test_the_batch_envelope_is_described():
-    assert any("batch" in rule.get("properties", {}) for rule in DEFS.values())
+@pytest.mark.parametrize("options", [{}, OPTIONS])
+@pytest.mark.parametrize("actions", [[], ["ok"], ["ok", "no.such"], ["boom", "ok"]])
+def test_a_batch(ch, actions, options):
+    body = {"intents": [{"v": "1", "action": a} for a in actions], **options}
+    valid("BatchRequest", body)
+    answer = _post(_fastapi(ch), "batch", body).json()
+    assert len(answer["batch"]) == (1 if options and actions[:1] == ["boom"] else len(actions))
+    valid("BatchResult", answer)
+
+
+def test_the_schema_has_every_batch_option():
+    assert {"intents", *OPTIONS} == set(DEFS["BatchRequest"]["properties"])
+
+
+def test_a_batch_that_did_not_run(ch):
+    answer = _post(_fastapi(ch), "batch", {"intents": [{"v": "1", "action": "ok"}] * 17})
+    assert answer.status_code == 413
+    valid("Result", answer.json())
 
 
 M = {"why": "test"}
@@ -180,24 +190,26 @@ OPS = {
     "dispatch": ops.dispatch("x", target="#a", detail=M, bubbles=False, meta=M),
     "signal_set": ops.signal_set("a.b", 1, meta=M),
     "noop": ops.noop(meta=M),
+    "seq": ops.seq(ops.noop(), meta=M),
+    "timer_set": ops.timer_set("t", 5, ops.noop(), meta=M),
+    "timer_clear": ops.timer_clear("t", meta=M),
+    "invoke": ops.invoke("r", "m", M, ops.noop(), meta=M),
 }
-NESTED = {
-    "seq": ops.seq(ops.noop()),
-    "timer_set": ops.timer_set("t", 5, ops.noop()),
-    "timer_clear": ops.timer_clear("t"),
-    "invoke": ops.invoke("r", "m", {}, ops.noop()),
-}
+MORE = [
+    ops.bridge_call("c", "go", package="chart.js"),
+    ops.bridge_update("c", None),
+    ops.set_attr("#a", {"tabindex": 1, "data-ratio": 0.5, "hidden": True}),
+    ops.signal_set("a.b", None),
+    ClientPlane(persist_allowlist=["a.b"]).op("a.b", None, persist=True),
+    *to_classic([Op.signal_set("a.b", None)]),
+]
 
 
 @pytest.mark.parametrize(
     "op",
     [
         *(pytest.param(op, id=name) for name, op in OPS.items()),
-        *(differs(op, why=f"the schema has no {name}") for name, op in NESTED.items()),
-        differs(ops.bridge_call("c", "go", package="chart.js"), why="the schema has no package on bridge.call"),
-        differs(ops.set_attr("#a", {"tabindex": 1}), why="the schema wants a string or null"),
-        differs(ops.signal_set("a.b", None), why="signal_set drops the value None"),
-        differs(ops.bridge_update("c", None), why="bridge_update drops the props None"),
+        *MORE,
     ],
 )
 def test_an_op(op):
@@ -206,7 +218,7 @@ def test_an_op(op):
 
 def test_every_op_builder_is_checked():
     built = {name for name, fn in vars(ops).items() if getattr(fn, "__module__", "") == ops.__name__ and name[0] != "_"}
-    assert built == {*OPS, *NESTED}
+    assert built == set(OPS)
 
 
 def test_the_models_and_the_generated_client(ch):
@@ -263,13 +275,7 @@ def intents():
     return json.loads(proc.stdout)
 
 
-def test_an_intent_apart_from_the_known_difference(intents):
-    assert len(intents) == 3
-    for intent in intents:
-        valid("Intent", {k: v for k, v in intent.items() if k not in ("meta", "idempotency_key")})
-
-
-@pytest.mark.xfail(strict=True, raises=AssertionError, reason="the schema has no meta and no idempotency_key")
 def test_an_intent(intents):
+    assert len(intents) == 3
     for intent in intents:
         valid("Intent", intent)
