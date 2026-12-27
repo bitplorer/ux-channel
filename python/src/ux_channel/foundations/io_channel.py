@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from ux_channel.protocol import serde as _serde
 
+import threading
 from dataclasses import dataclass, field
 from decimal import Decimal
 from enum import Enum
@@ -542,16 +543,21 @@ class IoAuditRecord:
 
 
 class IoAuditLog:
-    """In-process I/O audit tape (pair with attach_audit for Intent trail)."""
+    """In-process I/O audit tape (pair with attach_audit for Intent trail).
+
+    Keeps the newest ``maxlen`` records; export it before then to keep them all.
+    """
 
     def __init__(self, *, maxlen: int = 2000) -> None:
         self._rows: list[IoAuditRecord] = []
+        self._lock = threading.Lock()
         self.maxlen = int(maxlen)
 
     def record(self, row: IoAuditRecord) -> None:
-        self._rows.append(row)
-        if len(self._rows) > self.maxlen:
-            self._rows = self._rows[-self.maxlen :]
+        with self._lock:
+            self._rows.append(row)
+            if len(self._rows) > self.maxlen:
+                self._rows = self._rows[-self.maxlen :]
 
     def since(self, n: int = 0) -> list[IoAuditRecord]:
         if n <= 0:

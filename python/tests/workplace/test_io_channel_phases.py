@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 import json
 import time
 from pathlib import Path
@@ -13,6 +14,7 @@ from hypothesis import given, settings, strategies as st
 from ux_channel import Channel, ChannelConfig, agents
 from ux_channel.io_adapters import LabDutAdapter, LightsAdapter, ScannerAdapter
 from ux_channel.foundations.io_channel import (
+    IoAuditLog,
     IoChannelError,
     IoGate,
     IoRoomClaim,
@@ -205,3 +207,39 @@ def test_workplace_facade_on_demo_pattern():
     payload = scanner.inject("Z2")
     args = wp.check_event(scanner.name, "scanned", payload, method_for_keys="read")
     assert "sku" in args or payload["sku"] == "Z2"
+
+
+def test_a_full_audit_log_keeps_a_record_added_while_it_trims():
+    """The rival thread records between the append and the trim (#141)."""
+    log, moved = IoAuditLog(maxlen=3), threading.Event()
+    for n in range(3):
+        log.record(n)
+
+    def record_rival():
+        log.record("rival")
+        moved.set()  # without a lock it is through at once
+
+    class Lock:
+        real = threading.Lock()
+
+        def __enter__(self):
+            if threading.current_thread() is rival:
+                moved.set()  # with one it waits for the trim
+            self.real.acquire()
+
+        def __exit__(self, *exc):
+            self.real.release()
+
+    class Rows(list):
+        def __getitem__(self, part):
+            out = list.__getitem__(self, part)
+            if rival.ident is None:
+                rival.start()
+                assert moved.wait(10)
+            return out
+
+    rival = threading.Thread(target=record_rival)
+    log._rows, log._lock = Rows(log.since()), Lock()
+    log.record(3)
+    rival.join(10)
+    assert log.since() == [2, 3, "rival"]
