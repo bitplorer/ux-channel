@@ -5,6 +5,9 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 A **region** is a morphable DOM slot identified by `data-channel-id`.
 
+What it returns is raw HTML: escape every value that a client can choose, with `esc` from
+`ux_channel.render`. An action's text arguments are such values, also when its Cap leaves them out.
+
 ## Function style
 
 ```python

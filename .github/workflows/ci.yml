@@ -72,7 +72,7 @@ jobs:
       - name: Install otel SDK
         run: python3 -m pip install -q "opentelemetry-sdk>=1.20,<1.46" "opentelemetry-api<1.46"
       # gate/core run in `verify`; Chrome tests live in gate and keep their own jobs.
-      # Redis tests use fakeredis. The ux-dom shop example skips without ux-dom.
+      # Redis tests use fakeredis. No ux-dom here: ux-channel works without it too.
       - name: pytest python/tests (minus gate/core)
         working-directory: python
         env:
@@ -81,6 +81,16 @@ jobs:
         run: >-
           python3 -m pytest tests -q --tb=line -ra
           --ignore=tests/gate --ignore=tests/core
+      - name: Install ux-dom (peer package, not on PyPI)
+        run: python3 -m pip install -q "ux-dom @ git+https://github.com/bitplorer/ux-dom.git@d6004277d7a0f0c4a912dc01a585a193d512f59c"
+      - name: pytest what needs ux-dom
+        working-directory: python
+        env:
+          PYTHONPATH: ${{ github.workspace }}/python/src
+        # Without ux-dom these tests skip, so the import comes first.
+        run: |
+          python3 -c "import ux_dom"
+          python3 -m pytest tests/devtools/test_example_apps.py tests/ux_dom_glue -q --tb=line -ra
 
   keep-value-browser:
     name: keep-value chromium

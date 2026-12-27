@@ -31,7 +31,7 @@ A `session_id` in the hello is kept only while that session is live; else the an
 
 | File | Role |
 |------|------|
-| `ux-peer-kernel.js` | Authority apply only (ops, budget, proofs, queue) |
+| `ux-peer-kernel.js` | Authority apply only (ops, budget, queue) |
 | `ux-peer-perception.js` | Perception IR only — attach via `uxcPerception.attach(kernel)` |
 | `ux-peer-continuations.js` | Slot-fill for continuations — no Cap mint |
 

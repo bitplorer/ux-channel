@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any, Callable, Sequence
+from urllib.parse import urlencode
 
 from ux_channel.components.base import ChannelComponent
 from ux_channel.render.html_safe import esc
@@ -123,7 +124,7 @@ class ListView(ChannelComponent):
         html = self.render(q=q, page=page, items=items, total=total)
         ops = []
         if self.path_prefix:
-            ops.append(push_url(f"{self.path_prefix}?q={q}&page={page}"))
+            ops.append(push_url(f"{self.path_prefix}?{urlencode({'q': q, 'page': page})}"))
         b = self.ch.ui.region(self.uid, html)
         for op in ops:
             b.op(op)

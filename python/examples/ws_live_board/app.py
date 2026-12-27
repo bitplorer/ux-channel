@@ -545,14 +545,14 @@ def _page() -> str:
     el.textContent = "[" + t + "] " + line + nl + prev;
   }}
   document.addEventListener("DOMContentLoaded", function () {{
-    if (!window.uidChannel || !uidChannel.subscribeWs) {{
+    if (!window.uxChannel || !uxChannel.subscribeWs) {{
       setLive(false, "client missing subscribeWs");
       return;
     }}
     // Do NOT call subscribeWs again — body data-channel-ws already auto-connects.
     // A second connect closes the first and drops live ticks.
-    if (uidChannel.onWsMessage) {{
-      uidChannel.onWsMessage(function (msg) {{
+    if (uxChannel.onWsMessage) {{
+      uxChannel.onWsMessage(function (msg) {{
         if (!msg || !msg.type) return;
         if (msg.type === "hello") {{
           setLive(true, "hello uid=" + (msg.uid || "?") + " rt=" + (msg.runtime || ""));
@@ -572,7 +572,7 @@ def _page() -> str:
     var pingBtn = document.getElementById("ws-ping");
     if (pingBtn) {{
       pingBtn.addEventListener("click", function () {{
-        var ws = uidChannel.getWs && uidChannel.getWs();
+        var ws = uxChannel.getWs && uxChannel.getWs();
         if (ws && ws.readyState === 1) {{
           ws.send(JSON.stringify({{ type: "ping" }}));
           log("ping sent");
