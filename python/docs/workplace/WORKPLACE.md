@@ -75,7 +75,7 @@ PYTHONPATH=src uvicorn examples.io_mesh_workplace.app:app --reset-contextvars --
 ## Import
 
 ```python
-from ux_channel.workplace import Workplace, workplace, get_workplace
+from ux_channel.workplace import Workplace, workplace
 ```
 
 Power public — not re-exported on root (import by concern).

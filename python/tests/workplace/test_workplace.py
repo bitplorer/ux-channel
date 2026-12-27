@@ -13,8 +13,8 @@ from ux_channel.io_adapters import LabDutAdapter, LightsAdapter, ScannerAdapter
 from ux_channel.foundations.io_channel import IoChannelError, claim_from_ticket_claims
 from ux_channel.foundations.quantity import Quantity
 from ux_channel.workplace import (
+    Workplace,
     WorkplaceError,
-    get_workplace,
     workplace,
 )
 
@@ -157,7 +157,7 @@ def test_workplace_situation_includes_membership():
     assert "add_line" in {t["name"] for t in sit["tools"]}
 
 
-def test_workplace_narrow_and_get():
+def test_workplace_narrow():
     ch = _boot()
     wp = workplace(
         ch,
@@ -171,7 +171,17 @@ def test_workplace_narrow_and_get():
     assert wp.claim.scopes == frozenset({"lab.flash"})
     with pytest.raises(IoChannelError):
         wp.narrow(["lab.flash", "admin"])
-    assert get_workplace(ch) is wp
+
+
+def test_the_channel_keeps_no_members_workplace():
+    """All members share the Channel: a Workplace stored there is the last one's, for everybody."""
+    ch = _boot()
+    alice, bob = (
+        workplace(ch, ticket={"room": "pos", "peer_id": p, "scopes": [p]}) for p in ("alice", "bob")
+    )
+    assert (alice.claim.peer_id, bob.claim.peer_id) == ("alice", "bob")
+    assert alice.gate is bob.gate and alice.io_audit is bob.io_audit
+    assert [k for k, v in vars(ch).items() if isinstance(v, Workplace)] == []
 
 
 def test_workplace_allow_actions_deny():

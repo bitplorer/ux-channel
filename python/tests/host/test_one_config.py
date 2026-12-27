@@ -6,6 +6,7 @@ import ast
 import copy
 import inspect
 import re
+from contextlib import asynccontextmanager
 from dataclasses import fields
 from pathlib import Path
 
@@ -22,6 +23,7 @@ from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import _WITHOUT_CONFIG, ActionRegistry
 from ux_channel.transport.concurrency import get_concurrency_settings, reset_concurrency_settings
+from ux_channel.transport.push import PushBus
 from ux_channel.wire import get_policy, reset_wire
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
@@ -379,6 +381,63 @@ def test_an_app_whose_regions_no_channel_loads_does_not_start(way, region_packag
     Channel(reg)
     with TestClient(app):
         pass
+
+
+@pytest.fixture(params=["FastAPI", "Starlette"])
+def nested(request):
+    """Mounts a registry on an app inside another one; the client starts only the outer app."""
+    make, mount = {
+        "FastAPI": (FastAPI, mount_channel), "Starlette": (Starlette, starlette_host.mount_channel),
+    }[request.param]
+
+    def build(cfg, **outer):
+        inner, reg = make(), ActionRegistry(SECRET)
+        reg.register("Ping", lambda: None)
+        mount(inner, reg, config=cfg)
+        app = make(**outer)
+        app.mount("/in", inner)
+        return inner, reg, app
+
+    return build
+
+
+def _ping(http):
+    return http.post("/in/ux-channel/action", json={"action": "Ping"}, headers={"X-Channel": "1"})
+
+
+def test_the_first_action_checks_an_app_that_nobody_started(nested, caplog):
+    _, _, app = nested(ChannelConfig.development(SECRET, audit=True, require_cap=False))
+    with TestClient(app) as http:
+        assert "audit: nothing is recorded" not in caplog.text
+        assert [_ping(http).json()["ok"] for _ in range(2)] == [True, True]
+    assert caplog.text.count("audit: nothing is recorded") == 1
+
+
+def test_an_app_that_nobody_started_runs_no_action_when_the_check_refuses_it(nested, region_package):
+    _, reg, app = nested(_with(region_package, "require_cap", False))
+    ran = []
+    reg.replace("Ping", lambda: ran.append(1))
+    with TestClient(app) as http:
+        for _ in range(2):
+            with pytest.raises(ValueError, match="^regions: "):
+                _ping(http)
+        Channel(reg)
+        assert ran == [] and _ping(http).json()["ok"]
+
+
+def test_an_outer_app_can_run_the_lifespan_of_the_inner_one(nested):
+    @asynccontextmanager
+    async def lifespan(outer):
+        async with inner.router.lifespan_context(inner):
+            yield
+
+    inner, reg, app = nested(ChannelConfig.development(SECRET), lifespan=lifespan)
+    closed = []
+    reg.push_bus = PushBus()
+    reg.push_bus.close = lambda: closed.append(True)
+    with TestClient(app):
+        assert reg.start_checked and not closed
+    assert closed == [True]
 
 
 @pytest.mark.parametrize("mount", [fastapi_host.mount_channel, starlette_host.channel_routes])
