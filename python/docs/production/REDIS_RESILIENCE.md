@@ -34,7 +34,8 @@ A push that ran out of time may also run later. See [What a push promises](#what
 While one action waits for Redis, the worker goes on with the others. On an event loop the rate limit,
 the idempotency key and the once-Cap of an action are checked in a thread, 32 at a time per process.
 Only the stores in memory run on the loop; `FileStateStore` and a store of your own get a thread too.
-A cancelled call still ends its store call, then frees its key.
+A cancelled call still ends its store call, then frees its key. If the cancel comes while a once-Cap is being
+spent, the Cap is used up and the action does not run: the visitor needs a new one.
 
 More calls wait in line for a thread. Set `max_in_flight` to bound them: a call beyond it gets
 `rate_limited` at once, and does not count against the visitor's rate limit.
