@@ -62,14 +62,20 @@ def _one_process(kept: list[str]) -> str:
     )
 
 
-# What decides who may subscribe to a topic.
-_PUSH_RULES = (
-    "push_open", "push_allow_public", "push_public_prefixes", "push_token", "push_require_auth",
-    "tenant_topic_prefix",
-)
-
 _started: weakref.WeakSet[Any] = weakref.WeakSet()
 _starting = threading.Lock()
+
+
+def _push_rules(config: Any) -> dict[str, Any]:
+    """What decides who may subscribe to a topic; without a config everyone may."""
+    return {} if config is None else {
+        "push_allow_public": config.push_allow_public,
+        "push_open": config.push_open,
+        "push_public_prefixes": config.push_public_prefixes,
+        "push_require_auth": config.push_require_auth,
+        "push_token": config.push_token,
+        "tenant_topic_prefix": config.tenant_topic_prefix,
+    }
 
 
 def _shared_prefix(registry: Any) -> str:
@@ -92,12 +98,9 @@ def _shared_prefix(registry: Any) -> str:
         f"another Channel in this process uses the same Redis and redis_prefix {registry.redis_prefix!r}: "
         f"they share {shared}, as two workers of one app do. Two apps need two prefixes"
     )
-    rules = [
-        name for name in _PUSH_RULES
-        if any(getattr(reg.config, name, None) != getattr(registry.config, name, None) for reg in others)
-    ]
-    if rules:
-        text += f". They differ in {', '.join(rules)}: the most open rule decides who can read the shared topics"
+    ours, theirs = _push_rules(registry.config), [_push_rules(reg.config) for reg in others]
+    if differ := sorted({name for rules in theirs for name in ours | rules if ours.get(name) != rules.get(name)}):
+        text += f". They differ in {', '.join(differ)}: the most open rule decides who can read the shared topics"
     return text
 
 
