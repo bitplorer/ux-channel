@@ -143,7 +143,7 @@ def test_raw_corpus_through_morph_has_no_hits(script: str) -> None:
 
 _SWAP_PAGE = """<!doctype html>
 <html><body>
-<div id="html"></div><svg id="svg"></svg>
+<div id="html"></div><svg id="svg"></svg><table><tbody id="rows"></tbody></table>
 <pre id="score">PENDING</pre>
 <script src="{js}"></script>
 <script>
@@ -175,12 +175,14 @@ _KEPT = [
     "<textarea>&lt;b onclick=x&gt;</textarea>",
     "<style>p { color: red }</style>",
 ]
-# Text to an html parser, and elements where they arrive: an svg, or with scripting on.
+# Elements where they arrive, and not in a div or a template: in an svg, in a tbody, with scripting on.
 _HIDDEN = [
     ["svg", "<style><img src=x onerror=window.PWN(1)></style>"],
     ["svg", "<title><img src=x onerror=window.PWN(2)></title>"],
     ["html", '<noscript><p title="</noscript><img src=x onerror=window.PWN(3)>"></noscript>'],
     ["html", "<template><img src=x onerror=window.PWN(4)></template>"],
+    ["html", "<col><img src=x onerror=window.PWN(5)>"],
+    ["rows", "<tr onclick=window.PWN(6)><td onclick=window.PWN(7)>x</td></tr>"],
 ]
 
 
@@ -189,4 +191,5 @@ def test_the_guard_judges_markup_and_not_what_a_text_says(script: str) -> None:
     score = _score(_SWAP_PAGE, script, [["html", kept] for kept in _KEPT] + _HIDDEN)
     assert score["hits"] == []
     assert score["out"][: len(_KEPT)] == _KEPT
-    assert not any("<img" in out for out in score["out"][len(_KEPT) :]), score["out"]
+    assert not any("PWN" in out for out in score["out"][len(_KEPT) :]), score["out"]
+    assert score["out"][-1] == "<tr><td>x</td></tr>"

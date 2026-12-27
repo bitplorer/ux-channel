@@ -567,7 +567,7 @@
     tpl.innerHTML = String(html).trim();
     var next = tpl.content.firstElementChild;
     if (!next) {
-      target.innerHTML = html;
+      target.innerHTML = guardedHtml(html, target);
       restoreFocus(focusSnap);
       restoreScroll(scrollSnap);
       return target;
@@ -613,15 +613,15 @@
   }
 
   function applySwap(targetSel, html, mode) {
-    html = guardedHtml(html);
     var target = qs(targetSel);
     if (!target) return;
     mode = mode || "outerHTML";
-    if (mode === "innerHTML") { target.innerHTML = html; reaperBridges(); return; }
+    if (mode === "innerHTML") { target.innerHTML = guardedHtml(html, target); reaperBridges(); return; }
     if (mode === "outerHTML") { applyMorph(targetSel, html); return; }
     if (mode === "delete") { target.remove(); reaperBridges(); return; }
     if (mode === "none") return;
-    target.insertAdjacentHTML(mode, html);
+    var beside = mode === "beforebegin" || mode === "afterend";
+    target.insertAdjacentHTML(mode, guardedHtml(html, beside ? target.parentElement : target));
     reaperBridges();
   }
 
@@ -761,18 +761,21 @@
   // Second layer. The server already removed on*, srcdoc, and dangerous URLs
   // in both modes. Off mode still carries a <script> tag. If this check
   // cannot run, or a second parse disagrees, the fragment is not inserted.
-  function guardedHtml(html) {
+  // context: the element that the HTML goes into; without one, a template.
+  // The same HTML gives other elements in a div, a tbody and an svg, so the
+  // check parses it where it will be parsed.
+  function guardedHtml(html, context) {
     var raw = String(html == null ? "" : html);
     if (!raw) return raw;
     try {
       if (typeof DOMParser !== "function") return "";
-      var root = guardRoot(raw);
+      var root = guardRoot(raw, context);
       if (!root) return "";
       var stripped = stripRefusedAttrs(root);
       if (treeHasRefused(root) || hidesRefused(root)) return "";
-      if (!stripped && !fieldLooksRefused(root)) return raw;
+      if (!stripped) return raw;
       var cleaned = root.innerHTML;
-      var again = guardRoot(cleaned);
+      var again = guardRoot(cleaned, context);
       if (!again || treeHasRefused(again) || hidesRefused(again)) return "";
       return cleaned;
     } catch (eGuard) {
@@ -780,24 +783,17 @@
     }
   }
 
-  function guardRoot(raw) {
-    var doc = new DOMParser().parseFromString(
-      '<div id="uxc-guard-9f3c">' + raw + "</div>",
-      "text/html"
-    );
-    var root = doc.getElementById("uxc-guard-9f3c");
-    if (!root || !doc.body) return null;
-    if (doc.body.children.length !== 1) return null;
-    if (doc.body.firstElementChild !== root) return null;
+  function guardRoot(raw, context) {
+    // A document of its own: nothing loads and no handler fires.
+    var doc = new DOMParser().parseFromString("<!doctype html>", "text/html");
+    var root = context ? doc.importNode(context, false) : doc.createElement("template");
+    root.innerHTML = raw;
     return root;
   }
 
+  // What the HTML made. The root is a stand-in and is not judged.
   function elementList(root) {
-    var out = [root];
-    var found = root.querySelectorAll("*");
-    var i;
-    for (i = 0; i < found.length; i++) out.push(found[i]);
-    return out;
+    return Array.prototype.slice.call((root.content || root).querySelectorAll("*"));
   }
 
   function stripRefusedAttrs(root) {
@@ -853,29 +849,13 @@
     return false;
   }
 
-  // Text here may be elements to the live parser: noscript with scripting on,
-  // style inside an svg, a template that the page clones. Refuse it. Ordinary
-  // text is only text to every parser, whatever it says, so it is not judged.
+  // Two places the check above does not see into: noscript is text to a page
+  // that runs scripts and elements here, and a template keeps its elements
+  // apart. Other text is only text, whatever it says, so it is not judged.
   function hidesRefused(root) {
-    var hidden = root.querySelectorAll(
-      "style,script,noscript,template,xmp,iframe,noembed,noframes,plaintext"
-    );
-    var i;
-    for (i = 0; i < hidden.length; i++) {
-      if (rawHasRefused(hidden[i].innerHTML)) return true;
-    }
-    return false;
-  }
-
-  // An svg has a title of its own, whose content is elements. The serialized
-  // form of these two is escaped, so it is text there too.
-  function fieldLooksRefused(root) {
-    var fields = root.querySelectorAll("title,textarea");
-    var i;
-    for (i = 0; i < fields.length; i++) {
-      if (rawHasRefused(fields[i].textContent)) return true;
-    }
-    return false;
+    return elementList(root).some(function (el) {
+      return /^(noscript|template)$/i.test(el.tagName) && rawHasRefused(el.innerHTML);
+    });
   }
 
   function rawHasRefused(raw) {
