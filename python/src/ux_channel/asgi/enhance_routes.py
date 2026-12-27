@@ -11,6 +11,7 @@ Or rely on Channel.boot + the hooks below when using the patched fastapi host.
 from typing import Any
 
 MAX_HELLO_BYTES = 4096  # a hello with every surface and feature takes under 1 KB
+HELLOS_PER_MINUTE = 30  # per address: one alone cannot fill the table within the idle time
 
 
 def mount_enhance_routes(
@@ -19,10 +20,12 @@ def mount_enhance_routes(
     *,
     path: str = "/ux-channel",
     config: Any = None,
+    trusted_proxy: bool = False,
 ) -> Any:
     """Add POST {path}/hello and wrap is not required when core fastapi is patched.
 
     Always safe to call — registers /hello for PeerHello negotiation.
+    ``trusted_proxy``: the same as for ``mount_channel``.
     """
     try:
         from fastapi import APIRouter, Request, Response
@@ -35,11 +38,19 @@ def mount_enhance_routes(
     from ux_channel.asgi.core import limited_body
     from ux_channel.enhance.asgi_wire import handle_hello, resolve_enhance
     from ux_channel.enhance.attach import attach_enhance
-    from ux_channel.asgi.pipeline import content_type_error, headers_from_starlette, json_object
+    from ux_channel.asgi.pipeline import (
+        content_type_error, csrf_refused, headers_from_starlette, json_object, rate_limited,
+    )
+    from ux_channel.security.ratelimit import MemoryRateLimiter, client_ip_from_scope
 
     path = path.rstrip("/") or "/ux-channel"
     CHANNEL_JSON = MEDIA_TYPES["json"]
     router = APIRouter(prefix=path, tags=["ux-channel-enhance"])
+
+    config = getattr(registry, "config", None) or config
+    limiter = None
+    if getattr(config, "address_limit_per_minute", 0):  # 0 turns the limits per address off
+        limiter = MemoryRateLimiter(rate_per_minute=HELLOS_PER_MINUTE, burst=HELLOS_PER_MINUTE)
 
     def refuse(code: str, message: str, status: int) -> Response:
         return JSONResponse(
@@ -48,6 +59,15 @@ def mount_enhance_routes(
 
     @router.post("/hello")
     async def peer_hello(request: Request) -> Response:
+        refused = csrf_refused(headers_from_starlette(request.headers), config) or rate_limited(
+            limiter, client_ip_from_scope(request.scope, trusted_proxy)
+        )
+        if refused:
+            result, status, extra = refused
+            return JSONResponse(
+                result.to_dict(), status_code=status, media_type=CHANNEL_JSON,
+                headers={k.decode(): v.decode() for k, v in extra},
+            )
         try:
             raw = await limited_body(request, MAX_HELLO_BYTES)
         except ValueError:
@@ -79,6 +99,11 @@ def mount_enhance_routes(
             )
         except (TypeError, ValueError) as exc:
             return refuse("bad_request", f"invalid hello: {exc}", 400)
+        except OverflowError as exc:
+            return JSONResponse(
+                Result.failure("unavailable", str(exc), retryable=True, retry_after=60).to_dict(),
+                status_code=503, media_type=CHANNEL_JSON, headers={"Retry-After": "60"},
+            )
         return JSONResponse(ack, status_code=200, media_type=CHANNEL_JSON)
 
     app.include_router(router)

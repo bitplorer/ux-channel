@@ -20,8 +20,10 @@ Forms (urlencoded / multipart) → exempt (progressive enhance), on /action only
 ux-dom / `ch.control(...).as_ux_dom()` only paints **action + cap + args**.  
 No CSRF field on the button.
 
-`/action` and `/batch` ask for the header. The other POST routes ask for a token, a room ticket
-or an allowed Origin instead, and take no forms.
+`/action`, `/batch` and `/hello` ask for the header and an allowed Origin. The other POST routes ask
+for a token or a room ticket. Where the config requires none, they refuse an Origin that is not
+allowed. They do not ask for the header, because clients outside a browser, such as OBS, use them too.
+Only `/action` takes forms.
 
 ## The same check on your own routes
 

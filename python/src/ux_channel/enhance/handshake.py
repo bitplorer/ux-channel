@@ -6,6 +6,7 @@ surfaces the peer actually advertised.
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -24,6 +25,7 @@ class PeerSession:
     hello: PeerHello | None = None
     surfaces: SurfaceSet = field(default_factory=SurfaceSet)
     warnings: list[str] = field(default_factory=list)
+    used: float = 0.0  # time.monotonic() of its last hello or result
 
     def accept_hello(self, data: Mapping[str, Any] | PeerHello) -> PeerHello:
         if isinstance(data, PeerHello):
@@ -66,17 +68,21 @@ class HandshakeRegistry:
 
     sessions: dict[str, PeerSession] = field(default_factory=dict)  # longest unused first
     max_sessions: int = 2_000
+    idle_s: float = 600.0  # unused this long, it may make room for a new one
     _lock: Any = field(default_factory=threading.Lock, repr=False, compare=False)
 
     def accept_hello(self, session_id: str, data: Mapping[str, Any] | PeerHello) -> PeerHello:
-        """Keep the session. The longest unused one goes when there are too many."""
-        sess = PeerSession()
+        """Keep the session. ``OverflowError`` for a new one when all the others are in use."""
+        sess = PeerSession(used=time.monotonic())
         hello = sess.accept_hello(data)  # raises before anything is kept
         with self._lock:
+            if session_id not in self.sessions and len(self.sessions) >= self.max_sessions:
+                oldest = next(iter(self.sessions))
+                if sess.used - self.sessions[oldest].used < self.idle_s:
+                    raise OverflowError("too many sessions in use")
+                del self.sessions[oldest]
             self.sessions.pop(session_id, None)
             self.sessions[session_id] = sess
-            while len(self.sessions) > self.max_sessions:
-                del self.sessions[next(iter(self.sessions))]
         return hello
 
     def project_result(
@@ -90,6 +96,7 @@ class HandshakeRegistry:
         with self._lock:
             sess = self.sessions.pop(session_id, None)
             if sess is not None:
+                sess.used = time.monotonic()
                 self.sessions[session_id] = sess  # used last
         return (sess or PeerSession()).project_result(result, drop_unknown=drop_unknown)
 
