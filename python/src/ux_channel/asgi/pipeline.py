@@ -68,7 +68,8 @@ def warn_without_forms() -> None:
 def content_type_error(content_type: str | None, route: str, *, forms: bool = False) -> str:
     """Why *route* refuses this Content-Type, or ``""``.
 
-    Routes read JSON; only ``/action`` reads forms too. A missing type is refused. ``/whip`` and ``/whep`` read SDP and do not ask.
+    Routes read JSON; only ``/action`` reads forms too. A missing type is refused.
+    ``/whip`` and ``/whep`` read SDP and do not ask.
     """
     if media_type_name(content_type) in _HTTP_JSON_TYPES or (forms and is_form(content_type)):
         return ""
