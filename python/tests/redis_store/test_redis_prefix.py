@@ -1,4 +1,4 @@
-"""``redis_prefix`` keeps two apps on one Redis apart (#222)."""
+"""``redis_prefix`` keeps two apps on one Redis apart (#222); with one prefix two Channels are one app (#235)."""
 
 from __future__ import annotations
 
@@ -9,8 +9,10 @@ from urllib.parse import urlparse
 import fakeredis
 import pytest
 from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Intent, Principal
+from ux_channel.devtools.doctor import check_start
 from ux_channel.devtools.intent_log import attach_intent_log
 from ux_channel.realtime.webrtc import get_rtc_store
 from ux_channel.transport.intent_sync import attach_intent_sync
@@ -28,18 +30,16 @@ def redis_at(monkeypatch):
     server = fakeredis.FakeServer()
 
     def client(url):
-        return fakeredis.FakeRedis(server=server, db=int(urlparse(url).path[1:]), decode_responses=True)
+        return fakeredis.FakeRedis(server=server, db=int(urlparse(url).path[1:] or 0), decode_responses=True)
 
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setattr("ux_channel.redis_extra._client", client)
     monkeypatch.setattr("ux_channel.host.channel._ping_redis", lambda url: None)
-    # Each app is a process of its own; within one, only the first Channel pushes over Redis (#235).
-    monkeypatch.setattr("ux_channel.transport.push._live_buses", list)
     return client
 
 
-def _app(url, **config):
-    return Channel.boot(FastAPI(), config=ChannelConfig.production(
+def _app(url, app=None, **config):
+    return Channel.boot(app or FastAPI(), config=ChannelConfig.production(
         SECRET, redis_url=url, mount_agent_mcp=True, agent_token="t" * 32,
         agent_principal=Principal(id="agent"), require_cap=False, **config,
     ))
@@ -117,6 +117,59 @@ def test_a_push_stays_in_its_app(redis_at):
     asyncio.run(main())
     for bus in ours, worker, reader:
         bus.close()
+
+
+def test_closing_one_channel_leaves_the_bus_of_the_other(redis_at):
+    url, app = "redis://cache/0", FastAPI()
+    gone, stays, reader = _app(url, app), _app(url), _app(url)
+    with TestClient(app):
+        gone.push_bus.publish("news", {"ok": True, "ops": []})
+        assert gone.push_bus.backend._publisher is not None
+    assert gone.push_bus.backend._publisher is None
+
+    async def main():
+        inbox = asyncio.Queue()
+        await reader.push_bus.subscribe("news", inbox)
+        await asyncio.to_thread(stays.push_bus.publish, "news", {"ok": True, "ops": []})
+        assert (await asyncio.wait_for(inbox.get(), 15))["ok"]
+        reader.push_bus.unsubscribe("news", inbox)
+
+    asyncio.run(main())
+    for ch in stays, reader:
+        ch.push_bus.close()
+
+
+def _start_warnings(caplog, url, **config):
+    """What the start of a second Channel on ``url`` logs about the first, which has the defaults."""
+    first = Channel.boot(config=ChannelConfig.development(SECRET, redis_url="redis://:pw@one-server/0"))
+    caplog.clear()
+    second = Channel.boot(config=ChannelConfig.development(SECRET, redis_url=url, **config))
+    check_start(second.registry)  # the start of another app with this registry says it only once
+    assert first.push_bus is not second.push_bus
+    return [r.getMessage() for r in caplog.records if "another Channel" in r.getMessage()]
+
+
+@pytest.mark.parametrize("url, shared", [
+    ("redis://one-server:6379", "state, rooms, pushes"),
+    ("redis://one-server/1", "pushes and live WebRTC signals,"),
+])
+def test_the_start_says_what_two_channels_share(redis_at, caplog, url, shared):
+    (said,) = _start_warnings(caplog, url)
+    assert "redis_prefix 'uidch'" in said and f"they share {shared}" in said
+    assert "They differ" not in said
+
+
+def test_the_start_names_the_push_rules_that_differ(redis_at, caplog):
+    (said,) = _start_warnings(
+        caplog, "redis://one-server/0", push_public_prefixes=("board.",), push_token="hunter2pw", push_open=True,
+    )
+    assert "They differ in push_open, push_public_prefixes, push_token: the most open rule decides" in said
+    assert "hunter2pw" not in said and "board." not in said
+
+
+@pytest.mark.parametrize("url, prefix", [("redis://one-server/0", "shop"), ("redis://other-server/0", None)])
+def test_the_start_is_silent_when_nothing_is_shared(redis_at, caplog, url, prefix):
+    assert _start_warnings(caplog, url, redis_prefix=prefix) == []
 
 
 def test_a_live_webrtc_signal_stays_in_its_app(redis_at):

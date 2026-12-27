@@ -181,6 +181,38 @@ def test_p8_subscribe_info_and_publish():
     bus.unsubscribe(topic, q)
 
 
+def test_a_tool_call_tells_the_subscribers_of_its_own_channel():
+    regs = _reg(), _reg()
+    heard = [], []
+    for reg, inbox in zip(regs, heard):
+        mount_channel(FastAPI(), reg, config=ChannelConfig.development(SECRET, require_cap=False))
+        reg.push_bus.publish = lambda topic, body, inbox=inbox: inbox.append((topic, body["uris"])) or 1
+    out = _pay(regs[0])
+    assert not out["isError"]
+    assert [topic for topic, _ in heard[0]] == ["mcp.resource.pos", "mcp.resource.session.s1"]
+    assert all("uid://region/cart" in uris for _, uris in heard[0])
+    assert heard[1] == []
+
+
+def test_a_change_that_subscribers_were_not_told_of_is_logged(caplog):
+    reg = _reg()
+
+    def fail(topic, body):
+        raise RuntimeError("bus down")
+
+    reg.push_bus = PushBus()
+    reg.push_bus.publish = fail
+    assert not _pay(reg)["isError"]
+    (record,) = [r for r in caplog.records if "resource subscribers were not told" in r.getMessage()]
+    assert record.levelname == "ERROR" and "bus down" in str(record.exc_info[1])
+
+
+def _pay(reg):
+    session = AgentSession(agent_id="b", policy=AgentPolicy.production(allow=["pos_pay"], confirm=[]))
+    session.session_id = "s1"
+    return McpToolAdapter(AgentRunner(reg, session), room="pos").call_tool_sync("pos_pay")
+
+
 def test_subscribe_info_keeps_a_room_name_whole_in_the_urls():
     info = subscribe_info(rooms=("a&b#c",))
     (topic,), (sse,), (push,) = info["topics"], info["sse"], info["push"]

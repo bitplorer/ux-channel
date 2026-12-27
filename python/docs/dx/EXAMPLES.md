@@ -125,7 +125,6 @@ ch.draft.set("n", n + 1)
 
 ```python
 from ux_channel.render.kit import attr_string, demo_scripts
-from ux_channel.transport.push import get_push_bus
 
 @ch.region
 def ticker(ctx):
@@ -134,7 +133,7 @@ def ticker(ctx):
 
 # feeder:
 # ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
-# get_push_bus().publish("live.board", ch.refresh(ticker))
+# ch.push_bus.publish("live.board", ch.refresh(ticker))
 
 @app.get("/")
 def index():

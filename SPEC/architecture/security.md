@@ -24,6 +24,13 @@ about a Result.
 | Budget exceeded | Reject Result / do not apply | `apply/budget` |
 | Oracle/demo secret in prod | Runtime MUST refuse to serve | runtime health |
 
+## Who reads a push
+
+A host decides by its own settings who may subscribe to a topic. Hosts on the same Redis with the same
+`redis_prefix` are one app: they share state, rooms and pushes, in one process or in many. The most open
+of their push settings then decides who can read the shared topics. Two apps, or two Channels for
+different audiences, need two prefixes. Another Redis database number does not separate them.
+
 ## Key separation
 
 - **Cap secret** ≠ **TLS** material.  
