@@ -26,7 +26,6 @@ Recorded verification after multi-JS / multi-region hardening.
 
 | Harness | Result |
 |---------|--------|
-| `js_live_chaos.mjs` | OK — CSRF, caps, concurrent clicks |
 | `js_multi_live_chaos.mjs` | OK — all scripts, double-load, wrong-order |
 | `js_enterprise_live.mjs` | OK — multi-region isolation, stress, bridges, reload |
 
