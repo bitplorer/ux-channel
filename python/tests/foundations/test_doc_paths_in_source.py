@@ -7,7 +7,7 @@ from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[3]
 SOURCES = REPO / "python" / "src"
-# "python -m ux_channel new" writes this one into the new project.
+# "uxchannel create-app" writes this one into the new project.
 SCAFFOLDED = {"docs/ARCHITECTURE.md"}
 
 
