@@ -28,7 +28,7 @@ scanner = ScannerAdapter()
 
 def desk():
     mem = issue_mesh_membership(ch, "pos-desk", sub="clerk-1", scopes=["pos", "add", "scan"])
-    return workplace_from_membership(ch, mem, attach=False).allow(scanner)
+    return workplace_from_membership(ch, mem).allow(scanner)
 
 @ch.on
 def add_line(sku: str = ""):

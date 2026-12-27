@@ -403,7 +403,6 @@ def workplace(
     room: Optional[str] = None,
     gate: Optional[IoGate] = None,
     io_audit: Optional[IoAuditLog] = None,
-    attach: bool = True,
 ) -> Workplace:
     """
     Build a Workplace for ``channel``.
@@ -413,9 +412,10 @@ def workplace(
     * ``ticket=`` — mapping → ``claim_from_mapping``
     * ``ticket_token=`` — signed workplace ticket (``sign_workplace_ticket``)
 
-    The IoGate and IoAuditLog are the channel's, shared by all members. ``gate=``
-    becomes the channel's gate when ``attach=True`` (default). The Workplace is one
-    member's: keep what this returns, the channel does not.
+    The IoGate and IoAuditLog are the channel's, shared by all members. ``gate=`` and
+    ``io_audit=`` count for this Workplace only; ``attach_io_gate(channel, gate)`` sets
+    the one for all. The Workplace is one member's: keep what this returns, the channel
+    does not.
     """
     saved_token = ticket_token
     if claim is None and ticket_token is not None:
@@ -433,8 +433,6 @@ def workplace(
         )
 
     g = gate or get_io_gate(channel) or attach_io_gate(channel)
-    if gate is not None and attach:
-        attach_io_gate(channel, gate)
 
     audit = io_audit
     if audit is None:
