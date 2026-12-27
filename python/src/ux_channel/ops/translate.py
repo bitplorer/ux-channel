@@ -53,6 +53,8 @@ def to_classic(ops: Sequence[Op | dict[str, Any]]) -> list[dict[str, Any]]:
                     body["swap"] = v
                 elif classic == "morph" and k == "html":
                     body["html"] = v
+                elif k == "ops":
+                    body[k] = to_classic(v)
                 else:
                     body[k] = v
         out.append(body)
