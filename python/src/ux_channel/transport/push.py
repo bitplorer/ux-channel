@@ -18,6 +18,7 @@ from ux_channel.security.security import filter_outbound_ops
 
 
 class PushBackend(Protocol):
+    # Must not block, or have a ``publish_soon`` that does not: ``broadcast=`` pushes of a topic wait for it.
     def publish(self, topic: str, payload: dict) -> int: ...
     # On an event loop it may return a future, done once pushes of other workers arrive.
     def subscribe_local(self, topic: str, queue: asyncio.Queue) -> asyncio.Future | None: ...
@@ -135,7 +136,7 @@ class PushBus:
         if not isinstance(body, dict):
             return body
         ops = body.get("ops")
-        if not isinstance(ops, list):
+        if not isinstance(ops, (list, tuple)):
             return body
         cleaned = dict(body)
         cleaned["ops"] = filter_outbound_ops(
@@ -148,6 +149,12 @@ class PushBus:
     def publish(self, topic: str, result: Result | dict) -> int:
         body = result.to_dict() if isinstance(result, Result) else dict(result)
         return self.backend.publish(topic, self.filter_payload(body))
+
+    def publish_soon(self, topic: str, result: Result | dict) -> int:
+        """``publish`` without waiting for Redis, also in a thread. A push that fails is logged."""
+        body = result.to_dict() if isinstance(result, Result) else dict(result)
+        send = getattr(self.backend, "publish_soon", self.backend.publish)
+        return send(topic, self.filter_payload(body))
 
     def topics(self) -> list[str]:
         b = self.backend
@@ -163,13 +170,13 @@ class PushBus:
 
 
 def stream_filter_args(registry: Any) -> tuple[str, tuple[str, ...]]:
-    """Policy and navigate hosts of this channel's config. Without a config the policy is off."""
+    """Policy and navigate hosts of this channel's config. Without a config the policy is strict."""
     cfg = getattr(registry, "config", None)
     if cfg is None:
-        return "off", ()
+        return "strict", ()
     raw = getattr(cfg, "morph_html_policy", None)
     if raw is None:
-        policy = "off"
+        policy = "strict"
     elif raw not in ("off", "strict"):
         raise ValueError('morph_html_policy must be "off" or "strict"')
     else:

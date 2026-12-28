@@ -61,11 +61,17 @@ def intent_trace(
     return flow_id_to_trace(meta.get("flow_id") or args.get("flow_id"))
 
 
+def _names(hello: Mapping[str, Any], key: str) -> list[str]:
+    """The names under ``key``. The client wrote them: anything but a list counts as left out."""
+    raw = hello.get(key)
+    return [str(v) for v in raw if str(v).strip()] if isinstance(raw, (list, tuple)) else []
+
+
 def hello_to_profile(hello: Mapping[str, Any] | None) -> dict[str, Any]:
     """Peer hello → CEK Profile (handshake / project ability). Not a Cap."""
     hello = hello or {}
-    profiles = [str(p) for p in (hello.get("profiles") or []) if str(p).strip()]
-    features = [str(f) for f in (hello.get("features") or []) if str(f).strip()]
+    profiles = _names(hello, "profiles")
+    features = _names(hello, "features")
     name = profiles[0] if profiles else "baseline"
     apply_set = [
         f
@@ -86,7 +92,7 @@ def hello_to_profile(hello: Mapping[str, Any] | None) -> dict[str, Any]:
 def hello_to_manifest(hello: Mapping[str, Any] | None) -> dict[str, Any]:
     """Peer hello → CEK Manifest (process handshake). Never grants Cap."""
     hello = hello or {}
-    profiles = [str(p) for p in (hello.get("profiles") or []) if str(p).strip()]
+    profiles = _names(hello, "profiles")
     return {
         "law_generation": LAW_GENERATION,
         "accepted_generations": [LAW_GENERATION],

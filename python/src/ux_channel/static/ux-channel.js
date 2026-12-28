@@ -695,7 +695,7 @@
     tpl.innerHTML = String(html).trim();
     var next = tpl.content.firstElementChild;
     if (!next) {
-      target.innerHTML = html;
+      target.innerHTML = guardedHtml(html, target);
       restoreEdits(target, editSnap);
       restoreFocus(focusSnap);
       restoreScroll(scrollSnap);
@@ -746,13 +746,12 @@
   }
 
   function applySwap(targetSel, html, mode) {
-    html = guardedHtml(html);
     var target = qs(targetSel);
     if (!target) return;
     mode = mode || "outerHTML";
     if (mode === "innerHTML") {
       var editSnap = snapshotEdits(target);
-      target.innerHTML = html;
+      target.innerHTML = guardedHtml(html, target);
       restoreEdits(target, editSnap);
       reaperBridges();
       return;
@@ -760,7 +759,10 @@
     if (mode === "outerHTML") { applyMorph(targetSel, html); return; }
     if (mode === "delete") { target.remove(); reaperBridges(); return; }
     if (mode === "none") return;
-    target.insertAdjacentHTML(mode, html);
+    var into = mode === "beforebegin" || mode === "afterend" ? nativeRead(global.Node, "parentElement", target) : target;
+    // insertAdjacentHTML parses for a body when it inserts into <html>.
+    if (into && nativeRead(global.Element, "localName", into) === "html") into = document.createElement("body");
+    target.insertAdjacentHTML(mode, guardedHtml(html, into));
     reaperBridges();
   }
 
@@ -900,46 +902,61 @@
   // Second layer. The server already removed on*, srcdoc, and dangerous URLs
   // in both modes. Off mode still carries a <script> tag. If this check
   // cannot run, or a second parse disagrees, the fragment is not inserted.
-  function guardedHtml(html) {
+  // context: the element that the HTML goes into; without one, a template.
+  // The same HTML gives other elements in a div, a tbody and an svg, so the
+  // check parses it where it will be parsed. Only noscript is still another
+  // thing there: elements in this inert document, text in a page that runs
+  // scripts. It would never show, so HTML with one is refused.
+  function guardedHtml(html, context) {
     var raw = String(html == null ? "" : html);
     if (!raw) return raw;
     try {
-      if (typeof DOMParser !== "function") return "";
-      var root = guardRoot(raw);
+      if (typeof DOMParser !== "function" || /<noscript[\s\/>]/i.test(raw)) return "";
+      var root = guardRoot(raw, context);
       if (!root) return "";
       var stripped = stripRefusedAttrs(root);
       if (treeHasRefused(root)) return "";
-      // The inert parser and a live innerHTML parse do not agree on noscript.
-      // A string that still looks refused, and that this parse did not strip,
-      // cannot be checked. Refuse it.
-      if (!stripped) return rawHasRefused(raw) ? "" : raw;
-      var cleaned = root.innerHTML;
-      var again = guardRoot(cleaned);
-      if (!again || treeHasRefused(again) || rawHasRefused(cleaned)) return "";
+      if (!stripped) return raw;
+      var cleaned = nativeRead(context ? global.Element : global.HTMLTemplateElement, "innerHTML", root);
+      var again = guardRoot(cleaned, context);
+      if (!again || treeHasRefused(again)) return "";
       return cleaned;
     } catch (eGuard) {
       return "";
     }
   }
 
-  function guardRoot(raw) {
-    var doc = new DOMParser().parseFromString(
-      '<div id="uxc-guard-9f3c">' + raw + "</div>",
-      "text/html"
-    );
-    var root = doc.getElementById("uxc-guard-9f3c");
-    if (!root || !doc.body) return null;
-    if (doc.body.children.length !== 1) return null;
-    if (doc.body.firstElementChild !== root) return null;
+  function guardRoot(raw, context) {
+    // A document of its own: nothing loads and no handler fires.
+    var doc = new DOMParser().parseFromString("<!doctype html>", "text/html");
+    var root = context ? doc.importNode(context, false) : doc.createElement("template");
+    root.innerHTML = raw;
     return root;
   }
 
+  // For what the guard reads of an element: the getter of the class. A form
+  // answers with a field of its own first, if one has the name of the property.
+  function nativeRead(type, name, node) {
+    return Object.getOwnPropertyDescriptor(type.prototype, name).get.call(node);
+  }
+
+  function attributesOf(el) {
+    return nativeRead(global.Element, "attributes", el);
+  }
+
+  // What the HTML made, also inside a template, which keeps its elements
+  // apart. The root is a stand-in and is not judged.
   function elementList(root) {
-    var out = [root];
-    var found = root.querySelectorAll("*");
-    var i;
-    for (i = 0; i < found.length; i++) out.push(found[i]);
-    return out;
+    var list = [];
+    (function add(node) {
+      if (node instanceof global.HTMLTemplateElement) node = node.content;
+      var type = node instanceof global.DocumentFragment ? global.DocumentFragment : global.Element;
+      type.prototype.querySelectorAll.call(node, "*").forEach(function (el) {
+        list.push(el);
+        if (el instanceof global.HTMLTemplateElement) add(el);
+      });
+    })(root);
+    return list;
   }
 
   function stripRefusedAttrs(root) {
@@ -947,28 +964,29 @@
     var all = elementList(root);
     var i;
     var el;
+    var attrs;
     var names;
     var n;
     var name;
     for (i = 0; i < all.length; i++) {
       el = all[i];
-      if (!el.attributes) continue;
+      attrs = attributesOf(el);
       names = [];
-      for (n = 0; n < el.attributes.length; n++) names.push(el.attributes[n].name);
+      for (n = 0; n < attrs.length; n++) names.push(attrs[n].name);
       for (n = 0; n < names.length; n++) {
         name = names[n];
         // The attribute node, not getAttribute. A throwing getter is how a
         // keep-value field is skipped, and it must not blank the fragment.
         var attrValue = null;
         var ai;
-        for (ai = 0; ai < el.attributes.length; ai++) {
-          if (el.attributes[ai].name === name) {
-            attrValue = el.attributes[ai].value;
+        for (ai = 0; ai < attrs.length; ai++) {
+          if (attrs[ai].name === name) {
+            attrValue = attrs[ai].value;
             break;
           }
         }
-        if (isEventOrSrcdoc(name) || dangerousUrlValue(name, attrValue)) {
-          el.removeAttribute(name);
+        if (isEventOrSrcdoc(name) || dangerousUrlValue(name, attrValue, nativeRead(global.Element, "tagName", el))) {
+          global.Element.prototype.removeAttribute.call(el, name);
           changed = true;
         }
       }
@@ -980,25 +998,20 @@
     var all = elementList(root);
     var i;
     var el;
+    var attrs;
     var a;
     var attr;
     for (i = 0; i < all.length; i++) {
       el = all[i];
-      if (!el.attributes) continue;
-      for (a = 0; a < el.attributes.length; a++) {
-        attr = el.attributes[a];
-        if (isEventOrSrcdoc(attr.name) || dangerousUrlValue(attr.name, attr.value)) {
+      attrs = attributesOf(el);
+      for (a = 0; a < attrs.length; a++) {
+        attr = attrs[a];
+        if (isEventOrSrcdoc(attr.name) || dangerousUrlValue(attr.name, attr.value, nativeRead(global.Element, "tagName", el))) {
           return true;
         }
       }
     }
     return false;
-  }
-
-  function rawHasRefused(raw) {
-    return /srcdoc/i.test(raw)
-      || /(?:^|[\s/])on[a-z]{2,}\s*=/i.test(raw)
-      || /javascript\s*:|vbscript\s*:|data\s*:\s*text\/html/i.test(raw);
   }
 
   function hrefHasControl(raw) {
@@ -1012,10 +1025,14 @@
     return false;
   }
 
-  function dangerousUrlValue(name, value) {
+  function dangerousUrlValue(name, value, tag) {
     var raw = String(value == null ? "" : value);
     if (!raw) return false;
-    if (isUrlAttr(name) && hrefHasControl(raw)) return true;
+    var isUrl = isUrlAttr(name);
+    // These hold a URL among other things, so it can be anywhere in the value.
+    var holdsUrl = /^(image)?srcset$/i.test(name) || /^(meta|animate\w*|set)$/i.test(tag);
+    if (!isUrl && !holdsUrl) return false;
+    if (isUrl && hrefHasControl(raw)) return true;
     var decoded = decodeUrlEntities(raw);
     var flat = "";
     var i = 0;
@@ -1027,9 +1044,8 @@
       flat += String.fromCodePoint(cp);
     }
     var low = flat.toLowerCase();
-    return low.indexOf("javascript:") !== -1
-      || low.indexOf("vbscript:") !== -1
-      || low.indexOf("data:text/html") !== -1;
+    if (isUrl && !holdsUrl) return /^(javascript:|vbscript:|data:text\/html)/.test(low);
+    return /javascript:|vbscript:|data:text\/html/.test(low);
   }
 
   function decodeUrlEntities(s) {
