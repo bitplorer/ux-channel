@@ -30,7 +30,7 @@ import time
 from typing import Any, Callable, Optional, Protocol
 
 from itsdangerous import URLSafeTimedSerializer
-from itsdangerous.encoding import base64_decode
+from itsdangerous.encoding import base64_decode, base64_encode
 from itsdangerous.exc import BadData
 
 logger = logging.getLogger("ux_channel.ticket_revoke")
@@ -201,8 +201,10 @@ class TicketRevocationList:
 
     def ref(self, ticket: str) -> str:
         """What ``ref_revoked`` needs to know of a ticket: neither the ticket nor its subject in clear."""
+        signed, _, sig = ticket.encode("utf-8").rpartition(b".")
         try:
-            return self._signed_ref(ticket)
+            # One spelling: base64 skips foreign characters, so one ticket could fill the cache.
+            return self._signed_ref((signed + b"." + base64_encode(base64_decode(sig))).decode("utf-8"))
         except BadData:
             return _token_id(ticket)
 

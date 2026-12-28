@@ -363,7 +363,9 @@ def test_a_ticket_that_nobody_signed_is_not_kept_in_memory():
         assert not revocations.is_revoked(junk)
         TestClient(app).post(f"{ch.path}/rtc", json={"room": "lobby", "ticket": junk})
     assert revocations._signed_ref.cache_info().currsize == 0
-    revocations.is_revoked(good)
+    refs = {revocations.ref(t) for t in (good, good + "!" * 5000, good + "=", good + "\n" * 4)}
+    assert len(refs) == revocations._signed_ref.cache_info().currsize == 1
+    revocations._signed_ref(good)  # the short spelling is the one that was kept
     assert revocations._signed_ref.cache_info().currsize == 1
 
 
