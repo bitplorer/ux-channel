@@ -1,0 +1,1 @@
+- A page opened under an IPv6 address, such as `http://[::1]:8000`, can click (#330). The Origin rule read the `Host` of an IPv6 address wrong and refused every Origin there. `Origin` and `Host` are now read by one function; a broken value names no host and is refused.
