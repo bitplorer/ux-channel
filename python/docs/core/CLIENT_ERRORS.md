@@ -82,6 +82,10 @@ return Result.failure(
 ```
 
 Client sets `aria-invalid`, `.ux-field-error`, and `role="alert"` on the message node.
+It looks only in the form that sent the action. An answer without a sender (a push) looks in the whole page.
+
+The message of a `validation` failure is a toast, unless a `morph` in the same Result painted it in an
+element with `role="alert"`.
 
 ## Network / HTTP
 

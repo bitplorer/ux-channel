@@ -193,6 +193,23 @@
     emitChannel("channel:fieldErrors", { fields: fields });
   }
 
+  // The form an answer belongs to. A paint may have replaced it since: then its id finds it.
+  function formThatSent(sent) {
+    var ctrl = sent.ctrl;
+    var form = ctrl.tagName === "FORM" ? ctrl : ctrl.form || ctrl.closest("form");
+    return !form || form.isConnected ? form : form.id && document.getElementById(form.id);
+  }
+
+  // The answer painted its own error, so a toast would say it twice.
+  function showsError(ops, text) {
+    return ops.some(function (op) {
+      var region = op && op.op === "morph" && op.target && qs(op.target);
+      return !!region && qsa("[role=\"alert\"]", region).some(function (n) {
+        return !n.hidden && n.textContent.indexOf(text) !== -1;
+      });
+    });
+  }
+
   function clearFieldErrors(root) {
     root = root || document;
     qsa("[data-channel-error]", root).forEach(function (n) {
@@ -1461,6 +1478,7 @@
       }
     }
 
+    var toastLater = null;
     if (result.ok === false && result.error) {
       var err = result.error;
       var kind = (result.meta && result.meta.error_kind)
@@ -1479,10 +1497,12 @@
         error: err,
         result: result,
         source: applyOpts.source || "apply",
-        toast: !hasErrToast,
+        toast: !hasErrToast && err.code !== "validation",
         retryable: err.retryable,
       });
-      if (err.fields) applyFieldErrors(err.fields, document);
+      if (err.code === "validation" && !hasErrToast) toastLater = err.message || err.code;
+      var root = applyOpts.sent ? formThatSent(applyOpts.sent) : document;
+      if (err.fields && root) applyFieldErrors(err.fields, root);
     }
 
     if (result.ok === false && optimisticStack.length) {
@@ -1538,6 +1558,7 @@
       })(ops[i], i);
     }
     return chain.then(function () {
+      if (toastLater && !showsError(ops, toastLater)) safeToast(toastLater, "error");
       emitChannel("channel:afterApply", result);
       emitChannel("channel:applied", result);
       if (global.uxBridge && typeof global.uxBridge.scan === "function") {

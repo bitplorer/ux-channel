@@ -55,8 +55,7 @@ WANT = {
 }
 
 
-@pytest.fixture(scope="module")
-def seen() -> dict:
+def run_cases(cases: str) -> dict:
     browser = os.environ.get("CHROME_PATH") or shutil.which("google-chrome-stable") or shutil.which("google-chrome")
     idiomorph = Path(os.environ.get("IDIOMORPH_PATH") or IDIOMORPH)
     node = shutil.which("node")
@@ -64,7 +63,7 @@ def seen() -> dict:
         assert os.environ.get("UX_KEEP_VALUE_REQUIRE_BROWSER") != "1", "a browser, node and idiomorph are needed"
         pytest.skip("no browser, node or idiomorph")
     proc = subprocess.run(
-        [node, str(HERE / "js_browser.mjs"), browser, str(CLIENT), str(idiomorph), str(HERE / "js_dialog_cases.mjs")],
+        [node, str(HERE / "js_browser.mjs"), browser, str(CLIENT), str(idiomorph), str(HERE / cases)],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -72,6 +71,11 @@ def seen() -> dict:
     )
     assert proc.returncode == 0, proc.stderr
     return json.loads(proc.stdout)
+
+
+@pytest.fixture(scope="module")
+def seen() -> dict:
+    return run_cases("js_dialog_cases.mjs")
 
 
 @pytest.mark.parametrize("morph", ["plain", "idiomorph"])
