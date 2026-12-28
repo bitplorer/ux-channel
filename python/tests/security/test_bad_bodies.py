@@ -260,7 +260,7 @@ def test_only_action_takes_a_form(full, route, content_type):
 def test_json_never_runs_without_the_channel_header(host, path, content_type):
     site = Site(host, require_channel_header=True)
     body = {"action": "run", "batch": [{"action": "run"}]}
-    status = site.post(path, body, content_type, headers={}).status_code
+    status = site.post(path, body, content_type, headers={"origin": "http://127.0.0.1"}).status_code
     if content_type in (JSON, "text/plain"):
         assert status == 403
         assert site.post(path, body, content_type).status_code == 200 and site.ran
