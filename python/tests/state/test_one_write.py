@@ -72,7 +72,7 @@ def _stops_after_one_write(store):
 def test_a_second_revoke_keeps_an_end_and_never_a_shorter_one(store):
     key = StateRevocationStore.PREFIX + "t"
     # What an earlier process left behind without an end gets one too.
-    store.set(key, time.time() + 60)
+    store.set(key, [0, time.time() + 60])
     for ttl_s in (600, 60):
         with _stops_after_one_write(store):
             StateRevocationStore(store).revoke("t", ttl_s=ttl_s)

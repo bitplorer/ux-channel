@@ -80,6 +80,29 @@ ends with its workplace ticket, and `POST /mcp/session/revoke` revokes that tick
 That route also takes any ticket this Channel signed; another string is answered with
 `"revoked": false` and not stored.
 
+`ch.revoke_subject(sub)` signs a person out: it ends every open push stream, socket, room
+ticket and MCP session of that `sub`, and refuses its tickets, also those nobody kept.
+
+```python
+ch.revoke_subject(user.id)                      # may sign in again
+ch.revoke_subject(session_sub, for_good=True)   # a sub that is never used again
+await asyncio.to_thread(ch.revoke_subject, sub) # in an async def: it waits for the store
+```
+
+- **Tickets signed later** work again, because the revoke is a mark in time. Workers' clocks
+  may differ, so tickets signed up to 5 seconds after the call are refused too. With fixed
+  ids, a page opened by a new sign-in within those 5 seconds gets its live updates only after
+  them: the client gets a new ticket and connects again.
+- **`for_good=True`** refuses those too, for example the ticket of a page that was still
+  rendering during the sign-out. Use it when each sign-in has a random `sub` of its own. A
+  plain revoke never weakens it. Like every revoke it is kept for at least 30 days, so your
+  own sign-in must not accept that `sub` for longer.
+- **An MCP session** has the `sub` of its agent, `agent_principal.id`.
+- **Not reached:** connections without a ticket or with one that has no `sub`, for example
+  through the shared `push_token`, and SFU or TURN credentials already handed out.
+- **Caps** need no revoke: one with a subject runs only for a request signed in as that
+  subject. If the same `sub` signs in again, its old Caps work again until they expire.
+
 Where the list is kept decides who sees a revoke:
 
 - **Redis URL**: every worker and every Channel on that Redis.
@@ -94,7 +117,7 @@ Where the list is kept decides who sees a revoke:
   see it.** A production boot logs a warning.
 
 If the shared store is down, checking a ticket raises, so nobody gets in with one,
-and `revoke_ticket` raises, so retry it.
+and `revoke_ticket` and `revoke_subject` raise, so retry them.
 
 Sockets open in the worker that revokes close at once. In another worker, the
 next message in either direction is refused and the socket closes; an idle one

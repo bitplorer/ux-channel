@@ -26,6 +26,7 @@ See: ``python/docs/production/PRODUCTION.md``, ``python/docs/start/COURSE.md``.
 """
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import warnings
@@ -41,20 +42,13 @@ from ux_channel.security.limits import (
 if TYPE_CHECKING:
     from ux_channel.host.context import Principal
 
-# Reject trivial secrets in production mode
-_WEAK_SECRETS = frozenset(
-    {
-        "",
-        "secret",
-        "change-me",
-        "dev",
-        "dev-only-change-me",
-        "test",
-        "test-secret",
-        "password",
-        "x",
-    }
-)
+
+def weak_secret(secret: str) -> bool:
+    """True when ``secret`` can be guessed: short, few different characters, or a repeated pattern."""
+    if len(secret) < 32 or len(set(secret)) < 8:
+        return True
+    # A pattern written again and again is worth one copy of it, which must be 32 long itself.
+    return any(secret[n:] == secret[:-n] for n in range(1, min(len(secret) // 2, 31) + 1))
 
 
 # Lives, sizes and rates without a meaning for 0. Of the other limits, 0 turns off
@@ -170,6 +164,24 @@ def check_environment(name: str) -> None:
     """``ValueError`` for an unknown name: a misspelt "prod" must not run as development."""
     if name not in ("development", "production"):
         raise ValueError(f'environment must be "development" or "production", not {name!r}')
+
+
+def environment_name(given: str | None = None, prefix: str = "UX_CHANNEL_") -> str | None:
+    """``given``, else what ``UX_CHANNEL_ENV`` says, else ``None``: nobody chose one."""
+    name = given if given is not None else (os.environ.get(f"{prefix}ENV") or "").lower() or None
+    if name is not None:
+        check_environment(name)
+    return name
+
+
+def environment_or_development(given: str | None = None) -> str:
+    """``environment_name``, else ``development`` with a line in the log."""
+    if name := environment_name(given):
+        return name
+    logging.getLogger("ux_channel.boot").warning(
+        "environment is development: set UX_CHANNEL_ENV=production on a public server"
+    )
+    return "development"
 
 
 @dataclass(frozen=True)
@@ -362,11 +374,15 @@ class ChannelConfig:
         if isinstance(self.agent_rooms, str):
             raise ValueError('agent_rooms must be a tuple of names, such as ("pos",)')
         if self.environment == "production":
-            if self.secret in _WEAK_SECRETS or len(self.secret) < 32:
+            if weak_secret(self.secret):
                 raise ValueError(
-                    "ChannelConfig.production requires secret length >= 32 "
-                    "and not a known weak placeholder. "
-                    "Generate with: secrets.token_urlsafe(48)"
+                    "The secret can be guessed. Production needs 32 or more random characters: "
+                    'python -c "import secrets; print(secrets.token_urlsafe(48))"'
+                )
+            if any(s and weak_secret(str(s)) for s in self.previous_secrets or ()):
+                raise ValueError(
+                    "previous_secrets has a secret that can be guessed. Production does not keep one "
+                    "valid: take it out. Sign-ins and open pages made with it then end"
                 )
             if self.observe == "dev":
                 raise ValueError(
@@ -564,8 +580,7 @@ class ChannelConfig:
             prefix = "UX_CHANNEL_"
         if not prefix.endswith("_"):
             prefix = prefix + "_"
-        env = (os.environ.get(f"{prefix}ENV") or "production").lower()
-        check_environment(env)
+        env = environment_name(prefix=prefix) or "production"
         secret = os.environ.get(f"{prefix}SECRET", "")
         if not secret and env == "production":
             raise ValueError(f"{prefix}SECRET environment variable is required")
