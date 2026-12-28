@@ -4,7 +4,7 @@
  *
  * Closed core. Ops are minted in Python (or a driver). This file only applies
  * the payload. New behaviour uses a door — do not add applyOp cases.
- *   uxChannel.on(phase, fn)           beforeApply | beforeOp | afterOp | afterApply
+ *   uxChannel.on(event, fn)           "channel:beforeApply", "channel:afterApply", "channel:error", …
  *   uxChannel.registerOp(name, fn)    apply adapter for a non-core op name
  *   uxChannel.configure({…})          intended side effects, visible
  *   uxBridge.register(pkg, impl)      islands / fx (separate file)

@@ -96,7 +96,7 @@ Browser maps `error.code` → toast/kind in [CLIENT_ERRORS.md](CLIENT_ERRORS.md)
 Prefer `meta.error_kind` when present (server-authoritative).
 
 ```js
-uxChannel.on("uid:error", ({ error, entry, result }) => {
+uxChannel.on("channel:error", ({ error, entry, result }) => {
   const kind = (result.meta && result.meta.error_kind) || entry.kind;
   ...
 });
@@ -329,7 +329,7 @@ dispatch_batch(..., retry_retryable=True, retry_after_mode="max")
 
 ### Client
 
-`ux-channel.js` merges the header into `result.meta.retry_after` and emits `uid:retryAfter`.
+`ux-channel.js` merges the header into `result.meta.retry_after` and emits `channel:retryAfter`.
 
 ## A cancelled request
 
