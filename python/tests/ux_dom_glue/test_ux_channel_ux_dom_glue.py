@@ -2,16 +2,23 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi import FastAPI
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.protocol.capability import CapService
 from ux_channel.security.attenuate import attenuate
+from ux_channel.security.security import _is_url_attr
 from ux_channel_ux_dom import compile_ux_dom, control_ux_dom, paint_ux_dom_region, tree_to_dict
 from ux_channel_ux_dom.tree import attenuate_control
 
 
 SECRET = "glue-test-secret-key-32bytes-min!!!"
+
+
+def test_every_url_attribute_of_ux_dom_is_one_here():
+    dom_util = pytest.importorskip("ux_dom.dom.src.utils.dom_util")
+    assert [name for name in sorted(dom_util.URL_ATTRIBUTES) if not _is_url_attr(name)] == []
 
 
 def test_control_ux_dom_keys():
