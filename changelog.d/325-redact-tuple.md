@@ -1,0 +1,1 @@
+- **Security:** the trace and the session recorder also hide Caps and other secrets inside a tuple. It is kept as a list.
