@@ -8,12 +8,16 @@ dependency-free…"""
 
 from __future__ import annotations
 
+import logging
 from dataclasses import dataclass, field
-from typing import Any, Callable, Iterable, Mapping, MutableMapping, Optional, Sequence
+from enum import Enum
+from typing import Any, Callable, Mapping, MutableMapping, Optional, Sequence
 
 # Major protocol version embedded in every Intent/Result.
 # Additive op types do not bump this; breaking wire changes must.
 PROTOCOL_VERSION = "1"
+
+logger = logging.getLogger(__name__)
 
 
 def _strip_none(data: Mapping[str, Any]) -> dict[str, Any]:
@@ -44,18 +48,51 @@ def typed(data: Mapping[str, Any], kind: Any, *names: str, default: Any = None) 
     return default
 
 
-def map_ops(ops: Iterable[Any], each: Callable[[Any], Any]) -> list[Any]:
-    """``each`` on every op, also on those inside a ``seq``, a timer or another op.
+def _ops_list(ops: Any) -> list[Any]:
+    """Only a list or a tuple: a generator would be empty for whoever reads it second."""
+    if not isinstance(ops, (list, tuple)):
+        raise TypeError(f"ops must be a list or a tuple, got {type(ops).__name__}")
+    return ops if isinstance(ops, list) else list(ops)
 
-    ``each`` returns the op to keep, or None to drop it with all that is inside.
+
+def _sent(value: Any) -> Any:
+    """A name as it is sent: ``str()`` of an enum member gives another text than JSON does."""
+    if isinstance(value, Enum):
+        value = value.value
+    return str.__str__(value) if isinstance(value, str) else value
+
+
+def _own_op(op: Any) -> dict[str, Any]:
+    """The op as a dict of our own. An object may have a ``to_dict``."""
+    if not isinstance(op, Mapping) and callable(getattr(op, "to_dict", None)):
+        try:
+            op = op.to_dict()
+        except Exception:
+            logger.exception("op to_dict failed")
+            return {"op": "noop", "meta": {"dropped": "to_dict"}}
+    if not isinstance(op, Mapping):
+        raise TypeError(f"an op must be a mapping, got {type(op).__name__}")
+    own = {_sent(key): value for key, value in op.items()}
+    if "op" in own:
+        own["op"] = _sent(own["op"])
+    return own
+
+
+def map_ops(
+    ops: Any, each: Callable[[dict[str, Any]], Optional[dict[str, Any]]] = lambda op: op
+) -> list[dict[str, Any]]:
+    """``each`` on a copy of every op, also on those inside a ``seq``, a timer or another op.
+
+    ``each`` returns the op to keep, or None to drop it with all that is inside. Every
+    check goes through here, so that none sees less than what is sent.
     """
     kept = []
-    for op in ops:
-        op = each(op)
+    for item in _ops_list(ops):
+        op = each(_own_op(item))
         if op is None:
             continue
-        if isinstance(op, Mapping) and isinstance(op.get("ops"), (list, tuple)):
-            op = {**op, "ops": map_ops(op["ops"], each)}
+        if op.get("ops") is not None:
+            op["ops"] = map_ops(op["ops"], each)
         kept.append(op)
     return kept
 
@@ -265,7 +302,7 @@ class Result:
         return cls(
             v=PROTOCOL_VERSION,
             ok=bool(data.get("ok", True)),
-            ops=[dict(o) for o in (data.get("ops") or [])],
+            ops=map_ops(data.get("ops") or []),
             error=ErrorObject.from_dict(err) if err else None,
             meta=dict(data.get("meta") or {}),
         )

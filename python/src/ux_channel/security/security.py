@@ -19,6 +19,7 @@ import warnings
 from typing import Any, Optional, Sequence
 from urllib.parse import urlparse, urlsplit
 
+from ux_channel.protocol.types import map_ops
 from ux_channel.render.morph_policy import apply_morph_policy
 
 logger = logging.getLogger("ux_channel.security.security")
@@ -503,66 +504,6 @@ def _sanitize_attr_map(attrs: dict) -> tuple[dict | None, str]:
     return cleaned, ""
 
 
-def _as_op_dict(op: Any) -> Any:
-    """Mapping form of an op. Objects with ``to_dict`` are converted."""
-    if isinstance(op, dict):
-        return op
-    to_dict = getattr(op, "to_dict", None)
-    if not callable(to_dict):
-        return op
-    try:
-        body = to_dict()
-    except Exception:
-        logger.error("outbound op to_dict failed")
-        return {"op": "noop", "meta": {"dropped": "to_dict"}}
-    return body if isinstance(body, dict) else op
-
-
-def _sanitize_one(
-    op: Any,
-    allowed_hosts: tuple[str, ...] | list[str] | None,
-    *,
-    policy: str = "strict",
-    origin_host: str | None = None,
-) -> Any:
-    """Href-check one op and every op nested under ``ops``."""
-    op = _as_op_dict(op)
-    if not isinstance(op, dict):
-        return op
-    name = op.get("op")
-    if name == "set_attr" and isinstance(op.get("attrs"), dict):
-        cleaned, reason = _sanitize_attr_map(op["attrs"])
-        if cleaned is None:
-            op = {
-                "op": "noop",
-                "meta": {"dropped": "set_attr", "reason": reason or "unsafe_href"},
-            }
-        else:
-            op = dict(op)
-            op["attrs"] = cleaned
-    elif name in ("navigate", "push_url", "redirect"):
-        href = op.get("href")
-        safe = _navigate_href(
-            href if isinstance(href, str) else None,
-            policy=policy,
-            allowed_hosts=allowed_hosts,
-            origin_host=origin_host,
-        )
-        if safe is None:
-            op = {"op": "noop", "meta": {"dropped": name, "reason": "unsafe_href"}}
-        else:
-            op = dict(op)
-            op["href"] = safe
-    nested = op.get("ops")
-    if isinstance(nested, (list, tuple)):
-        op = dict(op)
-        op["ops"] = [
-            _sanitize_one(child, allowed_hosts, policy=policy, origin_host=origin_host)
-            for child in nested
-        ]
-    return op
-
-
 def sanitize_op_hrefs(
     ops: list,
     *,
@@ -572,13 +513,34 @@ def sanitize_op_hrefs(
 ) -> list:
     """Drop unsafe navigate/push_url hrefs and set_attr URL attributes.
 
-    Walks ``seq``, ``timer.set``, ``invoke``, and any other op that carries
-    an ``ops`` list. ``policy="off"`` keeps the historical ``safe_href`` rule.
+    Also inside ``seq``, ``timer.set`` and any other op with ``ops``.
+    ``policy="off"`` keeps the historical ``safe_href`` rule.
     """
-    return [
-        _sanitize_one(op, allowed_hosts, policy=policy, origin_host=origin_host)
-        for op in ops
-    ]
+
+    def check(op: dict[str, Any]) -> dict[str, Any]:
+        name = op.get("op")
+        if name == "set_attr" and isinstance(op.get("attrs"), dict):
+            cleaned, reason = _sanitize_attr_map(op["attrs"])
+            if cleaned is None:
+                return {
+                    "op": "noop",
+                    "meta": {"dropped": "set_attr", "reason": reason or "unsafe_href"},
+                }
+            op["attrs"] = cleaned
+        elif name in ("navigate", "push_url", "redirect"):
+            href = op.get("href")
+            safe = _navigate_href(
+                href if isinstance(href, str) else None,
+                policy=policy,
+                allowed_hosts=allowed_hosts,
+                origin_host=origin_host,
+            )
+            if safe is None:
+                return {"op": "noop", "meta": {"dropped": name, "reason": "unsafe_href"}}
+            op["href"] = safe
+        return op
+
+    return map_ops(ops, check)
 
 
 def filter_outbound_ops(
@@ -594,7 +556,7 @@ def filter_outbound_ops(
     Strict navigate is same-origin (``origin_host``) or ``allowed_hosts``.
     """
     cleaned = sanitize_op_hrefs(
-        list(ops),
+        ops,
         allowed_hosts=allowed_hosts,
         policy=policy,
         origin_host=origin_host,
