@@ -86,7 +86,7 @@ def test_integration_pos_scan_agent_pay_path():
     assert cart == {}
     # chaos: wrong room ticket
     with pytest.raises(WorkplaceTicketError):
-        workplace(ch, ticket_token=tok, room="other", attach=False)
+        workplace(ch, ticket_token=tok, room="other")
 
 
 def test_chaos_forged_and_expired_tickets():
@@ -95,12 +95,12 @@ def test_chaos_forged_and_expired_tickets():
         ch.config, "r", sub="p", scopes=["pos"], max_age=1
     )
     with pytest.raises(WorkplaceTicketError):
-        workplace(ch, ticket_token="not-a-real-ticket", attach=False)
+        workplace(ch, ticket_token="not-a-real-ticket")
     with pytest.raises(WorkplaceTicketError):
-        workplace(ch, ticket_token=tok + "x", attach=False)
+        workplace(ch, ticket_token=tok + "x")
     time.sleep(2)
     with pytest.raises(WorkplaceTicketError):
-        workplace(ch, ticket_token=tok, attach=False)
+        workplace(ch, ticket_token=tok)
 
 
 def test_chaos_scope_escape_attempts():
@@ -253,7 +253,7 @@ def test_prop_ticket_roundtrip_scopes(scopes):
     tok = sign_workplace_ticket(
         ch.config, "room-x", sub="u", scopes=scopes, max_age=60
     )
-    wp = workplace(ch, ticket_token=tok, attach=False)
+    wp = workplace(ch, ticket_token=tok)
     assert set(wp.claim.scopes) == set(scopes)
     assert wp.claim.room == "room-x"
     # mint attenuated subset

@@ -115,7 +115,7 @@ def _when_idle(monkeypatch, ch, act):
 
 def _workplace(ch, ticket):
     try:
-        workplace(ch, ticket_token=ticket, attach=False)
+        workplace(ch, ticket_token=ticket)
         return True
     except WorkplaceTicketError:
         return False
@@ -329,7 +329,7 @@ def test_stays_revoked_for_the_whole_life_of_the_ticket(server, monkeypatch, red
     now = time.time()
     monkeypatch.setattr(time, "time", lambda: now + 79_000)
     with pytest.raises(WorkplaceTicketError, match="revoked"):
-        workplace_from_membership(ch, mem, attach=False)
+        workplace_from_membership(ch, mem)
 
 
 def _registry_without_config(cfg):
@@ -372,7 +372,7 @@ def test_redis_down_refuses_a_ticket(server):
     assert _workplace(ch, ticket)
     server.connected = False
     with pytest.raises(RedisDown):
-        workplace(ch, ticket_token=ticket, attach=False)
+        workplace(ch, ticket_token=ticket)
     with pytest.raises(RedisDown):  # the caller learns that the revoke was not stored
         ch.revoke_ticket(ticket)
 

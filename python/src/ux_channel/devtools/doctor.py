@@ -1,4 +1,4 @@
-"""Production go/no-go — same checklist as SECURITY_AUDIT.md deploy list.
+"""Production go/no-go — same checklist as python/docs/security/SECURITY_AUDIT.md deploy list.
 
 Channel.doctor() historically always returned ok=True. This module is the
 contract: CLI ``uxchannel doctor --fail`` and tests assert these rows.
@@ -136,10 +136,10 @@ def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
     checks: list[dict[str, Any]] = []
     hints: list[str] = []
 
-    def row(name: str, ok: bool, detail: str, *, fatal: bool = True) -> None:
-        checks.append({"name": name, "ok": ok, "detail": detail, "fatal": fatal})
+    def row(name: str, ok: bool, good: str, bad: str = "", *, fatal: bool = True) -> None:
+        checks.append({"name": name, "ok": ok, "detail": good if ok else bad, "fatal": fatal})
         if not ok:
-            hints.append(detail)
+            hints.append(bad)
 
     if config is None:
         return {
@@ -168,66 +168,72 @@ def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
         row(
             "secret_length",
             len(secret) >= 32,
+            "32 characters or more",
             "production secret must be ≥ 32 bytes (UX_CHANNEL_SECRET)",
         )
         row(
             "require_cap",
             require_cap,
+            "require_cap is on",
             "require_cap=False is not shippable — keep True; use ch.control",
         )
         row(
             "require_channel_header",
             require_header,
+            "require_channel_header is on",
             "require_channel_header=False weakens CSRF (X-Channel)",
         )
+        url = resolve_redis_url(None, config) if registry is None else registry.redis_url
         if registry is None:
-            durable = bool(resolve_redis_url(None, config))
+            durable = bool(url)
         else:
             durable = is_shared(registry.nonce_store) and is_shared(registry.idempotency_store)
         row(
             "memory_stores",
             (not allow_mem) or durable,
+            "used once-Caps and idempotency keys are in shared stores"
+            if durable else
+            "allow_memory_stores is off",
             "production + allow_memory_stores without shared stores is a no-go "
             "(once/rate/state are process-local). Set REDIS_URL or drop the opt-in.",
         )
-        url = resolve_redis_url(None, config) if registry is None else registry.redis_url
         row(
             "redis_or_opt_in",
             durable or allow_mem,
             f"every key starts with {redis_prefix(config)}:, and a second app on this Redis needs another redis_prefix"
             if url else
+            "own shared stores"
+            if durable else
+            "allow_memory_stores=True (single-worker only)",
             "production needs REDIS_URL, own shared stores or an explicit allow_memory_stores=True "
             "(single-worker only)",
         )
         row(
             "morph_html_policy",
-            True,
+            morph != "off",
+            f"morph_html_policy={morph}",
             "morph_html_policy=off removes on*, srcdoc, and dangerous URLs "
             "but still carries <script> and other markup. It is not a sanitizer. "
             "Escape user HTML or set morph_html_policy='strict'.",
             fatal=False,
         )
-        if morph == "off":
-            hints.append(
-                "morph_html_policy=off is not a sanitizer — escape user HTML "
-                "or set morph_html_policy='strict'"
-            )
-        if mount_mcp:
-            row(
-                "agent_token",
-                bool(agent_token),
-                "mount_agent_mcp=True requires agent_token (fail closed)",
-            )
-        else:
-            row("agent_token", True, "agent/MCP not mounted", fatal=False)
+        row(
+            "agent_token",
+            bool(agent_token) or not mount_mcp,
+            "agent/MCP needs agent_token" if mount_mcp else "agent/MCP not mounted",
+            "mount_agent_mcp=True requires agent_token (fail closed)",
+            fatal=mount_mcp,
+        )
         row(
             "push_open",
             not push_open,
+            "push_open is off",
             "push_open=True is not allowed in production",
         )
         row(
             "trace_payloads",
             not (trace_on and trace_payloads),
+            "the trace records no payloads",
             "trace_capture_payloads=True in production may record PII",
             fatal=False,
         )
@@ -237,6 +243,7 @@ def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
             row(
                 "cek_extra",
                 cek_available(),
+                f"cek={cek}, cek-host and cek-surface are installed",
                 f"cek={cek} needs cek-host + cek-surface (>=0.2.0); "
                 "pip install -U 'cek-host>=0.2.0' 'cek-surface>=0.2.0' "
                 "(required deps; extra [cek] is an empty alias)",
@@ -245,12 +252,17 @@ def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
             row("cek_extra", True, "cek=off (explicit escape)", fatal=False)
         if registry is not None:
             kept = _kept(registry, channel)
-            row("one_process", not kept, _one_process(kept) if kept else "every store is shared", fatal=False)
+            row("one_process", not kept, "every store is shared", _one_process(kept), fatal=False)
         else:
-            row("one_process", bool(resolve_redis_url(None, config)), "without REDIS_URL only the "
-                "stores you pass are shared between workers", fatal=False)
+            row(
+                "one_process",
+                bool(url),
+                "workers share every store on the one Redis, except those you pass",
+                "without REDIS_URL only the stores you pass are shared between workers",
+                fatal=False,
+            )
     else:
-        row("secret_length", len(secret) >= 8, "dev secret too short", fatal=False)
+        row("secret_length", len(secret) >= 8, "long enough for development", "dev secret too short", fatal=False)
         row("require_cap", True, "development — require_cap not gated", fatal=False)
         row("require_channel_header", True, "development CSRF relaxed", fatal=False)
         row("memory_stores", True, "development allows memory stores", fatal=False)

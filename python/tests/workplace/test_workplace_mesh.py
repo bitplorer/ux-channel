@@ -60,13 +60,13 @@ def test_workplace_from_rtc_server_scopes():
     mem = issue_mesh_membership(ch, "media", sub="v", scopes=["view"])
     # Prefer RTC path but scopes from server (membership.scopes)
     wp = workplace_from_rtc(
-        ch, mem.rtc_ticket, "media", scopes=["view", "lights"], attach=False
+        ch, mem.rtc_ticket, "media", scopes=["view", "lights"]
     )
     assert "lights" in wp.claim.scopes
     assert wp.claim.peer_id == "v"
     with pytest.raises(WorkplaceTicketError):
         workplace_from_rtc(
-            ch, mem.rtc_ticket, "wrong", scopes=["view"], attach=False
+            ch, mem.rtc_ticket, "wrong", scopes=["view"]
         )
 
 
