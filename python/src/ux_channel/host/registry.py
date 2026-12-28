@@ -114,6 +114,16 @@ def _hook_failed(intent: Intent, hook: Any) -> None:
     )
 
 
+def _cancelled(intent: Intent) -> Result:
+    """What the after-hooks see of an action that was cancelled. The caller gets the cancel."""
+    return Result.failure(
+        "cancelled",
+        "the action was cancelled before it ended",
+        action=intent.action,
+        request_id=intent.request_id,
+    )
+
+
 def _refusal_snapshot(result: Result) -> Optional[Result]:
     """Shallow copy of a failed Result that an after-hook cannot reach.
 
@@ -1874,6 +1884,9 @@ class ActionRegistry:
                 claim = functools.partial(self._consume_presented_once, intent, args, principal, _cap)
                 waiting = self._wait_alone(_cap)
                 value = self._call_sync_handler(handler, bound, ran, claim)
+            except asyncio.CancelledError:
+                self._finalize(intent, _cancelled(intent), t0)
+                raise
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
                 if not isinstance(exc, _CapRefused):
@@ -1948,27 +1961,26 @@ class ActionRegistry:
             if ran and audited:
                 self._audit(meta["action"], principal)
 
-    async def _finish_sync_worker_after_cancel(
+    async def _sync_result_after_cancel(
         self,
         work: "asyncio.Future[Any]",
         intent: Intent,
         meta: dict[str, Any],
-        t0: float,
         slot: Optional[_IdemSlot],
         ran: list[bool],
-    ) -> None:
-        """Store the worker's result, or leave a failure for ``finally`` to release."""
+    ) -> Optional[Result]:
+        """The Result of a worker that ran on after the cancel; None if it did not succeed."""
         try:
             value = await join_through_cancel(work)
             if inspect.isawaitable(value):
                 value = await value
                 ran.append(True)
-            result = self._encode(value, intent, meta, slot)
-            await self._finalize_async(intent, result, t0, slot, handler_ran=True)
+            return self._encode(value, intent, meta, slot)
         except asyncio.CancelledError:
-            raise
+            return None
         except Exception:
             logger.exception("sync handler cancelled action=%s", intent.action)
+            return None
 
     async def _finalize_async(
         self,
@@ -2055,6 +2067,7 @@ class ActionRegistry:
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set((_client_ops.get(), ctx.verified))
+            work: Optional[asyncio.Task[Any]] = None  # a sync handler, while its thread runs
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -2087,17 +2100,8 @@ class ActionRegistry:
                             ctx_run.run, self._run_sync_handler, handler, bound, ran, claim
                         )
                     )
-                    try:
-                        value = await asyncio.shield(work)
-                    except asyncio.CancelledError:
-                        # The worker keeps running after this task is cancelled.
-                        # Wait for it before the finally releases the slot, then
-                        # store a success or leave the slot pending so finally
-                        # can release it. The caller still sees CancelledError.
-                        await self._finish_sync_worker_after_cancel(
-                            work, intent, meta, t0, slot, ran
-                        )
-                        raise
+                    value = await asyncio.shield(work)
+                    work = None
                     if inspect.isawaitable(value):
                         value = await value  # type: ignore[misc]
                         ran.append(True)
@@ -2110,6 +2114,15 @@ class ActionRegistry:
                     ok=True,
                     detail={"return_type": type(value).__name__},
                 )
+            except asyncio.CancelledError:
+                # A sync handler keeps running after this task is cancelled. Wait
+                # for it before the finally releases the slot, and store a success.
+                # The after-hooks run either way: part of the work may be done.
+                result = work and await self._sync_result_after_cancel(work, intent, meta, slot, ran)
+                await self._finalize_async(
+                    intent, result or _cancelled(intent), t0, slot, handler_ran=result is not None
+                )
+                raise
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
                 if not isinstance(exc, _CapRefused):
