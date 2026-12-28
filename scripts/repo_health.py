@@ -180,8 +180,9 @@ def main() -> int:
             continue
         text = p.read_text(encoding="utf-8", errors="replace")
         rel = p.relative_to(ROOT).as_posix()
+        fragment = rel.startswith("changelog.d/")  # judged as the part of CHANGELOG.md it becomes
 
-        if p.name not in STALE_EXEMPT_NAMES and rel != "scripts/repo_health.py":
+        if not fragment and p.name not in STALE_EXEMPT_NAMES and rel != "scripts/repo_health.py":
             for pat in STALE:
                 if re.search(pat, text):
                     issues.append(f"STALE path {pat!r} in {rel}")
@@ -201,7 +202,7 @@ def main() -> int:
                 href_path = href.split("#", 1)[0].split("?", 1)[0]
                 if not href_path:
                     continue
-                target = (p.parent / href_path).resolve()
+                target = ((ROOT if fragment else p.parent) / href_path).resolve()
                 try:
                     target.relative_to(ROOT.resolve())
                 except ValueError:
