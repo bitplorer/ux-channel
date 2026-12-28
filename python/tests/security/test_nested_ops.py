@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from collections import UserDict
+from types import MappingProxyType
+
 import pytest
 
 from ux_channel import Result
@@ -59,6 +62,16 @@ def test_an_op_object_is_measured_too(inside):
         enforce_result_limits(
             Result(ops=[inside(_Op({"op": "morph", "target": "#a", "html": "x" * 101}))]), max_html_bytes=100
         )
+
+
+@pytest.mark.parametrize("kind", [MappingProxyType, UserDict])
+@pytest.mark.parametrize("place", ["top", *INSIDE])
+@pytest.mark.parametrize("big", [{"html": "x" * 101}, {"props": {"a": "x" * 101}}], ids=["html", "props"])
+def test_an_op_that_is_another_mapping_is_an_op(kind, place, big):
+    wrap = INSIDE.get(place, lambda op: op)
+    with pytest.raises(LimitExceeded, match="morph"):
+        enforce_result_limits(Result(ops=[wrap(kind({"op": "morph", **big}))]), max_html_bytes=100)
+    assert negotiate_ops([wrap(kind(TOAST))], None) == negotiate_ops([wrap(TOAST)], None)
 
 
 def test_ops_that_hold_each_other_without_end_are_refused():

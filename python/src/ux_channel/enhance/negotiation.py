@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Sequence
+from typing import Any, Mapping, Sequence
 
 from ux_channel.protocol.types import map_ops
 
@@ -131,7 +131,7 @@ def negotiate_ops(
     warnings: list[str] = []
 
     def negotiate(op: Any) -> Any:
-        if not isinstance(op, dict):
+        if not isinstance(op, Mapping):
             warnings.append("dropped unknown op: not an object")
             return None if drop_unknown else op
         kind = str(op.get("op") or "")

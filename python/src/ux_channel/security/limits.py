@@ -8,7 +8,7 @@ def _serde():
 
 
 
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
 from ux_channel.protocol.types import Result, map_ops
 from ux_channel.security.security import _as_op_dict
@@ -43,7 +43,7 @@ def enforce_result_limits(
         if count > max_ops:
             raise LimitExceeded(f"too many ops: more than {max_ops}")
         op = _as_op_dict(op)
-        if not isinstance(op, dict):
+        if not isinstance(op, Mapping):
             return op
         name = op.get("op")
         html = op.get("html")
