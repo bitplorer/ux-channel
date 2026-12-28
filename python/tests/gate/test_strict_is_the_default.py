@@ -140,6 +140,48 @@ def test_many_elements_without_an_end_tag_are_not_deep(strip, one):
     assert strip(one * 300).lower().count(one[:3].lower()) == 300
 
 
+@BOTH
+@pytest.mark.parametrize("html", [
+    "<ul>" + "<li>x" * 300 + "</ul>",
+    "<p>x" * 300,
+    "<dl>" + "<dt>a<dd>b" * 300 + "</dl>",
+    "<table>" + "<tr><td>1<td>2" * 300 + "</table>",
+    "<select>" + "<option>x" * 300 + "</select>",
+], ids=["li", "p", "dl", "table", "select"])
+def test_a_long_list_without_end_tags_is_not_deep(strip, html):
+    assert _same(strip(html), html) and strip(html) != ""
+
+
+@BOTH
+@pytest.mark.parametrize("one", ["<input>", "<tr>", "<col>"])
+def test_the_depth_is_that_of_the_tree(strip, one):
+    """In an svg these have no meaning and nest."""
+    assert strip("<svg>" + one * 255) != ""
+    assert strip("<svg>" + one * 256) == ""
+
+
+@BOTH
+def test_many_elements_that_go_leave_the_text_between_them(strip):
+    out = strip("<p>a" + "<noscript>n</noscript>b" * 3 + "<i>d</i><noscript></noscript>e</p>")
+    assert out == "<p>abbb<i>d</i>e</p>"
+
+
+def test_removing_many_elements_reads_the_list_once():
+    """It searched the whole list for each one: 23 s for 216 KB."""
+    class Children(list):
+        reads = 0
+        text = ""
+
+        def __iter__(self):
+            Children.reads += 1
+            return super().__iter__()
+
+    children = list(_tree("<link>x" * 50))
+    parent = Children(children)
+    morph_policy._drop_elements(parent, children)
+    assert parent == [] and parent.text == "x" * 50 and Children.reads == 1
+
+
 def test_two_trees_with_the_same_html_are_not_the_same():
     """The old check compared the HTML. Here it is equal, and only one tree has the element."""
     text, element = _tree("<p></p>"), _tree("<p><i></i></p>")

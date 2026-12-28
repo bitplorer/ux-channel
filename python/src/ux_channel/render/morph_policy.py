@@ -7,7 +7,8 @@ escaped text is text: neither is touched for what it looks like.
 
 ``strict``, the default, also drops comments and the elements of
 ``drop_names.json``: script, iframe, object, template, base, link, meta and so on.
-``off`` keeps them. Neither replaces escaping: a fake form is not refused.
+``off`` keeps them, but not ``noscript``: a page that applies patches runs scripts
+and never shows it. Neither replaces escaping: a fake form is not refused.
 
 A fragment is refused when html5lib cannot be imported, the parse fails, or the
 output does not parse to the same tree again. That last check is the one against
@@ -39,8 +40,11 @@ _DROP_CONTENT = frozenset(_DROP_NAMES["content"])
 # Void elements that should not swallow the rest of the fragment.
 _DROP_TAG = frozenset(_DROP_NAMES["void"])
 _MAX_NESTING = 256
-# Elements without an end tag, which therefore nest nothing.
-_VOID_TAG = re.compile(r"<(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)[\s/>]", re.I)
+# Tags that need no end tag. The scan before the parse does not count them, the tree does.
+_NO_END_TAG = re.compile(
+    r"</?(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr"
+    r"|li|p|dt|dd|option|optgroup|tr|td|th|tbody|thead|tfoot)[\s/>]", re.I
+)
 _SVG = "http://www.w3.org/2000/svg"
 _MATH = "http://www.w3.org/1998/Math/MathML"
 _SKIPS_NEWLINE = tuple("{http://www.w3.org/1999/xhtml}" + name for name in ("pre", "textarea", "listing"))
@@ -127,18 +131,20 @@ def _namespace(tag: str) -> str:
     return "http://www.w3.org/1999/xhtml"
 
 
-def _drop_element(parent: Any, child: Any) -> None:
-    """Remove ``child`` and keep text that followed it."""
-    tail = child.tail
-    index = list(parent).index(child)
-    parent.remove(child)
-    if not tail:
+def _drop_elements(parent: Any, dropped: list[Any]) -> None:
+    """Remove these children and keep the text that followed each. One pass, for a long list."""
+    if not dropped:
         return
-    if index == 0:
-        parent.text = (parent.text or "") + tail
-    else:
-        prev = list(parent)[index - 1]
-        prev.tail = (prev.tail or "") + tail
+    gone = {id(child) for child in dropped}
+    kept: list[Any] = []
+    for child in parent:
+        if id(child) not in gone:
+            kept.append(child)
+        elif child.tail and kept:
+            kept[-1].tail = (kept[-1].tail or "") + child.tail
+        elif child.tail:
+            parent.text = (parent.text or "") + child.tail
+    parent[:] = kept
 
 
 def _refused_attr(name: str, value: str | None) -> bool:
@@ -157,29 +163,32 @@ _ANIMATE_URL = frozenset(_DROP_NAMES["animate_url"])
 
 
 def _scrub_attrs(node: Any) -> None:
-    """Remove on*, srcdoc, and dangerous URLs. Keep script and other elements."""
-    for child in list(node):
+    """Remove on*, srcdoc, dangerous URLs and noscript. Keep script and other elements."""
+    dropped = []
+    for child in node:
         tag = getattr(child, "tag", None)
         if not isinstance(tag, str):
             continue
         local = _local_name(tag).lower()
         attrs = list(child.attrib.items())
-        if _drop_animation(local, _named(attrs)):
-            _drop_element(node, child)
+        if local == "noscript" or _drop_animation(local, _named(attrs)):
+            dropped.append(child)
             continue
         for key, value in attrs:
             if _refused_attr(_local_name(key), value):
                 del child.attrib[key]
         _scrub_attrs(child)
+    _drop_elements(node, dropped)
 
 
 def _scrub(node: Any) -> bool:
     """Drop dangerous elements and attributes in an html5lib tree. True if there were any."""
     found = False
-    for child in list(node):
+    dropped = []
+    for child in node:
         tag = getattr(child, "tag", None)
         if not isinstance(tag, str):
-            _drop_element(node, child)
+            dropped.append(child)
             continue
         local = _local_name(tag).lower()
         attrs = list(child.attrib.items())
@@ -190,7 +199,7 @@ def _scrub(node: Any) -> bool:
             or (local == "style" and _style_refused(child))
             or _drop_animation(local, _named(attrs))
         ):
-            _drop_element(node, child)
+            dropped.append(child)
             found = True
             continue
         for key, value in attrs:
@@ -198,6 +207,7 @@ def _scrub(node: Any) -> bool:
                 del child.attrib[key]
                 found = True
         found = _scrub(child) or found
+    _drop_elements(node, dropped)
     return found
 
 
@@ -309,6 +319,9 @@ def _checked_fragment(html: str, *, drop_elements: bool) -> str:
         return ""
     if len(fragment) == 0 and fragment.text == html:
         return html  # "2 < 3" is text to the parser too, and a toast shows it as it is
+    if _too_deep(fragment):
+        logger.error("morph html nesting refused")
+        return ""
     try:
         (_scrub if drop_elements else _scrub_attrs)(fragment)
         rendered = _render(fragment, html_serializer, get_tree_walker)
@@ -326,7 +339,7 @@ def _checked_fragment(html: str, *, drop_elements: bool) -> str:
 
 
 def strip_off_html(html: str) -> str:
-    """Remove on*, srcdoc, and dangerous URLs. Keep script and other markup.
+    """Remove on*, srcdoc, dangerous URLs and noscript. Keep script and other markup.
 
     Refused when html5lib is missing, the parse fails, or the output parses to
     another tree. Plain text is returned unchanged.
@@ -345,16 +358,25 @@ def strip_dangerous_html(html: str) -> str:
     return _checked_fragment(html, drop_elements=True)
 
 
+def _too_deep(root: Any) -> bool:
+    level, depth = list(root), 0
+    while level and depth <= _MAX_NESTING:
+        depth += 1
+        level = [child for node in level for child in node]
+    return depth > _MAX_NESTING
+
+
 def _nesting_depth(html: str) -> int:
-    """Rough open-tag depth. A serializer stack that deep is refused."""
+    """Rough open-tag depth, before the parse: its time grows with the square of the depth."""
     depth = 0
     deepest = 0
     index = 0
     size = len(html)
     while index < size:
         if html.startswith("</", index):
-            depth = max(0, depth - 1)
             end = html.find(">", index)
+            if not _NO_END_TAG.match(html, index):
+                depth = max(0, depth - 1)
             index = size if end < 0 else end + 1
             continue
         if html.startswith("<", index) and index + 1 < size and html[index + 1] not in "!/?":
@@ -362,7 +384,7 @@ def _nesting_depth(html: str) -> int:
             if end < 0:
                 break
             token = html[index : end + 1]
-            if not token.endswith("/>") and not _VOID_TAG.match(token):
+            if not token.endswith("/>") and not _NO_END_TAG.match(token):
                 depth += 1
                 if depth > deepest:
                     deepest = depth

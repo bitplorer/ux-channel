@@ -620,8 +620,10 @@
     if (mode === "outerHTML") { applyMorph(targetSel, html); return; }
     if (mode === "delete") { target.remove(); reaperBridges(); return; }
     if (mode === "none") return;
-    var beside = mode === "beforebegin" || mode === "afterend";
-    target.insertAdjacentHTML(mode, guardedHtml(html, beside ? target.parentElement : target));
+    var into = mode === "beforebegin" || mode === "afterend" ? target.parentElement : target;
+    // insertAdjacentHTML parses for a body when it inserts into <html>.
+    if (into === document.documentElement) into = document.createElement("body");
+    target.insertAdjacentHTML(mode, guardedHtml(html, into));
     reaperBridges();
   }
 
@@ -763,20 +765,22 @@
   // cannot run, or a second parse disagrees, the fragment is not inserted.
   // context: the element that the HTML goes into; without one, a template.
   // The same HTML gives other elements in a div, a tbody and an svg, so the
-  // check parses it where it will be parsed.
+  // check parses it where it will be parsed. Only noscript is still another
+  // thing there: elements in this inert document, text in a page that runs
+  // scripts. It would never show, so HTML with one is refused.
   function guardedHtml(html, context) {
     var raw = String(html == null ? "" : html);
     if (!raw) return raw;
     try {
-      if (typeof DOMParser !== "function") return "";
+      if (typeof DOMParser !== "function" || /<noscript[\s\/>]/i.test(raw)) return "";
       var root = guardRoot(raw, context);
       if (!root) return "";
       var stripped = stripRefusedAttrs(root);
-      if (treeHasRefused(root) || hidesRefused(root)) return "";
+      if (treeHasRefused(root)) return "";
       if (!stripped) return raw;
       var cleaned = root.innerHTML;
       var again = guardRoot(cleaned, context);
-      if (!again || treeHasRefused(again) || hidesRefused(again)) return "";
+      if (!again || treeHasRefused(again)) return "";
       return cleaned;
     } catch (eGuard) {
       return "";
@@ -791,9 +795,17 @@
     return root;
   }
 
-  // What the HTML made. The root is a stand-in and is not judged.
+  // What the HTML made, also inside a template, which keeps its elements
+  // apart. The root is a stand-in and is not judged.
   function elementList(root) {
-    return Array.prototype.slice.call((root.content || root).querySelectorAll("*"));
+    var list = [];
+    (function add(node) {
+      node.querySelectorAll("*").forEach(function (el) {
+        list.push(el);
+        if (el.content && el.content.querySelectorAll) add(el.content);
+      });
+    })(root.content && root.content.querySelectorAll ? root.content : root);
+    return list;
   }
 
   function stripRefusedAttrs(root) {
@@ -847,21 +859,6 @@
       }
     }
     return false;
-  }
-
-  // Two places the check above does not see into: noscript is text to a page
-  // that runs scripts and elements here, and a template keeps its elements
-  // apart. Other text is only text, whatever it says, so it is not judged.
-  function hidesRefused(root) {
-    return elementList(root).some(function (el) {
-      return /^(noscript|template)$/i.test(el.tagName) && rawHasRefused(el.innerHTML);
-    });
-  }
-
-  function rawHasRefused(raw) {
-    return /srcdoc/i.test(raw)
-      || /(?:^|[^a-z0-9_-])on[a-z]{2,}\s*=/i.test(raw)
-      || /javascript\s*:|vbscript\s*:|data\s*:\s*text\/html/i.test(raw);
   }
 
   function hrefHasControl(raw) {

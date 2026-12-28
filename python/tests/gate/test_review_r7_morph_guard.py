@@ -142,7 +142,7 @@ def test_raw_corpus_through_morph_has_no_hits(script: str) -> None:
 
 
 _SWAP_PAGE = """<!doctype html>
-<html><body>
+<html><body id="body">
 <div id="html"></div><svg id="svg"></svg><table><tbody id="rows"></tbody></table>
 <pre id="score">PENDING</pre>
 <script src="{js}"></script>
@@ -151,12 +151,13 @@ window.__hits = [];
 window.PWN = function (n) {{ window.__hits.push(n); }};
 (async function () {{
   const out = [];
-  for (const [id, html] of {cases}) {{
+  for (const [id, html, mode = "innerHTML"] of {cases}) {{
     await window.uxChannel.applyResult({{
-      ok: true, ops: [{{ op: "swap", target: "#" + id, swap: "innerHTML", html: html }}]
+      ok: true, ops: [{{ op: "swap", target: "#" + id, swap: mode, html: html }}]
     }});
     await new Promise(function (r) {{ setTimeout(r, 30); }});
-    out.push(document.getElementById(id).innerHTML);
+    const at = document.getElementById(id), next = at.nextElementSibling;
+    out.push(mode === "innerHTML" ? at.innerHTML : next ? next.outerHTML : "");
   }}
   document.getElementById("score").textContent = JSON.stringify({{ hits: window.__hits, out: out }});
 }})().catch(function (err) {{
@@ -174,6 +175,7 @@ _KEPT = [
     '<a href="/find?q=javascript:">x</a>',
     "<textarea>&lt;b onclick=x&gt;</textarea>",
     "<style>p { color: red }</style>",
+    '<template><p title="on=1">srcdoc</p><template><a href="/x">x</a></template></template>',
 ]
 # Elements where they arrive, and not in a div or a template: in an svg, in a tbody, with scripting on.
 _HIDDEN = [
@@ -184,6 +186,9 @@ _HIDDEN = [
     ["html", "<template><img src=x onerror=window.PWN(4)></template>"],
     ["svg", '<style><title><img src="x"onerror=window.PWN(9)></title></style>'],
     ["svg", '<style><![CDATA[ > <!-- ]]><img src="x"onerror=window.PWN(10)> --></style>'],
+    ["html", '<template><template><a href="java\tscript:window.PWN(11)">x</a></template></template>'],
+    ["html", """<table><noscript><tbody><p title='</noscript><img src="x"onerror=window.PWN(12)>'>"""],
+    ["body", '<frameset><image src="x"onerror=window.PWN(13)><xmp>', "afterend"],
     ["html", "<col><img src=x onerror=window.PWN(5)>"],
     ["rows", "<tr onclick=window.PWN(6)><td onclick=window.PWN(7)>x</td></tr>"],
 ]
