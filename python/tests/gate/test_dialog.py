@@ -24,7 +24,7 @@ WANT = {
     "blur: a push is no leaving": [[], "f"],
     "blur: a push that takes typed text": 1,
     "blur: saved text does not go out again": [1, "xyz"],
-    "blur: a failed save goes out again": {"plain": 2, "idiomorph": 1},  # there the field stays, with its text
+    "blur: a failed save goes out again": {"plain": 2, "idiomorph": 1},  # there the field is not replaced
     "blur: a field in a dialog": [["d"], "live", []],
     "without the script": True,
     "painted open with the page": [["d"], "x"],
@@ -83,4 +83,5 @@ def seen() -> dict:
 @pytest.mark.parametrize("morph", ["plain", "idiomorph"])
 @pytest.mark.parametrize("case", WANT)
 def test_dialog(seen, case, morph):
-    assert seen[f"{case} {morph}"] == WANT[case]
+    want = WANT[case]
+    assert seen[f"{case} {morph}"] == (want[morph] if isinstance(want, dict) else want)
