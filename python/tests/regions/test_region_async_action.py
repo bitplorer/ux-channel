@@ -86,7 +86,7 @@ def test_it_gets_ctx_and_principal(box):
 
 
 def test_a_broadcast_goes_out_after_the_method_ended(box, monkeypatch):
-    monkeypatch.setattr(box.ch.live, "publish", lambda topic, *uids, wait: box.log.append((topic, *uids)))
+    monkeypatch.setattr(box.ch.live, "publish_newest", lambda topic, *uids: box.log.append((topic, *uids)))
     assert asyncio.run(call(box, "shout")).ok
     assert box.log == ["done", ("public.box", "box")]
 

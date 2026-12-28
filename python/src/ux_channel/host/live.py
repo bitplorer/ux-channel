@@ -20,13 +20,20 @@ See: docs/SSE.md, docs/WEBSOCKET.md, docs/COURSE.md.
 from __future__ import annotations
 
 import contextvars
-import logging
+import itertools
 import threading
 import time
 from collections import defaultdict
 from typing import Any, DefaultDict, Dict, Iterable, List, Mapping, Optional
 
-logger = logging.getLogger("ux_channel.host.live")
+
+class _Order:
+    """What went out on a topic while something is painted for it."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.paintings = 0
+        self.sent: Dict[str, int] = {}  # morph target → number of its newest painting
 
 
 class LivePlane:
@@ -36,8 +43,8 @@ class LivePlane:
         self._bindings: Dict[str, List[str]] = {}
         self._presence: DefaultDict[str, Dict[str, float]] = defaultdict(dict)
         self._seq: Dict[str, int] = {}
-        # Topics being painted for an action, with the regions asked for meanwhile.
-        self._asked: Dict[str, Optional[Dict[str, None]]] = {}
+        self._numbers = itertools.count(1)
+        self._order: Dict[str, _Order] = {}
 
     def bind(self, topic: str, *uids: Any) -> "LivePlane":
         """Declare regions that refresh when ``topic`` is published."""
@@ -82,44 +89,55 @@ class LivePlane:
             self._seq[topic] = n
             return n
 
-    def publish_newest(self, topic: str, uids: Iterable[str]) -> None:
-        """The push of an action: the last one on a topic shows the newest state.
+    def publish_newest(self, topic: str, *uids: Any) -> None:
+        """The push of an action: an older painting of a region does not replace a newer one.
 
-        One painting per topic at a time. An action that comes meanwhile does not wait:
-        its regions are painted after it, in a thread of their own.
+        Paintings are numbered as they start, so the highest number saw the newest state.
+        No lock is held while the app's ``render`` runs.
         """
         with self._lock:
-            if topic in self._asked:
-                self._asked[topic] = {**(self._asked[topic] or {}), **dict.fromkeys(uids)}
-                return
-            self._asked[topic] = None
+            order = self._order.setdefault(topic, _Order())
+            order.paintings += 1
+            number = next(self._numbers)
         try:
-            self.publish(topic, *uids, wait=False)
+            result = self._paint(topic, uids)
+            if not result.ok:
+                return
+            body = result.to_dict()
+            with order.lock:
+                # Only a morph replaces what an older one showed. Other ops always go out.
+                ops = [
+                    op
+                    for op in body["ops"]
+                    if op["op"] != "morph" or order.sent.get(op["target"], 0) < number
+                ]
+                if ops or not body["ops"]:
+                    self.publish(topic, result={**body, "ops": ops}, wait=False)
+                    order.sent.update({op["target"]: number for op in ops if op["op"] == "morph"})
         finally:
             with self._lock:
-                more = self._asked[topic] is not None
-                if not more:
-                    del self._asked[topic]
-            if more:
-                try:
-                    threading.Thread(
-                        target=self._publish_asked, args=(topic,), name="ux-live-push", daemon=True
-                    ).start()
-                except RuntimeError:  # no thread to be had: later than asked is better than never
-                    self._publish_asked(topic)
+                order.paintings -= 1
+                if not order.paintings:
+                    del self._order[topic]
 
-    def _publish_asked(self, topic: str) -> None:
-        while True:
-            with self._lock:
-                uids = self._asked[topic]
-                if uids is None:
-                    del self._asked[topic]
-                    return
-                self._asked[topic] = None
-            try:
-                self.publish(topic, *uids, wait=False)
-            except Exception:
-                logger.warning("push after an action failed topic=%s", topic, exc_info=True)
+    def _paint(
+        self, topic: str, extra_uids: Iterable[Any], scope: Optional[Mapping[str, Any]] = None
+    ) -> Any:
+        """The bound regions and ``extra_uids``, as for nobody."""
+        from ux_channel.protocol.types import Result
+
+        uids: list[str] = list(self.regions_for(topic))
+        for u in extra_uids:
+            if u is None:
+                continue
+            s = str(u.uid) if hasattr(u, "uid") and not isinstance(u, str) else str(u)
+            if s not in uids:
+                uids.append(s)
+        if not uids:
+            # empty success — still useful as heartbeat
+            return Result.success()
+        # An empty context: everyone on the topic sees this, so nothing of the actor may be in it.
+        return contextvars.Context().run(self.ch.refresh, *uids, scope=scope)
 
     def publish(
         self,
@@ -141,36 +159,24 @@ class LivePlane:
         """
         from ux_channel.protocol.types import Result
 
-        uids: list[str] = list(self.regions_for(topic))
-        for u in extra_uids:
-            if u is None:
-                continue
-            s = str(u.uid) if hasattr(u, "uid") and not isinstance(u, str) else str(u)
-            if s not in uids:
-                uids.append(s)
         if result is None:
-            if not uids:
-                # empty success — still useful as heartbeat
-                result = Result.success()
-            else:
-                # An empty context: everyone on the topic sees this, so nothing of the actor may be in it.
-                result = contextvars.Context().run(self.ch.refresh, *uids, scope=scope)
-                if not result.ok:  # no region could be painted; the log has why
-                    return 0
-                if notice and hasattr(result, "ops"):
-                    # append toast if builder available
-                    try:
-                        from ux_channel.protocol.ops import toast
+            result = self._paint(topic, extra_uids, scope)
+            if not result.ok:  # no region could be painted; the log has why
+                return 0
+            if notice and result.ops:
+                # append toast if builder available
+                try:
+                    from ux_channel.protocol.ops import toast
 
-                        result = Result(
-                            ok=getattr(result, "ok", True),
-                            ops=list(result.ops) + [toast(notice)],
-                            error=getattr(result, "error", None),
-                            meta=dict(getattr(result, "meta", None) or {}),
-                            v=getattr(result, "v", "1"),
-                        )
-                    except Exception:
-                        pass
+                    result = Result(
+                        ok=getattr(result, "ok", True),
+                        ops=list(result.ops) + [toast(notice)],
+                        error=getattr(result, "error", None),
+                        meta=dict(getattr(result, "meta", None) or {}),
+                        v=getattr(result, "v", "1"),
+                    )
+                except Exception:
+                    pass
         if not isinstance(result, Result) and not isinstance(result, dict):
             raise TypeError("live.publish expects Result, dict, or region uids")
         body = result.to_dict() if isinstance(result, Result) else dict(result)

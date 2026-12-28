@@ -46,7 +46,6 @@ badge = ch.use(CartBadge)
 - `render` runs in a thread, after a sync and after an async action, and has no running event
   loop. It must be a plain `def`. Two threads can paint one region at the same time,
   so keep nothing of a visitor on `self` there.
-- `render` must not call an action that pushes its own region: each push would ask for the next.
 - What you call yourself in an `async def` action, such as `ch.done(refresh=[…])` or
   `ch.live.publish(…)`, paints right there, on the event loop. Return `None` or a text and use
   the decorator's `refresh=`, or `await asyncio.to_thread(ch.refresh, "cart")`, if `render` waits

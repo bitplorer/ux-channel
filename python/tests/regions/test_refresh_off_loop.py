@@ -141,16 +141,9 @@ def test_an_action_called_by_render_does_not_wait_for_the_thread_of_the_painting
 
 
 @pytest.mark.parametrize("actions", [("box.add", "box.add"), ("box.one", "box.two")])
-def test_a_painting_that_hangs_holds_up_no_action_and_the_last_push_is_the_newest(box, monkeypatch, actions):
-    pushed, both = [], threading.Event()
-    painting, go = threading.Event(), threading.Event()
-
-    def publish(topic, body):
-        pushed.append(str(body))
-        if len(pushed) == 2:
-            both.set()
-
-    monkeypatch.setattr(box.ch.push_bus, "publish_soon", publish)
+def test_a_painting_that_hangs_holds_up_no_action_and_does_not_win(box, monkeypatch, actions):
+    pushed, painting, go = [], threading.Event(), threading.Event()
+    monkeypatch.setattr(box.ch.push_bus, "publish_soon", lambda topic, body: pushed.append(str(body)))
 
     def hold(box, ctx):
         if not painting.is_set():
@@ -165,14 +158,53 @@ def test_a_painting_that_hangs_holds_up_no_action_and_the_last_push_is_the_newes
             assert await asyncio.to_thread(painting.wait, HANG)
             for _ in range(3):
                 assert (await asyncio.wait_for(call(box, actions[1]), HANG / 3)).ok
-            assert pushed == []
         finally:
             go.set()
         assert (await first).ok
 
     asyncio.run(main())
-    assert both.wait(HANG)
-    assert ["<b>1</b>" in pushed[0], "<b>4</b>" in pushed[1]] == [True, True]  # three asked, one push
+    assert [f"<b>{n}</b>" in body for n, body in zip((2, 3, 4), pushed, strict=True)] == [True] * 3
+    assert box.ch.live._order == {}
+
+
+def test_an_older_painting_loses_only_the_regions_that_are_newer_elsewhere(box, monkeypatch):
+    live, pushed, painting, go = box.ch.live, [], threading.Event(), threading.Event()
+    monkeypatch.setattr(
+        box.ch.push_bus, "publish_soon", lambda topic, body: pushed.append([op["target"] for op in body["ops"]])
+    )
+
+    @box.ch.region("slow")
+    def slow(ctx):
+        painting.set()
+        assert go.wait(HANG)
+        return "done"
+
+    older = threading.Thread(target=live.publish_newest, args=(TOPIC, "box", "slow"))
+    older.start()
+    try:
+        assert painting.wait(HANG)
+        live.publish_newest(TOPIC, "box")
+    finally:
+        go.set()
+    older.join(HANG)
+    assert pushed == [['[data-channel-id="box"]'], ['[data-channel-id="slow"]']]
+    assert live._order == {}
+
+
+def test_a_newer_painting_that_fails_does_not_stop_an_older_one(box, monkeypatch):
+    live, pushed = box.ch.live, []
+    monkeypatch.setattr(box.ch.push_bus, "publish_soon", lambda topic, body: pushed.append(str(body)))
+    newer = []
+
+    def fails_inside(box, ctx):
+        if newer:
+            1 / 0
+        newer.append(1)
+        live.publish_newest(TOPIC, "box")
+
+    box.in_render = fails_inside
+    live.publish_newest(TOPIC, "box")
+    assert len(pushed) == 1 and "<b>0</b>" in pushed[0]
 
 
 @pytest.mark.parametrize("inner", ["box.add", "box.two"])
@@ -189,14 +221,10 @@ def test_a_render_that_calls_an_action_with_the_same_topic_does_not_wait_for_its
     assert called == [inner]
 
 
-def test_a_push_that_fails_does_not_block_its_topic(box, monkeypatch):
-    live = box.ch.live
+def test_a_push_that_fails_leaves_nothing_behind(box, monkeypatch):
     monkeypatch.setattr(box.ch.push_bus, "publish_soon", lambda topic, body: 1 / 0)
     assert box.ch.registry.dispatch(Intent(action="box.one")).ok
-    assert live._asked == {}
-    live._asked[TOPIC] = {"box": None}  # what another action asked for meanwhile
-    live._publish_asked(TOPIC)
-    assert live._asked == {}
+    assert box.ch.live._order == {}
 
 
 def test_a_wrapper_of_the_app_around_an_action_still_runs(box):

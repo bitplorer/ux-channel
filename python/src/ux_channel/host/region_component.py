@@ -364,7 +364,7 @@ class Region:
                 for topic in topics:
                     try:
                         if live is not None:
-                            live.publish_newest(topic, rev)
+                            live.publish_newest(topic, *rev)
                         else:
                             _publish_refresh(owner.ch, topic, rev)
                     except Exception:
