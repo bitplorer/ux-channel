@@ -128,7 +128,7 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
     """
     page = _page_of(request, intent)
     error = result.error
-    if error and (error.details or {}).get("once"):  # an expired Cap for one use
+    if error and error.code == "cap_expired" and isinstance(error.details, dict) and error.details.get("once"):
         error.message += "; an earlier click may have gone through"
     answer: Optional[Response] = None
     if result.ok:
@@ -150,11 +150,13 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
             logging.getLogger("ux_channel.asgi").exception("form_page failed action=%s", intent.action)
             answer = None
     if answer is None:
-        lines = [error.message, *(f"{k}: {', '.join(v)}" for k, v in (error.fields or {}).items())] if error else []
+        lines = [error.message] if error else []
+        for name, said in ((error and error.fields) or {}).items():
+            lines.append(f"{name}: {', '.join(map(str, said if isinstance(said, (list, tuple)) else [said]))}")
         answer = HTMLResponse(
             '<!doctype html><html lang="en"><meta charset="utf-8"><title>Not done</title>'
             '<meta name="viewport" content="width=device-width">'
-            f'<div role="alert">{"".join(f"<p>{html.escape(line)}</p>" for line in lines)}</div>'
+            f'<div role="alert">{"".join(f"<p>{html.escape(str(line))}</p>" for line in lines)}</div>'
             f'<p><a href="{html.escape(page)}">Back to the page</a></p></html>',
             status_code=422,
         )

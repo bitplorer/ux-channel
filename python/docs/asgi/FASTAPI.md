@@ -246,6 +246,8 @@ async def paint(request, page, result, form):
   the next `Referer` no longer names the page; the signed Cap does.
 - The status becomes 422, and `Cache-Control: private, no-store` is set. Send that header with every
   page that has Caps: a shared cache would hand the Caps of one visitor to another.
+- With `result.error.code == "unavailable"` the first click may still be running. Do not offer the
+  form again then: its new Cap for one use would let the visitor order twice.
 - If the function fails, the error is logged and the visitor gets the short page.
 
 The parser is `python-multipart`, part of the `asgi`, `fastapi` and `starlette` extras. Without it

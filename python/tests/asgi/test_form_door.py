@@ -265,6 +265,23 @@ def test_a_refusal_does_not_redirect(shop):
     assert place(r) == (422, None)
 
 
+@pytest.mark.parametrize("said, line", [
+    ({"details": ["a"]}, "Please check"),
+    ({"details": "a"}, "Please check"),
+    ({"details": {"once": True}}, "Please check"),
+    ({"fields": {"note": [1, 2]}}, "note: 1, 2"),
+    ({"fields": {"note": None}}, "note: None"),
+    ({"fields": {"note": "too short"}}, "note: too short"),
+])
+def test_a_refusal_with_loose_details_is_still_a_page(shop, said, line):
+    @shop.ch.registry.action("no")
+    def no():
+        return Result.failure("validation", "Please check", **said)
+
+    r = shop.post({"_ux_action": "no", "_ux_cap": shop.ch.registry.mint("no", {})})
+    assert r.status_code == 422 and f"<p>{line}</p>" in r.text and "earlier click" not in r.text
+
+
 @pytest.mark.parametrize("once", [False, True], ids=["reusable", "once"])
 def test_an_expired_cap_keeps_its_page_and_does_not_run(shop, once):
     fields = shop.fields(extra={"page": "/shop?q=3"}, not_after=1.0, once=once)
