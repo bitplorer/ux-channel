@@ -12,16 +12,6 @@ from ux_channel.protocol.types import Result
 OnConfirm = Callable[[], Result | None]
 
 
-
-def _button(host, label, action, **kwargs):
-    """HTML button via host.button or region_button (Channel has no HTML façade)."""
-    btn = getattr(host, "button", None)
-    if callable(btn):
-        return btn(label, action, **kwargs)
-    from ux_channel.components.primitive import region_button
-    reg = getattr(host, "registry", host)
-    return region_button(reg, label, action, **kwargs)
-
 class Confirm(ChannelComponent):
     """
     One-shot dangerous action (delete, pay).
@@ -63,8 +53,7 @@ class Confirm(ChannelComponent):
                 open=pending,
                 body=f"<p>{esc(self.confirm_message)}</p>"
                 f'<div style="display:flex;gap:.5rem;margin-top:1rem">'
-                f'{_button(self.ch, "Cancel", self.action_name("cancel"), args={{}}, target=self.uid)}'
-                f'{_button(self.ch, self.label, self.action_name("run"), args={{}}, target=self.uid, once=self.once)}'
+                f'{self.btn("Cancel", "cancel")}{self.btn(self.label, "run", once=self.once)}'
                 f"</div>",
                 title="Confirm",
             )

@@ -4,3 +4,4 @@
   See [Dialogs](python/docs/client/JS_RUNTIME.md#dialogs).
 - `components.Modal` paints such a `<dialog>`. `close_on_backdrop` now works; `Confirm` does not close on the backdrop, and
   two of them no longer share one close action. `open(notice=…)` shows its notice.
+- `components.Confirm` can ask: its question raised an error before.

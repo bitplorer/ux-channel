@@ -168,8 +168,10 @@ def test_modal_flash_badge_tabs():
     assert 'id="Dlg:root-close"' in html and 'aria-label="Close"' in html
     assert [op["op"] for op in opened.ops][-1] == "toast"
     assert m.close().ok
-    asked = Confirm(ch, uid="Del:one", name="Del").render(pending=True)
+    conf = Confirm(ch, uid="Del:one", name="Del").install()
+    asked = ch.registry.dispatch(Intent(action="Del.ask", cap=ch.mint("Del.ask", {}))).ops[0]["html"]
     assert "<dialog open" in asked and "closedby" not in asked and "DelModal.close" in asked
+    assert "Del.cancel" in asked and "Del.run" in asked and conf.uid in asked
     flash = Flash(ch, uid="App:flash").install()
     assert "Saved" in flash.show("Saved", level="success").ops[0]["html"]
     badge = Badge(ch, uid="Cart:badge", label="Cart").install()
