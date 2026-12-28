@@ -28,6 +28,7 @@ from ux_channel.asgi.pipeline import (
     headers_from_starlette,
     is_form,
     json_object,
+    origin_refused,
     preflight_action,
     rate_limited,
     warn_without_forms,
@@ -71,14 +72,14 @@ except ImportError as exc:  # pragma: no cover
 CHANNEL_JSON = MEDIA_TYPES["json"]  # default; binary via Accept/Content-Type
 
 def _trace_authorized(request: Request, config: Any) -> bool:
-    """Require Bearer or ?token= when config.trace_token is set."""
+    """The trace_token (Bearer or ?token=). Without one: not in production, nor from another site."""
     token = getattr(config, "trace_token", None) if config is not None else None
     if not token:
         # production without token: deny trace HTTP if environment is production
         env = getattr(config, "environment", "development") if config else "development"
         if env == "production":
             return False
-        return True
+        return origin_refused(headers_from_starlette(request.headers), config) is None
     auth = request.headers.get("authorization") or ""
     if auth.lower().startswith("bearer ") and auth.split(" ", 1)[1].strip() == token:
         return True
@@ -397,18 +398,18 @@ def mount_channel(
 
     @router.get("/docs/howto")
     async def docs_howto_pointer():
-        """Pointer for humans — full docs live in the package docs/ tree."""
+        """Pointer for humans — the docs live in the repository, under python/docs/."""
         return {
             "ok": True,
-            "message": "See repository docs/HOW_TO.md, docs/API.md, docs/COOKBOOK.md, docs/README.md",
+            "message": "The docs are in the ux-channel repository",
             "docs": [
-                "docs/README.md",
-                "docs/HOW_TO.md",
-                "docs/API.md",
-                "docs/COOKBOOK.md",
-                "docs/PRODUCTION.md",
-                "docs/RESULT.md",
-                "docs/INSPECTOR.md",
+                "python/docs/README.md",
+                "python/docs/start/HOW_TO.md",
+                "python/docs/start/API.md",
+                "python/docs/start/COOKBOOK.md",
+                "python/docs/production/PRODUCTION.md",
+                "python/docs/core/RESULT.md",
+                "python/docs/dx/INSPECTOR.md",
             ],
         }
 

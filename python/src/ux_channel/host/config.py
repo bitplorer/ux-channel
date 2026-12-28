@@ -22,7 +22,7 @@ Factories (prefer these over raw ``ChannelConfig(...)``)::
 
 Validation warns on unsafe combinations (memory stores + multi-worker, etc.).
 
-See: ``docs/production/PRODUCTION.md``, ``docs/start/COURSE.md``.
+See: ``python/docs/production/PRODUCTION.md``, ``python/docs/start/COURSE.md``.
 """
 from __future__ import annotations
 

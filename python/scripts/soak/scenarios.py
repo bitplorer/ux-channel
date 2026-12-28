@@ -284,7 +284,7 @@ def scenario_action_mix(client: Any, slo: SloConfig, **kw: Any) -> ScenarioResul
     def one(i: int) -> tuple[bool, float]:
         t0 = time.perf_counter()
         name = "soak_ping" if i % 2 == 0 else "soak_inc"
-        body: dict[str, Any] = {"uid": "1", "action": name, "args": {}}
+        body: dict[str, Any] = {"v": "1", "action": name, "args": {}}
         if signer is not None:
             body["cap"] = signer(name)
         r = client.post(

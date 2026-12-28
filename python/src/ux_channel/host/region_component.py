@@ -34,6 +34,7 @@ Also::
 
 from __future__ import annotations
 
+import contextvars
 import copy
 import inspect
 import logging
@@ -42,6 +43,7 @@ import threading
 from typing import Any, Callable, Optional, Sequence, Union
 
 from ux_channel.host.context import action_signature
+from ux_channel.host.off_loop import Later
 
 Handler = Callable[..., Any]
 log = logging.getLogger("ux_channel.region")
@@ -50,12 +52,11 @@ _mutating = threading.local()
 
 
 def _publish_refresh(ch: Any, topic: str, uids: list[str]) -> None:
-    """Repaint ``uids`` for everyone on ``topic``: no visitor's session values."""
-    from ux_channel.host.ssr_state import no_visitor
-
-    with no_visitor():
-        result = ch.refresh(*uids)
-    ch.push_bus.publish(topic, result)
+    """Repaint ``uids`` for everyone on ``topic``: nothing of the visitor who acted."""
+    result = contextvars.Context().run(ch.refresh, *uids)
+    if result.ok:  # else no region could be painted; the log has why
+        result.meta.pop("refresh_errors", None)
+        ch.push_bus.publish(topic, result)
 
 
 def class_to_uid(cls_or_name: Any) -> str:
@@ -364,7 +365,7 @@ class Region:
                 for topic in topics:
                     try:
                         if live is not None:
-                            live.publish(topic, *rev)
+                            live.publish_newest(topic, *rev)
                         else:
                             _publish_refresh(owner.ch, topic, rev)
                     except Exception:
@@ -380,8 +381,14 @@ class Region:
 
             async def handler(*args: Any, **kwargs: Any) -> Any:
                 out = await bound(*args, **kwargs)
-                fan_out()
-                return out
+                if not (meta.get("broadcast") or owner._broadcast_topics):
+                    return out
+
+                def push(out: Any) -> Any:
+                    fan_out()
+                    return out
+
+                return Later(push, out)
         else:
 
             def handler(*args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]

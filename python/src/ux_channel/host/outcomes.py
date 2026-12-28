@@ -21,7 +21,7 @@ valid, auth, forbidden, rate, plus ``code(name, …)`` for not_found / conflict 
 
 No aliases — use the short intent names (``valid`` not ``validation``).
 
-See: docs/HOW_TO.md, docs/ERRORS.md.
+See: python/docs/start/HOW_TO.md, python/docs/core/ERRORS.md.
 """
 
 
@@ -34,6 +34,7 @@ from contextvars import ContextVar
 from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
 from ux_channel.host.context import _client_ops, action_signature
+from ux_channel.host.off_loop import Later
 from ux_channel.protocol.types import Result
 
 Handler = Callable[..., Any]
@@ -543,8 +544,15 @@ def attach_outcomes(channel: Any) -> Outcomes:
                     ctx = kwargs.get("ctx")
                     scope = dict(getattr(ctx, "scope", None) or {})
                     principal = _principal_from_call(*args, **kwargs)
+
+                    def paint(out: Any) -> Any:
+                        with outcomes.auto_refresh(rev, principal, scope):
+                            return _finish(out)
+
                     with outcomes.auto_refresh(rev, principal, scope):
                         out = await fn(*args, **kwargs)
+                        if isinstance(out, Later) or (rev and not isinstance(out, Result)):
+                            return Later(paint, out)
                         return _finish(out)
             else:
                 def user_fn(*args: Any, **kwargs: Any) -> Any:  # type: ignore[misc]

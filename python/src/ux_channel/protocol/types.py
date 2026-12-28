@@ -17,7 +17,7 @@ PROTOCOL_VERSION = "1"
 
 
 def _strip_none(data: Mapping[str, Any]) -> dict[str, Any]:
-    """Omit null optional fields for compact JSON (matches RESULT.md)."""
+    """Omit null optional fields for compact JSON (matches python/docs/core/RESULT.md)."""
     return {k: v for k, v in data.items() if v is not None}
 
 
@@ -86,7 +86,7 @@ class Intent:
     """
     Client → server invocation of a named action.
 
-    Fields map 1:1 to RESULT.md / JSON Schema. ``form`` holds progressive
+    Fields map 1:1 to python/docs/core/RESULT.md / JSON Schema. ``form`` holds progressive
     enhance / FormData fields; they fill missing ``args`` keys at dispatch
     without being required in the capability args hash (by default).
     """

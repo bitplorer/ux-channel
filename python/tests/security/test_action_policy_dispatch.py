@@ -395,6 +395,23 @@ def test_a_record_says_how_the_action_ended(ch, dispatch, handler, end):
     assert [e.detail["status"] for e in ch.audit_log.list()] == [status]
 
 
+@pytest.mark.parametrize("end, status", [("ok", "ok"), ("failed", "failed")])
+@pytest.mark.parametrize("broadcast", [None, "public.till"])
+def test_the_painting_after_an_action_does_not_change_its_status(ch, broadcast, end, status):
+    class Till(Region):
+        def render(self, ctx):
+            return "<b>till</b>"
+
+        @Region.action(broadcast=broadcast, audit=True)
+        async def pay(self):
+            return ENDS[end]()
+
+    till = ch.use(Till)
+    intent = Intent(action="till.pay", args={}, cap=_cap(till.control("pay")))
+    assert asyncio.run(ch.registry.async_dispatch(intent)).ok is (end == "ok")
+    assert [e.detail["status"] for e in ch.audit_log.list()] == [status]
+
+
 @pytest.mark.parametrize("stopped_by, status", [("our timeout", "failed"), ("the caller", "cancelled")])
 def test_an_action_that_is_stopped_is_recorded(ch, stopped_by, status):
     async def main():
