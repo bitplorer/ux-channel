@@ -34,7 +34,7 @@ class TestProductionConfigLock(unittest.TestCase):
             ChannelConfig.production(secret="short")
 
     def test_production_defaults_are_strict(self):
-        cfg = ChannelConfig.production(secret="x" * 32)
+        cfg = ChannelConfig.production(secret="test-only-0123456789-abcdefghijklm")
         self.assertEqual(cfg.environment, "production")
         self.assertTrue(cfg.require_cap)
         self.assertTrue(cfg.require_channel_header)
@@ -42,12 +42,12 @@ class TestProductionConfigLock(unittest.TestCase):
 
     def test_from_env_reads_ux_channel_prefix(self):
         env = {
-            "UX_CHANNEL_SECRET": "y" * 32,
+            "UX_CHANNEL_SECRET": "yyyy-only-0123456789-abcdefghijklm",
             "UX_CHANNEL_ENV": "production",
         }
         with mock.patch.dict(os.environ, env, clear=True):
             cfg = ChannelConfig.from_env()
-        self.assertEqual(cfg.secret, "y" * 32)
+        self.assertEqual(cfg.secret, "yyyy-only-0123456789-abcdefghijklm")
         self.assertEqual(cfg.environment, "production")
 
     def test_from_env_requires_secret_in_production(self):
