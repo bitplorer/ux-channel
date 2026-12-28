@@ -273,7 +273,7 @@
   var modals = []; // bottom to top: { el, opener, shown, closing, again }
 
   function openerNow() {
-    var el = answerTo ? answerTo.ctrl : document.activeElement;
+    var el = answerTo && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
     if (!el || el === document.body) return null;
     var under = modals.filter(function (m) { return m.el.contains(el); }).pop();
     return {
@@ -345,7 +345,8 @@
 
   function runningLike(ctrl) {
     var key = Object.keys(signalInFlight).filter(function (k) {
-      return !signalInFlight[k].live && capKey(signalInFlight[k].ctrl) === capKey(ctrl);
+      var h = signalInFlight[k];
+      return !h.live && capKey(h.ctrl) === capKey(ctrl) && keepComponentId(h.ctrl) === keepComponentId(ctrl);
     })[0];
     return key && signalInFlight[key];
   }
@@ -360,6 +361,7 @@
     var ctrl = document.getElementById(m.el.getAttribute(MODAL_ATTR));
     if (!ctrl) {
       console.warn("[ux-channel] the server does not know that the dialog is closed: no control with the id in " + MODAL_ATTR, m.el);
+      m.closing = false;
       return;
     }
     var holder = runningLike(ctrl);

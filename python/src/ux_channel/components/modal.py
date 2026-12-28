@@ -42,7 +42,9 @@ class Modal(ChannelComponent):
         if not open_:
             return self.wrap("", class_="ux-modal ux-modal-closed", hidden="hidden")
         uid = esc(self.uid)
-        close_btn = self.btn("×", "close", trust={}, class_name="ux-modal-x", id=f"{self.uid}-close", aria_label="Close")
+        close_btn = self.btn(
+            "×", "close", trust={}, class_name="ux-modal-x", id=f"{self.uid}-close", **{"aria-label": "Close"}
+        )
         backdrop = ' closedby="any"' if self.close_on_backdrop else ""
         return self.wrap(
             f'<dialog open id="{uid}-dialog" data-channel-modal="{uid}-close"{backdrop} class="ux-modal-panel" '

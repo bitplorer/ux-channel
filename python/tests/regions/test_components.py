@@ -162,8 +162,14 @@ def test_form_validation():
 def test_modal_flash_badge_tabs():
     ch = _ch()
     m = Modal(ch, uid="Dlg:root", title="T").install()
-    assert m.open(body="<p>x</p>").ok
+    opened = m.open(body="<p>x</p>", notice="hello")
+    html = opened.ops[0]["html"]
+    assert '<dialog open id="Dlg:root-dialog" data-channel-modal="Dlg:root-close" closedby="any"' in html
+    assert 'id="Dlg:root-close"' in html and 'aria-label="Close"' in html
+    assert [op["op"] for op in opened.ops][-1] == "toast"
     assert m.close().ok
+    asked = Confirm(ch, uid="Del:one", name="Del").render(pending=True)
+    assert "<dialog open" in asked and "closedby" not in asked and "DelModal.close" in asked
     flash = Flash(ch, uid="App:flash").install()
     assert "Saved" in flash.show("Saved", level="success").ops[0]["html"]
     badge = Badge(ch, uid="Cart:badge", label="Cart").install()

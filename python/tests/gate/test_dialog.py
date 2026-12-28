@@ -46,6 +46,9 @@ WANT = {
     ],
     "a push while it closes": [[], [[], "open", [ASK]]],
     "a push keeps text and focus of an open one": [["d"], "note"],
+    "no control to tell the server": [[[], "open", []], ["d"]],
+    "the same action runs in another component": [ASK, ASK],
+    "opened by a form": [[], "go"],
     "toast in the dialog": ["hello", "BODY"],
 }
 

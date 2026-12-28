@@ -145,6 +145,26 @@ export const cases = {
     await t.push(paint(dialog("<i>new</i>")));
     return [await t.open(), await t.focus()];
   } },
+  "no control to tell the server": { html: region(), async run(t) {
+    await opened(t, dialog().replace('data-channel-modal="x"', 'data-channel-modal="nothing"'));
+    await t.key("Escape");
+    const closed = await state(t);
+    await t.push(paint(dialog()));
+    return [closed, await t.open()];
+  } },
+  "the same action runs in another component": { html: region() + `<div data-channel-id="r2"><button id="far" data-channel-action="close">x</button></div>`, async run(t) {
+    await t.click("open");
+    await t.click("far");
+    await t.answer([paint(dialog())]);
+    await t.key("Escape");
+    return (await t.sent()).slice(1);
+  } },
+  "opened by a form": { html: `<div data-channel-id="r"><form data-channel-action="ask"><button id="go">go</button></form></div>`, async run(t) {
+    await t.click("go");
+    await t.answer([{ op: "swap", target: '[data-channel-id="r"]', html: dialog(), swap: "beforeend" }]);
+    await t.key("Escape");
+    return [await t.open(), await t.focus()];
+  } },
   "toast in the dialog": { html: region(), async run(t) {
     await opened(t);
     await t.push({ op: "toast", message: "hello" }, paint(dialog("<i>new</i>")));
