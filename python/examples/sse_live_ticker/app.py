@@ -2,7 +2,7 @@
 SSE auto-tick — live board with zero clicks
 
 Demonstrates uxchannel server push:
-  background feeder → ch.refresh(...) → PushBus.publish(topic, result)
+  background feeder → ch.live.publish(topic, *regions)
   browser EventSource(/ux-channel/push/{topic}) → uxChannel.applyResult(result)
 
 Optional actions: pause / resume / manual tick / change speed.
@@ -131,8 +131,8 @@ class StatusLine(Region):
         """
 
 
-def do_tick(*, notice: str | None = None) -> Any:
-    """Advance market state and return a refresh Result for push or response."""
+def do_tick() -> None:
+    """Advance market state."""
 
     def edit(s):
         s["gold"] = max(5000.0, s["gold"] + random.uniform(-22, 25))
@@ -144,14 +144,6 @@ def do_tick(*, notice: str | None = None) -> Any:
         s["status"] = "live" if s["running"] else "paused"
 
     _change(edit)
-    r = ch.refresh(ticker, status)
-    if notice:
-        # append toast without losing morphs
-        from ux_channel import Result
-        from ux_channel.protocol.ops import toast
-
-        return Result(ok=True, ops=list(r.ops) + [toast(notice)], meta=r.meta)
-    return r
 
 
 def publish_board(*, notice: str | None = None) -> int:
@@ -232,7 +224,8 @@ def resume():
 
 @ch.on(name="Live.tick", refresh=[ticker, status])
 def manual_tick():
-    r = do_tick(notice="Manual tick")
+    do_tick()
+    r = ch.done(notice="Manual tick")
     publish_board(notice="Manual tick")
     return r
 
