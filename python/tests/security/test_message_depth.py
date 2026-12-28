@@ -33,7 +33,7 @@ def test_a_message_that_breaks_the_rules_is_refused_and_the_socket_stays(url, ba
         assert answer(_ping(1)) == "pong"
 
 
-# whep needs a live stream before it reads a body.
+# whep takes SDP text, not JSON.
 @pytest.mark.parametrize("path", [p for p in POST_ROUTES if "/whep/" not in p])
 def test_a_body_that_is_too_deep_is_refused(path):
     client = TestClient(fastapi_app(), raise_server_exceptions=False)
