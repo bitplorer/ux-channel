@@ -207,6 +207,31 @@ a plain dialog in the page that can be read.
   `transition-behavior: allow-discrete` in your CSS, inside
   `@media (prefers-reduced-motion: no-preference)`. The client waits for none.
 
+### Popovers
+
+```html
+<button id="menu-open" data-channel-action="menu.toggle" aria-controls="menu" aria-expanded="true" …>Menu</button>
+<div id="menu" data-channel-popover="menu-open" style="position:absolute">…</div>
+```
+
+For a menu, a select or a card beside its opener. The server paints the open panel, and it
+stays where your CSS has it. Escape closes the top one, a click outside each one that it is
+outside of. The client then clicks the named control once and hides the panel at once. If the
+call fails, the panel is there again.
+
+- **`data-channel-popover` is the id of the control that closes it.** It is inside the panel, or
+  it is the opener: then it has `aria-controls` with the panel's `id`, and `aria-expanded="true"`
+  while the panel is open. Any other control is ignored with a warning, because HTML from a
+  visitor could name one.
+- **A click outside still does its own thing.** If it runs an action, that one waits for the
+  answer of the closing call.
+- **Focus** goes back to the opener after Escape. After a click outside it stays there.
+- **An open dialog under it stays open** at the first Escape.
+- **`role="tooltip"`** closes with Escape only.
+- **Without the script** the opener or a visible button in the panel must close it.
+- **The panel is not in the top layer.** A parent with `overflow: hidden` cuts it off, and a
+  dialog that scrolls does too. Arrow keys are not part of this.
+
 ### Expired Caps
 
 A Cap ends after `max_cap_age`, 15 minutes in production. A page that is open for

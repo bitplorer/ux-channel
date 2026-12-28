@@ -19,7 +19,20 @@ CLIENT = HERE.parents[1] / "src" / "ux_channel" / "static" / "ux-channel.js"
 IDIOMORPH = HERE / "js_keep_value" / "node_modules" / "idiomorph" / "dist" / "idiomorph.js"
 
 ASK = 'close {}'
+TOGGLE = "toggle {}"
 WANT = {
+    "popover: escape": [[[], "t", [TOGGLE]], [], [], "t", "false"],
+    "popover: failed": [["p"], "true"],
+    "popover: a link outside": [[], [TOGGLE], "link", "#there"],
+    "popover: two actions": [[TOGGLE], [TOGGLE, "other {}"], [], "same"],
+    "popover: inside": [["p"], []],
+    "popover: the opener, slow server": [[TOGGLE], [], "false"],
+    "popover: opened": [["p"], "true", "t", [TOGGLE]],
+    "popover: text selected out of it": [["p"], []],
+    "popover: one in another": [[["p"], ["closeq {}"]], []],
+    "popover: in a dialog": [[[], ["d"], [TOGGLE]], []],
+    "popover: a tooltip": [["p"], [], [TOGGLE]],
+    "popover: a control that is not its opener": [["p2"], []],
     "blur: one call for one leaving": [[1, "f"], 2],
     "blur: a push is no leaving": [[], "f"],
     "blur: a push that takes typed text": 1,
