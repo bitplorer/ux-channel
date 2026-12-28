@@ -68,7 +68,6 @@ POS = workplace_from_membership(
     issue_mesh_membership(
         ch, "pos", sub="mcp-pos", scopes=["pos", "add", "scan", "pay", "outbox"], max_age=DEMO_S
     ),
-    attach=False,
 ).allow(scanner)
 
 LAB = workplace_from_membership(
@@ -76,7 +75,6 @@ LAB = workplace_from_membership(
     issue_mesh_membership(
         ch, "lab", sub="mcp-lab", scopes=["lab", "lab.flash", "view"], max_age=DEMO_S
     ),
-    attach=False,
 ).allow(lab)
 
 

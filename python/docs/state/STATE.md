@@ -70,7 +70,8 @@ the same value. Use it only for state that really is global.
 1. `state=` passed to `boot`.
 2. `RedisStateStore` on the one Redis URL: `redis_url=` > `config.redis_url` >
    env `REDIS_URL`.
-3. `FileStateStore` on env `UXCOMPOSE_STATE_STORE` (serve-dev's shared sqlite).
+3. `FileStateStore` on env `UXCOMPOSE_STATE_STORE` (serve-dev's shared sqlite), for the
+   processes of one machine. A write waits up to 8 seconds while another one writes.
 4. `MemoryStateStore`, one per process.
 
 Every store of a Channel is on that one Redis: used once-Caps, idempotency keys,

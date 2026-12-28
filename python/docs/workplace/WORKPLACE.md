@@ -92,7 +92,7 @@ def desk():
         scopes=["pos", "add", "scan"],
         max_age=600,
     )
-    return workplace(ch, ticket_token=tok, attach=False)
+    return workplace(ch, ticket_token=tok)
 
 wp = desk()  # in each request
 ```
@@ -131,7 +131,7 @@ from ux_channel.workplace import issue_mesh_membership, workplace_from_membershi
 mem = issue_mesh_membership(ch, "pos-desk", sub="clerk-1", scopes=["pos", "add", "scan"])
 # mem.rtc_ticket       → browser WebRTC
 # mem.workplace_ticket → policy
-wp = workplace_from_membership(ch, mem, attach=False)
+wp = workplace_from_membership(ch, mem)
 
 # Or from an existing RTC ticket + server scopes:
 # wp = workplace_from_rtc(ch, rtc_ticket, "pos-desk", scopes=["pos", "add"])

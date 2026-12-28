@@ -1,8 +1,8 @@
 """
 ux-dom / duck-tree performance helpers (glue layer only).
 
-Techniques (see docs/UI_DOM_PERF.md)
-----------------------------------
+Techniques
+----------
 1. Structure-hash compile cache — skip re-walk for identical trees
 2. Incremental inject — only re-stamp changed subtrees (key paths)
 3. Shallow tree_to_dict for already-dict nodes

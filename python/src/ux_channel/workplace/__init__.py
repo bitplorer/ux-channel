@@ -72,14 +72,13 @@ def workplace_from_membership(
     channel,
     membership: MeshMembership,
     *,
-    attach: bool = True,
     prefer: str = "workplace_ticket",
     **kwargs,
 ) -> Workplace:
     """Bind Workplace from ``issue_mesh_membership``; keeps token for revoke."""
     from ux_channel.workplace.mesh import workplace_from_membership as _impl
 
-    wp = _impl(channel, membership, attach=attach, prefer=prefer, **kwargs)
+    wp = _impl(channel, membership, prefer=prefer, **kwargs)
     if prefer != "rtc":
         wp.membership_ticket = membership.workplace_ticket
     return wp

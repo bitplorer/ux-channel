@@ -397,18 +397,18 @@ def mount_channel(
 
     @router.get("/docs/howto")
     async def docs_howto_pointer():
-        """Pointer for humans — full docs live in the package docs/ tree."""
+        """Pointer for humans — the docs live in the repository, under python/docs/."""
         return {
             "ok": True,
-            "message": "See repository docs/HOW_TO.md, docs/API.md, docs/COOKBOOK.md, docs/README.md",
+            "message": "The docs are in the ux-channel repository",
             "docs": [
-                "docs/README.md",
-                "docs/HOW_TO.md",
-                "docs/API.md",
-                "docs/COOKBOOK.md",
-                "docs/PRODUCTION.md",
-                "docs/RESULT.md",
-                "docs/INSPECTOR.md",
+                "python/docs/README.md",
+                "python/docs/start/HOW_TO.md",
+                "python/docs/start/API.md",
+                "python/docs/start/COOKBOOK.md",
+                "python/docs/production/PRODUCTION.md",
+                "python/docs/core/RESULT.md",
+                "python/docs/dx/INSPECTOR.md",
             ],
         }
 
