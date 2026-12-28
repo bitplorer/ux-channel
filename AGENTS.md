@@ -63,6 +63,7 @@ Policy details: [AUTOMATION.md](AUTOMATION.md).
 8. Do not leave recovery docs pointing at dead sandbox paths — GitHub `main` is truth.
 9. Do not reintroduce forbidden packages (`zones`, `day1`, `paint`, shims).
 10. Do not own HTML/CSS in this repo. Do not teach Channel `transition.*` (motion stays droppable).
+11. Changelog lines go into a file of their own in `changelog.d/`, not into `CHANGELOG.md` ([CONTRIBUTING.md](CONTRIBUTING.md#changelog)).
 
 ## Leftover teaching (Cuts 1–2)
 

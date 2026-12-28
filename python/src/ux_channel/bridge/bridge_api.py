@@ -22,7 +22,7 @@ Import from this module (not the ux_channel root)::
 
     from ux_channel.bridge.bridge_api import mount_html, mount_ops, update_ops
 
-See: docs/PLUGINS.md, docs/ISLANDS.md (see bridges docs).
+See: python/docs/bridges/PLUGINS.md.
 """
 from __future__ import annotations
 

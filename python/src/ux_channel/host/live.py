@@ -15,14 +15,15 @@ It is **not**:
 Multi-worker live updates: publish a Result on this channel's push bus
 with a Redis backend; each worker applies or forwards as configured.
 
-See: docs/SSE.md, docs/WEBSOCKET.md, docs/COURSE.md.
+See: python/docs/asgi/SSE.md, python/docs/asgi/WEBSOCKET.md, python/docs/start/COURSE.md.
 """
 from __future__ import annotations
 
+import contextvars
 import threading
 import time
 from collections import defaultdict
-from typing import Any, DefaultDict, Dict, List, Optional
+from typing import Any, DefaultDict, Dict, List, Mapping, Optional
 
 
 class LivePlane:
@@ -82,11 +83,14 @@ class LivePlane:
         *extra_uids: Any,
         result: Any = None,
         notice: Optional[str] = None,
+        scope: Optional[Mapping[str, Any]] = None,
     ) -> int:
         """
         Publish a Result to ``topic``.
 
-        If ``result`` is None, builds ``ch.refresh(*bound, *extra)``.
+        If ``result`` is None, builds ``ch.refresh(*bound, *extra)`` as for nobody: no
+        principal, session value or ContextVar of an action that calls this. What the
+        painting needs to know, such as whose private topic it is, goes in ``scope``.
         """
         from ux_channel.protocol.types import Result
 
@@ -102,10 +106,10 @@ class LivePlane:
                 # empty success — still useful as heartbeat
                 result = Result.success()
             else:
-                from ux_channel.host.ssr_state import no_visitor
-
-                with no_visitor():
-                    result = self.ch.refresh(*uids)
+                # An empty context: everyone on the topic sees this, so nothing of the actor may be in it.
+                result = contextvars.Context().run(self.ch.refresh, *uids, scope=scope)
+                if not result.ok:  # no region could be painted; the log has why
+                    return 0
                 if notice and hasattr(result, "ops"):
                     # append toast if builder available
                     try:

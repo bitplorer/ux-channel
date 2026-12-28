@@ -23,6 +23,39 @@ No CSRF field on the button.
 `/action` and `/batch` ask for the header. The other POST routes ask for a token, a room ticket
 or an allowed Origin instead, and take no forms.
 
+## The same check on your own routes
+
+`ch.csrf_guard` refuses a request with 403 if its Origin is not allowed or `X-Channel: 1` is missing.
+A route without it has no such check.
+
+```python
+from fastapi import APIRouter, Depends
+
+@app.post("/save", dependencies=[Depends(ch.csrf_guard)])
+def save(): ...
+
+api = APIRouter(dependencies=[Depends(ch.csrf_guard)])  # every route of the router
+
+async def save(request):      # Starlette: the first line of the route, without await
+    ch.csrf_guard(request)
+```
+
+The page sends the header itself:
+
+```js
+fetch("/save", {method: "POST", headers: {"X-Channel": "1", "Content-Type": "application/json"}, body: JSON.stringify(data)});
+```
+
+- It stops other sites from posting in a visitor's name. It is **no login and no permission check**:
+  `curl` can send the header. Check who the visitor is as well.
+- It asks for the header always: of a form too, which only `/action` exempts, and also with
+  `require_channel_header=False`. A plain `<form method="post">` cannot send it.
+- It asks on every method. A page that visitors open with a link does not send the header, so keep such
+  a GET route out of a guarded router.
+- A WebSocket route in a guarded FastAPI router is always refused: keep it in a router of its own.
+- The Origin rule is that of the Channel's config: `allowed_origins`, else the same host
+  (`enforce_same_origin`).
+
 ## Host CSRF (optional, any name)
 
 Framework middleware may want *its* token under *its* header.  
@@ -55,6 +88,7 @@ host_csrf_meta(tok, name="whatever-document-expects")
 ## Tests
 
 * `tests/client/test_csrf_channel_header_chaos.py` — gate under load  
+* `tests/security/test_csrf_guard.py` — `ch.csrf_guard` on FastAPI and Starlette  
 * `tests/client/test_host_csrf_agnostic.py` — any host header name  
 * `tests/client/test_ux_dom_csrf_coexistence.py` — paint vs wire  
 
