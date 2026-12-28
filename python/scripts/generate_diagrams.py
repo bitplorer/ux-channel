@@ -26,7 +26,7 @@ _VERSION_FILE = Path(__file__).resolve().parents[1] / "src" / "ux_channel" / "_v
 LIB_VER = re.search(
     r'^__version__ = "([^"]+)"', _VERSION_FILE.read_text(encoding="utf-8"), re.M
 ).group(1)
-PROTOCOL = 'uid: "1"'
+PROTOCOL = 'v: "1"'
 
 
 def _save(fig, name: str) -> Path:
@@ -204,12 +204,12 @@ def diagram_class_core():
                 family="monospace", color="#0F172A")
 
     klass(0.25, 4.4, 3.3, 3.3, "Intent",
-          f'+ uid = {PROTOCOL}\n'
+          f'+ {PROTOCOL}\n'
           "+ action: str\n+ args: dict\n+ cap: str?\n"
           "+ target: str?\n+ form: dict?\n+ request_id: str?\n"
           "+ idempotency_key: str?\n+ accept_stream: bool\n+ meta: dict?")
     klass(3.75, 4.4, 3.3, 3.3, "Result",
-          f'+ uid = {PROTOCOL}\n'
+          f'+ {PROTOCOL}\n'
           "+ ok: bool\n+ ops: Op[]\n+ error: ErrorObject?\n"
           "+ meta: dict\n---\n"
           "+ Result.success(...)\n+ Result.failure(...)")
