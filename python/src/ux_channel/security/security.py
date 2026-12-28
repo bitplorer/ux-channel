@@ -119,24 +119,19 @@ def channel_header_ok(
     headers: dict | Any,
     *,
     required: bool,
-    content_type: str = "",
 ) -> bool:
     """
-    For JSON Channel posts, require X-Channel: 1 (CSRF mitigation).
+    Require X-Channel: 1 (CSRF mitigation).
 
     Browsers' cross-site form posts cannot set custom headers easily;
     fetch() from our client always sets the header.
-    Form-urlencoded progressive enhance is exempt.
+    A form that cannot send it is judged by its Origin, in ``asgi.pipeline``.
 
     Orthogonal to host/framework CSRF (any meta/header name). Presence of a
     framework token does **not** satisfy this check; both may be sent.
     See ``ux_channel.host_csrf``.
     """
     if not required:
-        return True
-    # The type itself, not a parameter that spells it: "text/plain; x=multipart/form-data" is JSON.
-    ct = (content_type or "").split(";")[0].strip().lower()
-    if ct in ("application/x-www-form-urlencoded", "multipart/form-data"):
         return True
     # headers may be Starlette Headers or dict
     def _get(name: str) -> str:
@@ -341,6 +336,11 @@ def _single_slash_path(href: str) -> bool:
     if href.startswith("//") or href.startswith("/\\"):
         return False
     return True
+
+
+def navigable_path(href: str) -> bool:
+    """A path of this site that a redirect may name."""
+    return _single_slash_path(href) and not _navigate_forbidden(href)
 
 
 def _http_host(rest: str) -> str | None:

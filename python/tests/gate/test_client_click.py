@@ -62,6 +62,40 @@ async function until(ok) {
 """
 
 
+FORMS = r"""
+const [api, client, page] = process.argv.slice(1);
+const { JSDOM } = require(api);
+const sent = [];
+const win = new JSDOM(page, { url: "https://app.test/", runScripts: "dangerously" }).window;
+win.fetch = (url, init) => { sent.push(JSON.parse(init.body).form); return new Promise(() => {}); };
+win.eval(require("fs").readFileSync(client, "utf8"));
+(async () => {
+  while (win.document.readyState !== "complete") await new Promise((resolve) => setTimeout(resolve, 10));
+  for (const button of win.document.querySelectorAll("button")) button.click();
+  for (let i = 0; i < 500 && sent.length < 2; i++) await new Promise((resolve) => setTimeout(resolve, 10));
+  process.stdout.write(JSON.stringify(sent));
+  process.exit(0);
+})();
+"""
+
+
+@pytest.mark.parametrize("script", ["ux-channel.js", "ux-channel.min.js"])
+def test_the_hidden_fields_of_a_plain_form_are_no_values(script):
+    """They are for the browser's own post; an action must not get the Cap as an argument."""
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    fields = "<input type=hidden name=_ux_cap value=c><input name=note value=hi><button>go</button>"
+    attrs = "data-channel-cap=c data-channel-action"
+    page = f"<!doctype html><form {attrs}=a>{fields}</form><form>{fields.replace('<button', f'<button {attrs}=b')}</form>"
+    proc = subprocess.run(
+        [node, "-e", FORMS, str(_jsdom_api()), str(STATIC / script), page],
+        capture_output=True, text=True, encoding="utf-8", check=False,
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert json.loads(proc.stdout) == [{"note": "hi"}] * 2
+
+
 @pytest.mark.parametrize("script", ["ux-channel.js", "ux-channel.min.js"])
 def test_fast_clicks_send_one_intent_that_the_server_runs(script):
     node = shutil.which("node")
