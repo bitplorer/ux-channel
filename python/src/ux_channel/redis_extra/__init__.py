@@ -623,7 +623,8 @@ class RedisPushBackend:
                 self._outgoing.put_nowait((None, None, sent))
             sent.result(timeout)
         except (queues.Full, TimeoutError):
-            logger.warning("push: Redis did not take the last pushes before exit")
+            # The end marker stands in for the push that is being sent.
+            logger.warning("push: Redis did not take the last pushes before exit: %s", self._outgoing.qsize())
 
     def close(self, timeout: float = 2.0) -> None:
         """Send the waiting pushes, for at most *timeout* seconds, and end the threads.
