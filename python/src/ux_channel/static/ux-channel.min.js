@@ -1239,6 +1239,9 @@
     );
   }
 
+  // On these the text "false" has a meaning. On any other attribute, being there is what counts.
+  var FALSE_IS_TEXT = /^(aria-.*|data-.*|contenteditable|draggable|spellcheck|writingsuggestions)$/i;
+
   function applyOp(op) {
     if (!op || !op.op) return;
     if (renewal && op.target) touched.push(op.target);
@@ -1259,6 +1262,7 @@
               console.warn("[ux-channel] blocked unsafe set_attr", k, v);
               return;
             }
+            if (typeof v === "boolean" && !FALSE_IS_TEXT.test(k)) v = v ? "" : null;
             if (v === null || v === undefined) {
               ae.removeAttribute(k);
               return;

@@ -450,15 +450,16 @@ def _dom_attr_string(value: Any) -> str:
 def _sanitize_url_attr_value(name: object, value: Any) -> tuple[bool, Any]:
     """Return ``(keep, value)`` for one URL attribute.
 
-    ``None`` removes the attribute. A dict or a list is refused and is not
+    ``None`` and ``False`` remove the attribute and ``True`` sets it empty; the
+    client does that. A dict or a list is refused and is not
     stringified. Every other non-string is turned into a string the way
     ``setAttribute`` does, then checked. Script schemes and every other
     non-empty value ``safe_href`` rejects are dropped. Allowed strings are
     the ``safe_href``-normalized form. Empty and whitespace-only strings are
     kept as authored.
     """
-    if value is None:
-        return True, None
+    if value is None or isinstance(value, bool):
+        return True, value
     if isinstance(value, (list, tuple, dict)):
         return False, None
     text = value if isinstance(value, str) else _dom_attr_string(value)
