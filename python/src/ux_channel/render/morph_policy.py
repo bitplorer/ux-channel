@@ -49,6 +49,12 @@ _SVG = "http://www.w3.org/2000/svg"
 _MATH = "http://www.w3.org/1998/Math/MathML"
 _SKIPS_NEWLINE = tuple("{http://www.w3.org/1999/xhtml}" + name for name in ("pre", "textarea", "listing"))
 _TAG_NAME = re.compile(r"^[a-z][a-z0-9:-]*$")
+# A parser drops the tag of a table part that is not in its parent.
+_CONTAINER = {
+    "caption": "table", "colgroup": "table", "thead": "table", "tbody": "table", "tfoot": "table",
+    "col": "colgroup", "tr": "tbody", "td": "tr", "th": "tr",
+}
+_FIRST_TAG = re.compile(r"\s*(?:<!--(?:(?!-->).)*-->\s*)*<([a-z]+)(?=[\s/>])", re.I | re.S)
 
 def _event_handler(name: str) -> bool:
     token = name.strip().lower()
@@ -258,9 +264,15 @@ def _import_html5lib() -> tuple[Any, Any, Any, Any]:
     return HTMLParser, HTMLSerializer, getTreeBuilder, getTreeWalker
 
 
-def _parse_fragment(html: str, html_parser: Any, get_tree_builder: Any) -> Any:
+def _container(html: str) -> str:
+    """The element in which the first tag of ``html`` is allowed."""
+    first = _FIRST_TAG.match(html)
+    return _CONTAINER.get(first[1].lower(), "div") if first else "div"
+
+
+def _parse_fragment(html: str, html_parser: Any, get_tree_builder: Any, container: str) -> Any:
     parser = html_parser(tree=get_tree_builder("etree"))
-    return parser.parseFragment(html, container="div", scripting=True)
+    return parser.parseFragment(html, container=container, scripting=True)
 
 
 def _render(fragment: Any, html_serializer: Any, get_tree_walker: Any) -> str:
@@ -313,8 +325,9 @@ def _checked_fragment(html: str, *, drop_elements: bool) -> str:
         )
     except Exception:
         return ""
+    container = _container(html)
     try:
-        fragment = _parse_fragment(html, html_parser, get_tree_builder)
+        fragment = _parse_fragment(html, html_parser, get_tree_builder, container)
     except Exception:
         return ""
     if len(fragment) == 0 and fragment.text == html:
@@ -329,7 +342,7 @@ def _checked_fragment(html: str, *, drop_elements: bool) -> str:
         logger.error("morph html serialize failed")
         return ""
     try:
-        again = _parse_fragment(rendered, html_parser, get_tree_builder)
+        again = _parse_fragment(rendered, html_parser, get_tree_builder, container)
     except Exception:
         return ""
     if not _same_tree(fragment, again):
