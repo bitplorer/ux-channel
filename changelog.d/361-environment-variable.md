@@ -1,0 +1,1 @@
+- **Security, breaking:** `UX_CHANNEL_ENV` counts for `Channel.boot(secret=...)`, `create_channel(secret=...)` and the `uxchannel` commands too, not only for `ChannelConfig.from_env()`. With `production` they started as development before. What the code says still wins.

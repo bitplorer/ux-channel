@@ -76,7 +76,7 @@ def test_the_audit_lists_the_rows_the_doctor_prints():
     text = (DOCS / "security" / "SECURITY_AUDIT.md").read_text(encoding="utf-8")
     section = text.split("### The doctor checks")[1].split("###")[0]
     documented = re.findall(r"^\| `(\w+)` \|", section, re.M)
-    for cfg in (ChannelConfig.production("s" * 32), ChannelConfig.development("s" * 32)):
+    for cfg in (ChannelConfig.production("test-only-0123456789-abcdefghijklm"), ChannelConfig.development("test-only-0123456789-abcdefghijklm")):
         assert [c["name"] for c in production_go_nogo(cfg)["checks"]] == documented
     assert list(CHECKLIST) == documented
 
