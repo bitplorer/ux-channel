@@ -1,6 +1,6 @@
 """Review r4: policy spelling, fail-closed serialize, and one drop list.
 
-None is off. An explicit blank, whitespace, or any other string raises at
+None is strict. An explicit blank, whitespace, or any other string raises at
 config time and from the env var. A channel bus inherits that policy. A
 PushBus with no channel is strict. A serializer error or a very deep
 fragment is an empty patch and a log line, not a 500.
@@ -44,34 +44,34 @@ def _dev(**kwargs: object) -> ChannelConfig:
     )
 
 
-def test_unset_policy_is_off_and_blank_or_unknown_raises() -> None:
-    assert _dev().morph_html_policy == "off"
+def test_unset_policy_is_strict_and_blank_or_unknown_raises() -> None:
+    assert _dev().morph_html_policy == "strict"
     explicit = ChannelConfig(
         secret=_SECRET,
         environment="development",
         allow_memory_stores=True,
         morph_html_policy=None,  # type: ignore[arg-type]
     ).validate()
-    assert explicit.morph_html_policy == "off"
+    assert explicit.morph_html_policy == "strict"
     for bad in ("", " ", "\t", "\n", "strict ", "nope", "OFF"):
         with pytest.raises(ValueError):
             _dev(morph_html_policy=bad)
 
 
-def test_env_policy_unset_is_off_and_blank_raises(
+def test_env_policy_unset_is_strict_and_blank_raises(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("UX_CHANNEL_SECRET", _SECRET)
     monkeypatch.setenv("UX_CHANNEL_ENV", "development")
     monkeypatch.setenv("UX_CHANNEL_ALLOW_MEMORY_STORES", "1")
     monkeypatch.delenv("UX_CHANNEL_MORPH_HTML_POLICY", raising=False)
-    assert ChannelConfig.from_env().morph_html_policy == "off"
+    assert ChannelConfig.from_env().morph_html_policy == "strict"
     for bad in ("", " ", "\t", "nope"):
         monkeypatch.setenv("UX_CHANNEL_MORPH_HTML_POLICY", bad)
         with pytest.raises(ValueError):
             ChannelConfig.from_env()
-    monkeypatch.setenv("UX_CHANNEL_MORPH_HTML_POLICY", "strict")
-    assert ChannelConfig.from_env().morph_html_policy == "strict"
+    monkeypatch.setenv("UX_CHANNEL_MORPH_HTML_POLICY", "off")
+    assert ChannelConfig.from_env().morph_html_policy == "off"
 
 
 def test_channel_bus_inherits_policy_and_a_bare_bus_is_strict() -> None:

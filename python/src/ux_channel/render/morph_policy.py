@@ -1,18 +1,18 @@
-"""HTML policy for morph / swap / toast (SECURITY_AUDIT HIGH residual).
+"""HTML policy for morph, swap and toast.
 
-Both modes remove ``on*``, ``srcdoc``, and dangerous URLs (``javascript:``,
-``vbscript:``, ``data:text/html``, and a control character in a URL
-attribute) with html5lib. Off mode keeps ``<script>`` and every other
-element. It is not a sanitizer: apps must escape user HTML or set
-``morph_html_policy="strict"``.
+Both modes parse the fragment with html5lib and remove ``on*``, ``srcdoc`` and
+dangerous URLs (``javascript:``, ``vbscript:``, ``data:text/html``, a control
+character in a URL attribute). Only URL attributes are judged as URLs, and
+escaped text is text: neither is touched for what it looks like.
 
-This replaces main ``83a580a``, where off mode returned the fragment
-unchanged. Strict still drops script, iframe, object, and the rest of
-the full list.
+``strict``, the default, also drops comments and the elements of
+``drop_names.json``: script, iframe, object, template, base, link, meta and so on.
+``off`` keeps them, but not ``noscript``: a page that applies patches runs scripts
+and never shows it. Neither replaces escaping: a fake form is not refused.
 
-A fragment is refused when html5lib cannot be imported, the parse fails,
-or a second parse of the cleaned output disagrees. Plain text (no ``<``)
-and non-HTML ops do not need the parser.
+A fragment is refused when html5lib cannot be imported, the parse fails, or the
+output does not parse to the same tree again. That last check is the one against
+markup that changes its meaning between two parses (mutation XSS).
 """
 
 from __future__ import annotations
@@ -40,33 +40,15 @@ _DROP_CONTENT = frozenset(_DROP_NAMES["content"])
 # Void elements that should not swallow the rest of the fragment.
 _DROP_TAG = frozenset(_DROP_NAMES["void"])
 _MAX_NESTING = 256
+# Tags that need no end tag. The scan before the parse does not count them, the tree does.
+_NO_END_TAG = re.compile(
+    r"</?(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr"
+    r"|li|p|dt|dd|option|optgroup|tr|td|th|tbody|thead|tfoot)[\s/>]", re.I
+)
 _SVG = "http://www.w3.org/2000/svg"
 _MATH = "http://www.w3.org/1998/Math/MathML"
+_SKIPS_NEWLINE = tuple("{http://www.w3.org/1999/xhtml}" + name for name in ("pre", "textarea", "listing"))
 _TAG_NAME = re.compile(r"^[a-z][a-z0-9:-]*$")
-
-# Main's regex stripper (83a580a). Second pass: anything it removes stays
-# removed, including shapes the parser rewrote into a match.
-def _drop_pattern() -> str:
-    names = sorted(_DROP_CONTENT | _DROP_TAG, key=len, reverse=True)
-    return "|".join(re.escape(name) for name in names)
-
-
-_DROP_RE = _drop_pattern()
-_SCRIPTISH = re.compile(
-    rf"<({_DROP_RE})\b[^>]*>.*?</\1\s*>",
-    re.I | re.S,
-)
-_SCRIPTISH_EMPTY = re.compile(
-    rf"<({_DROP_RE})\b[^>]*/\s*>",
-    re.I,
-)
-_ON_ATTR = re.compile(r"""\s+on[a-z]+\s*=\s*(['"]).*?\1""", re.I | re.S)
-_ON_ATTR_UNQUOTED = re.compile(r"""\s+on[a-z]+\s*=\s*[^\s>]+""", re.I)
-_JS_HREF = re.compile(
-    r"""\s(href|src|xlink:href)\s*=\s*(['"])\s*javascript:[^'"]*\2""",
-    re.I,
-)
-
 
 def _event_handler(name: str) -> bool:
     token = name.strip().lower()
@@ -92,7 +74,7 @@ def _anim_url_dangerous(value: str | None) -> bool:
     parts.extend(value.split(";"))
     for part in parts:
         bit = part.strip()
-        if bit and _js_url_value("href", bit):
+        if bit and _attr_url_refused("href", bit):
             return True
     return False
 
@@ -119,27 +101,6 @@ def _drop_animation(local: str, named: list[tuple[str, str | None]]) -> bool:
     return False
 
 
-def _js_url_value(name: str, value: str | None) -> bool:
-    """True when the value is a script URL, including one srcset candidate.
-
-    ``values=javascript:`` on an SVG animation is not an href attribute, and
-    a srcset list is more than one URL. Both still have to go.
-    """
-    if not value:
-        return False
-    from ux_channel.security.security import _unsafe_url_attr
-
-    if _unsafe_url_attr("href", value):
-        return True
-    if name.strip().lower() != "srcset":
-        return False
-    for part in value.split(","):
-        bits = part.strip().split()
-        if bits and _unsafe_url_attr("href", bits[0]):
-            return True
-    return False
-
-
 def _attr_url_refused(name: str, value: str | None) -> bool:
     """Script-scheme URL attributes. Entities are decoded before the check.
 
@@ -150,6 +111,9 @@ def _attr_url_refused(name: str, value: str | None) -> bool:
         return False
     from ux_channel.security.security import _is_url_attr, _unsafe_url_attr
 
+    if name.strip().lower() in ("srcset", "imagesrcset"):
+        # A URL is a run without spaces. "2x," is one too, and has no scheme.
+        return any(_unsafe_url_attr("src", url) for url in re.findall(r"[^\s,]\S*", value))
     if not _is_url_attr(name):
         return False
     return _unsafe_url_attr(name, value)
@@ -167,18 +131,20 @@ def _namespace(tag: str) -> str:
     return "http://www.w3.org/1999/xhtml"
 
 
-def _drop_element(parent: Any, child: Any) -> None:
-    """Remove ``child`` and keep text that followed it."""
-    tail = child.tail
-    index = list(parent).index(child)
-    parent.remove(child)
-    if not tail:
+def _drop_elements(parent: Any, dropped: list[Any]) -> None:
+    """Remove these children and keep the text that followed each. One pass, for a long list."""
+    if not dropped:
         return
-    if index == 0:
-        parent.text = (parent.text or "") + tail
-    else:
-        prev = list(parent)[index - 1]
-        prev.tail = (prev.tail or "") + tail
+    gone = {id(child) for child in dropped}
+    kept: list[Any] = []
+    for child in parent:
+        if id(child) not in gone:
+            kept.append(child)
+        elif child.tail and kept:
+            kept[-1].tail = (kept[-1].tail or "") + child.tail
+        elif child.tail:
+            parent.text = (parent.text or "") + child.tail
+    parent[:] = kept
 
 
 def _refused_attr(name: str, value: str | None) -> bool:
@@ -187,7 +153,6 @@ def _refused_attr(name: str, value: str | None) -> bool:
         _event_handler(name)
         or token == "srcdoc"
         or _attr_url_refused(name, value)
-        or _js_url_value(name, value)
     )
 
 
@@ -195,67 +160,64 @@ def _refused_attr(name: str, value: str | None) -> bool:
 _ANIMATE = frozenset(_DROP_NAMES["animate"])
 _ANIMATE_NAME = frozenset(_DROP_NAMES["animate_name"])
 _ANIMATE_URL = frozenset(_DROP_NAMES["animate_url"])
-_ANIM_URL_FIELDS = _ANIMATE_URL
-
-
-def _off_refused_attr(name: str, value: str | None) -> bool:
-    """on*, srcdoc, and dangerous URL attributes. Other attributes stay.
-
-    ``data-channel-id="Counter:root"`` is not a URL attribute. The strict
-    scrubber's extra ``_js_url_value`` pass would drop it. ``values``,
-    ``to``, ``from``, and ``by`` on an SVG animation are checked with the
-    same scheme rules as ``href``.
-    """
-    token = name.strip().lower()
-    if _event_handler(name) or token == "srcdoc":
-        return True
-    if _attr_url_refused(name, value):
-        return True
-    if token == "srcset" and _js_url_value(name, value):
-        return True
-    return token in _ANIM_URL_FIELDS and _js_url_value("href", value)
 
 
 def _scrub_attrs(node: Any) -> None:
-    """Remove on*, srcdoc, and dangerous URLs. Keep script and other elements."""
-    for child in list(node):
+    """Remove on*, srcdoc, dangerous URLs and noscript. Keep script and other elements."""
+    dropped = []
+    for child in node:
         tag = getattr(child, "tag", None)
         if not isinstance(tag, str):
             continue
         local = _local_name(tag).lower()
         attrs = list(child.attrib.items())
-        if _drop_animation(local, _named(attrs)):
-            _drop_element(node, child)
-            continue
-        for key, value in attrs:
-            if _off_refused_attr(_local_name(key), value):
-                del child.attrib[key]
-        _scrub_attrs(child)
-
-
-def _scrub(node: Any) -> None:
-    """Drop dangerous elements and attributes in an html5lib tree."""
-    for child in list(node):
-        tag = getattr(child, "tag", None)
-        if not isinstance(tag, str):
-            _drop_element(node, child)
-            continue
-        local = _local_name(tag).lower()
-        ns = _namespace(tag)
-        if not _TAG_NAME.match(local) or local in _DROP_CONTENT or local in _DROP_TAG:
-            _drop_element(node, child)
-            continue
-        if local == "style" and ns in (_SVG, _MATH):
-            _drop_element(node, child)
-            continue
-        attrs = list(child.attrib.items())
-        if _drop_animation(local, _named(attrs)):
-            _drop_element(node, child)
+        if local == "noscript" or _drop_animation(local, _named(attrs)):
+            dropped.append(child)
             continue
         for key, value in attrs:
             if _refused_attr(_local_name(key), value):
                 del child.attrib[key]
-        _scrub(child)
+        _scrub_attrs(child)
+    _drop_elements(node, dropped)
+
+
+def _scrub(node: Any) -> bool:
+    """Drop dangerous elements and attributes in an html5lib tree. True if there were any."""
+    found = False
+    dropped = []
+    for child in node:
+        tag = getattr(child, "tag", None)
+        if not isinstance(tag, str):
+            dropped.append(child)
+            continue
+        local = _local_name(tag).lower()
+        attrs = list(child.attrib.items())
+        if (
+            not _TAG_NAME.match(local)
+            or local in _DROP_CONTENT
+            or local in _DROP_TAG
+            or (local == "style" and _style_refused(child))
+            or _drop_animation(local, _named(attrs))
+        ):
+            dropped.append(child)
+            found = True
+            continue
+        for key, value in attrs:
+            if _refused_attr(_local_name(key), value):
+                del child.attrib[key]
+                found = True
+        found = _scrub(child) or found
+    _drop_elements(node, dropped)
+    return found
+
+
+def _style_refused(style: Any) -> bool:
+    """A style in svg or math, or one with the start of a tag, a comment or CDATA in it.
+
+    The text of an HTML style is CSS here. Swapped into an svg the browser parses it
+    as elements, by the rules of svg, and the server does not know the target.
+    """
+    return _namespace(style.tag) in (_SVG, _MATH) or bool(re.search(r"<[a-z/!?]", style.text or "", re.I))
 
 
 def _serialize(
@@ -264,20 +226,13 @@ def _serialize(
     html_serializer: Callable[..., Any],
     get_tree_walker: Callable[..., Any],
 ) -> str:
-    serializer = html_serializer(omit_optional_tags=False, quote_attr_values="always")
+    serializer = html_serializer(
+        omit_optional_tags=False,
+        quote_attr_values="always",
+        minimize_boolean_attributes=False,
+        escape_lt_in_attrs=True,
+    )
     return serializer.render(get_tree_walker("etree")(fragment))
-
-
-def _regex_strip(html: str) -> str:
-    """Main's regex pass. Run it on the parser's output, not instead of it."""
-    if not html:
-        return html
-    out = _SCRIPTISH.sub("", html)
-    out = _SCRIPTISH_EMPTY.sub("", out)
-    out = _ON_ATTR.sub("", out)
-    out = _ON_ATTR_UNQUOTED.sub("", out)
-    out = _JS_HREF.sub("", out)
-    return out
 
 
 def _import_html5lib() -> tuple[Any, Any, Any, Any]:
@@ -309,11 +264,34 @@ def _parse_fragment(html: str, html_parser: Any, get_tree_builder: Any) -> Any:
 
 
 def _render(fragment: Any, html_serializer: Any, get_tree_walker: Any) -> str:
-    return _serialize(
-        fragment,
-        html_serializer=html_serializer,
-        get_tree_walker=get_tree_walker,
-    )
+    # A parser skips one newline at the start of these. Write it, or a text that starts with one loses it.
+    padded = [
+        node for node in fragment.iter() if node.tag in _SKIPS_NEWLINE and (node.text or "").startswith("\n")
+    ]
+    for node in padded:
+        node.text = "\n" + node.text
+    try:
+        return _serialize(
+            fragment,
+            html_serializer=html_serializer,
+            get_tree_walker=get_tree_walker,
+        )
+    finally:
+        for node in padded:
+            node.text = node.text[1:]
+
+
+def _same_tree(left: Any, right: Any) -> bool:
+    """Equal elements, attributes and text. Two different trees can have the same HTML."""
+    pairs = [(left, right)]
+    while pairs:
+        a, b = pairs.pop()
+        if (a.tag, dict(a.attrib), a.text or "", a.tail or "", len(a)) != (
+            b.tag, dict(b.attrib), b.text or "", b.tail or "", len(b)
+        ):
+            return False
+        pairs.extend(zip(a, b))
+    return True
 
 
 def _checked_fragment(html: str, *, drop_elements: bool) -> str:
@@ -324,7 +302,7 @@ def _checked_fragment(html: str, *, drop_elements: bool) -> str:
     """
     if not html:
         return html
-    if not drop_elements and "<" not in html:
+    if "<" not in html:
         return html
     if _nesting_depth(html) > _MAX_NESTING:
         logger.error("morph html nesting refused")
@@ -339,34 +317,32 @@ def _checked_fragment(html: str, *, drop_elements: bool) -> str:
         fragment = _parse_fragment(html, html_parser, get_tree_builder)
     except Exception:
         return ""
-    if drop_elements:
-        _scrub(fragment)
-        if _raw_text_disagrees(fragment):
-            return ""
-    else:
-        _scrub_attrs(fragment)
+    if len(fragment) == 0 and fragment.text == html:
+        return html  # "2 < 3" is text to the parser too, and a toast shows it as it is
+    if _too_deep(fragment):
+        logger.error("morph html nesting refused")
+        return ""
     try:
+        (_scrub if drop_elements else _scrub_attrs)(fragment)
         rendered = _render(fragment, html_serializer, get_tree_walker)
     except Exception:
         logger.error("morph html serialize failed")
         return ""
-    if drop_elements and _regex_strip(rendered) != rendered:
-        return ""
     try:
         again = _parse_fragment(rendered, html_parser, get_tree_builder)
-        again_rendered = _render(again, html_serializer, get_tree_walker)
     except Exception:
         return ""
-    if again_rendered != rendered:
+    if not _same_tree(fragment, again):
+        logger.error("morph html changes when it is parsed again, refused")
         return ""
     return rendered
 
 
 def strip_off_html(html: str) -> str:
-    """Remove on*, srcdoc, and dangerous URLs. Keep script and other markup.
+    """Remove on*, srcdoc, dangerous URLs and noscript. Keep script and other markup.
 
-    Refused when html5lib is missing, the parse fails, or a second parse of
-    the cleaned output disagrees. Plain text is returned unchanged.
+    Refused when html5lib is missing, the parse fails, or the output parses to
+    another tree. Plain text is returned unchanged.
     """
     return _checked_fragment(html, drop_elements=False)
 
@@ -376,23 +352,31 @@ def strip_dangerous_html(html: str) -> str:
 
     The tree is built with an HTML5 parser (scripting on, so ``noscript`` is
     raw text and svg/math are foreign content). Dangerous elements and
-    attributes are removed, then the fragment is serialized. If main's regex
-    pass would still change that serialization, or a second parse disagrees,
-    the fragment is refused. A parse failure drops it.
+    attributes are removed, then the fragment is serialized. If that parses to
+    another tree, or the parse fails, the fragment is refused.
     """
     return _checked_fragment(html, drop_elements=True)
 
 
+def _too_deep(root: Any) -> bool:
+    level, depth = list(root), 0
+    while level and depth <= _MAX_NESTING:
+        depth += 1
+        level = [child for node in level for child in node]
+    return depth > _MAX_NESTING
+
+
 def _nesting_depth(html: str) -> int:
-    """Rough open-tag depth. A serializer stack that deep is refused."""
+    """Rough open-tag depth, before the parse: its time grows with the square of the depth."""
     depth = 0
     deepest = 0
     index = 0
     size = len(html)
     while index < size:
         if html.startswith("</", index):
-            depth = max(0, depth - 1)
             end = html.find(">", index)
+            if not _NO_END_TAG.match(html, index):
+                depth = max(0, depth - 1)
             index = size if end < 0 else end + 1
             continue
         if html.startswith("<", index) and index + 1 < size and html[index + 1] not in "!/?":
@@ -400,7 +384,7 @@ def _nesting_depth(html: str) -> int:
             if end < 0:
                 break
             token = html[index : end + 1]
-            if not token.endswith("/>"):
+            if not token.endswith("/>") and not _NO_END_TAG.match(token):
                 depth += 1
                 if depth > deepest:
                     deepest = depth
@@ -408,20 +392,6 @@ def _nesting_depth(html: str) -> int:
             continue
         index += 1
     return deepest
-
-
-def _raw_text_disagrees(node: Any) -> bool:
-    """True when raw text still matches main's regex.
-
-    ``<textarea>`` and HTML ``<style>`` keep their contents as text. If that
-    text is something the regex would edit, the fragment is refused instead
-    of half-stripped.
-    """
-    for child in node.iter():
-        for text in (getattr(child, "text", None), getattr(child, "tail", None)):
-            if isinstance(text, str) and text and _regex_strip(text) != text:
-                return True
-    return False
 
 
 def _filter_one(op: Any, scrub: Callable[[str], str]) -> Any:
@@ -446,12 +416,12 @@ def _filter_one(op: Any, scrub: Callable[[str], str]) -> Any:
             if key in cloned and cloned[key] is not None:
                 cloned[key] = scrub(str(cloned[key]))
     nested = cloned.get("ops")
-    if isinstance(nested, list):
+    if isinstance(nested, (list, tuple)):
         cloned["ops"] = [_filter_one(child, scrub) for child in nested]
     return cloned
 
 
-def apply_morph_policy(ops: list[Any], *, policy: str = "off") -> list[Any]:
+def apply_morph_policy(ops: list[Any], *, policy: str = "strict") -> list[Any]:
     """Remove refused vectors from morph, swap, and toast in both modes.
 
     Off removes ``on*``, ``srcdoc``, and dangerous URLs and keeps
