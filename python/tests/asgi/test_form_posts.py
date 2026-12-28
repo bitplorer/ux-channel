@@ -220,6 +220,6 @@ def test_without_the_parser_the_log_says_so_and_a_form_is_a_503(monkeypatch, cap
     site = Site(app_class, host)
     assert "python-multipart is not installed" in caplog.text
     r = site.post({"email": "a@b.c"})
-    assert (r.status_code, r.json()["error"]["code"]) == (503, "unavailable")
+    assert r.status_code == 503 and "this server cannot read form posts" in r.text
     ok = {"action": "Profile.save", "cap": site.ch.registry.mint("Profile.save", {}), "form": {"email": "a@b.c"}}
     assert site.client.post(URL, json=ok, headers={"x-channel": "1"}).status_code == 200

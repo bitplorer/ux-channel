@@ -105,9 +105,8 @@ def html_response(result: Result) -> Response:
     return HTMLResponse(page, status_code=200 if result.ok else 422)
 
 
-def _page_of(request: Request, intent: Intent) -> str:
+def _page_of(request: Request, page: Optional[str] = None) -> str:
     """Path and query of the page with the form: as its Cap says, else its Referer on this host, else ``/``."""
-    page = intent.page
     if page is None:
         try:
             sent = urlsplit(request.headers.get("referer") or "")
@@ -120,21 +119,48 @@ def _page_of(request: Request, intent: Intent) -> str:
     return page if navigable_path(page) and not here else "/"
 
 
+def _short_page(result: Result, page: str, status: int, headers: Optional[dict[str, str]] = None) -> Response:
+    error = result.error
+    lines = [error.message] if error else []
+    for name, said in ((error and error.fields) or {}).items():
+        lines.append(f"{name}: {', '.join(map(str, said if isinstance(said, (list, tuple)) else [said]))}")
+    return HTMLResponse(
+        '<!doctype html><html lang="en"><meta charset="utf-8"><title>Not done</title>'
+        '<meta name="viewport" content="width=device-width">'
+        f'<div role="alert">{"".join(f"<p>{html.escape(str(line))}</p>" for line in lines)}</div>'
+        f'<p><a href="{html.escape(page)}">Back to the page</a></p></html>',
+        status_code=status,
+        headers={**(headers or {}), "cache-control": "private, no-store"},
+    )
+
+
+def refused_form(
+    request: Request, result: Result, status: int, headers: Optional[dict[str, str]] = None
+) -> Optional[Response]:
+    """The page for a form that a browser posted itself and that no action saw; None for other callers."""
+    accept = (request.headers.get("accept") or "").lower()
+    if not is_form(request.headers.get("content-type")) or "text/html" not in accept or CHANNEL_JSON in accept:
+        return None
+    return _short_page(result, _page_of(request), status, headers)
+
+
 async def form_response(request: Request, registry: ActionRegistry, intent: Intent, result: Result) -> Response:
     """The answer for a browser that posted a form itself.
 
     A 303 to the page once the action ran, so a reload does not send the form again. A refusal
-    paints the page here (``ch.form_page``), so the typed text is not lost.
+    paints the page here (``ch.form_page``), so the typed text is not lost, unless it navigates.
     """
-    page = _page_of(request, intent)
+    page = _page_of(request, intent.page)
     error = result.error
     if error and error.code == "cap_expired" and isinstance(error.details, dict) and error.details.get("once"):
         error.message += "; an earlier click may have gone through"
     answer: Optional[Response] = None
-    if result.ok:
-        href = next((op["href"] for op in result.ops if op.get("op") == "navigate"), "")
-        to = urljoin(page, href)  # as in the browser, where "?tab=2" is on the page
-        answer = RedirectResponse(page if to.startswith("//") else to, status_code=303)
+    href = next((op["href"] for op in result.ops if op.get("op") == "navigate"), "")
+    to = urljoin(page, href)  # as in the browser, where "?tab=2" is on the page
+    if to.startswith("//"):
+        href, to = "", page
+    if result.ok or href:
+        answer = RedirectResponse(to, status_code=303)
     elif registry.form_page is not None:
         form = {
             name: value
@@ -150,16 +176,12 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
             logging.getLogger("ux_channel.asgi").exception("form_page failed action=%s", intent.action)
             answer = None
     if answer is None:
-        lines = [error.message] if error else []
-        for name, said in ((error and error.fields) or {}).items():
-            lines.append(f"{name}: {', '.join(map(str, said if isinstance(said, (list, tuple)) else [said]))}")
-        answer = HTMLResponse(
-            '<!doctype html><html lang="en"><meta charset="utf-8"><title>Not done</title>'
-            '<meta name="viewport" content="width=device-width">'
-            f'<div role="alert">{"".join(f"<p>{html.escape(str(line))}</p>" for line in lines)}</div>'
-            f'<p><a href="{html.escape(page)}">Back to the page</a></p></html>',
-            status_code=422,
-        )
+        answer = _short_page(result, page, 422)
+    if error and error.code == "rate_limited" and answer.status_code == 422:
+        from ux_channel.transport.backoff import extract_retry_after_s
+
+        answer.status_code = 429
+        answer.headers["retry-after"] = str(round(extract_retry_after_s(result) or 5))
     answer.headers["cache-control"] = "private, no-store"
     return answer
 
@@ -227,23 +249,21 @@ def channel_routes(
         if fail is not None:
             result, status, extra = fail
             hdrs = {k.decode(): v.decode() for k, v in extra} if extra else None
-            return JSONResponse(result.to_dict(), status_code=status, headers=hdrs)
+            return refused_form(request, result, status, hdrs) or JSONResponse(
+                result.to_dict(), status_code=status, headers=hdrs
+            )
         try:
             raw = await limited_body(request, max_request)
         except ValueError:
-            return JSONResponse(
-                Result.failure("payload_too_large", "request too large").to_dict(),
-                status_code=413,
-            )
+            result = Result.failure("payload_too_large", "request too large")
+            return refused_form(request, result, 413) or JSONResponse(result.to_dict(), status_code=413)
         try:
             form = is_form(request.headers.get("content-type"))
             body = check_body(await form_body(request)) if form else json_object(raw)
             intent = Intent.from_dict(body)
         except Exception as exc:
-            return JSONResponse(
-                Result.failure("bad_request", f"invalid intent: {exc}").to_dict(),
-                status_code=400,
-            )
+            result = Result.failure("bad_request", f"invalid intent: {exc}")
+            return refused_form(request, result, 400) or JSONResponse(result.to_dict(), status_code=400)
         get_tracer().emit(
             FrameKind.HTTP,
             f"POST action {intent.action}",

@@ -210,11 +210,15 @@ f"""<form method="post" action="/ux-channel/action" {add.attr_string}>
   occurs more than once arrives as a list. A form has at most 1000 fields. Names that start with
   `_` are left out; `ux-channel.js` leaves out only `_ux_...`, so with `**fields` a handler
   sees the others.
-- **Success is a redirect (303)** back to the page with the form, or to where the Result navigates.
+- **Success is a redirect (303)** back to the page with the form, or to where the Result navigates
+  (another site must be in `navigate_allowed_hosts`).
   The page is painted fresh, so patches are no loss, but **a toast is not shown**: put what the
   visitor must know on the page. The page is the `Referer`, if it is on the same host, else `/`.
 - **A refusal is a 422 with the page painted again**, so the typed text is not lost. Your app paints
-  it, see below. Without that, the visitor gets the error and a link back.
+  it, see below. Without that, the visitor gets the error and a link back. A refusal that navigates
+  ("log in first") redirects like a success; the typed text is lost then.
+- **A post that no action sees** (a foreign origin, too large, too many requests) gets the short page
+  too, with its own status: 403, 413, 429.
 - **A button that must not run twice** (place an order) gets a Cap for one use:
   `ch.control("Order.place", once=True)`. A second click gets the answer of the first one, and
   "still working" while that one runs. If other text was typed, the answer says that the first one
@@ -244,7 +248,7 @@ async def paint(request, page, result, form):
   empty.** Escape everything else as usual.
 - Give the new Caps `cap_extra={"page": page}`. The browser now stands on `/ux-channel/action`, so
   the next `Referer` no longer names the page; the signed Cap does.
-- The status becomes 422, and `Cache-Control: private, no-store` is set. Send that header with every
+- The status becomes 422, or 429 with `Retry-After` after too many posts, and `Cache-Control: private, no-store` is set. Send that header with every
   page that has Caps: a shared cache would hand the Caps of one visitor to another.
 - With `result.error.code == "unavailable"` the first click may still be running. Do not offer the
   form again then: its new Cap for one use would let the visitor order twice.

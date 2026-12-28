@@ -21,10 +21,11 @@ SHOP = "http://testserver/shop?q=1"
 
 
 class Shop:
-    def __init__(self, app_class, host, cek):
+    def __init__(self, app_class, host, cek, **limits):
         app = app_class()
         self.ch = Channel.boot(app, host=host, config=ChannelConfig.development(
-            secret="form-door-secret-of-32-bytes-ok!", cek=cek, rate_limit_per_minute=0,
+            secret="form-door-secret-of-32-bytes-ok!", cek=cek, navigate_allowed_hosts=("pay.example",),
+            **{"rate_limit_per_minute": 0, **limits},
         ))
         self.ch.registry.auth_resolver = (
             lambda r: Principal(id=r.headers["x-user"]) if r and "x-user" in r.headers else None
@@ -256,13 +257,47 @@ def test_without_a_painted_page_there_is_a_link_back(shop, painter):
     assert r.headers["cache-control"] == "private, no-store"
 
 
-def test_a_refusal_does_not_redirect(shop):
+@pytest.mark.parametrize("href, answer", [
+    ("/login?next=%2Fshop", (303, "/login?next=%2Fshop")),
+    ("//evil.example", (422, None)),
+    ("https://evil.example/", (422, None)),
+    ("javascript:alert(1)", (422, None)),
+])
+def test_a_refusal_redirects_only_to_a_safe_address_of_its_own(shop, href, answer):
     @shop.ch.registry.action("no")
     def no():
-        return Result.failure("validation", "Please check", navigate("/elsewhere"))
+        return Result.failure("unauthorized", "Log in first", {"op": "navigate", "href": href})
 
-    r = shop.post({"_ux_action": "no", "_ux_cap": shop.ch.registry.mint("no", {})})
-    assert place(r) == (422, None)
+    fields = {"_ux_action": "no", "_ux_cap": shop.ch.registry.mint("no", {}, extra={"page": "/"})}
+    assert place(shop.post(fields)) == answer
+
+
+def refused_before_any_action(shop, status, data, headers):
+    r = shop.post(data, headers=headers)
+    assert (r.status_code, r.headers["content-type"]) == (status, "text/html; charset=utf-8")
+    assert 'href="/shop?q=1"' in r.text and r.headers["cache-control"] == "private, no-store"
+    as_json = shop.post(data, headers={**headers, "accept": "application/json"})
+    assert as_json.status_code == status and as_json.json()["ok"] is False
+    return r
+
+
+@pytest.mark.parametrize("status, typed, headers", [
+    (400, {"_ux_args": "<b>"}, {}),
+    (403, {}, {"origin": "https://evil.example"}),
+    (413, {"note": "x" * 300_000}, {}),
+])
+def test_a_form_that_no_action_sees_gets_a_page_too(shop, status, typed, headers):
+    refused_before_any_action(shop, status, {**shop.fields(), **typed}, headers)
+    assert shop.ran == []
+
+
+@pytest.mark.parametrize("host", [(FastAPI, "fastapi"), (Starlette, "starlette")], ids=["fastapi", "starlette"])
+@pytest.mark.parametrize("limit", ["rate_limit", "address_limit"])
+def test_too_many_forms_get_a_page_that_says_when_to_come_back(host, limit):
+    shop = Shop(*host, "off", **{f"{limit}_per_minute": 1, f"{limit}_burst": 1})
+    fields = shop.fields()
+    assert shop.post(fields).status_code == 303
+    assert int(refused_before_any_action(shop, 429, fields, {}).headers["retry-after"]) > 0
 
 
 @pytest.mark.parametrize("said, line", [
