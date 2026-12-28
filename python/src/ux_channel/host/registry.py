@@ -85,7 +85,7 @@ from ux_channel.security.limits import (
     enforce_result_limits,
 )
 from ux_channel.host.nonce import NonceStore
-from ux_channel.host.off_loop import join_through_cancel, may_wait, off_loop
+from ux_channel.host.off_loop import Later, join_through_cancel, may_wait, off_loop
 from ux_channel.security.security import filter_outbound_ops, validate_action_name
 
 
@@ -1979,7 +1979,7 @@ class ActionRegistry:
         except asyncio.CancelledError:
             return None
         except Exception:
-            logger.exception("sync handler cancelled action=%s", intent.action)
+            logger.exception("worker after cancel action=%s", intent.action)
             return None
 
     async def _finalize_async(
@@ -2067,7 +2067,7 @@ class ActionRegistry:
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set((_client_ops.get(), ctx.verified))
-            work: Optional[asyncio.Task[Any]] = None  # a sync handler, while its thread runs
+            work: Optional[asyncio.Task[Any]] = None  # a sync handler or a painting, in its thread
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -2088,8 +2088,13 @@ class ActionRegistry:
                 if inspect.iscoroutinefunction(handler):
                     if _cap and _cap.get("once"):
                         await off_loop([self._once_store()], claim)
-                    value = await self._run_with_timeout(handler, bound)
+                    whole, body = getattr(handler, "_ux_body", (None, None))
+                    value = await self._run_with_timeout(
+                        body if whole is handler else handler, bound
+                    )
                     ran.append(True)
+                    if isinstance(value, Later):
+                        work = asyncio.create_task(asyncio.to_thread(value))
                 else:
                     waiting = self._wait_alone(_cap)
                     # Preserve ContextVars (principal) across threads
@@ -2100,6 +2105,7 @@ class ActionRegistry:
                             ctx_run.run, self._run_sync_handler, handler, bound, ran, claim
                         )
                     )
+                if work is not None:
                     value = await asyncio.shield(work)
                     work = None
                     if inspect.isawaitable(value):
@@ -2115,7 +2121,7 @@ class ActionRegistry:
                     detail={"return_type": type(value).__name__},
                 )
             except asyncio.CancelledError:
-                # A sync handler keeps running after this task is cancelled. Wait
+                # Its thread keeps running after this task is cancelled. Wait
                 # for it before the finally releases the slot, and store a success.
                 # The after-hooks run either way: part of the work may be done.
                 result = work and await self._sync_result_after_cancel(work, intent, meta, slot, ran)
