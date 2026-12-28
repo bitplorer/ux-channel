@@ -1,0 +1,1 @@
+- WebRTC rooms (`/rtc`, `/rtc/ws`, `/whip`, `/whep`) read and write their store in a thread when it is not in memory (#180). A Redis that does not answer holds up only the peer that asks, no longer the whole worker. A socket that closes leaves its room only after its last poll has ended, so that poll cannot put the peer back.

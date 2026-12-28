@@ -1,0 +1,1 @@
+- The docs name the events the browser client sends: `channel:error`, `channel:push` and so on (#313). They said `uid:...`, so a listener written from them never ran. The log in `examples/sse_live_ticker` fills again.

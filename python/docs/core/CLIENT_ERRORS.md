@@ -13,24 +13,24 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 | Event | When | `detail` |
 |-------|------|----------|
-| `uid:beforeApply` | Before ops | `{ result, preventApply, source }` — set `preventApply=true` to cancel |
-| `uid:applyCancelled` | Cancelled apply | same |
-| `uid:error` | Any `reportError` / failed Result | `{ result, error, kind, source, entry }` |
-| `uid:fieldErrors` | `error.fields` painted | `{ fields }` |
-| `uid:refreshErrors` | `meta.refresh_errors` | `{ result, errors, source }` |
-| `uid:opError` | Single op threw | `{ op, index, error, result }` |
-| `uid:networkError` | fetch timeout / offline | `{ error, message, result }` |
-| `uid:afterApply` / `uid:applied` | After ops | result |
-| `uid:push` / `uid:pushError` | SSE | topic / reason |
-| `uid:wsError` | WebSocket | reason / code |
+| `channel:beforeApply` | Before ops | `{ result, preventApply, source }` — set `preventApply=true` to cancel |
+| `channel:applyCancelled` | Cancelled apply | same |
+| `channel:error` | Any `reportError` / failed Result | `{ result, error, kind, source, entry }` |
+| `channel:fieldErrors` | `error.fields` painted | `{ fields }` |
+| `channel:refreshErrors` | `meta.refresh_errors` | `{ result, errors, source }` |
+| `channel:opError` | Single op threw | `{ op, index, error, result }` |
+| `channel:networkError` | fetch timeout / offline | `{ error, message, result }` |
+| `channel:afterApply` / `channel:applied` | After ops | result |
+| `channel:push` / `channel:pushError` | SSE | topic / reason |
+| `channel:wsError` | WebSocket | reason / code |
 
-Kinds on `uid:error.kind`: `protocol` · `validation` · `refresh` · `network` · `op` · `transport` · `unknown`.
+Kinds on `channel:error.kind`: `protocol` · `validation` · `auth` · `refresh` · `network` · `op` · `transport` · `stale` · `unknown`.
 
 ## API
 
 ```js
 // Listen (returns off())
-const off = uxChannel.on("uid:error", (d) => {
+const off = uxChannel.on("channel:error", (d) => {
   console.log(d.kind, d.error, d.entry);
 });
 
@@ -91,39 +91,42 @@ element with `role="alert"`.
 
 | Condition | Behavior |
 |-----------|----------|
-| Timeout / offline | Synthetic `Result` (`timeout`/`network`), `uid:networkError`, toast once, `err.handled` |
+| Timeout / offline | Synthetic `Result` (`timeout`/`network`), `channel:networkError`, toast once, `err.handled` |
 | Non-JSON 4xx/5xx | Synthetic failure → applyResult |
 | 502/503/504 | One automatic retry |
 | 429 | Warning toast + body apply |
 
 ## Op isolation
 
-If one op throws (bad selector, bridge crash), remaining ops still run; `uid:opError` fires; toast only in **dev**.
+If one op throws (bad selector, bridge crash), remaining ops still run; `channel:opError` fires; toast only in **dev**.
 
 ## Cancel apply
 
 ```js
-uxChannel.on("uid:beforeApply", (d) => {
+uxChannel.on("channel:beforeApply", (d) => {
   if (d.result.meta && d.result.meta.skip_client) d.preventApply = true;
 });
 ```
 
 ## SSE / WS
 
-Same `applyResult(result, { source })` path. Transport blips → `uid:pushError` / `uid:wsError`. Queue overflow on server drops **oldest** (prefer fresh morphs).
+Same `applyResult(result, { source })` path. Transport blips → `channel:pushError` / `channel:wsError`. Queue overflow on server drops **oldest** (prefer fresh morphs).
+
+A lost connection comes back by itself: [Lost live connections](../client/JS_RUNTIME.md#lost-live-connections).
+When the client gives up, it sends `channel:error` with the kind `auth` and the code `push_ended`, and tells the visitor.
 
 ## Recommended app pattern
 
 ```js
 uxChannel.configure({ autoToast: false }); // use design-system toasts
 
-uxChannel.on("uid:error", ({ kind, error, entry }) => {
+uxChannel.on("channel:error", ({ kind, error, entry }) => {
   if (kind === "validation") return; // fields already painted
   app.toast.error(error.message);
   if (entry.retryable) app.showRetry();
 });
 
-uxChannel.on("uid:refreshErrors", ({ errors }) => {
+uxChannel.on("channel:refreshErrors", ({ errors }) => {
   app.metrics.increment("uid.refresh_errors", errors.length);
 });
 ```

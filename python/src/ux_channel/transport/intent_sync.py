@@ -86,6 +86,8 @@ class IntentSyncBus(Protocol):
 class MemoryIntentSyncBus:
     """In-process fan-out (tests / single worker)."""
 
+    _in_memory = True
+
     def __init__(self) -> None:
         self._handlers: List[SyncHandler] = []
         self._lock = threading.Lock()

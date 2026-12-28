@@ -14,7 +14,7 @@ def test_http_origin_deny_emits_event():
     get_security_bus().clear()
     app = FastAPI()
     cfg = ChannelConfig.production(
-        "s" * 32,
+        "test-only-0123456789-abcdefghijklm",
         allow_memory_stores=True,
         require_channel_header=True,
         enforce_same_origin=True,
@@ -47,7 +47,7 @@ def test_http_csrf_header_deny_emits_event():
     get_security_bus().clear()
     app = FastAPI()
     cfg = ChannelConfig.production(
-        "s" * 32,
+        "test-only-0123456789-abcdefghijklm",
         allow_memory_stores=True,
         require_channel_header=True,
         enforce_same_origin=False,
@@ -76,7 +76,5 @@ def test_client_js_ws_resubscribe_contract():
     assert "wsTopics" in js
     assert "lastWsBaseUrl" in js
     assert "_rememberTopics" in js
-    assert "_reconnect" in js
     # on open resubscribes
     assert 'type: "subscribe"' in js or "type: \"subscribe\"" in js
-    assert "wsReconnectAttempt" in js

@@ -9,6 +9,8 @@ Region SSR is separate: ``ch.html(uid)`` from RegionBook (see outcomes.attach_ou
 
 from __future__ import annotations
 
+import json
+
 from ux_channel.protocol import serde as _serde
 
 from typing import Any, Mapping, Optional
@@ -103,6 +105,10 @@ def attach_document(channel: Any) -> None:
             attrs["data-channel-inspector"] = ""
         if push_topic:
             attrs["data-channel-push-topic"] = str(push_topic)
+            topics = [t.strip() for t in str(push_topic).split(",")]
+            regions = [uid for t in topics for uid in channel.live.regions_for(t)]
+            if regions:  # painted again after the connection was lost
+                attrs["data-channel-push-regions"] = json.dumps(regions)
         if push:
             attrs["data-channel-push"] = str(push)
         if push_token:
