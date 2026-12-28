@@ -184,6 +184,8 @@ class MemoryStateStore:
     Not shared across workers — use RedisStateStore or your DB in multi-worker prod.
     """
 
+    _in_memory = True
+
     def __init__(self) -> None:
         self._data: dict[str, str] = {}  # JSON text
         self._ver: dict[str, int] = {}

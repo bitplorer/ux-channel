@@ -62,6 +62,8 @@ class RevocationStore(Protocol):
 
 
 class MemoryRevocationStore:
+    _in_memory = True
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._until: dict[str, float] = {}
@@ -111,6 +113,8 @@ class RedisRevocationStore:
 class StateRevocationStore:
     """Over a shared StateStore, so its other processes and a restart see a revoke."""
 
+    _wraps = "state"
+
     # "/" never appears in a state key, so no st.shared / st.session key can touch it.
     PREFIX = "ticket/revoked/"
 
@@ -152,6 +156,8 @@ def signed_ticket(config: Any, ticket: str) -> bool:
 
 class TicketRevocationList:
     """One Channel's revoked tickets; ``min_ttl_s`` must cover the life of any ticket."""
+
+    _wraps = "store"
 
     def __init__(
         self, store: Optional[RevocationStore] = None, *, min_ttl_s: float = _KEEP_S + _SKEW_S
