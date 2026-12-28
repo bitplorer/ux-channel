@@ -252,7 +252,7 @@ def test_production_boot_warns_when_revokes_stay_in_the_process(
 ):
     prod = {"secret": SECRET, "allow_memory_stores": True}
     Channel.boot(config=ChannelConfig.production(**prod))
-    assert "a ticket revoked on one worker still works on the others" in caplog.text
+    assert "a ticket or subject revoked on one worker still works on the others" in caplog.text
     caplog.clear()
     monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
     Channel.boot(config=ChannelConfig.production(**prod))

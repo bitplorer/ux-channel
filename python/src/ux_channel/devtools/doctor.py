@@ -57,7 +57,7 @@ def _one_process(kept: list[str]) -> str:
     if "revoked tickets" not in kept:
         return text + ". With more than one worker, set REDIS_URL"
     return (
-        text + ", so a ticket revoked on one worker still works on the others. "
+        text + ", so a ticket or subject revoked on one worker still works on the others. "
         "With more than one worker, set REDIS_URL; a shared state= covers state and revoked tickets"
     )
 
@@ -129,6 +129,7 @@ def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
 
     With a started ``channel`` the Redis rows look at the stores it has, else at the Redis URL that ``Channel.boot`` would use.
     """
+    from ux_channel.host.config import weak_secret
     from ux_channel.host.factory import redis_prefix, resolve_redis_url
     from ux_channel.host.nonce import is_shared
 
@@ -167,9 +168,9 @@ def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
     if env == "production":
         row(
             "secret_length",
-            len(secret) >= 32,
-            "32 characters or more",
-            "production secret must be ≥ 32 bytes (UX_CHANNEL_SECRET)",
+            not weak_secret(secret),
+            "32 characters or more, not a pattern",
+            "production secret can be guessed: set UX_CHANNEL_SECRET to 32 or more random characters",
         )
         row(
             "require_cap",

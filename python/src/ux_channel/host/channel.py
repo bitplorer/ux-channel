@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
-from ux_channel.host.config import ChannelConfig
+from ux_channel.host.config import ChannelConfig, environment_name
 from ux_channel.protocol.navigate_markers import Go
 from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
 from ux_channel.render.html_safe import esc
@@ -444,7 +444,11 @@ class Channel:
         The other keywords are those of ``create_channel``, such as
         ``trusted_proxy=True`` behind a proxy that rewrites ``X-Forwarded-For``.
         One that cannot be used, or that contradicts ``config=``, raises.
+        Without ``config=`` and ``environment=``, ``UX_CHANNEL_ENV`` decides;
+        without that too it is ``development``.
         """
+        if config is None:
+            environment = environment_name(environment)
         if config is None and environment in (None, "development"):
             fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
             given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
@@ -831,6 +835,15 @@ class Channel:
         Pass ``ttl_s`` if you verify tickets with a longer ``max_age`` than those.
         """
         self.registry.revocations.revoke(ticket, ttl_s=ttl_s or 0)
+
+    def revoke_subject(self, sub: str, *, for_good: bool = False) -> None:
+        """Sign ``sub`` out: end its streams, sockets, rooms and MCP sessions, and refuse its tickets.
+
+        Tickets signed later work again, from 5 seconds after the call on. For a ``sub`` that is
+        never used again pass ``for_good=True``, which refuses those too. Kept as long, and as
+        far, as ``revoke_ticket``. Waits for the store: in an ``async def`` call it in a thread.
+        """
+        self.registry.revocations.revoke_subject(sub, for_good=for_good)
 
     def security_events(self, n: int = 50, *, kind: str | None = None) -> list:
         """Recent security events (cap fail, origin, rate, ticket…)."""
