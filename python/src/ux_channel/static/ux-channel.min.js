@@ -2724,10 +2724,43 @@
     if (ev.key === "Enter" && !ev.isComposing && ev.target.tagName === "INPUT" && !ev.target.form) sendPending(ev);
   }
 
+  // The one thing a button does without the server: show a password that is typed, and hide it.
+  var shown = new WeakMap(); // password input that is text now -> its button
+
+  function togglePassword(button) {
+    var input = document.getElementById(button.getAttribute("data-channel-reveal"));
+    var ours = input && input.tagName === "INPUT" && keepComponentId(input) === keepComponentId(button);
+    if (ours && input.type === "password") {
+      input.type = "text";
+      input.spellcheck = false; // a browser may send text to its spelling service
+      shown.set(input, button);
+    } else if (ours && shown.has(input)) input.type = "password";
+    else {
+      console.warn("[ux-channel] data-channel-reveal: no password input with this id in the component");
+      return;
+    }
+    button.setAttribute("aria-pressed", String(input.type === "text"));
+  }
+
+  // Before the form goes out: the browser stores what a text input holds, for its suggestions.
+  function hidePasswords(form) {
+    Array.prototype.forEach.call(form ? form.elements : [], function (input) {
+      if (!shown.has(input)) return;
+      input.type = "password";
+      shown.get(input).setAttribute("aria-pressed", "false");
+    });
+  }
+
   function onClick(ev) {
     if (signalSuppressClick) {
       ev.preventDefault();
       ev.stopPropagation();
+      return;
+    }
+    var reveal = ev.target.closest("[data-channel-reveal]");
+    if (reveal) {
+      ev.preventDefault();
+      if (!isControlDisabled(reveal)) togglePassword(reveal);
       return;
     }
     var el = ev.target.closest("[data-channel-action]");
@@ -2735,6 +2768,7 @@
     if (isControlDisabled(el)) return;
     if (!acceptsSignal(el, "click")) return;
     ev.preventDefault();
+    hidePasswords(el.form || el.closest("form")); // no submit event comes
     fireControl(el, "click");
   }
 
@@ -2758,6 +2792,7 @@
   function onSubmit(ev) {
     var form = ev.target;
     if (!form || form.tagName !== "FORM") return;
+    hidePasswords(form);
     if (!form.getAttribute("data-channel-action")) { sendPending(ev); onEnterInForm(ev, form); return; }
     ev.preventDefault();
     fireControl(form, "submit");

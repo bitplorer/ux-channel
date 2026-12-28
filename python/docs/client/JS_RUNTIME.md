@@ -205,6 +205,20 @@ a plain dialog in the page that can be read.
   `transition-behavior: allow-discrete` in your CSS, inside
   `@media (prefers-reduced-motion: no-preference)`. The client waits for none.
 
+### Show a typed password
+
+```html
+<input type="password" id="login-password" name="password" data-ux-keep-value="1">
+<button type="button" data-channel-reveal="login-password" aria-pressed="false">Show password</button>
+```
+
+The button switches the input between hidden and shown, in the browser alone: no call goes
+out, also when the button has a `data-channel-action`. The value of `data-channel-reveal` is
+the `id` of a password input in the same component; nothing else can be switched. The client
+sets `aria-pressed`, so keep the text of the button the same. The next paint and a submit of
+the form hide the password again. Give the input no action of its own: leaving a field for
+the button is a `change`, which would send the form.
+
 ### Expired Caps
 
 A Cap ends after `max_cap_age`, 15 minutes in production. A page that is open for
