@@ -63,7 +63,8 @@ nothing of the visitor whose action sent the push:
   values are the defaults.
 - A `ContextVar` is unset, also one of your own that a middleware or the action
   set, such as a locale, a tenant or a database session. Pass what the painting
-  needs in `scope=`, or open it in `render`.
+  needs in `scope=`, or open it in `render`. A region whose `render` raises is
+  left out of the push and logged; the visitor who acted still gets the Result.
 - A control gets a Cap without a visitor: everyone who gets the push can use it.
   Its action must check who may do it (`auth=`, `roles=`).
 

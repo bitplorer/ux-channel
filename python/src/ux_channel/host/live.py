@@ -114,6 +114,8 @@ class LivePlane:
             else:
                 # An empty context: everyone on the topic sees this, so nothing of the actor may be in it.
                 result = contextvars.Context().run(self.ch.refresh, *uids, scope=scope)
+                if not result.ok:  # no region could be painted; the log has why
+                    return 0
                 if notice and hasattr(result, "ops"):
                     # append toast if builder available
                     try:
