@@ -186,7 +186,7 @@ def test_an_export_without_tracing_is_refused(environment):
     [
         ({"cek": " Require "}, {"cek": "require"}),
         ({"cek": None}, {"cek": "require"}),
-        ({"morph_html_policy": None}, {"morph_html_policy": "off"}),
+        ({"morph_html_policy": None}, {"morph_html_policy": "strict"}),
         ({"observe": " OTEL "}, {"observe": "otel"}),
         ({"observe": None}, {"observe": "off"}),
     ],
