@@ -360,6 +360,13 @@ def test_policy_audit_records_each_run(ch):
     assert [(e.action, e.actor) for e in ch.audit_log.list()] == [("add_line", "ann"), ("pay", "ann")]
 
 
+def test_audit_names_the_user_when_the_principal_is_a_session(ch):
+    """A host may use the id of a sign-in as the principal; the record says whose it is."""
+    ch.policies.set("add_line", ActionPolicy(audit=True))
+    session = Principal(id="signin:4f2a", claims={"user_id": 7})
+    assert run(ch, ch.mint("add_line", ARGS), session).ok
+    assert [e.actor for e in ch.audit_log.list()] == [7]
+
 def test_audited_action_still_works_with_attach_audit(ch):
     """attach_audit rebinds ch.audit; the action used to fail after it had run."""
     ch.on("Pay.go", audit=True)(lambda: ch.done())

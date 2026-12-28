@@ -9,7 +9,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
   a Result stored under an `idempotency_key` goes to any of them who sends the same request with that key.
 - Prefer `trust_*` for sealed resource ids on controls.
 - Multi-worker: shared Redis for once-caps, idempotency, rate limits, draft if shared.
-- Audit: `@ch.on(..., audit=True)` records each call whose handler returned in `ch.audit_log` (assign your own
+- Audit: `@ch.on(..., audit=True)` records each call whose handler returned in `ch.audit_log`, with the principal's `user_id` claim as the actor, or its id without one (assign your own
   object with `emit` to send it elsewhere); `ch.audit(...)` records your own events there.
   - A record holds the action, the principal's id, its `tenant_id` and its roles.
   - Audit is not a transaction. The record is written after the handler has run, so an `emit` that raises
