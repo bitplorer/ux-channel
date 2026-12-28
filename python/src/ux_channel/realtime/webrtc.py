@@ -867,7 +867,6 @@ class WebRTCPlane:
         *,
         scopes: Any = (),
         peer_id: str | None = None,
-        attach: bool = True,
         **kwargs: Any,
     ) -> Any:
         """Bind Workplace from RTC ticket + server scopes (lazy import)."""
@@ -879,7 +878,6 @@ class WebRTCPlane:
             room,
             scopes=scopes or (),
             peer_id=peer_id,
-            attach=attach,
             **kwargs,
         )
 
