@@ -246,6 +246,24 @@ def test_the_host_paints_the_page_again(shop, is_async):
     assert seen == [(URL, "/shop?q=1", {"note": ["too short"]}, {"note": "bad"})]
 
 
+@pytest.mark.parametrize("status", [303, 403, 404])
+def test_a_redirect_or_error_of_the_page_goes_out_as_it_is(shop, status):
+    shop.ch.form_page(lambda *a: HTMLResponse("gone", status, {"location": "/login"}))
+    r = shop.post(shop.fields(), {"note": "bad"})
+    assert (r.status_code, r.text, r.headers["cache-control"]) == (status, "gone", "private, no-store")
+
+
+@pytest.mark.parametrize("asked, seconds", [(0.2, "1"), (7.1, "8"), (float("inf"), "86400"), (float("nan"), None)])
+def test_retry_after_is_a_whole_number_of_seconds(shop, asked, seconds):
+    @shop.ch.registry.action("busy")
+    def busy():
+        return Result.failure("rate_limited", "Later", retry_after=asked)
+
+    r = shop.post({"_ux_action": "busy", "_ux_cap": shop.ch.registry.mint("busy", {})})
+    assert r.status_code == 429 and r.headers["retry-after"] == (seconds or r.headers["retry-after"])
+    assert int(r.headers["retry-after"]) > 0
+
+
 @pytest.mark.parametrize("painter", [None, lambda *a: 1 / 0, lambda *a: None], ids=["none", "raises", "no answer"])
 def test_without_a_painted_page_there_is_a_link_back(shop, painter):
     if painter:

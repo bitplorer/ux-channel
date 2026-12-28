@@ -7,6 +7,7 @@ from __future__ import annotations
 import html
 import inspect
 import logging
+import math
 
 from ux_channel.asgi.core import limited_body
 from ux_channel.asgi.pipeline import (
@@ -171,7 +172,8 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
             answer = registry.form_page(request, page, result, form)
             if inspect.isawaitable(answer):
                 answer = await answer
-            answer.status_code = 422
+            if answer is not None and answer.status_code < 300:  # else the page itself redirects or refuses
+                answer.status_code = 422
         except Exception:
             logging.getLogger("ux_channel.asgi").exception("form_page failed action=%s", intent.action)
             answer = None
@@ -181,7 +183,8 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
         from ux_channel.transport.backoff import extract_retry_after_s
 
         answer.status_code = 429
-        answer.headers["retry-after"] = str(round(extract_retry_after_s(result) or 5))
+        wait = extract_retry_after_s(result) or 5
+        answer.headers["retry-after"] = str(math.ceil(wait) if wait < 86400 else 86400)
     answer.headers["cache-control"] = "private, no-store"
     return answer
 

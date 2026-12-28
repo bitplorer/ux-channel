@@ -248,11 +248,12 @@ async def paint(request, page, result, form):
   empty.** Escape everything else as usual.
 - Give the new Caps `cap_extra={"page": page}`. The browser now stands on `/ux-channel/action`, so
   the next `Referer` no longer names the page; the signed Cap does.
-- The status becomes 422, or 429 with `Retry-After` after too many posts, and `Cache-Control: private, no-store` is set. Send that header with every
+- The status 200 becomes 422, or 429 with `Retry-After` after too many posts. A redirect or an error
+  that you return goes out as it is: check again whether the visitor may see the page. `Cache-Control: private, no-store` is set. Send that header with every
   page that has Caps: a shared cache would hand the Caps of one visitor to another.
 - With `result.error.code == "unavailable"` the first click may still be running. Do not offer the
   form again then: its new Cap for one use would let the visitor order twice.
-- If the function fails, the error is logged and the visitor gets the short page.
+- If the function returns `None`, the visitor gets the short page. If it fails, the error is also logged.
 
 The parser is `python-multipart`, part of the `asgi`, `fastapi` and `starlette` extras. Without it
 the log says so at startup, and form posts get a 503.
