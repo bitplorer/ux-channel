@@ -231,7 +231,7 @@ def _digest(value: Any) -> str:
 
 def cap_key(cap: str) -> str:
     """The idempotency key of a form post: a second click sends the same Cap again."""
-    return f"cap:{hashlib.sha256(cap.encode()).hexdigest()}"
+    return f"cap:{_digest(cap)}"
 
 
 def _checked_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
