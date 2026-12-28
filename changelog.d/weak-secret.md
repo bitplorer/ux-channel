@@ -1,0 +1,1 @@
+- **Security, breaking:** production refuses a secret that can be guessed: fewer than 32 characters, fewer than 8 different ones, or a pattern that is repeated. Before, 32 equal letters were accepted. The message shows the command that makes a good one. Development takes any secret of 8 characters, as before.
