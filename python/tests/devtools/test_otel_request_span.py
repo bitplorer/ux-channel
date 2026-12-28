@@ -125,18 +125,25 @@ def test_a_full_idempotency_store_is_named(reg, finished, monkeypatch):
     assert root.status.description == "unavailable"
 
 
-@pytest.mark.parametrize("hooks", ["before", "after"])
-def test_a_hook_raises(reg, finished, hooks):
-    getattr(reg.hooks, hooks).insert(0, _boom)
+def test_a_before_hook_raises(reg, finished):
+    reg.hooks.before.insert(0, _boom)
     with pytest.raises(RuntimeError, match="boom"):
         reg.dispatch(_intent())
     [root] = _requests(finished())
     assert not root.status.is_ok
-    getattr(reg.hooks, hooks).remove(_boom)
+    reg.hooks.before.remove(_boom)
     assert reg.dispatch(_intent()).ok
     second = _requests(finished())[1]
     assert second.parent is None
     assert second.status.is_ok
+
+
+def test_an_after_hook_raises(reg, finished):
+    """The call succeeded, so its span does too."""
+    reg.hooks.after.insert(0, _boom)
+    assert reg.dispatch(_intent()).ok
+    [root] = _requests(finished())
+    assert root.status.is_ok
 
 
 def test_a_cancelled_call(reg, finished):

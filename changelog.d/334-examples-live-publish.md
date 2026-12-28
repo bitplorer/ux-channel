@@ -1,0 +1,2 @@
+- A push that is painted in part no longer tells its readers which region failed and with what kind of error. The log has it.
+- The examples `sse_live_ticker` and `ws_live_board` push with `ch.live.publish(topic, region)`, as the docs do. They sent the Result of `ch.refresh(...)` through `ch.push_bus`, which in an action paints with the values of the visitor who acts.

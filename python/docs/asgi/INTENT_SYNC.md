@@ -12,6 +12,9 @@ from ux_channel.transport.intent_sync import attach_intent_sync
 attach_intent_sync(ch, redis_url=url, on_sync=lambda m: ...)
 ```
 
+With Redis, `on_sync` runs in a thread, also for the actions of its own worker, and several can run at
+once. Actions that overlap can arrive out of order: `m.seq` has the order.
+
 With history + fan-out::
 
 ```python

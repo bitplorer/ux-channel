@@ -105,6 +105,15 @@ def _sec(kind: str, **kw) -> None:
         logger.debug("security_events emit failed kind=%s", kind, exc_info=True)
 
 
+def _hook_failed(intent: Intent, hook: Any) -> None:
+    """Log the error of an after-hook. The action has run, so the Result stays and the other hooks run."""
+    logger.exception(
+        "after_hook_failed action=%r hook=%r",
+        intent.action,
+        getattr(hook, "__name__", type(hook).__name__),
+    )
+
+
 def _refusal_snapshot(result: Result) -> Optional[Result]:
     """Shallow copy of a failed Result that an after-hook cannot reach.
 
@@ -1076,9 +1085,15 @@ class ActionRegistry:
     ) -> Result:
         tid = self._stamp_meta(intent, result, t0)
         renewable = _expired(result) and not handler_ran  # before a hook can change it
+        cancelled = None  # raised once the other hooks have run and the Result is stored
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
-            out = hook(intent, result)
+            try:
+                out = hook(intent, result)
+            except (Exception, asyncio.CancelledError) as exc:
+                out = _hook_failed(intent, hook)
+                if isinstance(exc, asyncio.CancelledError):
+                    cancelled = exc
             if inspect.isawaitable(out):
                 close = getattr(out, "close", None)
                 if callable(close):
@@ -1090,33 +1105,44 @@ class ActionRegistry:
             result = self._after_hook_result(intent, hook, result, out, refusal)
         if not renewable:
             result = _not_renewable(result)
-        return self._seal(intent, result, tid, slot, handler_ran)
+        result = self._seal(intent, result, tid, slot, handler_ran)
+        if cancelled is not None:
+            raise cancelled
+        return result
 
-    async def _finalize_async(
+    async def _finish(
         self,
         intent: Intent,
         result: Result,
         t0: float,
         slot: Optional[_IdemSlot] = None,
         handler_ran: bool = False,
+        refused: bool = False,
     ) -> Result:
-        """``_finalize`` for ``async_dispatch``: awaits async after-hooks."""
+        """``_finalize`` for ``async_dispatch``. Call it through ``_finalize_async``."""
         tid = self._stamp_meta(intent, result, t0)
         renewable = _expired(result) and not handler_ran  # before a hook can change it
+        cancelled = None  # raised once the other hooks have run and the Result is stored
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
-            out = hook(intent, result)
-            if inspect.isawaitable(out):
-                out = await out
+            # ``_ux_store``: what our own hooks write to.
+            try:
+                out = await off_loop([getattr(hook, "_ux_store", None)], hook, intent, result, refused=refused)
+                if inspect.isawaitable(out):
+                    out = await out
+            except (Exception, asyncio.CancelledError) as exc:
+                out = _hook_failed(intent, hook)
+                if isinstance(exc, asyncio.CancelledError):
+                    cancelled = exc
             result = self._after_hook_result(intent, hook, result, out, refusal)
         if not renewable:
             result = _not_renewable(result)
         over = self._over_limits(intent, result)
-        if over is not None:
-            return over
-        if slot and handler_ran:
+        if over is None and slot and handler_ran:
             await off_loop([self.idempotency_store], self._idem_store, intent, result, slot, handler_ran)
-        return self._outbound(intent, result, tid)
+        if cancelled is not None:
+            raise cancelled
+        return self._outbound(intent, result, tid) if over is None else over
 
     def _stamp_meta(self, intent: Intent, result: Result, t0: float) -> Any:
         result.meta.setdefault("action", intent.action)
@@ -1938,30 +1964,28 @@ class ActionRegistry:
                 value = await value
                 ran.append(True)
             result = self._encode(value, intent, meta, slot)
-            await self._finalize_committed(intent, result, t0, slot)
+            await self._finalize_async(intent, result, t0, slot, handler_ran=True)
         except asyncio.CancelledError:
             raise
         except Exception:
             logger.exception("sync handler cancelled action=%s", intent.action)
 
-    async def _finalize_committed(
+    async def _finalize_async(
         self,
         intent: Intent,
         result: Result,
         t0: float,
-        slot: Optional[_IdemSlot],
+        slot: Optional[_IdemSlot] = None,
+        handler_ran: bool = False,
+        refused: bool = False,
     ) -> Result:
-        """Finalize a handler's Result even if this task is cancelled meanwhile.
+        """Finalize a Result even if this task is cancelled meanwhile.
 
-        An async after-hook awaits between the handler and the idempotency
-        store. A cancel there would free the slot, and a retry would run the
-        handler again. The caller still gets ``CancelledError``.
+        After-hooks await between the handler and the idempotency store. A
+        cancel there would skip the later hooks and free the slot, and a retry
+        would run the handler again. The caller still gets ``CancelledError``.
         """
-        fin = asyncio.create_task(
-            self._finalize_async(
-                intent, result, t0, slot=slot, handler_ran=True
-            )
-        )
+        fin = asyncio.create_task(self._finish(intent, result, t0, slot, handler_ran, refused))
         try:
             await asyncio.wait({fin})
         except asyncio.CancelledError:
@@ -1981,7 +2005,7 @@ class ActionRegistry:
         t0 = time.perf_counter()
         intent, args, early, principal, _cap = self._prepare(intent_in)
         if early is not None:
-            return await self._finalize_async(intent, early, t0)
+            return await self._finalize_async(intent, early, t0, refused=True)
 
         resolver_token = None
         verified_token = None
@@ -2012,7 +2036,9 @@ class ActionRegistry:
             handler = self._actions.get(intent.action)
             audited = self._audited(intent.action)
             if handler is None and early is None:
-                return await self._finalize_async(intent, self._unknown_action(intent), t0)
+                return await self._finalize_async(
+                    intent, self._unknown_action(intent), t0, refused=True
+                )
 
             def admit() -> Optional[Result]:
                 nonlocal slot  # known to the finally also when this task is cancelled
@@ -2023,7 +2049,7 @@ class ActionRegistry:
             stop = await off_loop(stores, admit)
             if stop is not None:
                 return await self._finalize_async(
-                    intent, stop, t0, slot=slot
+                    intent, stop, t0, slot=slot, refused=not stop.ok
                 )
 
             meta = {"action": intent.action, "request_id": intent.request_id}
@@ -2139,8 +2165,8 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            return await self._finalize_committed(
-                intent, _with_client_ops(result), t0, slot
+            return await self._finalize_async(
+                intent, _with_client_ops(result), t0, slot, handler_ran=True
             )
         finally:
             try:

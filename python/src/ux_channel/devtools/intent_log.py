@@ -165,6 +165,7 @@ def attach_intent_log(
             logging.getLogger("ux_channel.devtools.intent_log").exception("intent log append failed")
         return result
 
+    _intent_log_after._ux_store = bag  # type: ignore[attr-defined]
     reg.after(_intent_log_after)
     channel.intent_log = bag
     return bag

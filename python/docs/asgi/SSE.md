@@ -81,8 +81,7 @@ async def feeder():
     while True:
         await asyncio.sleep(1.5)
         # update draft / DB …
-        result = ch.refresh("live.ticker", "live.status")
-        ch.push_bus.publish("live.board", result)
+        ch.live.publish("live.board", "live.ticker", "live.status")
 
 # FastAPI lifespan: asyncio.create_task(feeder())
 ```
@@ -362,8 +361,8 @@ body = attr_string(ch.body_attrs(
 
 ```python
 # After updating non-sensitive board state:
-result = ch.refresh("board.ticker", "board.rates")  # renderers must escape
-ch.push_bus.publish("sarrafa.public", result)
+# Paints with nothing of the visitor who acts. Renderers must escape.
+ch.live.publish("sarrafa.public", "board.ticker", "board.rates")
 ```
 
 ---
