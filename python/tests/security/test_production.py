@@ -88,6 +88,36 @@ def test_origin_allowed():
     )
 
 
+@pytest.mark.parametrize(
+    ("origin", "host", "same"),
+    [
+        ("http://[::1]:8000", "[::1]:8000", True),
+        ("http://[::1]", "[::1]", True),
+        ("http://[::1]:8000", "[::2]:8000", False),
+        ("http://127.0.0.1:8000", "[::1]:8000", False),
+        ("https://App.Example", "app.example:443", True),
+        ("https://app.example", "APP.EXAMPLE", True),
+        # A browser sends the dot in both headers, and takes the two names for two hosts.
+        ("https://app.example.", "app.example.", True),
+        ("https://app.example.", "app.example", False),
+        # Broken values name no host, not even the same one.
+        ("http://[::1", "[::1", False),
+        ("http://[::1]x", "[::1]x", False),
+        ("http://::1", "::1", False),
+        ("http://app.example:x", "app.example:x", False),
+        ("http://a@app.example", "app.example", False),
+        ("http://app.example/x", "app.example", False),
+        ("http://app.example", "app.example/x", False),
+        ("http://app.example", "app.example x", False),
+        ("app.example", "app.example", False),
+        ("http://", ":80", False),
+    ],
+)
+def test_origin_and_host_are_read_the_same_way(origin, host, same):
+    rule = {"allowed_origins": (), "enforce_same_origin": True, "request_host": host}
+    assert origin_allowed(origin, **rule) is same
+
+
 def test_content_length():
     assert content_length_ok("100", 1000)
     assert not content_length_ok("99999", 1000)

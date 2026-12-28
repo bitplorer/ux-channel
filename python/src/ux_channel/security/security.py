@@ -17,7 +17,7 @@ import re
 import unicodedata
 import warnings
 from typing import Any, Optional, Sequence
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
 from ux_channel.render.morph_policy import apply_morph_policy
 
@@ -91,16 +91,8 @@ def origin_allowed(
     if allowed_origins:
         return origin in allowed_origins
     if enforce_same_origin and request_host:
-        try:
-            parsed = urlparse(origin)
-            ohost = parsed.hostname
-        except Exception:
-            return False
-        if not ohost:
-            return False
-        # Host header: hostname[:port]
-        rh = request_host.split(":")[0].strip().lower()
-        return ohost.lower() == rh
+        page = _hostname(origin.partition("://")[2])
+        return page != "" and page == _hostname(request_host)
     return True
 
 
@@ -271,15 +263,20 @@ def _host_on_list(host: str, allowed_hosts: tuple[str, ...] | list[str] | None) 
     return False
 
 
-def _request_hostname(origin_host: str | None) -> str:
-    """Hostname from a ``Host`` header. The port is not part of the name."""
-    if not origin_host:
+def _hostname(authority: str | None) -> str:
+    """The name in ``host[:port]``, as in ``Host`` and after ``://`` in ``Origin``; ``""`` if it is broken.
+
+    A trailing dot stays: to a browser that is another host.
+    """
+    text = (authority or "").strip()
+    if re.search(r"[\s/?#@\\]", text):
         return ""
-    text = origin_host.strip().lower()
-    if text.startswith("["):
-        end = text.find("]")
-        return text[1:end] if end > 1 else ""
-    return text.split(":", 1)[0]
+    try:
+        parts = urlsplit(f"//{text}")
+        parts.port  # raises when it is no port number
+        return parts.hostname or ""
+    except ValueError:
+        return ""
 
 
 def _navigate_href(
@@ -307,7 +304,7 @@ def _navigate_href(
     if safe is None:
         return None
     path = safe.split("?", 1)[0].split("#", 1)[0]
-    origin = _request_hostname(origin_host)
+    origin = _hostname(origin_host)
     if ":" not in path:
         if not origin and not _single_slash_path(safe):
             return None
