@@ -4,6 +4,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import Any, Sequence
 
+from ux_channel.protocol.types import map_ops
+
 
 CLASSIC_SURFACES = frozenset(
     {
@@ -115,7 +117,7 @@ def negotiate_ops(
     *,
     drop_unknown: bool = True,
 ) -> tuple[list[dict[str, Any]], list[str]]:
-    """Filter / warn ops against peer surface set.
+    """Filter / warn ops against peer surface set, also those inside other ops.
 
     Returns (emitted_ops, warnings).
     """
@@ -126,18 +128,20 @@ def negotiate_ops(
     else:
         surfaces = peer
 
-    emitted: list[dict[str, Any]] = []
     warnings: list[str] = []
-    for op in ops:
+
+    def negotiate(op: Any) -> Any:
+        if not isinstance(op, dict):
+            warnings.append("dropped unknown op: not an object")
+            return None if drop_unknown else op
         kind = str(op.get("op") or "")
         surface = _OP_TO_SURFACE.get(kind, f"unknown.{kind}")
         if surfaces.supports(surface) or surface.startswith("unknown."):
             if surface.startswith("unknown.") and drop_unknown:
                 warnings.append(f"dropped unknown op: {kind}")
-                continue
-            emitted.append(dict(op))
-        else:
-            warnings.append(f"peer lacks surface {surface} for op {kind}")
-            if not drop_unknown:
-                emitted.append(dict(op))
-    return emitted, warnings
+                return None
+            return dict(op)
+        warnings.append(f"peer lacks surface {surface} for op {kind}")
+        return None if drop_unknown else dict(op)
+
+    return map_ops(ops, negotiate), warnings
