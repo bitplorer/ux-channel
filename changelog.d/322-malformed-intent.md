@@ -1,0 +1,1 @@
+- **Security:** a malformed Intent no longer keeps an action that ran out of the audit log. The caller gets the Result of the action, not a 500.
