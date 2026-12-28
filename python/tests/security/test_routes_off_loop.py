@@ -25,6 +25,7 @@ from ux_channel.devtools.ticket_revoke import (
 from ux_channel.host import off_loop
 from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel.host.stores import FileStateStore, MemoryStateStore
+from ux_channel.mcp.asgi_routes import open_session
 from ux_channel.mcp.sessions import MemoryMcpSessionStore, RedisMcpSessionStore
 from ux_channel.realtime import webrtc
 from ux_channel.realtime.webrtc import MemoryRtcStore, sign_rtc_ticket
@@ -195,6 +196,13 @@ class Conn:
         await asyncio.wait({self.task}, timeout=HANG)
 
 
+def _session(ch, **body):
+    reg = ch.registry
+    return open_session(
+        body, config=ch.config, sessions=reg.mcp_sessions, revocations=reg.revocations
+    ).ticket
+
+
 @pytest.fixture
 def site():
     config = ChannelConfig.development(
@@ -239,7 +247,7 @@ def site():
         push2=sign_push_ticket(config, "news"),
         room=sign_rtc_ticket(config, "r", publish=True),
         room2=sign_rtc_ticket(config, "r2"),
-        agent=reg.mcp_sessions.create(agent_id="bot", room="desk", sub="bot", scopes=()).ticket,
+        agent=_session(ch, room="desk"),
     )
     gate.answers.set()
 
@@ -516,8 +524,8 @@ def test_a_revoke_during_the_check_of_a_signal_stops_it(site, monkeypatch):
 
 
 def test_a_confirmed_tool_waits_for_the_nonce_store_in_a_thread(site):
-    site.ch.registry.mcp_sessions = sessions = MemoryMcpSessionStore()  # so only the nonces may wait
-    agent = sessions.create(agent_id="bot", room="", sub="bot", scopes=()).ticket
+    site.ch.registry.mcp_sessions = MemoryMcpSessionStore()  # so only the nonces may wait
+    agent = _session(site.ch)
     site.ch.registry.nonce_store = nonces = SlowNonces()
     nonces.gate = site.gate
 
