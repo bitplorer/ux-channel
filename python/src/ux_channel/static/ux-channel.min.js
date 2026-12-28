@@ -273,7 +273,7 @@
   var modals = []; // bottom to top: { el, opener, shown, closing, holder, again }
 
   function openerNow() {
-    var el = answerTo && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
+    var el = answerTo && answerTo.ctrl && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
     if (!el || el === document.body) return null;
     var under = modals.filter(function (m) { return m.el.contains(el); }).pop();
     return {

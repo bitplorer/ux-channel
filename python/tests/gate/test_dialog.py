@@ -27,6 +27,7 @@ WANT = {
     "escape on a page painted open": [[], [ASK]],
     "typing goes on after escape": "other",
     "failed": [[], ["d"], "typed", True],
+    "a page loaded after a lost connection": [["d"], "other"],
     "refused": ["d"],
     "the server keeps it open": ["d"],
     "button, escape and backdrop together": [[ASK], [[], "open", [ASK]]],
