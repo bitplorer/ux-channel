@@ -155,7 +155,8 @@ answer gives the one for the whole batch. The limit per visitor refuses single e
 `Channel.boot`, `create_channel` and `mount_channel` drop no argument. One that
 contradicts `config=` raises `ValueError`; one that cannot be used raises `TypeError`.
 `environment` is `development` or `production`; any other name raises, also in
-`UX_CHANNEL_ENV`.
+`UX_CHANNEL_ENV`. What you write in the code wins: `config=`, then `environment=`. Without
+both, `UX_CHANNEL_ENV` decides, and without that they start as `development`.
 
 **Action URL is always** `{path}/action` — e.g. `/ux-channel/action`, not bare `/ux-channel`.
 

@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
-from ux_channel.host.config import ChannelConfig
+from ux_channel.host.config import ChannelConfig, environment_name
 from ux_channel.protocol.navigate_markers import Go
 from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
 from ux_channel.render.html_safe import esc
@@ -443,7 +443,11 @@ class Channel:
         The other keywords are those of ``create_channel``, such as
         ``trusted_proxy=True`` behind a proxy that rewrites ``X-Forwarded-For``.
         One that cannot be used, or that contradicts ``config=``, raises.
+        Without ``config=`` and ``environment=``, ``UX_CHANNEL_ENV`` decides;
+        without that too it is ``development``.
         """
+        if config is None:
+            environment = environment_name(environment)
         if config is None and environment in (None, "development"):
             fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
             given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}

@@ -140,7 +140,7 @@ Client apply ops ── morph / toast / navigate (dangerous schemes already stri
 
 For `memory_stores` and `redis_or_opt_in` the doctor looks at the nonce and idempotency stores your Channel has. A Redis URL gives it shared ones, also when only the variable `REDIS_URL` is set. A store class of your own counts as shared; the doctor cannot tell.
 
-The command `uxchannel doctor` does not see your app: it checks a Channel it builds itself, a development one unless you pass `--env production`.
+The command `uxchannel doctor` does not see your app: it checks a Channel it builds itself, a development one unless `UX_CHANNEL_ENV` or `--env` says `production`.
 
 ### Check these yourself
 
