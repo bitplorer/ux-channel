@@ -120,6 +120,8 @@ aborts the in-flight fetch (the `AbortController` already on
 A `blur` that
 comes while the call of the field runs waits for its answer, also for an error, and then
 sends the newest text, unless that call already had it.
+A paint that replaces the field is no `blur`. Only if the field holds text that no request
+has taken yet, the text goes out before the field is gone.
 `delay:` is still the debounce before the first fire.
 
 Text that still waits for its `delay:` goes out at once, and only once, when the
@@ -215,8 +217,8 @@ a plain dialog in the page that can be read.
 The button switches the input between hidden and shown, in the browser alone: no call goes
 out, also when the button has a `data-channel-action`. The value of `data-channel-reveal` is
 the `id` of a password input in the same component; nothing else can be switched. The client
-sets `aria-pressed`, so keep the text of the button the same. The next paint and a submit of
-the form hide the password again. Give the input no action of its own: leaving a field for
+sets `aria-pressed`, so keep the text of the button the same. The next paint, a submit of
+the form and the closing of its dialog hide the password again. Give the input no action of its own: leaving a field for
 the button is a `change`, which would send the form.
 
 ### Expired Caps

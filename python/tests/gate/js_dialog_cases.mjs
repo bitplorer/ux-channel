@@ -14,7 +14,59 @@ async function opened(t, inner = dialog()) {
 }
 const state = async (t) => [await t.open(), await t.focus(), (await t.sent()).slice(1)];
 
+// A field that calls the server on blur, and a paint that replaces it while it has the focus.
+const leaving = `<div data-channel-id="r"><input id="f" name="note" data-channel-action="save" data-channel-on="blur"><button id="b">b</button></div>`;
+const again = (html) => ({ op: "morph", target: '[data-channel-id="r"]', html });
+const type = (t, text) => t.ev(`document.execCommand("insertText", false, "${text}")`);
+
 export const cases = {
+  "blur: one call for one leaving": { html: leaving, async run(t) {
+    await t.click("f");
+    await type(t, "abc");
+    await t.click("b");
+    await t.click("f");
+    for (let i = 0; i < 4 && await t.ev("calls.some((c) => c.open)"); i++) await t.answer([again(leaving)]);
+    const once = [(await t.sent()).length, await t.focus()];
+    await t.click("b");
+    return [once, (await t.sent()).length];
+  } },
+  "blur: a push is no leaving": { html: leaving, async run(t) {
+    await t.click("f");
+    for (let i = 0; i < 3; i++) await t.push(again(leaving));
+    return [await t.sent(), await t.focus()];
+  } },
+  "blur: a push that takes typed text": { html: leaving, async run(t) {
+    await t.click("f");
+    await type(t, "abc");
+    await t.push(again("<div data-channel-id=r></div>"));
+    return (await t.sent()).length;
+  } },
+  "blur: saved text does not go out again": { html: leaving, async run(t) {
+    await t.click("f");
+    await type(t, "abc");
+    await t.click("b");
+    await t.answer([]);
+    await t.click("f");
+    await t.push(again(leaving.replace("<input", `<input value="xyz"`)));
+    return [(await t.sent()).length, await t.ev("f.value")];
+  } },
+  "blur: a failed save goes out again": { html: leaving, async run(t) {
+    await t.click("f");
+    await type(t, "abc");
+    await t.click("b");
+    await t.ev("calls[0].fail()");
+    await t.painted();
+    await t.click("f");
+    await t.push(again(leaving));
+    return (await t.sent()).length;
+  } },
+  "blur: a field in a dialog": { html: region(), async run(t) {
+    const live = dialog(`<input id="live" name="live" data-channel-action="check" data-channel-on="blur">`);
+    await opened(t, live);
+    await t.click("live");
+    for (let i = 0; i < 3; i++) await t.push(paint(live));
+    return [await t.open(), await t.focus(), (await t.sent()).slice(1)];
+  } },
   "without the script": { html: region(dialog()), script: false, run: (t) => t.ev("document.getElementById('ok').getBoundingClientRect().height > 0") },
   "painted open with the page": { html: region(dialog()), run: async (t) => [await t.open(), await t.focus()] },
   "tab stays inside": { html: region(), async run(t) {

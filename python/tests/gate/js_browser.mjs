@@ -20,15 +20,18 @@ browser.stdio[4].setEncoding("utf8").on("data", (chunk) => {
   rest = parts.pop();
   for (const part of parts) {
     const msg = JSON.parse(part);
+    if (msg.method === "Inspector.targetCrashed") console.error("the page crashed"); // the limit in test_dialog.py ends it
     if (!msg.id) { onEvent(msg); continue; }
-    const { resolve, reject } = pending.get(msg.id);
+    const { resolve, reject, slow } = pending.get(msg.id);
     pending.delete(msg.id);
+    clearTimeout(slow);
     if (msg.error) reject(new Error(JSON.stringify(msg.error))); else resolve(msg.result);
   }
 });
 function send(method, params = {}, sessionId) {
   return new Promise((resolve, reject) => {
-    pending.set(++id, { resolve, reject });
+    const slow = setTimeout(() => console.error("no answer for 20 s:", method, params.expression || ""), 20000).unref();
+    pending.set(++id, { resolve, reject, slow });
     browser.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + "\0");
   });
 }
@@ -60,6 +63,7 @@ async function page(html, { idio, script = true }) {
         body: Buffer.from(`<!doctype html><title>t</title><body>${html}${code}</body>`).toString("base64") }).catch(() => {}); // the icon, after the page was closed
     };
   });
+  await call("Inspector.enable");
   await call("Page.enable");
   await call("Page.navigate", { url: "https://app.test/" });
   await loaded;
@@ -113,6 +117,7 @@ let failed = null;
 try {
   for (const [name, { html, script, run }] of Object.entries(cases)) {
     for (const idio of [false, true]) {
+      console.error(name, idio ? "idiomorph" : "plain"); // how far it came, if the run does not end
       const { t, close } = await page(html, { idio, script });
       try { out[`${name} ${idio ? "idiomorph" : "plain"}`] = await run(t); } catch (err) { out[`${name} ${idio ? "idiomorph" : "plain"}`] = String(err); }
       await close();
