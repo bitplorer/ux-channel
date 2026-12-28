@@ -25,7 +25,22 @@ LIMIT_S = 300  # a run takes up to a minute on a laptop
 IDIOMORPH = HERE / "js_keep_value" / "node_modules" / "idiomorph" / "dist" / "idiomorph.js"
 
 ASK = 'close {}'
+TOGGLE = "toggle {}"
 WANT = {
+    "popover: escape": [[[], "t", [TOGGLE]], [], [], "t", "false"],
+    "popover: escape right after it opened": [[[], [TOGGLE, TOGGLE]], []],
+    "popover: always in the page": [[], "none", [TOGGLE]],
+    "popover: failed": [["p"], "true"],
+    "popover: a link outside": [[], [TOGGLE], "link", "#there"],
+    "popover: two actions": [[TOGGLE], [TOGGLE, "other {}"], [], "same"],
+    "popover: inside": [["p"], []],
+    "popover: the opener, slow server": [[TOGGLE], [], "false"],
+    "popover: opened": [["p"], "true", "t", [TOGGLE]],
+    "popover: text selected out of it": [["p"], []],
+    "popover: one in another": [[["p"], ["closeq {}"]], []],
+    "popover: in a dialog": [[[], ["d"], [TOGGLE]], []],
+    "popover: a tooltip": [["p"], [], [TOGGLE]],
+    "popover: a control that is not its opener": [["p2"], []],
     "blur: one call for one leaving": [[1, "f"], 2],
     "blur: a push is no leaving": [[], "f"],
     "blur: a push that takes typed text": 1,
@@ -107,6 +122,7 @@ def _end_with_children(proc: subprocess.Popen) -> None:
 
 def test_a_run_that_stands_still_ends_with_its_children(monkeypatch):
     with socket.create_server(("127.0.0.1", 0)) as server:
+        server.settimeout(60)
         child = f"import socket; s = socket.create_connection(('127.0.0.1', {server.getsockname()[1]})); s.send(b'x'); s.recv(1)"
         parent = f"import subprocess, sys; print('case one', file=sys.stderr, flush=True); subprocess.run([sys.executable, '-c', {child!r}])"
         lines, wait = [], subprocess.Popen.wait
@@ -115,6 +131,7 @@ def test_a_run_that_stands_still_ends_with_its_children(monkeypatch):
             if timeout != LIMIT_S:
                 return wait(proc, timeout)
             lines.append(server.accept()[0])
+            lines[0].settimeout(60)
             assert lines[0].recv(1) == b"x"  # the child runs
             raise subprocess.TimeoutExpired(proc.args, timeout)
 

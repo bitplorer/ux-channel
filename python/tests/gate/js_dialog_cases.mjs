@@ -19,7 +19,106 @@ const leaving = `<div data-channel-id="r"><input id="f" name="note" data-channel
 const again = (html) => ({ op: "morph", target: '[data-channel-id="r"]', html });
 const type = (t, text) => t.ev(`document.execCommand("insertText", false, "${text}")`);
 
+// A panel in the page, painted open. Its opener closes it.
+const menu = (open, inner = `<a id="in" href="#in">in</a>`, more = "") => `<div data-channel-id="m" style="position:relative;margin:60px">
+  <button id="t" data-channel-action="toggle" aria-controls="p" aria-expanded="${open}">t</button>` +
+  (open ? `<div id="p" data-channel-popover="t" style="position:absolute;width:90px" ${more}>${inner}</div>` : "") +
+  `<button id="same" data-channel-action="other" style="margin-left:200px">same region</button></div>`;
+const around = (inner) => `${inner}<button id="else" data-channel-action="else">else</button><a id="link" href="#there">link</a>`;
+const menuPaint = (open, inner, more) => ({ op: "morph", target: '[data-channel-id="m"]', html: menu(open, inner, more) });
+const styled = (display) => menu(true).replace("width:90px", "display:" + display)
+  .replace('expanded="true"', `expanded="${display === "block"}"`);
+const panels = (t) => t.ev("[...document.querySelectorAll('[data-channel-popover]')].filter((p) => p.getClientRects().length).map((p) => p.id)");
+const expanded = (t) => t.ev("t.getAttribute('aria-expanded')");
+
 export const cases = {
+  "popover: escape": { html: around(menu(true)), async run(t) {
+    await t.click("in");
+    await t.key("Escape");
+    await t.key("Escape");
+    const pressed = [await panels(t), await t.focus(), await t.sent()];
+    await t.push(menuPaint(true)); // it does not know yet
+    const pushed = await panels(t);
+    await t.answer([menuPaint(false)]);
+    return [pressed, pushed, await panels(t), await t.focus(), await expanded(t)];
+  } },
+  "popover: escape right after it opened": { html: around(menu(false)), async run(t) {
+    await t.click("t");
+    await t.answer([menuPaint(true)]);
+    await t.key("Escape");
+    const waiting = [await panels(t), await t.sent()];
+    await t.answer([menuPaint(false)]);
+    return [waiting, await panels(t)];
+  } },
+  "popover: always in the page": { html: around(styled("block")), async run(t) {
+    await t.key("Escape");
+    await t.answer([{ op: "morph", target: '[data-channel-id="m"]', html: styled("none") }]);
+    return [await panels(t), await t.ev("p.style.display"), await t.sent()];
+  } },
+  "popover: failed": { html: around(menu(true)), async run(t) {
+    await t.key("Escape");
+    await t.ev("calls[0].fail()");
+    await t.painted();
+    return [await panels(t), await expanded(t)];
+  } },
+  "popover: a link outside": { html: around(menu(true)), async run(t) {
+    await t.click("link");
+    return [await panels(t), await t.sent(), await t.focus(), await t.ev("location.hash")];
+  } },
+  "popover: two actions": { html: around(menu(true)), async run(t) {
+    await t.click("same");
+    const first = await t.sent();
+    await t.answer([menuPaint(false)]);
+    await t.answer([menuPaint(false)]);
+    return [first, await t.sent(), await panels(t), await t.focus()];
+  } },
+  "popover: inside": { html: around(menu(true)), async run(t) {
+    await t.click("in");
+    return [await panels(t), await t.sent()];
+  } },
+  "popover: the opener, slow server": { html: around(menu(true)), async run(t) {
+    await t.click("t");
+    await t.at(400, 300); // outside, and the answer is not there yet
+    await t.key("Escape");
+    const waiting = await t.sent();
+    await t.answer([menuPaint(false)]);
+    return [waiting, await panels(t), await expanded(t)];
+  } },
+  "popover: opened": { html: around(menu(false)), async run(t) {
+    await t.click("t");
+    await t.answer([menuPaint(true)]);
+    return [await panels(t), await expanded(t), await t.focus(), await t.sent()];
+  } },
+  "popover: text selected out of it": { html: around(menu(true, "some text to select")), async run(t) {
+    const [x, y] = await t.ev("(() => { const b = p.getBoundingClientRect(); return [b.x + 5, b.y + 8]; })()");
+    await t.drag(x, y, x + 250, y + 150);
+    return [await panels(t), await t.sent()];
+  } },
+  "popover: one in another": { html: around(menu(true, `<div id="q" data-channel-popover="qx"><button id="qx" data-channel-action="closeq">x</button></div>`)), async run(t) {
+    await t.key("Escape");
+    const one = [await panels(t), await t.sent()];
+    await t.key("Escape");
+    return [one, await panels(t)];
+  } },
+  "popover: in a dialog": { html: region(), async run(t) {
+    await opened(t, dialog(menu(true)));
+    await t.key("Escape");
+    const one = [await panels(t), await t.open(), (await t.sent()).slice(1)];
+    await t.key("Escape");
+    return [one, await t.open()];
+  } },
+  "popover: a tooltip": { html: around(menu(true, "tip", `role="tooltip"`)), async run(t) {
+    await t.at(400, 300);
+    const clicked = await panels(t);
+    await t.key("Escape");
+    return [clicked, await panels(t), await t.sent()];
+  } },
+  "popover: a control that is not its opener": { html: `<button id="wipe" data-channel-action="wipe" aria-controls="p2">w</button>` +
+    `<div id="p2" data-channel-popover="wipe">hi</div>`, async run(t) {
+    await t.key("Escape");
+    await t.at(400, 300);
+    return [await panels(t), await t.sent()];
+  } },
   "blur: one call for one leaving": { html: leaving, async run(t) {
     await t.click("f");
     await type(t, "abc");

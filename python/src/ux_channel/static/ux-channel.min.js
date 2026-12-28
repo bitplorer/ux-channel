@@ -316,6 +316,7 @@
 
   // After each paint: the dialogs that the browser shows are the ones the server painted open.
   function syncModals() {
+    hideClosing();
     var painted = qsa("dialog[" + MODAL_ATTR + "]").filter(function (el) { return el.showModal; });
     if (!painted.length && !modals.length) return;
     var active = document.activeElement;
@@ -368,6 +369,13 @@
     return key && signalInFlight[key];
   }
 
+  // A second click could open again what the first one closes. With values of its own it is
+  // no double click, so it may follow right after the answer that opened the thing.
+  function clickOnce(ctrl) {
+    if (!runningLike(ctrl) && !isControlDisabled(ctrl)) fireControl(ctrl, "click", takeForm(ctrl));
+    return runningLike(ctrl);
+  }
+
   // Closed by Escape, by the backdrop or by a form with method=dialog. The server hears it
   // as a click on the dismiss control. If that fails, the dialog is open again as it was.
   function closedByVisitor(m) {
@@ -382,11 +390,7 @@
       m.closing = false;
       return;
     }
-    var holder = runningLike(ctrl);
-    if (!holder) {
-      fireControl(ctrl, "click");
-      holder = runningLike(ctrl);
-    }
+    var holder = clickOnce(ctrl);
     m.holder = holder;
     Promise.resolve(holder && holder.done).then(function () {
       m.closing = false;
@@ -415,6 +419,87 @@
     document.addEventListener("click", function (ev) {
       if (pressedBackdrop && onBackdrop(ev)) ev.target.close();
     }, true);
+  }
+
+  // --- Popovers ----------------------------------------------------------
+  // <div id="menu" data-channel-popover="id-of-the-control-that-closes-it">: a panel that the
+  // server painted open. It stays where the page has it. Escape closes the top one, a click
+  // outside each one that it is outside of.
+  var POPOVER_ATTR = "data-channel-popover";
+  var closing = []; // hidden until the server has answered: { el, display, holder }
+  var pressedOutside = [];
+
+  function controls(ctrl, panel) {
+    return !!panel.id && (ctrl.getAttribute("aria-controls") || "").split(/\s+/).indexOf(panel.id) !== -1;
+  }
+
+  // HTML of a visitor could name any control of the page. So one outside the panel must say
+  // itself that it has this panel open.
+  function closeControl(panel) {
+    var ctrl = document.getElementById(panel.getAttribute(POPOVER_ATTR));
+    if (ctrl && ctrl.hasAttribute("data-channel-action") && (panel.contains(ctrl)
+        || (controls(ctrl, panel) && ctrl.getAttribute("aria-expanded") === "true"
+          && document.getElementById(panel.id) === panel))) return ctrl;
+    console.warn("[ux-channel] popover ignored: " + POPOVER_ATTR + " names no control in it, and none with aria-controls and aria-expanded=true for it", panel);
+    return null;
+  }
+
+  // Top one first: a panel inside another one comes later in the page.
+  function openPopovers() {
+    var dialog = modals.filter(function (m) { return m.shown; }).pop();
+    return qsa("[" + POPOVER_ATTR + "]", dialog ? dialog.el : document).filter(function (el) {
+      return el.getClientRects().length && closeControl(el);
+    }).reverse();
+  }
+
+  function closePopover(panel) {
+    var entry = { el: panel, display: panel.style.display, holder: clickOnce(closeControl(panel)) };
+    closing.push(entry);
+    hidePasswords(panel);
+    hideClosing();
+    // Whatever the answer is, the page then has what the server painted.
+    Promise.resolve(entry.holder && entry.holder.done).then(function () {
+      closing.splice(closing.indexOf(entry), 1);
+      if (entry.el.style.getPropertyPriority("display")) entry.el.style.display = entry.display;
+    });
+  }
+
+  // Also after each paint: a push knows nothing of the closing yet.
+  function hideClosing() {
+    closing.forEach(function (entry) {
+      var now = entry.el.isConnected ? entry.el : entry.el.id && document.getElementById(entry.el.id);
+      if (!now || (answerTo && entry.holder && answerTo === entry.holder.item)) return;
+      entry.el = now;
+      if (!now.style.getPropertyPriority("display")) entry.display = now.style.display; // a paint wrote it
+      now.style.setProperty("display", "none", "important");
+    });
+  }
+
+  function onEscape(ev) {
+    if (ev.key !== "Escape" || ev.isComposing || ev.defaultPrevented) return;
+    var panel = openPopovers()[0];
+    if (!panel) return;
+    ev.preventDefault(); // a dialog under it stays open
+    var opener = qsa("[aria-controls]").filter(function (el) { return controls(el, panel) && !panel.contains(el); })[0];
+    closePopover(panel);
+    if (opener) opener.focus();
+  }
+
+  function outsideOf(target) {
+    return function (panel) {
+      return panel.getAttribute("role") !== "tooltip" && !panel.contains(target)
+        && !qsa("[aria-controls]").some(function (el) { return controls(el, panel) && el.contains(target); });
+    };
+  }
+
+  // Before the click, which runs too: what it opens must not be closed again.
+  function onPopoverPress(ev) {
+    var outside = ev.isPrimary && ev.button === 0 ? openPopovers().filter(outsideOf(ev.target)) : [];
+    if (ev.type === "pointerup") {
+      outside.filter(function (panel) { return pressedOutside.indexOf(panel) !== -1; }).forEach(closePopover);
+      outside = [];
+    }
+    pressedOutside = outside;
   }
 
   // Opt-in live value. Copies onto an element the morph already left in the
@@ -2501,6 +2586,7 @@
   // once, so it waits for the answers of the live fields in its component. A field's
   // own blur call, which starts here too, has no `settled` yet.
   // `live`: a blur call waits for one answer of each only, so two never wait for each other.
+  // A click that closes a popover runs too, after it, or a late paint could open that again.
   function afterLiveFields(el, run, live) {
     sendPending();
     var region = regionOf(el);
@@ -2508,7 +2594,8 @@
       .filter(function (h) {
         return h.live && h.settled && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
       })
-      .map(function (h) { return live ? h.first : h.settled; });
+      .map(function (h) { return live ? h.first : h.settled; })
+      .concat(live ? [] : closing.map(function (entry) { return entry.holder && entry.holder.done; }));
     return running.length && !leaving ? Promise.all(running).then(run) : run();
   }
 
@@ -2777,7 +2864,7 @@
   }
 
   // Before the form goes out: the browser stores what a text input holds, for its suggestions.
-  // And when a dialog closes: it may open again.
+  // And when a dialog or a popover closes: it may open again.
   function hidePasswords(root) {
     Array.prototype.forEach.call(root ? root.elements || qsa("input", root) : [], function (input) {
       if (!shown.has(input)) return;
@@ -3306,6 +3393,9 @@
     document.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("close", onDialogClose, true);
+    document.addEventListener("keydown", onEscape);
+    document.addEventListener("pointerdown", onPopoverPress, true);
+    document.addEventListener("pointerup", onPopoverPress, true);
     closeOnBackdrop();
     syncModals();
     document.addEventListener("visibilitychange", onVisible);
