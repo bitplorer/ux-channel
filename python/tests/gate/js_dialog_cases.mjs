@@ -41,6 +41,25 @@ export const cases = {
     await t.push(again("<div data-channel-id=r></div>"));
     return (await t.sent()).length;
   } },
+  "blur: saved text does not go out again": { html: leaving, async run(t) {
+    await t.click("f");
+    await type(t, "abc");
+    await t.click("b");
+    await t.answer([]);
+    await t.click("f");
+    await t.push(again(leaving.replace("<input", `<input value="xyz"`)));
+    return [(await t.sent()).length, await t.ev("f.value")];
+  } },
+  "blur: a failed save goes out again": { html: leaving, async run(t) {
+    await t.click("f");
+    await type(t, "abc");
+    await t.click("b");
+    await t.ev("calls[0].fail()");
+    await t.painted();
+    await t.click("f");
+    await t.push(again(leaving));
+    return (await t.sent()).length;
+  } },
   "blur: a field in a dialog": { html: region(), async run(t) {
     const live = dialog(`<input id="live" name="live" data-channel-action="check" data-channel-on="blur">`);
     await opened(t, live);

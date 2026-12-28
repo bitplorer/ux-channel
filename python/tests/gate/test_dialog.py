@@ -23,6 +23,8 @@ WANT = {
     "blur: one call for one leaving": [[1, "f"], 2],
     "blur: a push is no leaving": [[], "f"],
     "blur: a push that takes typed text": 1,
+    "blur: saved text does not go out again": [1, "xyz"],
+    "blur: a failed save goes out again": {"plain": 2, "idiomorph": 1},  # there the field stays, with its text
     "blur: a field in a dialog": [["d"], "live", []],
     "without the script": True,
     "painted open with the page": [["d"], "x"],

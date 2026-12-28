@@ -634,7 +634,7 @@
 
   // An answer does not overwrite a field that the visitor changed after its request left.
   var edits = 0; // counts the changes, so that a request knows which ones came later
-  var edited = new WeakMap(); // field -> { at, state } of its last change
+  var edited = new WeakMap(); // field -> { at, state, sent } of its last change
   var answerTo = null; // the request whose answer is applied now
 
   function fieldState(el) {
@@ -734,7 +734,7 @@
     return fields.filter(function (el) { return editedAfter(el, answerTo.taken); }).map(function (el) {
       var key = fieldKey(el), thing = belongsTo(el);
       return {
-        el: el, key: key, thing: thing, last: { at: edited.get(el).at, state: fieldState(el) },
+        el: el, key: key, thing: thing, last: Object.assign(edited.get(el), { state: fieldState(el) }),
         alone: fields.filter(function (other) {
           return fieldKey(other) === key && sameThing(thing, belongsTo(other));
         }).length === 1,
@@ -824,7 +824,8 @@
   // The browser says blur also when a paint takes the focused field away. That is no
   // leaving, unless there is text in it that no request has taken: it would be gone.
   function blurOfPaint(el) {
-    return painting > 0 && (answerTo ? !editedAfter(el, answerTo.taken) : !edited.has(el));
+    var last = edited.get(el);
+    return painting > 0 && (!last || !!last.sent);
   }
 
   function applyMorph(targetSel, html) {
@@ -2289,6 +2290,9 @@
     // Once: leaving the page starts a call that still waits.
     function run() {
       if (holder.sent || holder.passed) return holder.sent || Promise.resolve();
+      holder.edits = fieldsWith(ctrl).map(function (f) { return edited.get(f); })
+        .filter(function (last) { return last && last.at <= holder.item.taken; });
+      holder.edits.forEach(function (last) { last.sent = true; });
       return holder.sent = runAction(action, args, cap, target, {
         idempotency_key: idem,
         form: holder.item.form,
@@ -2305,6 +2309,7 @@
         if (!err || !err.handled) safeToast(String(err.message || err), "error");
       })
       .finally(function () {
+        if (holder.refused) (holder.edits || []).forEach(function (last) { last.sent = false; });
         if (signalInFlight[key] !== holder) return;
         ctrl.removeAttribute("aria-busy");
         ctrl.classList.remove("ux-busy");
@@ -2335,9 +2340,13 @@
     else tellVisitor("Your last change was not sent. The page shows something else now.");
   }
 
-  function formEditedAfter(ctrl, at) {
+  function fieldsWith(ctrl) {
     var form = ctrl.closest("form");
-    return Array.prototype.some.call(form ? form.elements : [ctrl], function (el) { return editedAfter(el, at); });
+    return Array.prototype.slice.call(form ? form.elements : [ctrl]);
+  }
+
+  function formEditedAfter(ctrl, at) {
+    return fieldsWith(ctrl).some(function (el) { return editedAfter(el, at); });
   }
 
   // The next submit that waits, if its control still stands for the same thing.
