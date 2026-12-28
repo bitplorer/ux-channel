@@ -22,6 +22,8 @@ ASK = 'close {}'
 TOGGLE = "toggle {}"
 WANT = {
     "popover: escape": [[[], "t", [TOGGLE]], [], [], "t", "false"],
+    "popover: escape right after it opened": [[[], [TOGGLE, TOGGLE]], []],
+    "popover: always in the page": [[], "none", [TOGGLE]],
     "popover: failed": [["p"], "true"],
     "popover: a link outside": [[], [TOGGLE], "link", "#there"],
     "popover: two actions": [[TOGGLE], [TOGGLE, "other {}"], [], "same"],

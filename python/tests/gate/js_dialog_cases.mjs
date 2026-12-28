@@ -26,6 +26,8 @@ const menu = (open, inner = `<a id="in" href="#in">in</a>`, more = "") => `<div 
   `<button id="same" data-channel-action="other" style="margin-left:200px">same region</button></div>`;
 const around = (inner) => `${inner}<button id="else" data-channel-action="else">else</button><a id="link" href="#there">link</a>`;
 const menuPaint = (open, inner, more) => ({ op: "morph", target: '[data-channel-id="m"]', html: menu(open, inner, more) });
+const styled = (display) => menu(true).replace("width:90px", "display:" + display)
+  .replace('expanded="true"', `expanded="${display === "block"}"`);
 const panels = (t) => t.ev("[...document.querySelectorAll('[data-channel-popover]')].filter((p) => p.getClientRects().length).map((p) => p.id)");
 const expanded = (t) => t.ev("t.getAttribute('aria-expanded')");
 
@@ -39,6 +41,19 @@ export const cases = {
     const pushed = await panels(t);
     await t.answer([menuPaint(false)]);
     return [pressed, pushed, await panels(t), await t.focus(), await expanded(t)];
+  } },
+  "popover: escape right after it opened": { html: around(menu(false)), async run(t) {
+    await t.click("t");
+    await t.answer([menuPaint(true)]);
+    await t.key("Escape");
+    const waiting = [await panels(t), await t.sent()];
+    await t.answer([menuPaint(false)]);
+    return [waiting, await panels(t)];
+  } },
+  "popover: always in the page": { html: around(styled("block")), async run(t) {
+    await t.key("Escape");
+    await t.answer([{ op: "morph", target: '[data-channel-id="m"]', html: styled("none") }]);
+    return [await panels(t), await t.ev("p.style.display"), await t.sent()];
   } },
   "popover: failed": { html: around(menu(true)), async run(t) {
     await t.key("Escape");

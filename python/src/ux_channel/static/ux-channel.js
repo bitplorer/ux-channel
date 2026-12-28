@@ -352,9 +352,10 @@
     return key && signalInFlight[key];
   }
 
-  // A second click could open again what the first one closes.
+  // A second click could open again what the first one closes. With values of its own it is
+  // no double click, so it may follow right after the answer that opened the thing.
   function clickOnce(ctrl) {
-    if (!runningLike(ctrl)) fireControl(ctrl, "click");
+    if (!runningLike(ctrl) && !isControlDisabled(ctrl)) fireControl(ctrl, "click", takeForm(ctrl));
     return runningLike(ctrl);
   }
 
@@ -440,7 +441,7 @@
     // Whatever the answer is, the page then has what the server painted.
     Promise.resolve(entry.holder && entry.holder.done).then(function () {
       closing.splice(closing.indexOf(entry), 1);
-      entry.el.style.display = entry.display;
+      if (entry.el.style.getPropertyPriority("display")) entry.el.style.display = entry.display;
     });
   }
 
@@ -450,6 +451,7 @@
       var now = entry.el.isConnected ? entry.el : entry.el.id && document.getElementById(entry.el.id);
       if (!now || (answerTo && entry.holder && answerTo === entry.holder.item)) return;
       entry.el = now;
+      if (!now.style.getPropertyPriority("display")) entry.display = now.style.display; // a paint wrote it
       now.style.setProperty("display", "none", "important");
     });
   }
