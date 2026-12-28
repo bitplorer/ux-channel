@@ -16,6 +16,7 @@ from ux_channel.wire.core import MEDIA_TYPES
 
 import functools
 import logging
+import math
 import secrets
 
 from pathlib import Path
@@ -381,7 +382,7 @@ def mount_channel(
                     if s is not None:
                         ra_h = max(ra_h or 0.0, s)
             if ra_h is not None:
-                resp_headers["Retry-After"] = str(int(max(0, round(ra_h))))
+                resp_headers["Retry-After"] = str(math.ceil(ra_h))
             elif status == 429:
                 resp_headers["Retry-After"] = "5"
         except Exception:
@@ -1785,7 +1786,7 @@ def _retry_after_header(result: Result, status: int) -> str | None:
     ensure_error_meta(result)
     ra = extract_retry_after_s(result)
     if ra is not None:
-        return str(int(max(0, round(ra))))
+        return str(math.ceil(ra))
     if status == 429:
         return "5"
     return None

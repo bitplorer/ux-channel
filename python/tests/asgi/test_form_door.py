@@ -254,7 +254,7 @@ def test_a_redirect_or_error_of_the_page_goes_out_and_never_posts_again(shop, st
     assert r.headers["location"] == "/login"
 
 
-@pytest.mark.parametrize("asked, seconds", [(0.2, "1"), (7.1, "8"), (float("inf"), "86400"), (float("nan"), None)])
+@pytest.mark.parametrize("asked, seconds", [(0.2, "1"), (7.1, "8"), (float("inf"), None), (float("nan"), None)])
 def test_retry_after_is_a_whole_number_of_seconds(shop, asked, seconds):
     @shop.ch.registry.action("busy")
     def busy():
