@@ -93,7 +93,7 @@ def test_ws_rate_limiter():
 
 def test_config_with_redis_and_hosts():
     cfg = ChannelConfig.production(
-        "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "test-only-0123456789-abcdefghijklm",
         allow_memory_stores=True,
     ).with_navigate_hosts("app.example", "cdn.example")
     hosts = cfg.navigate_allowed_hosts or ()
