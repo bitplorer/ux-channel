@@ -345,7 +345,8 @@ class Channel:
         """Refuses (403) a request that another site may have sent, on a route of your own.
 
         FastAPI: ``dependencies=[Depends(ch.csrf_guard)]``. Starlette: ``ch.csrf_guard(request)``.
-        The Origin rule of the config, and always ``X-Channel: 1``. It is no login.
+        The Origin rule of the config, and ``X-Channel: 1`` or a form from a page of this
+        origin. It is no login.
         """
         from ux_channel.asgi.starlette import csrf_guard
 
@@ -853,15 +854,26 @@ class Channel:
     def after(self, fn: Handler) -> Handler:
         """Register ``fn(intent, result)``, which may return a new Result.
 
-        An async hook needs ``async_dispatch``. After a successful action,
-        a cancel or timeout of the dispatch waits for the hooks to finish,
-        so the idempotency store keeps the success. A hook that never
-        returns therefore blocks shutdown: give a slow async hook its own
-        ``asyncio.timeout``.
+        An async hook needs ``async_dispatch``. A cancel or timeout of the
+        dispatch waits for the hooks to finish, so the audit log gets its entry
+        and the idempotency store keeps a success. If the action itself was
+        cancelled, the hooks get a Result with the error code ``cancelled``.
+        A hook that never returns blocks shutdown: give a slow async hook its
+        own ``asyncio.timeout``.
         """
         self.registry.after(fn)
         return fn
 
+    def form_page(self, fn: Handler) -> Handler:
+        """Register ``fn(request, page, result, form)``, which paints a page again after a refused form.
+
+        For a form that the browser posts itself, without ``ux-channel.js``. It returns the
+        Response for ``page`` (path and query) with ``result.error`` shown; the door makes a 200 a 422,
+        and nobody stores it. Return None for the short page of the door. ``form`` has the typed values without files. Leave password fields empty.
+        Mint the Caps with ``cap_extra={"page": page}``: the next post comes from another address.
+        """
+        self.registry.form_page = fn
+        return fn
     # --- HTML / control helpers --------------------------------------------
 
     @staticmethod
