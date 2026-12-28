@@ -2,7 +2,8 @@
 Some actions (reports, multi-step dashboards) should update the UI **before**
 the final answer: toast \"Working…\", then morph a panel, then toast \"Done\".
 HTTP JSON returns one body; Server-Sent Events allow **ordered chunks** that
-the client applies incrementally (see RESULT.md stream envelope).
+the client applies incrementally (see `ResultStreamEnvelope` in
+python/docs/ux-channel-result.schema.json).
 Extends the protocol…"""
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ class ResultStream:
     """
 
     chunk_index: int = 0
-    uid: str = PROTOCOL_VERSION
+    v: str = PROTOCOL_VERSION
 
     def chunk(
         self,
@@ -44,7 +45,7 @@ class ResultStream:
           - \"replace\" — client replaces accumulated ops (rare)
         """
         env = {
-            "uid": self.uid,
+            "v": self.v,
             "stream": True,
             "chunk": self.chunk_index,
             "merge": merge,
