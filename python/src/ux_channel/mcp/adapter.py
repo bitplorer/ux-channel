@@ -12,12 +12,12 @@ Also exposes a simple JSON-RPC 2.0 handler for embedding.
 
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.agent_runtime.runner import AgentRunner, ToolCall
+from ux_channel.host.off_loop import off_loop
 from ux_channel.mcp.effects import effects_from_result
 from ux_channel.mcp.annotations import enrich_tools
 from ux_channel.mcp.subscribe import publish_effects_invalidation, subscribe_info
@@ -134,9 +134,17 @@ class McpToolAdapter:
             )
         }
 
+    async def read_resource_async(self, uri: str) -> dict[str, Any]:
+        # Always in a thread: it paints, and the app's code may wait there.
+        return await off_loop([self], self.read_resource, uri, lane="paint")
+
     def read_resource(self, uri: str) -> dict[str, Any]:
+        """Counts as a call in the agent's budget; ``PermissionError`` when that is used up."""
         from ux_channel.mcp.resources import read_resource
 
+        refused = self.runner.session.take_call()
+        if refused:
+            raise PermissionError(f"{refused}: agent budget exceeded")
         ch = self.channel
         situation_fn = None
         if ch is not None:
@@ -274,7 +282,7 @@ class McpToolAdapter:
             if not uri:
                 return err(-32602, "uri required")
             try:
-                return ok(await asyncio.to_thread(self.read_resource, str(uri)))  # it paints
+                return ok(await self.read_resource_async(str(uri)))
             except PermissionError as exc:
                 return err(-32001, str(exc))
             except ValueError as exc:

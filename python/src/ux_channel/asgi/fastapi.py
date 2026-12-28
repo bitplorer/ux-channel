@@ -1091,7 +1091,7 @@ def mount_channel(
             if not uri:
                 return JSONResponse({"error": "uri required"}, status_code=400)
             try:
-                return await asyncio.to_thread(_adapter_for(sess).read_resource, uri)  # it paints
+                return await _adapter_for(sess).read_resource_async(uri)
             except PermissionError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=403)
             except ValueError as exc:

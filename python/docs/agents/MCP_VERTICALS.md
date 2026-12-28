@@ -148,7 +148,8 @@ read, or a field that is not in this table, is `400`.
   `POST /mcp/session` answers `429`. Each session has its own budget, so give an agent that must stay within one a
   session ticket, not the token.
 * A call counts when it is about to run, or when it brings a `confirmation`. One that is `forbidden`, or that is only
-  told to confirm, does not.
+  told to confirm, does not. Reading a resource counts too, before it is painted. Over the budget nothing is painted:
+  `GET /mcp/resources/read` answers `403`, JSON-RPC the error `-32001`, both with the code of the budget in the text.
 * The answer has no workplace ticket. Sign one on the server with `sign_workplace_ticket` where a peer needs it.
 
 ## Resources (read-only — not Quantity)

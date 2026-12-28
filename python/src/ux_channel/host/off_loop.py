@@ -18,10 +18,11 @@ def _new_pool() -> None:
     # For what the hooks write about a refused call: a flood of them holds up only itself.
     _refused_pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="ux-refused")
     # Strangers reach the routes, so not the threads of the actions. Open streams check their
-    # ticket at every item: a push to many readers must not hold up who connects.
+    # ticket at every item: a push to many readers must not hold up who connects. Nor must an
+    # agent that reads many regions, so painting them has its own too.
     _lanes = {
         name: ThreadPoolExecutor(max_workers=32, thread_name_prefix=f"ux-{name}")
-        for name in ("connect", "stream")
+        for name in ("connect", "stream", "paint")
     }
 
 
@@ -68,7 +69,8 @@ async def off_loop(
     When the caller is cancelled, the call still runs to its end before the cancel goes on:
     what it took from a store is known then, and can be given back.
 
-    A route gives its ``lane``: "connect" for a request, "stream" for what is open already.
+    A route gives its ``lane``: "connect" for a request, "stream" for what is open already,
+    "paint" for a region that an agent reads.
     It only asks and has nothing to give back, so its cancel does not wait for the call,
     unless it goes ``to_end``.
     """

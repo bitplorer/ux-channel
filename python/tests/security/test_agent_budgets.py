@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from types import SimpleNamespace
 
@@ -82,6 +83,36 @@ def test_requests_share_one_budget(url, bare, budget, code):
     head = TOKEN if bare else session(ch)
     assert [call(ch, head) for _ in range(4)] == ["ok", "ok", code, code]
     assert len(ch.ran) == 2
+
+
+def read(ch, head, door):
+    uri = "uid://region/desk"
+    if door == "get":
+        r = ch.client.get("/ux-channel/mcp/resources/read", headers=head, params={"uri": uri})
+        return "ok" if r.status_code == 200 else (r.status_code, r.json()["error"])
+    rpc = {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": uri}}
+    out = ch.client.post("/ux-channel/mcp/rpc", headers=head, json=rpc).json()
+    return "ok" if "result" in out else (out["error"]["code"], out["error"]["message"])
+
+
+@pytest.mark.parametrize("door, refused", [("get", 403), ("rpc", -32001)])
+@pytest.mark.parametrize("url", [None, REDIS], ids=["memory", "redis"])
+@pytest.mark.parametrize("budget, code", [("per_session", SESSION), ("per_minute", RATE)])
+def test_reads_and_calls_share_one_budget_and_a_refused_read_paints_nothing(url, budget, code, door, refused):
+    ch = boot(url, mcp_resource_regions=("desk",), **{budget: 2})
+    painted = []
+
+    @ch.region("desk")
+    def desk(ctx):
+        painted.append(threading.current_thread().name)
+        return "desk"
+
+    head = session(ch)
+    over = (refused, f"{code}: agent budget exceeded")
+    assert [call(ch, head), read(ch, head, door), read(ch, head, door)] == ["ok", "ok", over]
+    assert call(ch, head) == code
+    # In threads of its own: neither actions nor visitors who connect wait for a slow one.
+    assert len(painted) == 1 and painted[0].startswith("ux-paint")
 
 
 def test_each_session_has_its_own_budget():
