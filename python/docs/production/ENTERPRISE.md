@@ -9,9 +9,14 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
   a Result stored under an `idempotency_key` goes to any of them who sends the same request with that key.
 - Prefer `trust_*` for sealed resource ids on controls.
 - Multi-worker: shared Redis for once-caps, idempotency, rate limits, draft if shared.
-- Audit: `@ch.on(..., audit=True)` records each call whose handler returned in `ch.audit_log`, with the principal's `user_id` claim as the actor, or its id without one (assign your own
+- Audit: `@ch.on(..., audit=True)` records each call whose handler started in `ch.audit_log` (assign your own
   object with `emit` to send it elsewhere); `ch.audit(...)` records your own events there.
-  - A record holds the action, the user, the principal's `tenant_id` and its roles.
+  - A record holds the action, the user (the principal's `user_id` claim, else its id), the principal's `tenant_id`, its roles and a `status`: `ok`; `failed` for an
+    action that raised, ran into `action_timeout_s` or returned `Result.failure`; `cancelled` for one that a shutdown
+    or a timeout of the app stopped. Part of the work may be done in the last two. A sync action runs on after
+    `action_timeout_s`, so its status is how it ended, not the `timeout` that the caller got.
+  - A call that is refused before the handler, such as one with a wrong Cap or a missing role, is not in this log;
+    `attach_audit(ch)` has every call.
   - Audit is not a transaction. The record is written after the handler has run, so an `emit` that raises
     does not undo or fail the action: the caller gets its Result, and the lost record is logged as
     `audit_failed` (error, with traceback) and shown in `ch.security_events(kind="audit_failed")`. If the
