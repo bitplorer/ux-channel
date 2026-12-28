@@ -83,13 +83,39 @@ def test_a_refusal_stays_a_refusal(site, way):
     assert later == [False]
 
 
-def test_a_cancel_in_a_hook_still_cancels(site):
-    async def cancelled(intent, result):
-        raise asyncio.CancelledError
+def _cancels(intent, result):
+    raise asyncio.CancelledError
 
-    site.after(cancelled)
+
+async def _cancels_later(intent, result):
+    raise asyncio.CancelledError
+
+
+@pytest.mark.parametrize("way, hook", [("sync", _cancels), ("async", _cancels), ("async", _cancels_later)])
+def test_a_hook_that_cancels_cancels_after_the_others(site, way, hook):
+    later = []
+    site.after(hook)
+    site.after(lambda intent, result: later.append(result.ok))
     with pytest.raises(asyncio.CancelledError):
-        _call(site, "async")
+        _call(site, way, idempotency_key="k")
+    assert later == [True]
+    site.registry.hooks.after.clear()
+    assert _call(site, way, idempotency_key="k").ok  # the stored Result
+    assert site.ran == [1]
+
+
+def test_the_log_line_stays_one_line(site, caplog):
+    class Hook:
+        __call__ = staticmethod(_raises)
+
+        def __repr__(self):
+            raise RuntimeError("no name")
+
+    site.after(Hook())
+    with caplog.at_level(logging.ERROR, "ux_channel"):
+        _call(site, "sync", action="a\nb")
+    [line] = [r.getMessage() for r in caplog.records if "after_hook_failed" in r.getMessage()]
+    assert "\n" not in line and "'Hook'" in line
 
 
 def test_the_visitor_gets_the_result_and_the_audit_its_entry(site):
