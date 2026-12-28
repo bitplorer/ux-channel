@@ -782,14 +782,11 @@ class ActionRegistry:
     def _with_new_cap(self, result: Result, ops: ClientOps) -> Result:
         """``result``; refused values that used up a once-Cap bring a new one, for the corrected call.
 
-        It ends when the old one would, so refusals in a row never make it last longer.
         After the hooks, so no log or trace has it.
         """
         result.meta.pop("once_cap", None)  # of a dispatch inside the action, for another control
-        if ops.spent and result.error is not None and result.error.code == "validation":
-            args, claims = ops.spent
-            same = {k: claims.get(k) for k in ("sub", "scopes", "extra", "not_after")}
-            result.meta["once_cap"] = self.mint(claims["action"], args, once=True, **same)
+        if ops.next_cap and result.error is not None and result.error.code == "validation":
+            result.meta["once_cap"] = ops.next_cap
         return result
 
     def _over_budget(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]:
@@ -1638,7 +1635,10 @@ class ActionRegistry:
         except CapError as exc:
             _sec("cap_fail", action=intent.action, reason=str(exc))
             raise _cap_refusal(exc) from exc
-        _client_ops.get().spent = (verify_args, claims)
+        # Signed now: the handler may change the args. It ends when the old one would, so
+        # refusals in a row never make it last longer.
+        same = {k: claims.get(k) for k in ("sub", "scopes", "extra", "not_after")}
+        _client_ops.get().next_cap = self.mint(intent.action, verify_args, once=True, **same)
 
     def _idem_release(self, slot: Optional[_IdemSlot]) -> None:
         """Release only the reservation this dispatch holds."""

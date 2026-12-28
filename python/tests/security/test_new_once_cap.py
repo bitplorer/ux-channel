@@ -95,6 +95,20 @@ def test_it_is_for_the_same_call_of_the_same_visitor(ch, order):
     assert order == ["x"]
 
 
+def test_what_the_action_does_to_its_args_is_not_in_it(ch):
+    @ch.on("buy", once=True)
+    def buy(cart: dict, coupon: str = ""):
+        cart["coupon"] = coupon
+        raise ActionError("validation", "no")
+
+    def send(cart, cap):
+        return ch.registry.dispatch(Intent(action="buy", args={"cart": cart}, form={"coupon": "FREE"}, cap=cap))
+
+    new = send({"id": 1}, ch.mint("buy", {"cart": {"id": 1}})).meta["once_cap"]
+    assert send({"id": 1, "coupon": "FREE"}, new).error.code == "unauthorized"
+    assert send({"id": 1}, new).error.code == "validation"
+
+
 def test_refusals_in_a_row_do_not_make_it_last_longer(ch, order):
     cap = _mint(ch, not_after=time.time() + 60)
     end = _claims(ch, cap)["not_after"]
