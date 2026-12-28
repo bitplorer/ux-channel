@@ -29,7 +29,7 @@ win.uxChannel.applyResult({ v: "1", ok: true, ops: JSON.parse(ops) }).then(() =>
 });
 """
 
-SWITCHES = ["disabled", "hidden", "autofocus", "popover"]
+SWITCHES = ["disabled", "hidden", "autofocus", "popover", "href"]
 TEXTS = ["aria-expanded", "data-open", "contenteditable", "draggable", "spellcheck"]
 
 
