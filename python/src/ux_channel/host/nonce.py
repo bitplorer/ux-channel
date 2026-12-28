@@ -32,6 +32,8 @@ class MemoryNonceStore:
     immediately; a bounded sweep runs only when the map is at capacity.
     """
 
+    _in_memory = True
+
     _SWEEP = 256
 
     def __init__(self, *, max_keys: int = 100_000):
@@ -71,6 +73,8 @@ class StateNonceStore:
     Workers that share the store see each other's keys, also after a restart.
     Like ``RedisNonceStore``, a store that fails refuses.
     """
+
+    _wraps = "_store"
 
     # "/" never appears in a session or shared key, so none can reach a record.
     PREFIX = "nonce/"

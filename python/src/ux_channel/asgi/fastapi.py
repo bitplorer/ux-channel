@@ -37,7 +37,7 @@ from ux_channel.asgi.pipeline import (
 from ux_channel.asgi.starlette import form_body, form_response, html_response, refused_form
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
-from ux_channel.host.off_loop import off_loop
+from ux_channel.host.off_loop import join_through_cancel, off_loop
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     close_channel_at_shutdown,
@@ -169,10 +169,10 @@ def mount_channel(
         return bool(ticket) and await off_loop([listed], listed.is_revoked, ticket, lane="stream")
 
     async def let_in(check: Any, *args: Any, ticket: Optional[str], **options: Any) -> Any:
-        """``check`` of a request, which asks if its ticket is revoked, and its ``limiter`` if any."""
+        """``check`` of a request: whether its ticket is revoked, and its ``limiter`` and ``store`` if any."""
         listed = registry.revocations
         call = functools.partial(check, *args, ticket=ticket, revocations=listed, **options)
-        stores = [listed if ticket else None, options.get("limiter")]
+        stores = [listed if ticket else None, options.get("limiter"), options.get("store")]
         return await off_loop(stores, call, lane="connect")
 
     @router.post("/action")
@@ -1302,7 +1302,8 @@ def mount_channel(
                 since = int(request.query_params.get("since") or 0)
             except ValueError:
                 since = 0
-            status, body = handle_rtc_poll(
+            status, body = await let_in(
+                handle_rtc_poll,
                 config,
                 store=get_rtc_store(registry),
                 room=room,
@@ -1316,7 +1317,6 @@ def mount_channel(
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
-                revocations=registry.revocations,
                 limiter=registry.rtc_limiter,
             )
             return JSONResponse(
@@ -1337,7 +1337,8 @@ def mount_channel(
             body, refused = await _rtc_body(request)
             if refused is not None:
                 return refused
-            status, out = handle_rtc_post(
+            status, out = await let_in(
+                handle_rtc_post,
                 config,
                 body,
                 store=get_rtc_store(registry),
@@ -1349,7 +1350,6 @@ def mount_channel(
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
-                revocations=registry.revocations,
                 limiter=registry.rtc_limiter,
             )
             return JSONResponse(
@@ -1386,7 +1386,8 @@ def mount_channel(
             name = q.get("name") or ""
             client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
             ticket = extract_rtc_ticket(query=q, headers=dict(websocket.headers))
-            err, peer = _gate(
+            err, peer = await let_in(
+                _gate,
                 config,
                 room=room,
                 peer=q.get("peer") or "",
@@ -1394,7 +1395,6 @@ def mount_channel(
                 origin=websocket.headers.get("origin"),
                 host=websocket.headers.get("host"),
                 client_key=client_key,
-                revocations=registry.revocations,
                 limiter=registry.rtc_limiter,
             )
             if err is not None:
@@ -1414,26 +1414,48 @@ def mount_channel(
             except Exception:
                 pass
             conn_id = secrets.token_hex(16)
-            try:
-                snap = store.poll(room, peer, name=name, since=0, conn_id=conn_id)
-            except Exception as exc:
-                why = _rtc_store_error(exc)
-                await websocket.send_json({"type": "error", "error": why})
-                if why == "store unavailable":
-                    await websocket.close(code=1011, reason=why)
-                else:  # room full / bad input: the peer's problem, normal close as before
-                    await websocket.close()
-                return
 
-            await websocket.send_json(
-                {
-                    "type": "hello",
-                    "room": room,
-                    "peer": peer,
-                    "peers": snap.get("peers") or [],
-                    "signals": snap.get("signals") or [],
-                }
-            )
+            async def in_room(call: Any, *args: Any, **options: Any) -> Any:
+                """To its end: a poll that goes on after the leave would put the peer back."""
+                call = functools.partial(call, *args, **options)
+                return await off_loop([store], call, lane="stream", to_end=True)
+
+            async def leave() -> None:
+                try:
+                    await in_room(store.leave, room, peer, conn_id)
+                except Exception:
+                    pass
+
+            # Only a required ticket keeps this socket open, so only that one can end it.
+            door = ticket if getattr(config, "webrtc_require_ticket", False) else ""
+            greeted = False
+            try:
+                try:
+                    snap = await in_room(store.poll, room, peer, name=name, since=0, conn_id=conn_id)
+                except Exception as exc:
+                    why = _rtc_store_error(exc)
+                    await websocket.send_json({"type": "error", "error": why})
+                    if why == "store unavailable":
+                        await websocket.close(code=1011, reason=why)
+                    else:  # room full / bad input: the peer's problem, normal close as before
+                        await websocket.close()
+                    return
+                if await is_revoked(door):  # since it was let in
+                    await websocket.close(code=1008, reason="ticket revoked")
+                    return
+                await websocket.send_json(
+                    {
+                        "type": "hello",
+                        "room": room,
+                        "peer": peer,
+                        "peers": snap.get("peers") or [],
+                        "signals": snap.get("signals") or [],
+                    }
+                )
+                greeted = True
+            finally:
+                if not greeted:  # the poll may have joined the room
+                    await leave()
 
             inbox: queue_mod.Queue = queue_mod.Queue(maxsize=256)
             store.subscribe(room, peer, inbox)
@@ -1447,7 +1469,7 @@ def mount_channel(
                 """Send the signals ``read`` finds after ``since``, the last one sent here."""
                 nonlocal since
                 async with sending:
-                    out = read()
+                    out = await in_room(read)
                     for s in out.get("signals") or []:
                         await websocket.send_json({"type": "signal", "room": room, **s})
                         since = int(s["id"])
@@ -1464,8 +1486,6 @@ def mount_channel(
                     return {}
 
             revocations = registry.revocations
-            # Only a required ticket keeps this socket open, so only that one can end it.
-            door = ticket if getattr(config, "webrtc_require_ticket", False) else ""
             lim = registry.ws_limiter
             budget = rtc_budget_key(door, client_key)  # one for all sockets of a ticket
 
@@ -1473,11 +1493,13 @@ def mount_channel(
                 try:
                     while True:
                         raw = await websocket.receive_text()
-                        if revocations.is_revoked(door):
+                        if await is_revoked(door):
                             return
                         if lim is not None:
                             try:
-                                ok_m, why_m = lim.allow_message(budget)
+                                ok_m, why_m = await off_loop(
+                                    [lim], lim.allow_message, budget, lane="stream"
+                                )
                             except Exception:
                                 _log.exception("rtc message rate limiter failed; closing socket")
                                 await websocket.close(code=1013, reason=_LIMITER_DOWN)
@@ -1512,13 +1534,14 @@ def mount_channel(
                                 )
                             continue
                         if op == "leave":
-                            store.leave(room, peer, conn_id)
+                            await in_room(store.leave, room, peer, conn_id)
                             await websocket.close()
                             return
                         if op == "signal":
                             try:
                                 # The room and peer this socket was let in as, not the body's.
-                                out = store.signal(
+                                out = await in_room(
+                                    store.signal,
                                     room,
                                     from_peer=peer,
                                     to_peer=body.get("to") or "",
@@ -1541,10 +1564,12 @@ def mount_channel(
 
             async def pump_out() -> None:
                 try:
+                    if await is_revoked(door):  # since it was let in
+                        return
                     await send_signals(read_inbox)  # what came between the snapshot and the subscription
                     while True:
                         msg = await await_rtc_inbox(inbox, idle_s=20.0)
-                        if revocations.is_revoked(door):
+                        if await is_revoked(door):
                             return
                         if msg is None:
                             # keepalive — the wait did not occupy a thread
@@ -1574,24 +1599,25 @@ def mount_channel(
             loop = asyncio.get_running_loop()
 
             def _on_rtc_revoked() -> None:
+                # Both: a message whose check began before the revoke must not go on.
+                loop.call_soon_threadsafe(t_in.cancel)
                 loop.call_soon_threadsafe(t_out.cancel)
 
             revocations.on_revoke(door, _on_rtc_revoked)
             try:
-                done, pending = await asyncio.wait(
-                    {t_in, t_out}, return_when=asyncio.FIRST_COMPLETED
-                )
-                for t in pending:
-                    t.cancel()
-                if revocations.is_revoked(door):
+                await asyncio.wait({t_in, t_out}, return_when=asyncio.FIRST_COMPLETED)
+                t_in.cancel()
+                t_out.cancel()
+                if await is_revoked(door):
                     await websocket.close(code=1008, reason="ticket revoked")
             finally:
                 revocations.cancel_on_revoke(door, _on_rtc_revoked)
                 store.unsubscribe(room, peer, inbox)
-                try:
-                    store.leave(room, peer, conn_id)
-                except Exception:
-                    pass
+                t_in.cancel()
+                t_out.cancel()
+                # A poll they still wait for ends before the leave, also when this is cancelled again.
+                await join_through_cancel(asyncio.ensure_future(asyncio.wait({t_in, t_out})))
+                await leave()
 
 
 # WebRTC metrics + WHIP/WHEP (optional)
@@ -1604,10 +1630,11 @@ def mount_channel(
 
     if config is not None and getattr(config, "whip_enabled", False):
 
-        def _whip_gate(request: Request, room: str, slot: str):
+        async def _whip_gate(request: Request, room: str, slot: str):
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, gate_whip
 
-            return gate_whip(
+            return await let_in(
+                gate_whip,
                 config,
                 room=room,
                 slot=slot,
@@ -1617,7 +1644,6 @@ def mount_channel(
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
-                revocations=registry.revocations,
                 limiter=registry.rtc_limiter,
             )
 
@@ -1634,7 +1660,7 @@ def mount_channel(
             from ux_channel.realtime.webrtc_http import whip_publisher
             from ux_channel.realtime.whip import is_sdp_offer, parse_sdp_body
 
-            err, pub, ticket_id = _whip_gate(request, room, "pub")
+            err, pub, ticket_id = await _whip_gate(request, room, "pub")
             if err is not None:
                 return JSONResponse(err[1], status_code=err[0])
             raw, refused = await _limited_body(request)
@@ -1651,10 +1677,12 @@ def mount_channel(
             if not is_sdp_offer(sdp):
                 return JSONResponse({"error": "SDP offer required"}, status_code=400)
             store = get_rtc_store(registry)
-            try:
+
+            def publish() -> Optional[dict[str, Any]]:
+                """The publisher's inbox, None when the room has another one."""
                 whip_publisher(store, room, registry.revocations)
                 if not store.claim_publisher(room, pub, ticket_id):
-                    return JSONResponse({"error": "room already has a publisher"}, status_code=409)
+                    return None
                 try:
                     inbox = store.poll(room, pub, name="whip-publisher", since=0)
                 except OverflowError:  # room full: not in it, so not its publisher
@@ -1667,8 +1695,14 @@ def mount_channel(
                     kind="offer",
                     payload={"type": "offer", "sdp": sdp},
                 )
+                return inbox
+
+            try:
+                inbox = await off_loop([store, registry.revocations], publish, lane="connect")
             except Exception as exc:
                 return JSONResponse({"error": _rtc_store_error(exc)}, status_code=409)
+            if inbox is None:
+                return JSONResponse({"error": "room already has a publisher"}, status_code=409)
             location = {"Location": f"{path}/whip/{quote(room, safe='')}"}
             # look for answer in publisher inbox
             for s in inbox.get("signals") or []:
@@ -1698,7 +1732,7 @@ def mount_channel(
             from ux_channel.realtime.webrtc_http import whip_publisher
             from ux_channel.realtime.whip import is_sdp_offer, parse_sdp_body
 
-            err, _viewer, _ticket_id = _whip_gate(request, room, "sub")
+            err, _viewer, _ticket_id = await _whip_gate(request, room, "sub")
             if err is not None:
                 return JSONResponse(err[1], status_code=err[0])
             raw, refused = await _limited_body(request)
@@ -1706,7 +1740,9 @@ def mount_channel(
                 return refused
             sdp = parse_sdp_body(raw)
             store = get_rtc_store(registry)
-            try:
+
+            def play() -> Optional[str]:
+                """The publisher's latest offer."""
                 publisher = whip_publisher(store, room, registry.revocations)
                 inbox = store.poll(room, "whip-sub", name="whip-subscriber", since=0)
                 for s in reversed(inbox.get("signals") or []):
@@ -1722,17 +1758,16 @@ def mount_channel(
                             kind="offer",
                             payload={"type": "offer", "sdp": sdp},
                         )
-                    return Response(
-                        content=s["payload"]["sdp"],
-                        status_code=201,
-                        media_type="application/sdp",
-                    )
+                    return s["payload"]["sdp"]
+                return None
+
+            try:
+                offer = await off_loop([store, registry.revocations], play, lane="connect")
             except Exception as exc:
                 return JSONResponse({"error": _rtc_store_error(exc)}, status_code=409)
-            return JSONResponse(
-                {"error": "no publisher offer yet"},
-                status_code=404,
-            )
+            if offer is None:
+                return JSONResponse({"error": "no publisher offer yet"}, status_code=404)
+            return Response(content=offer, status_code=201, media_type="application/sdp")
 
     # SFU token mint (optional) — gated like RTC (origin/ticket/rate)
     @router.post("/sfu/token")

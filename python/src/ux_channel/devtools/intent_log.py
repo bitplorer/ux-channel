@@ -63,6 +63,8 @@ class IntentLog(Protocol):
 class MemoryIntentLog:
     """Process-local ring buffer (prod: wrap Redis/DB similarly)."""
 
+    _in_memory = True
+
     def __init__(self, *, maxlen: int = 10_000) -> None:
         self._maxlen = max(100, int(maxlen))
         self._entries: list[IntentLogEntry] = []

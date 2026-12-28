@@ -202,6 +202,8 @@ class MemoryRtcStore:
     trickle ICE does not wait on the next HTTP poll.
     """
 
+    _in_memory = True
+
     def __init__(
         self,
         *,
