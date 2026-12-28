@@ -212,3 +212,21 @@ def test_a_shipped_widget_requests_its_library_again_after_a_failure():
         "log.push(`requests ${scripts.length}`);"
     )
     assert _run(scenario, "leaflet") == [["reported offline", "requests 2"], []]
+
+
+@pytest.mark.parametrize("package", ["leaflet", "tom-select"])
+def test_an_update_without_props_changes_nothing(package):
+    """The library is a stand-in that logs each call on the widget."""
+    scenario = (
+        "const calls = []; const widget = new Proxy({}, {"
+        "  get: (_, name) => (name === 'then' ? undefined : () => { calls.push(name); return widget; }),"
+        "});"
+        "globalThis.L = { map: () => widget, tileLayer: () => widget };"
+        "globalThis.TomSelect = function () { return widget; };"
+        "load(process.argv[2] + '/adapters/widgets.js');"
+        "bridge.apply({ op: 'bridge.mount', id: 'w', package: pkg }); await settle();"
+        "calls.length = 0; await bridge.apply({ op: 'bridge.update', id: 'w', props: null });"
+        "await bridge.apply({ op: 'bridge.update', id: 'w', props: { center: [1, 2], value: 'b' } });"
+        "log.length = 0; log.push(...calls.filter((name) => /^set|^clear/.test(name)));"
+    )
+    assert _run(scenario, package) == [[{"leaflet": "setView", "tom-select": "setValue"}[package]], ["a"]]
