@@ -12,7 +12,9 @@ import fakeredis
 import pytest
 from fastapi import FastAPI
 
-from ux_channel import Channel, ChannelConfig, Intent
+from ux_channel import Channel, ChannelConfig, Intent, Principal
+from ux_channel.agent_runtime import AgentPolicy, agent_tool
+from ux_channel.agent_runtime.session import CallCounter
 from ux_channel.devtools.ticket_revoke import (
     MemoryRevocationStore,
     RedisRevocationStore,
@@ -21,7 +23,9 @@ from ux_channel.devtools.ticket_revoke import (
     _token_id,
 )
 from ux_channel.host import off_loop
+from ux_channel.host.nonce import MemoryNonceStore
 from ux_channel.host.stores import FileStateStore, MemoryStateStore
+from ux_channel.mcp.sessions import MemoryMcpSessionStore, RedisMcpSessionStore
 from ux_channel.realtime import webrtc
 from ux_channel.realtime.webrtc import MemoryRtcStore, sign_rtc_ticket
 from ux_channel.security.push_security import sign_push_ticket
@@ -97,6 +101,34 @@ class SlowStore(MemoryRtcStore):
     claim_publisher, publisher = _gated("claim_publisher"), _gated("publisher")
 
 
+class SlowSessions(MemoryMcpSessionStore):
+    def __init__(self):
+        super().__init__()
+        self._counted = self.__dict__.pop("count")
+
+    def count(self, key, ttl_s):
+        self.gate("count", key)
+        return self._counted(key, ttl_s)
+
+    def create(self, **fields):
+        self.gate("create", "")
+        return super().create(**fields)
+
+    def get_by_ticket(self, ticket):
+        self.gate("get_by_ticket", ticket)
+        return super().get_by_ticket(ticket)
+
+    def revoke(self, ticket_or_id):
+        self.gate("revoke", ticket_or_id)
+        return super().revoke(ticket_or_id)
+
+
+class SlowNonces(MemoryNonceStore):
+    def use_once(self, key, *, ttl_s=3600):
+        self.gate("use_once", key)
+        return super().use_once(key, ttl_s=ttl_s)
+
+
 class SlowActions(MemoryRateLimiter):
     """The app's own: its calls take a thread."""
 
@@ -104,7 +136,7 @@ class SlowActions(MemoryRateLimiter):
 class Conn:
     """One request or socket, straight on the ASGI app and all on one loop."""
 
-    def __init__(self, app, path, kind="http", method="GET", body=None):
+    def __init__(self, app, path, kind="http", method="GET", body=None, bearer=""):
         path, _, query = path.partition("?")
         self.sent, self.got = asyncio.Queue(), asyncio.Queue()
         scope = {
@@ -113,7 +145,11 @@ class Conn:
             "raw_path": f"/ux-channel{path}".encode(),
             "root_path": "",
             "query_string": query.encode(),
-            "headers": [(b"host", b"app"), (b"content-type", b"application/json")],
+            "headers": [
+                (b"host", b"app"),
+                (b"content-type", b"application/json"),
+                (b"authorization", f"Bearer {bearer}".encode()),
+            ],
             "client": ("10.0.0.1", 1),
             "server": ("app", 80),
             "scheme": "ws" if kind == "websocket" else "http",
@@ -160,6 +196,11 @@ def site():
         push_require_auth=True,
         webrtc_require_ticket=True,
         whip_enabled=True,
+        mount_agent_mcp=True,
+        agent_token="agent-token",
+        agent_principal=Principal(id="bot"),
+        agent_rooms=("desk",),
+        mcp_resource_regions=("orders",),
         sfu_provider="livekit",
         sfu_url="wss://sfu",
         sfu_api_key="key",
@@ -168,11 +209,20 @@ def site():
     app, gate = FastAPI(), Gate()
     ch = Channel.boot(app, config=config)
     ch.on("act")(lambda: None)
+    ch.registry.register("read", agent_tool("read")(lambda: None))
+    ch.registry.register("pay", agent_tool("pay", dangerous=True)(lambda: None))
+    app.state.uid_agent_policy = AgentPolicy.production(allow=["read", "pay"])
+
+    @ch.region("orders")
+    def orders(ctx):
+        gate("render", ctx.principal.id)
+        return f"for {ctx.principal.id}"
+
     tickets, reg = SlowTickets(), ch.registry
     reg.revocations.store, reg.ws_limiter = tickets, SlowSockets()
     reg.rtc_limiter = SlowRooms(rate_per_minute=600, burst=60)
-    reg.rtc_store = SlowStore()
-    for store in (tickets, reg.ws_limiter, reg.rtc_limiter, reg.rtc_store):
+    reg.rtc_store, reg.mcp_sessions = SlowStore(), SlowSessions()
+    for store in (tickets, reg.ws_limiter, reg.rtc_limiter, reg.rtc_store, reg.mcp_sessions):
         store.gate = gate
     yield SimpleNamespace(
         ch=ch,
@@ -183,6 +233,7 @@ def site():
         push2=sign_push_ticket(config, "news"),
         room=sign_rtc_ticket(config, "r", publish=True),
         room2=sign_rtc_ticket(config, "r2"),
+        agent=reg.mcp_sessions.create(agent_id="bot", room="desk", sub="bot", scopes=()).ticket,
     )
     gate.answers.set()
 
@@ -190,6 +241,9 @@ def site():
 ROOM = "/rtc?room=r&peer=a&ticket={0.room}"
 SIGNAL = {"room": "r", "from": "a", "to": "b", "op": "signal", "kind": "ice", "payload": {"candidate": ""}}
 OFFER = {"method": "POST", "body": {"sdp": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n", "type": "offer"}}
+TOOL = {"method": "POST", "bearer": "agent-token", "body": {"name": "read"}}
+SESSION = {"method": "POST", "bearer": "agent-token", "body": {}}
+READ = {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "uid://region/orders"}}
 REQUESTS = {
     "push": ("is_revoked", "/push/news?ticket={0.push}", {}),
     "ws connect": ("allow_connect", "/ws?ticket={0.push}", {"kind": "websocket"}),
@@ -206,6 +260,14 @@ REQUESTS = {
     "whip": ("claim_publisher", "/whip/r?ticket={0.room}", OFFER),
     "whep ticket": ("is_revoked", "/whep/r?ticket={0.room}", OFFER),
     "whep": ("publisher", "/whep/r?ticket={0.room}", OFFER),
+    "mcp token": ("get_by_ticket", "/mcp/tools", {"bearer": "agent-token"}),
+    "mcp ticket": ("is_revoked", "/mcp/resources", {"bearer": "{0.agent}"}),
+    "mcp tool": ("count", "/mcp/tools/call", TOOL),
+    "mcp open budget": ("count", "/mcp/session", SESSION),
+    "mcp open": ("create", "/mcp/session", SESSION),
+    "mcp revoke": ("revoke", "/mcp/session/revoke", {**SESSION, "bearer": "{0.agent}"}),
+    "mcp paint": ("render", "/mcp/resources/read?uri=uid://region/orders", {"bearer": "agent-token"}),
+    "mcp paint rpc": ("render", "/mcp/rpc", {**SESSION, "body": READ}),
     "sfu ticket": ("is_revoked", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
     "sfu limit": ("allow", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
 }
@@ -214,6 +276,7 @@ REQUESTS = {
 @pytest.mark.parametrize("name", REQUESTS)
 def test_another_request_ends_while_a_store_waits(site, name):
     held, path, options = REQUESTS[name]
+    options = {**options, "bearer": options.get("bearer", "").format(site)}
 
     async def main():
         site.gate.armed = held
@@ -414,6 +477,48 @@ def test_a_revoke_during_the_check_of_a_signal_stops_it(site, monkeypatch):
     assert not site.ch.registry.rtc_store._signals
 
 
+def test_a_confirmed_tool_waits_for_the_nonce_store_in_a_thread(site):
+    site.ch.registry.mcp_sessions = sessions = MemoryMcpSessionStore()  # so only the nonces may wait
+    agent = sessions.create(agent_id="bot", room="", sub="bot", scopes=()).ticket
+    site.ch.registry.nonce_store = nonces = SlowNonces()
+    nonces.gate = site.gate
+
+    async def pay(**confirmation):
+        body = {"name": "pay", **confirmation}
+        request = Conn(site.app, "/mcp/tools/call", method="POST", bearer=agent, body=body)
+        await request.hear()
+        return json.loads((await request.hear())["body"])["structuredContent"]
+
+    async def main():
+        token = (await pay())["meta"]["confirm_token"]
+        site.gate.armed = "use_once"
+        paid = asyncio.create_task(pay(confirmation=token))
+        await site.gate.reached()
+        assert (await Conn(site.app, "/version").hear())["status"] == 200
+        site.gate.answers.set()
+        assert (await paid)["ok"]
+
+    asyncio.run(main())
+
+
+def test_a_revoke_during_the_check_stops_the_event_of_an_mcp_stream(site):
+    site.ch.registry.revocations.store = tickets = LateTickets()
+    tickets.gate = site.gate
+
+    async def main():
+        stream = Conn(site.app, "/mcp/resources/subscribe?topic=mcp.resource.desk", bearer=site.agent)
+        assert (await stream.hear())["status"] == 200
+        assert b"subscribed" in (await stream.hear())["body"]
+        site.gate.armed = "is_revoked"
+        site.ch.push_bus.publish("mcp.resource.desk", {"event": "resource.updated"})
+        await site.gate.reached()
+        site.ch.registry.revocations.revoke(site.agent)
+        site.gate.answers.set()
+        assert (await stream.hear())["body"] == b""
+
+    asyncio.run(main())
+
+
 def test_a_reader_that_leaves_does_not_wait_for_its_ticket_check(site):
     async def main():
         stream = Conn(site.app, f"/push/news?ticket={site.push}")
@@ -460,6 +565,8 @@ def test_open_streams_do_not_hold_up_who_connects_nor_do_routes_an_action(site, 
 def test_what_may_wait(tmp_path):
     redis, sockets = fakeredis.FakeRedis(decode_responses=True), WsRateLimiter()
     in_memory = [
+        CallCounter(),
+        MemoryMcpSessionStore(),
         MemoryRtcStore(),
         TicketRevocationList(),
         TicketRevocationList(StateRevocationStore(MemoryStateStore())),
@@ -468,6 +575,7 @@ def test_what_may_wait(tmp_path):
     assert not any(map(off_loop.may_wait, in_memory))
     sockets._redis = redis
     shared = [
+        RedisMcpSessionStore(redis),
         TicketRevocationList(RedisRevocationStore(redis)),
         TicketRevocationList(StateRevocationStore(FileStateStore(tmp_path / "state.db"))),
         sockets,

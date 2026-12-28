@@ -34,6 +34,7 @@ if hasattr(os, "register_at_fork"):
 @functools.cache  # imported on first use: they import the registry
 def _ours() -> tuple[dict[type, str], tuple[type, ...]]:
     """What wraps a store, with the attribute that holds it, and the stores in memory."""
+    from ux_channel.agent_runtime.session import CallCounter
     from ux_channel.cek.host_adapter import _NonceStoreOnce
     from ux_channel.cek.runtime_host import StateStoreOnceBackend
     from ux_channel.devtools.intent_log import MemoryIntentLog
@@ -45,6 +46,7 @@ def _ours() -> tuple[dict[type, str], tuple[type, ...]]:
     from ux_channel.host.idempotency import MemoryIdempotencyStore
     from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
     from ux_channel.host.stores import MemoryStateStore
+    from ux_channel.mcp.sessions import MemoryMcpSessionStore
     from ux_channel.realtime.webrtc import MemoryRtcStore
     from ux_channel.security.ratelimit import MemoryRateLimiter
     from ux_channel.transport.intent_sync import MemoryIntentSyncBus
@@ -58,9 +60,11 @@ def _ours() -> tuple[dict[type, str], tuple[type, ...]]:
         TicketRevocationList: "store",
         WsRateLimiter: "_redis",  # None: it counts in memory
     }, (
+        CallCounter,
         MemoryIdempotencyStore,
         MemoryIntentLog,
         MemoryIntentSyncBus,
+        MemoryMcpSessionStore,
         MemoryNonceStore,
         MemoryRateLimiter,
         MemoryRevocationStore,

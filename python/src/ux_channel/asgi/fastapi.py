@@ -967,6 +967,7 @@ def mount_channel(
         confirm_secret = getattr(config, "agent_confirmation_secret", None) if config else None
         mcp_verticals = tuple(getattr(config, "mcp_verticals", ()) or ()) if config else ()
         mcp_regions = tuple(getattr(config, "mcp_resource_regions", ()) or ()) if config else ()
+        import asyncio
         import copy
         import time
 
@@ -992,13 +993,12 @@ def mount_channel(
                 path=path,
             )
 
-        def _auth(request: Request):
-            return resolve_mcp_auth(
-                request,
-                config=config,
-                sessions=registry.mcp_sessions,
-                revocations=registry.revocations,
+        async def _auth(request: Request):
+            sessions, revocations = registry.mcp_sessions, registry.revocations
+            check = functools.partial(
+                resolve_mcp_auth, request, config=config, sessions=sessions, revocations=revocations
             )
+            return await off_loop([sessions, revocations], check, lane="connect")
 
         def _agent_policy() -> AgentPolicy:
             p = getattr(app.state, "uid_agent_policy", None)
@@ -1041,14 +1041,14 @@ def mount_channel(
 
         @router.get("/mcp/tools")
         async def mcp_tools_list(request: Request):
-            ok, sess, _mode = _auth(request)
+            ok, sess, _mode = await _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             return _adapter_for(sess).list_tools()
 
         @router.post("/mcp/tools/call")
         async def mcp_tools_call(request: Request):
-            ok, sess, _mode = _auth(request)
+            ok, sess, _mode = await _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             body, refused = await _json_body(request)
@@ -1067,7 +1067,7 @@ def mount_channel(
 
         @router.post("/mcp/rpc")
         async def mcp_jsonrpc(request: Request):
-            ok, sess, _mode = _auth(request)
+            ok, sess, _mode = await _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             body, refused = await _json_body(request)
@@ -1077,21 +1077,21 @@ def mount_channel(
 
         @router.get("/mcp/resources")
         async def mcp_resources_list(request: Request):
-            ok, sess, _mode = _auth(request)
+            ok, sess, _mode = await _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             return _adapter_for(sess).list_resources()
 
         @router.get("/mcp/resources/read")
         async def mcp_resources_read(request: Request):
-            ok, sess, _mode = _auth(request)
+            ok, sess, _mode = await _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             uri = request.query_params.get("uri") or ""
             if not uri:
                 return JSONResponse({"error": "uri required"}, status_code=400)
             try:
-                return _adapter_for(sess).read_resource(uri)
+                return await asyncio.to_thread(_adapter_for(sess).read_resource, uri)  # it paints
             except PermissionError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=403)
             except ValueError as exc:
@@ -1100,7 +1100,7 @@ def mount_channel(
         @router.post("/mcp/session")
         async def mcp_session_create(request: Request):
             """Bootstrap agent_token → session ticket for the same identity or less."""
-            ok, sess, mode = _auth(request)
+            ok, sess, mode = await _auth(request)
             if not ok or mode != "token":
                 return JSONResponse(
                     {"error": "unauthorized", "detail": "agent_token required to mint session"},
@@ -1109,17 +1109,19 @@ def mount_channel(
             body, refused = await _json_body(request)
             if refused is not None:
                 return refused
-            # Each session has a budget of its own, so opening them must have an end too.
-            over = _adapter_for().runner.session.take_call()
-            if over:
-                return JSONResponse({"error": over}, status_code=429)
+            caller, sessions = _adapter_for().runner.session, registry.mcp_sessions
+
+            def mint() -> Any:
+                # Each session has a budget of its own, so opening them must have an end too.
+                return caller.take_call() or open_session(
+                    body, config=config, sessions=sessions, revocations=registry.revocations
+                )
+
             try:
-                return open_session(
-                    body,
-                    config=config,
-                    sessions=registry.mcp_sessions,
-                    revocations=registry.revocations,
-                ).to_public()
+                made = await off_loop([sessions], mint, lane="connect")
+                if isinstance(made, str):
+                    return JSONResponse({"error": made}, status_code=429)
+                return made.to_public()
             except PermissionError as exc:
                 return JSONResponse({"error": "forbidden", "detail": str(exc)}, status_code=403)
             except ValueError as exc:
@@ -1127,7 +1129,7 @@ def mount_channel(
 
         @router.post("/mcp/session/revoke")
         async def mcp_session_revoke(request: Request):
-            ok, sess, mode = _auth(request)
+            ok, sess, mode = await _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             body, refused = await _json_body(request)
@@ -1139,20 +1141,26 @@ def mount_channel(
                 tid = sess.ticket
             if not tid or not isinstance(tid, str):
                 return JSONResponse({"error": "ticket required"}, status_code=400)
-            store = registry.mcp_sessions
-            target = store.get_by_ticket(str(tid)) or store.get(str(tid))
-            if target is None:
-                from ux_channel.devtools.ticket_revoke import signed_ticket
+            store, revocations = registry.mcp_sessions, registry.revocations
 
-                # Any other string is not kept: a caller could fill the store.
-                known = signed_ticket(config, str(tid))
-                if known:
-                    registry.revocations.revoke(str(tid))
-                return {"revoked": known, "ticket": tid}
-            # Ticket first: if this raises, the session is still there for a retry.
-            registry.revocations.revoke(target.ticket)
-            store.revoke(str(tid))
-            return {"revoked": True, "ticket": tid}
+            def revoke() -> bool:
+                target = store.get_by_ticket(tid) or store.get(tid)
+                if target is None:
+                    from ux_channel.devtools.ticket_revoke import signed_ticket
+
+                    # Any other string is not kept: a caller could fill the store.
+                    known = signed_ticket(config, tid)
+                    if known:
+                        revocations.revoke(tid)
+                    return known
+                # Ticket first: if this raises, the session is still there for a retry.
+                revocations.revoke(target.ticket)
+                store.revoke(tid)
+                return True
+
+            # To its end: a revoke that waits for a thread is not dropped with its request.
+            known = await off_loop([store, revocations], revoke, lane="connect", to_end=True)
+            return {"revoked": known, "ticket": tid}
 
 
         @router.get("/mcp/resources/subscribe")
@@ -1163,14 +1171,13 @@ def mount_channel(
             Query: topic=mcp.resource.{room} | mcp.resource.session.{id}
             Auth: agent_token or MCP session ticket (same as other MCP routes).
             """
-            import asyncio
             from fastapi.responses import StreamingResponse
             from ux_channel.mcp.subscribe import (
                 resource_topic_for_room,
                 resource_topic_for_session,
             )
 
-            ok, sess, _mode = _auth(request)
+            ok, sess, _mode = await _auth(request)
             if not ok:
                 return JSONResponse({"error": "unauthorized"}, status_code=401)
             topic = (request.query_params.get("topic") or "").strip()
@@ -1194,7 +1201,14 @@ def mount_channel(
             if joining := bus.subscribe(topic, q):
                 await joining
 
+            ticket = sess.ticket if sess is not None else ""
+            revoked: list[bool] = []
+
+            def stop() -> None:
+                revoked.append(True)
+
             async def gen():
+                registry.revocations.on_revoke(ticket, stop)
                 try:
                     # hello
                     yield f"data: {_serde.dumps({'event': 'subscribed', 'topic': topic})}\n\n"
@@ -1206,13 +1220,15 @@ def mount_channel(
                             frame = f"data: {_serde.dumps(item, default=str)}\n\n"
                         except asyncio.TimeoutError:
                             frame = ": keepalive\n\n"
+                        # The flag last: a revoke during the check is not in its answer.
                         if sess is not None and (
-                            not sess.alive() or registry.revocations.is_revoked(sess.ticket)
+                            not sess.alive() or await is_revoked(ticket) or revoked
                         ):
                             break
                         yield frame
                 finally:
                     bus.unsubscribe(topic, q)
+                    registry.revocations.cancel_on_revoke(ticket, stop)
 
             return StreamingResponse(gen(), media_type="text/event-stream")
 
