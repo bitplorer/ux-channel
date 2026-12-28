@@ -135,7 +135,7 @@ class PushBus:
         if not isinstance(body, dict):
             return body
         ops = body.get("ops")
-        if not isinstance(ops, list):
+        if not isinstance(ops, (list, tuple)):
             return body
         cleaned = dict(body)
         cleaned["ops"] = filter_outbound_ops(
