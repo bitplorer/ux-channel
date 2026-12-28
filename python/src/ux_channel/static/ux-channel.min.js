@@ -234,15 +234,18 @@
     catch (e) { return []; }
   }
 
+  var toastHost = null;
+
   function toast(message, level, durationMs) {
-    var host = document.getElementById("ux-channel-toasts");
+    var host = toastHost;
     if (!host) {
-      host = document.createElement("div");
+      host = toastHost = document.createElement("div");
       host.id = "ux-channel-toasts";
       host.setAttribute("aria-live", level === "error" ? "assertive" : "polite");
-      host.setAttribute("style", "position:fixed;z-index:99999;right:1rem;bottom:1rem;display:flex;flex-direction:column;gap:.5rem;max-width:22rem;font:14px/1.4 system-ui,sans-serif;pointer-events:none;");
-      document.body.appendChild(host);
+      host.setAttribute("popover", "manual");
+      host.style.cssText = "position:fixed;z-index:99999;inset:auto 1rem 1rem auto;margin:0;padding:0;border:0;overflow:visible;background:none;display:flex;flex-direction:column;gap:.5rem;max-width:22rem;font:14px/1.4 system-ui,sans-serif;pointer-events:none;";
     }
+    raiseToasts();
     var colors = { info: "#1e293b", success: "#166534", warning: "#854d0e", error: "#991b1b" };
     var el = document.createElement("div");
     el.setAttribute("role", "status");
@@ -250,6 +253,147 @@
     el.setAttribute("style", "pointer-events:auto;background:" + (colors[level] || colors.info) + ";color:#fff;padding:.75rem 1rem;border-radius:.5rem;box-shadow:0 4px 12px rgba(0,0,0,.15);");
     host.appendChild(el);
     setTimeout(function () { if (el.parentNode) el.remove(); }, durationMs || 4000);
+  }
+
+  // Everything outside the top dialog is inert, and not read out. So the toasts live in it.
+  function raiseToasts() {
+    if (!toastHost) return;
+    var top = modals.filter(function (m) { return m.shown; }).pop();
+    var parent = top ? top.el : document.body;
+    if (toastHost.parentNode !== parent) parent.appendChild(toastHost);
+    if (!toastHost.showPopover) return;
+    if (toastHost.matches(":popover-open")) toastHost.hidePopover();
+    toastHost.showPopover();
+  }
+
+  // --- Dialogs -----------------------------------------------------------
+  // <dialog open data-channel-modal="id-of-the-control-that-closes-it">: the server says
+  // that it is open, the browser does the rest (Escape, focus, inert page).
+  var MODAL_ATTR = "data-channel-modal";
+  var modals = []; // bottom to top: { el, opener, shown, closing, again }
+
+  function openerNow() {
+    var el = answerTo ? answerTo.ctrl : document.activeElement;
+    if (!el || el === document.body) return null;
+    var under = modals.filter(function (m) { return m.el.contains(el); }).pop();
+    return {
+      el: el,
+      id: el.getAttribute("id"),
+      key: el.hasAttribute("data-channel-action") ? capKey(el) : null,
+      under: under ? under.opener : null, // if that dialog is gone too
+    };
+  }
+
+  function focusOpener(opener) {
+    for (; opener; opener = opener.under) {
+      var el = opener.el;
+      if (!el.isConnected && opener.id) el = document.getElementById(opener.id);
+      else if (!el.isConnected && opener.key) {
+        el = qsa("[data-channel-action]").filter(function (c) { return capKey(c) === opener.key; })[0];
+      }
+      if (!el) continue;
+      el.focus();
+      if (document.activeElement === el) return;
+    }
+  }
+
+  // After each paint: the dialogs that the browser shows are the ones the server painted open.
+  function syncModals() {
+    var painted = qsa("dialog[" + MODAL_ATTR + "]").filter(function (el) { return el.showModal; });
+    if (!painted.length && !modals.length) return;
+    var active = document.activeElement;
+    var gone = [];
+    modals = modals.filter(function (m) {
+      var el = m.el;
+      if (!el.isConnected) {
+        el = el.id && painted.filter(function (p) { return p.id === m.el.id; })[0];
+        if (!el) { gone.push(m); return false; }
+        m.el = el;
+        m.shown = false;
+      }
+      if (m.closing) { // its answer decides, not a push
+        if (el.hasAttribute("open") && answerTo) m.again = true;
+        el.removeAttribute("open");
+        return true;
+      }
+      if (el.hasAttribute("open")) return true;
+      if (!m.shown) return false;
+      if (!el.matches(":modal")) { closedByVisitor(m); return true; }
+      el.setAttribute("open", ""); // close() does nothing without it
+      el.close();
+      gone.push(m);
+      return false;
+    });
+    var known = modals.map(function (m) { return m.el; });
+    painted.forEach(function (el) {
+      if (el.hasAttribute("open") && known.indexOf(el) === -1) modals.push({ el: el, opener: openerNow() });
+    });
+    var raised = false;
+    modals.forEach(function (m) {
+      if (m.closing || (m.shown && !raised)) return;
+      if (m.shown) m.el.close(); // one below was painted new: keep the order
+      m.el.removeAttribute("open");
+      m.el.showModal();
+      m.shown = raised = true;
+      if (active && active !== document.activeElement && m.el.contains(active)) active.focus();
+    });
+    var last = gone.pop();
+    // The visitor who closed it may be typing somewhere else by now.
+    if (last && (!last.closing || document.activeElement === document.body)) focusOpener(last.opener);
+    if (last || raised || (toastHost && !toastHost.isConnected)) raiseToasts();
+  }
+
+  function runningLike(ctrl) {
+    var key = Object.keys(signalInFlight).filter(function (k) {
+      return !signalInFlight[k].live && capKey(signalInFlight[k].ctrl) === capKey(ctrl);
+    })[0];
+    return key && signalInFlight[key];
+  }
+
+  // Closed by Escape, by the backdrop or by a form with method=dialog. The server hears it
+  // as a click on the dismiss control. If that fails, the dialog is open again as it was.
+  function closedByVisitor(m) {
+    m.shown = false;
+    m.closing = true;
+    focusOpener(m.opener); // the browser does it too, but not if a paint replaced the opener
+    raiseToasts();
+    var ctrl = document.getElementById(m.el.getAttribute(MODAL_ATTR));
+    if (!ctrl) {
+      console.warn("[ux-channel] the server does not know that the dialog is closed: no control with the id in " + MODAL_ATTR, m.el);
+      return;
+    }
+    var holder = runningLike(ctrl);
+    if (!holder) {
+      fireControl(ctrl, "click");
+      holder = runningLike(ctrl);
+    }
+    Promise.resolve(holder && holder.done).then(function () {
+      m.closing = false;
+      if (m.el.isConnected && (!holder || holder.refused || m.again)) m.el.setAttribute("open", "");
+      m.again = false;
+      syncModals();
+    });
+  }
+
+  function onDialogClose(ev) {
+    var m = modals.filter(function (x) { return x.el === ev.target; })[0];
+    if (m && m.shown && !m.el.hasAttribute("open")) closedByVisitor(m);
+  }
+
+  // Safari before 27.3 has no closedby="any".
+  var pressedBackdrop = false;
+  function onBackdrop(ev) {
+    var el = ev.target;
+    if (el.tagName !== "DIALOG" || el.getAttribute("closedby") !== "any") return false;
+    var box = el.getBoundingClientRect();
+    return ev.clientX < box.left || ev.clientX > box.right || ev.clientY < box.top || ev.clientY > box.bottom;
+  }
+  function closeOnBackdrop() {
+    if (!global.HTMLDialogElement || "closedBy" in global.HTMLDialogElement.prototype) return;
+    document.addEventListener("pointerdown", function (ev) { pressedBackdrop = onBackdrop(ev); }, true);
+    document.addEventListener("click", function (ev) {
+      if (pressedBackdrop && onBackdrop(ev)) ev.target.close();
+    }, true);
   }
 
   // Opt-in live value. Copies onto an element the morph already left in the
@@ -674,7 +818,9 @@
     var previous = keepFailed;
     keepFailed = [];
     try {
-      return applyMorphBody(targetSel, html);
+      var done = applyMorphBody(targetSel, html);
+      syncModals();
+      return done;
     } finally {
       keepFailed = previous;
     }
@@ -1335,7 +1481,7 @@
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             answerTo = applyOpts.sent || null;
             var r;
-            try { r = applyOp(op); } finally { answerTo = null; }
+            try { r = applyOp(op); syncModals(); } finally { answerTo = null; }
             if (r && typeof r.then === "function") {
               var done = Promise.resolve(r).then(function (v) {
                 emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
@@ -2136,6 +2282,7 @@
         }, SIGNAL_COOLDOWN_MS);
       });
     holder.first = Promise.race([answered, done]);
+    holder.done = done;
     holder.settled = holder.first.then(function () {
       holder.over = true;
       sendNext(holder);
@@ -2899,6 +3046,9 @@
     document.addEventListener("blur", onBlur, true);
     document.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("pagehide", onPageHide);
+    document.addEventListener("close", onDialogClose, true);
+    closeOnBackdrop();
+    syncModals();
     // Adapters (builtins.js / widgets.js) often load *after* this file (defer order).
     // Scan now + after microtasks/ticks so late register() still mounts hosts.
     scanBridges();

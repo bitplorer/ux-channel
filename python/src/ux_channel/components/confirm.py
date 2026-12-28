@@ -53,7 +53,7 @@ class Confirm(ChannelComponent):
         self.on_confirm = on_confirm
         self.use_modal = use_modal
         self.once = once
-        self._modal = Modal(channel, uid=f"{self.uid}:modal", title="Confirm") if use_modal else None
+        self._modal = Modal(channel, uid=f"{self.uid}:modal", name=f"{self.name}Modal", title="Confirm", close_on_backdrop=False) if use_modal else None
 
     def render(self, **state: Any) -> str:
         pending = bool(state.get("pending", False))
