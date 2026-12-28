@@ -24,7 +24,7 @@ import time
 import weakref
 from contextlib import contextmanager
 from dataclasses import dataclass
-from typing import Any, Callable, Iterator, Mapping, Optional, Sequence, TYPE_CHECKING
+from typing import Any, Awaitable, Callable, Iterator, Mapping, Optional, Sequence, TYPE_CHECKING
 
 from ux_channel.protocol.capability import CapError, CapExpired, CapService
 from ux_channel.host.arguments import fit
@@ -85,7 +85,7 @@ from ux_channel.security.limits import (
     enforce_result_limits,
 )
 from ux_channel.host.nonce import NonceStore
-from ux_channel.host.off_loop import join_through_cancel, may_wait, off_loop
+from ux_channel.host.off_loop import Later, join_through_cancel, may_wait, off_loop
 from ux_channel.security.security import filter_outbound_ops, validate_action_name
 
 
@@ -103,6 +103,46 @@ def _sec(kind: str, **kw) -> None:
         emit_security(kind, **kw)
     except Exception:
         logger.debug("security_events emit failed kind=%s", kind, exc_info=True)
+
+
+def _hook_failed(intent: Intent, hook: Any) -> None:
+    """Log the error of an after-hook. The action has run, so the Result stays and the other hooks run."""
+    logger.exception(
+        "after_hook_failed action=%r hook=%r",
+        intent.action,
+        getattr(hook, "__name__", type(hook).__name__),
+    )
+
+
+def _cancelled(intent: Intent) -> Result:
+    """What the after-hooks see of an action that was cancelled. The caller gets the cancel."""
+    return Result.failure(
+        "cancelled",
+        "the action was cancelled before it ended",
+        action=intent.action,
+        request_id=intent.request_id,
+    )
+
+
+def _status(end: Any) -> str:
+    """How a handler ended, for the audit record: what it returned, or raised."""
+    while isinstance(end, Later):  # its painting comes after it
+        end = end._value
+    if isinstance(end, asyncio.CancelledError):
+        return "cancelled"
+    failed = isinstance(end, BaseException) or (isinstance(end, Result) and not end.ok)
+    return "failed" if failed else "ok"
+
+
+async def _recorded(work: Awaitable[Any], ran: list[str]) -> Any:
+    """Await an async handler and append to ``ran`` how it ended."""
+    try:
+        value = await work
+    except BaseException as exc:
+        ran.append(_status(exc))
+        raise
+    ran.append(_status(value))
+    return value
 
 
 def _refusal_snapshot(result: Result) -> Optional[Result]:
@@ -1076,9 +1116,15 @@ class ActionRegistry:
     ) -> Result:
         tid = self._stamp_meta(intent, result, t0)
         renewable = _expired(result) and not handler_ran  # before a hook can change it
+        cancelled = None  # raised once the other hooks have run and the Result is stored
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
-            out = hook(intent, result)
+            try:
+                out = hook(intent, result)
+            except (Exception, asyncio.CancelledError) as exc:
+                out = _hook_failed(intent, hook)
+                if isinstance(exc, asyncio.CancelledError):
+                    cancelled = exc
             if inspect.isawaitable(out):
                 close = getattr(out, "close", None)
                 if callable(close):
@@ -1090,7 +1136,10 @@ class ActionRegistry:
             result = self._after_hook_result(intent, hook, result, out, refusal)
         if not renewable:
             result = _not_renewable(result)
-        return self._seal(intent, result, tid, slot, handler_ran)
+        result = self._seal(intent, result, tid, slot, handler_ran)
+        if cancelled is not None:
+            raise cancelled
+        return result
 
     async def _finish(
         self,
@@ -1104,21 +1153,27 @@ class ActionRegistry:
         """``_finalize`` for ``async_dispatch``. Call it through ``_finalize_async``."""
         tid = self._stamp_meta(intent, result, t0)
         renewable = _expired(result) and not handler_ran  # before a hook can change it
+        cancelled = None  # raised once the other hooks have run and the Result is stored
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
             # ``_ux_store``: what our own hooks write to.
-            out = await off_loop([getattr(hook, "_ux_store", None)], hook, intent, result, refused=refused)
-            if inspect.isawaitable(out):
-                out = await out
+            try:
+                out = await off_loop([getattr(hook, "_ux_store", None)], hook, intent, result, refused=refused)
+                if inspect.isawaitable(out):
+                    out = await out
+            except (Exception, asyncio.CancelledError) as exc:
+                out = _hook_failed(intent, hook)
+                if isinstance(exc, asyncio.CancelledError):
+                    cancelled = exc
             result = self._after_hook_result(intent, hook, result, out, refusal)
         if not renewable:
             result = _not_renewable(result)
         over = self._over_limits(intent, result)
-        if over is not None:
-            return over
-        if slot and handler_ran:
+        if over is None and slot and handler_ran:
             await off_loop([self.idempotency_store], self._idem_store, intent, result, slot, handler_ran)
-        return self._outbound(intent, result, tid)
+        if cancelled is not None:
+            raise cancelled
+        return self._outbound(intent, result, tid) if over is None else over
 
     def _stamp_meta(self, intent: Intent, result: Result, t0: float) -> Any:
         result.meta.setdefault("action", intent.action)
@@ -1242,11 +1297,11 @@ class ActionRegistry:
         cfg = getattr(self, "config", None)
         if cfg is not None:
             hosts = tuple(getattr(cfg, "navigate_allowed_hosts", ()) or ())
-        policy = "off"
+        policy = "strict"
         if cfg is not None:
             raw_policy = getattr(cfg, "morph_html_policy", None)
             if raw_policy is None:
-                policy = "off"
+                policy = "strict"
             elif raw_policy not in ("off", "strict"):
                 raise ValueError('morph_html_policy must be "off" or "strict"')
             else:
@@ -1461,8 +1516,8 @@ class ActionRegistry:
     def _audited(self, action: str) -> bool:
         return any(p.audit for p in self.policies.get(action))
 
-    def _audit(self, action: str, principal: Optional[Principal]) -> None:
-        """Record a call whose handler returned.
+    def _audit(self, action: str, principal: Optional[Principal], status: str) -> None:
+        """Record a call whose handler started, and how it ended.
 
         Dispatch does this last, after the Result is stored and the slot is
         released, so a slow sink cannot make a retry run the action again.
@@ -1471,9 +1526,9 @@ class ActionRegistry:
 
         def detail() -> dict[str, Any]:
             scope = _principal_scope(principal)
-            return {"tenant_id": scope.get("tenant_id"), "roles": scope.get("roles")}
+            return {"status": status, "tenant_id": scope.get("tenant_id"), "roles": scope.get("roles")}
 
-        # The action ran, so its Result stands. A cancel of the caller is
+        # The action ran, so its outcome stands. A cancel of the caller is
         # delivered at an await, never here, so this one is the sink's own.
         with contextlib.suppress(Exception, asyncio.CancelledError):
             self.emit_audit(action, getattr(principal, "id", None), detail)
@@ -1496,7 +1551,7 @@ class ActionRegistry:
         self,
         handler: ActionHandler,
         bound: dict[str, Any],
-        ran: list[bool],
+        ran: list[str],
         claim: Callable[[], None],
     ) -> Any:
         """Run sync handler; apply timeout; never drop awaitables silently."""
@@ -1768,7 +1823,7 @@ class ActionRegistry:
         self,
         handler: ActionHandler,
         bound: dict[str, Any],
-        ran: list[bool],
+        ran: list[str],
         claim: Callable[[], None],
     ) -> Any:
         """Run one sync handler under its owner's lock.
@@ -1786,8 +1841,8 @@ class ActionRegistry:
         ``claim`` spends a once-Cap or raises. It runs under the lock: a call
         that never gets the lock never started, and keeps its Cap.
 
-        Appends to ``ran`` once the handler returned, also when dispatch has
-        given up on it: a call that ran late still gets its audit record.
+        Appends to ``ran`` how the handler ended, also when dispatch has given
+        up on it: a call that ran late still gets its audit record.
         """
         lock = self._owner_lock(handler)
         timeout = float(self.sync_lock_timeout_s)
@@ -1795,11 +1850,15 @@ class ActionRegistry:
             raise SyncLockTimeout(timeout)
         try:
             claim()
-            value = handler(**bound)
+            try:
+                value = handler(**bound)
+            except BaseException as exc:
+                ran.append(_status(exc))
+                raise
         finally:
             lock.release()
         if not inspect.isawaitable(value):
-            ran.append(True)
+            ran.append(_status(value))
         return value
 
     def _dispatch_sync(self, intent_in: Intent | Mapping[str, Any]) -> Result:
@@ -1814,7 +1873,7 @@ class ActionRegistry:
         verified_token = None
         slot: Optional[_IdemSlot] = None
         waiting: Optional[str] = None
-        ran: list[bool] = []
+        ran: list[str] = []
         bulkhead: Any = None  # while this call has a slot in it
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
@@ -1850,6 +1909,9 @@ class ActionRegistry:
                 claim = functools.partial(self._consume_presented_once, intent, args, principal, _cap)
                 waiting = self._wait_alone(_cap)
                 value = self._call_sync_handler(handler, bound, ran, claim)
+            except asyncio.CancelledError:
+                self._finalize(intent, _cancelled(intent), t0)
+                raise
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
                 if not isinstance(exc, _CapRefused):
@@ -1922,29 +1984,27 @@ class ActionRegistry:
             if verified_token is not None:
                 _verified.reset(verified_token)
             if ran and audited:
-                self._audit(meta["action"], principal)
+                self._audit(meta["action"], principal, ran[0])
 
-    async def _finish_sync_worker_after_cancel(
+    async def _sync_result_after_cancel(
         self,
         work: "asyncio.Future[Any]",
         intent: Intent,
         meta: dict[str, Any],
-        t0: float,
         slot: Optional[_IdemSlot],
-        ran: list[bool],
-    ) -> None:
-        """Store the worker's result, or leave a failure for ``finally`` to release."""
+        ran: list[str],
+    ) -> Optional[Result]:
+        """The Result of a worker that ran on after the cancel; None if it did not succeed."""
         try:
             value = await join_through_cancel(work)
             if inspect.isawaitable(value):
-                value = await value
-                ran.append(True)
-            result = self._encode(value, intent, meta, slot)
-            await self._finalize_async(intent, result, t0, slot, handler_ran=True)
+                value = await _recorded(value, ran)
+            return self._encode(value, intent, meta, slot)
         except asyncio.CancelledError:
-            raise
+            return None
         except Exception:
-            logger.exception("sync handler cancelled action=%s", intent.action)
+            logger.exception("worker after cancel action=%s", intent.action)
+            return None
 
     async def _finalize_async(
         self,
@@ -1987,7 +2047,7 @@ class ActionRegistry:
         verified_token = None
         slot: Optional[_IdemSlot] = None
         waiting: Optional[str] = None
-        ran: list[bool] = []
+        ran: list[str] = []
         bulkhead: Any = None  # while this call has a slot in it
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
@@ -2031,6 +2091,7 @@ class ActionRegistry:
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
             verified_token = _verified.set((_client_ops.get(), ctx.verified))
+            work: Optional[asyncio.Task[Any]] = None  # a sync handler or a painting, in its thread
 
             try:
                 bound = self._bind_args(handler, args, ctx)
@@ -2051,8 +2112,12 @@ class ActionRegistry:
                 if inspect.iscoroutinefunction(handler):
                     if _cap and _cap.get("once"):
                         await off_loop([self._once_store()], claim)
-                    value = await self._run_with_timeout(handler, bound)
-                    ran.append(True)
+                    whole, body = getattr(handler, "_ux_body", (None, None))
+                    value = await _recorded(
+                        self._run_with_timeout(body if whole is handler else handler, bound), ran
+                    )
+                    if isinstance(value, Later):
+                        work = asyncio.create_task(asyncio.to_thread(value))
                 else:
                     waiting = self._wait_alone(_cap)
                     # Preserve ContextVars (principal) across threads
@@ -2063,20 +2128,11 @@ class ActionRegistry:
                             ctx_run.run, self._run_sync_handler, handler, bound, ran, claim
                         )
                     )
-                    try:
-                        value = await asyncio.shield(work)
-                    except asyncio.CancelledError:
-                        # The worker keeps running after this task is cancelled.
-                        # Wait for it before the finally releases the slot, then
-                        # store a success or leave the slot pending so finally
-                        # can release it. The caller still sees CancelledError.
-                        await self._finish_sync_worker_after_cancel(
-                            work, intent, meta, t0, slot, ran
-                        )
-                        raise
+                if work is not None:
+                    value = await asyncio.shield(work)
+                    work = None
                     if inspect.isawaitable(value):
-                        value = await value  # type: ignore[misc]
-                        ran.append(True)
+                        value = await _recorded(value, ran)
                 tr.emit(
                     _trace_api().FrameKind.HANDLER_END,
                     f"handler done {intent.action}",
@@ -2086,6 +2142,15 @@ class ActionRegistry:
                     ok=True,
                     detail={"return_type": type(value).__name__},
                 )
+            except asyncio.CancelledError:
+                # Its thread keeps running after this task is cancelled. Wait
+                # for it before the finally releases the slot, and store a success.
+                # The after-hooks run either way: part of the work may be done.
+                result = work and await self._sync_result_after_cancel(work, intent, meta, slot, ran)
+                await self._finalize_async(
+                    intent, result or _cancelled(intent), t0, slot, handler_ran=result is not None
+                )
+                raise
             except ActionError as exc:
                 result = _call_encode_result(exc, renderer=self._renderer, meta=meta)
                 if not isinstance(exc, _CapRefused):
@@ -2160,7 +2225,7 @@ class ActionRegistry:
                     # In a thread: a slow sink does not hold the event loop. Shielded:
                     # a cancel of the caller does not drop the record.
                     await asyncio.shield(
-                        asyncio.create_task(asyncio.to_thread(self._audit, meta["action"], principal))
+                        asyncio.create_task(asyncio.to_thread(self._audit, meta["action"], principal, ran[0]))
                     )
 
 

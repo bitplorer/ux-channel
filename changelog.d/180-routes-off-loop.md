@@ -1,0 +1,1 @@
+- `/push`, `/ws`, `/rtc/ice` and `/sfu/token` check tickets and limits in a thread when their store is not in memory (#180). A Redis that does not answer holds up only the connection that asks, no longer the whole worker. Requests and open streams have 32 threads each, apart from those of the actions. The order of messages and the refusal when a store fails are as before.

@@ -14,6 +14,7 @@ from ux_channel.protocol import serde as _serde
 from ux_channel.wire.negotiate import encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
+import functools
 import logging
 import secrets
 
@@ -36,6 +37,7 @@ from ux_channel.asgi.pipeline import (
 from ux_channel.asgi.starlette import form_body, html_response
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
+from ux_channel.host.off_loop import off_loop
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     close_channel_at_shutdown,
@@ -160,6 +162,18 @@ def mount_channel(
     registry_push_bus(registry)
     close_channel_at_shutdown(app, registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
+
+    async def is_revoked(ticket: str) -> bool:
+        """For a stream that is open already."""
+        listed = registry.revocations
+        return bool(ticket) and await off_loop([listed], listed.is_revoked, ticket, lane="stream")
+
+    async def let_in(check: Any, *args: Any, ticket: Optional[str], **options: Any) -> Any:
+        """``check`` of a request, which asks if its ticket is revoked, and its ``limiter`` if any."""
+        listed = registry.revocations
+        call = functools.partial(check, *args, ticket=ticket, revocations=listed, **options)
+        stores = [listed if ticket else None, options.get("limiter")]
+        return await off_loop(stores, call, lane="connect")
 
     @router.post("/action")
     async def uid_action(request: Request) -> Response:
@@ -452,13 +466,13 @@ def mount_channel(
             headers=dict(request.headers),
             query=dict(request.query_params),
         )
-        ok, reason = authorize_push_subscribe(
+        ok, reason = await let_in(
+            authorize_push_subscribe,
             config,
             topic,
             token=creds.get("token"),
             ticket=creds.get("ticket"),
             bearer=creds.get("bearer"),
-            revocations=registry.revocations,
         )
         if not ok:
             return JSONResponse(
@@ -491,22 +505,23 @@ def mount_channel(
 
         async def gen():
             try:
-                while True:
-                    if revoked["on"] or revocations.is_revoked(ticket):
-                        break
+                if await is_revoked(ticket):  # since it was let in
+                    return
+                while not revoked["on"]:
                     if await request.is_disconnected():
                         break
                     try:
                         item = await asyncio.wait_for(q.get(), timeout=15.0)
                         if not isinstance(item, dict) or item.get("__ticket_revoked__"):
                             break
-                        if revocations.is_revoked(ticket):
+                        # The flag last: a revoke during the check is not in its answer.
+                        if await is_revoked(ticket) or revoked["on"]:
                             break
                         yield f"data: {_serde.dumps(item, default=str)}\n\n"
                     except asyncio.TimeoutError:
                         # Immediate close via on_revoke is in-process
                         # only. Check the denylist before another keepalive.
-                        if revoked["on"] or revocations.is_revoked(ticket):
+                        if await is_revoked(ticket) or revoked["on"]:
                             break
                         yield ": keepalive\n\n"
             finally:
@@ -562,7 +577,7 @@ def mount_channel(
         lim = registry.ws_limiter
         if lim is not None:
             try:
-                ok_c, why_c = lim.allow_connect(client_key)
+                ok_c, why_c = await off_loop([lim], lim.allow_connect, client_key, lane="connect")
             except Exception:
                 _log.exception("ws connect rate limiter failed; refusing socket")
                 await websocket.close(code=1013, reason=_LIMITER_DOWN)
@@ -584,13 +599,13 @@ def mount_channel(
                 creds["bearer"] = auth[7:].strip()
 
         initial = parse_topics_param(q.get("topics"))
-        ok, reason = authorize_ws_connect(
+        ok, reason = await let_in(
+            authorize_ws_connect,
             config,
             token=creds.get("token"),
             ticket=creds.get("ticket"),
             bearer=creds.get("bearer"),
             initial_topics=initial,
-            revocations=registry.revocations,
         )
         if not ok:
             try:
@@ -660,22 +675,23 @@ def mount_channel(
             except asyncio.CancelledError:
                 return
 
-        def _ticket_dead() -> bool:
-            return revoked_flag["on"] or revocations.is_revoked(ticket)
+        async def _ticket_dead() -> bool:
+            # The flag last: a revoke during the check is not in its answer.
+            return await is_revoked(ticket) or revoked_flag["on"]
 
         async def _subscribe(topic: str) -> None:
-            if _ticket_dead():
+            if await _ticket_dead():
                 await websocket.send_json(
                     error_message("unauthorized", "push ticket revoked", topic=topic)
                 )
                 return
-            ok_s, why_s = authorize_ws_subscribe(
+            ok_s, why_s = await let_in(
+                authorize_ws_subscribe,
                 config,
                 topic,
                 token=creds.get("token"),
                 ticket=creds.get("ticket"),
                 bearer=creds.get("bearer"),
-                revocations=revocations,
             )
             if not ok_s:
                 try:
@@ -731,20 +747,20 @@ def mount_channel(
 
         async def pump_out() -> None:
             try:
+                if await _ticket_dead():  # since it was let in
+                    await _close_revoked()
+                    return
                 while True:
-                    if _ticket_dead():
-                        await _close_revoked()
-                        return
                     try:
                         item = await asyncio.wait_for(conn_q.get(), timeout=20.0)
-                        if _ticket_dead():
+                        if await _ticket_dead():
                             await _close_revoked()
                             return
                         await websocket.send_json(result_message(item))
                     except asyncio.TimeoutError:
                         # Immediate close via on_revoke is in-process
                         # only. A cross-worker revoke is noticed on this ping.
-                        if _ticket_dead():
+                        if await _ticket_dead():
                             await _close_revoked()
                             return
                         try:
@@ -766,16 +782,20 @@ def mount_channel(
                     raw = await websocket.receive_text()
                 except Exception:
                     break
-                if _ticket_dead():
+                if await _ticket_dead():
                     await _close_revoked()
                     break
                 # A limiter that raises ends the socket (fail closed).
                 if lim is not None:
                     try:
-                        ok_m, why_m = lim.allow_message(client_key)
+                        ok_m, why_m = await off_loop(
+                            [lim], lim.allow_message, client_key, lane="stream"
+                        )
                     except Exception:
                         _log.exception("ws message rate limiter failed; closing socket")
                         await websocket.close(code=1013, reason=_LIMITER_DOWN)
+                        break
+                    if revoked_flag["on"]:
                         break
                     if not ok_m:
                         await websocket.send_json(error_message("rate", why_m or "rate limit"))
@@ -1212,13 +1232,13 @@ def mount_channel(
             headers={k: v for k, v in request.headers.items() if k != "authorization"},
         )
         if ticket:
-            ok, why = authorize_rtc(
+            ok, why = await let_in(
+                authorize_rtc,
                 config,
                 None,  # the body names the room; the handler checks it
                 ticket=ticket,
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
-                revocations=registry.revocations,
             )
             if not ok:
                 return {}, JSONResponse({"ok": False, "error": why}, status_code=403)
@@ -1254,7 +1274,8 @@ def mount_channel(
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_ice
 
             room = request.query_params.get("room") or "default"
-            status, body = handle_rtc_ice(
+            status, body = await let_in(
+                handle_rtc_ice,
                 config,
                 room=room,
                 ticket=extract_rtc_ticket(
@@ -1264,7 +1285,6 @@ def mount_channel(
                 origin=request.headers.get("origin"),
                 host=request.headers.get("host"),
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
-                revocations=registry.revocations,
                 limiter=registry.rtc_limiter,
             )
             return JSONResponse(
@@ -1731,7 +1751,8 @@ def mount_channel(
             return refused
         origin = request.headers.get("origin")
         host = request.headers.get("host")
-        status, payload = handle_sfu_token(
+        status, payload = await let_in(
+            handle_sfu_token,
             config,
             body,
             ticket=extract_rtc_ticket(
@@ -1740,7 +1761,6 @@ def mount_channel(
             origin=origin,
             host=host,
             client_key=client_ip_from_scope(request.scope, trusted_proxy),
-            revocations=registry.revocations,
             limiter=registry.rtc_limiter,
         )
         return JSONResponse(payload, status_code=status)

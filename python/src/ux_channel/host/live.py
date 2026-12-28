@@ -20,10 +20,20 @@ See: python/docs/asgi/SSE.md, python/docs/asgi/WEBSOCKET.md, python/docs/start/C
 from __future__ import annotations
 
 import contextvars
+import itertools
 import threading
 import time
 from collections import defaultdict
-from typing import Any, DefaultDict, Dict, List, Mapping, Optional
+from typing import Any, DefaultDict, Dict, Iterable, List, Mapping, Optional
+
+
+class _Order:
+    """What went out on a topic while something is painted for it."""
+
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.paintings = 0
+        self.sent: Dict[str, int] = {}  # morph target → number of its newest painting
 
 
 class LivePlane:
@@ -33,6 +43,8 @@ class LivePlane:
         self._bindings: Dict[str, List[str]] = {}
         self._presence: DefaultDict[str, Dict[str, float]] = defaultdict(dict)
         self._seq: Dict[str, int] = {}
+        self._numbers = itertools.count(1)
+        self._order: Dict[str, _Order] = {}
 
     def bind(self, topic: str, *uids: Any) -> "LivePlane":
         """Declare regions that refresh when ``topic`` is published."""
@@ -77,21 +89,41 @@ class LivePlane:
             self._seq[topic] = n
             return n
 
-    def publish(
-        self,
-        topic: str,
-        *extra_uids: Any,
-        result: Any = None,
-        notice: Optional[str] = None,
-        scope: Optional[Mapping[str, Any]] = None,
-    ) -> int:
-        """
-        Publish a Result to ``topic``.
+    def publish_newest(self, topic: str, *uids: Any) -> None:
+        """The push of an action: an older painting of a region does not replace a newer one.
 
-        If ``result`` is None, builds ``ch.refresh(*bound, *extra)`` as for nobody: no
-        principal, session value or ContextVar of an action that calls this. What the
-        painting needs to know, such as whose private topic it is, goes in ``scope``.
+        Paintings are numbered as they start, so the highest number saw the newest state.
+        No lock is held while the app's ``render`` runs.
         """
+        with self._lock:
+            order = self._order.setdefault(topic, _Order())
+            order.paintings += 1
+            number = next(self._numbers)
+        try:
+            result = self._paint(topic, uids)
+            if not result.ok:
+                return
+            body = result.to_dict()
+            with order.lock:
+                # Only a morph replaces what an older one showed. Other ops always go out.
+                ops = [
+                    op
+                    for op in body["ops"]
+                    if op["op"] != "morph" or order.sent.get(op["target"], 0) < number
+                ]
+                if ops or not body["ops"]:
+                    self.publish(topic, result={**body, "ops": ops}, wait=False)
+                    order.sent.update({op["target"]: number for op in ops if op["op"] == "morph"})
+        finally:
+            with self._lock:
+                order.paintings -= 1
+                if not order.paintings:
+                    del self._order[topic]
+
+    def _paint(
+        self, topic: str, extra_uids: Iterable[Any], scope: Optional[Mapping[str, Any]] = None
+    ) -> Any:
+        """The bound regions and ``extra_uids``, as for nobody."""
         from ux_channel.protocol.types import Result
 
         uids: list[str] = list(self.regions_for(topic))
@@ -101,29 +133,52 @@ class LivePlane:
             s = str(u.uid) if hasattr(u, "uid") and not isinstance(u, str) else str(u)
             if s not in uids:
                 uids.append(s)
-        if result is None:
-            if not uids:
-                # empty success — still useful as heartbeat
-                result = Result.success()
-            else:
-                # An empty context: everyone on the topic sees this, so nothing of the actor may be in it.
-                result = contextvars.Context().run(self.ch.refresh, *uids, scope=scope)
-                if not result.ok:  # no region could be painted; the log has why
-                    return 0
-                if notice and hasattr(result, "ops"):
-                    # append toast if builder available
-                    try:
-                        from ux_channel.protocol.ops import toast
+        if not uids:
+            # empty success — still useful as heartbeat
+            return Result.success()
+        # An empty context: everyone on the topic sees this, so nothing of the actor may be in it.
+        result = contextvars.Context().run(self.ch.refresh, *uids, scope=scope)
+        result.meta.pop("refresh_errors", None)  # the readers cannot do anything with it
+        return result
 
-                        result = Result(
-                            ok=getattr(result, "ok", True),
-                            ops=list(result.ops) + [toast(notice)],
-                            error=getattr(result, "error", None),
-                            meta=dict(getattr(result, "meta", None) or {}),
-                            v=getattr(result, "v", "1"),
-                        )
-                    except Exception:
-                        pass
+    def publish(
+        self,
+        topic: str,
+        *extra_uids: Any,
+        result: Any = None,
+        notice: Optional[str] = None,
+        scope: Optional[Mapping[str, Any]] = None,
+        wait: bool = True,
+    ) -> int:
+        """
+        Publish a Result to ``topic``.
+
+        If ``result`` is None, builds ``ch.refresh(*bound, *extra)`` as for nobody: no
+        principal, session value or ContextVar of an action that calls this. What the
+        painting needs to know, such as whose private topic it is, goes in ``scope``.
+
+        In a thread this waits until Redis has the push, unless ``wait=False``.
+        """
+        from ux_channel.protocol.types import Result
+
+        if result is None:
+            result = self._paint(topic, extra_uids, scope)
+            if not result.ok:  # no region could be painted; the log has why
+                return 0
+            if notice and result.ops:
+                # append toast if builder available
+                try:
+                    from ux_channel.protocol.ops import toast
+
+                    result = Result(
+                        ok=getattr(result, "ok", True),
+                        ops=list(result.ops) + [toast(notice)],
+                        error=getattr(result, "error", None),
+                        meta=dict(getattr(result, "meta", None) or {}),
+                        v=getattr(result, "v", "1"),
+                    )
+                except Exception:
+                    pass
         if not isinstance(result, Result) and not isinstance(result, dict):
             raise TypeError("live.publish expects Result, dict, or region uids")
         body = result.to_dict() if isinstance(result, Result) else dict(result)
@@ -131,7 +186,8 @@ class LivePlane:
         meta["seq"] = self.next_seq(topic)
         meta["topic"] = topic
         body["meta"] = meta
-        return self.ch.push_bus.publish(topic, body)
+        bus = self.ch.push_bus
+        return (bus.publish if wait else bus.publish_soon)(topic, body)
 
     # --- presence (Wave 2 / 5) ---------------------------------------------
 

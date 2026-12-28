@@ -1,0 +1,1 @@
+- A patch that starts with a part of a table (`<tr>`, `<td>`, `<tbody>`, `<caption>`, `<col>` and so on) keeps its tags (#302). The server took them off in both modes, so a row that was updated on its own arrived as bare text.
