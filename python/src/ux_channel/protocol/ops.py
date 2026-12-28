@@ -136,10 +136,9 @@ def bridge_update(
     return _op(
         "bridge.update",
         id=id,
-        props=props,
         replace=replace or None,
         meta=dict(meta) if meta else None,
-    )
+    ) | {"props": props}  # required: None is sent as null
 
 
 def bridge_call(
@@ -276,7 +275,8 @@ def dispatch(
 def signal_set(
     path: str, value: Any, *, meta: Optional[Mapping[str, Any]] = None
 ) -> Op:
-    return _op("signal.set", path=path, value=value, meta=dict(meta) if meta else None)
+    # value is required: None is sent as null
+    return _op("signal.set", path=path, meta=dict(meta) if meta else None) | {"value": value}
 
 
 def noop(*, meta: Optional[Mapping[str, Any]] = None) -> Op:

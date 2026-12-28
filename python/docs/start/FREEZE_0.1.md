@@ -42,7 +42,7 @@ Core **boot does not import** these.
 * Renaming application verbs  
 * Second agent product API  
 * Drivers in core  
-* Breaking wire `uid` / op names  
+* Breaking wire `v` / op names  
 
 ## References
 
