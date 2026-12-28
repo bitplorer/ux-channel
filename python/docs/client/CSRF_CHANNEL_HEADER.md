@@ -57,6 +57,8 @@ fetch("/save", {method: "POST", headers: {"X-Channel": "1", "Content-Type": "app
   `Origin` that is one of `allowed_origins`. With an empty list it needs the same host, also with
   `enforce_same_origin=False`, and where the browser sends `Sec-Fetch-Site` (https and localhost), the
   same port and scheme too. `allowed_origins` has no wildcard. No Origin, or `null`, is refused.
+- On plain http, apart from localhost, a page on another port of the same host can post a form too.
+  Set `allowed_origins` to close that.
 - Do not send `Referrer-Policy: no-referrer` on a page with a form: the browser then sends
   `Origin: null`. The browser's default, `same-origin` and `strict-origin-when-cross-origin` work.
 - It asks on every method. A page that visitors open with a link does not send the header, so keep such
