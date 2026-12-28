@@ -91,13 +91,18 @@ def ch():
     return channel
 
 
+def _plain_ticket(ch, sub: str) -> str:
+    # The random id makes about one in ten compressed; the client unpacks those in a thread.
+    return next(t for t in iter(lambda: ch.sign_push("board", sub=sub), None) if t[0] != ".")
+
+
 @pytest.fixture(params=["sse", "ws"])
 def run(request, ch):
     def _run(steps: str, topic: str = "board"):
         tickets = {
-            "ann1": ch.sign_push("board", sub="ann"),
-            "ann2": ch.sign_push("board", sub="ann"),
-            "eve": ch.sign_push("board", sub="eve"),
+            "ann1": _plain_ticket(ch, "ann"),
+            "ann2": _plain_ticket(ch, "ann"),
+            "eve": _plain_ticket(ch, "eve"),
             "packed": ch.sign_push("board", sub="ann", extra={"x": "y" * 400}),
         }
         assert tickets["packed"].startswith(".")  # compressed
