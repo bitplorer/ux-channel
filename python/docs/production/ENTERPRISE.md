@@ -11,7 +11,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 - Multi-worker: shared Redis for once-caps, idempotency, rate limits, draft if shared.
 - Audit: `@ch.on(..., audit=True)` records each call whose handler started in `ch.audit_log` (assign your own
   object with `emit` to send it elsewhere); `ch.audit(...)` records your own events there.
-  - A record holds the action, the principal's id, its `tenant_id`, its roles and a `status`: `ok`; `failed` for an
+  - A record holds the action, the user (the principal's `user_id` claim, else its id), the principal's `tenant_id`, its roles and a `status`: `ok`; `failed` for an
     action that raised, ran into `action_timeout_s` or returned `Result.failure`; `cancelled` for one that a shutdown
     or a timeout of the app stopped. Part of the work may be done in the last two. A sync action runs on after
     `action_timeout_s`, so its status is how it ended, not the `timeout` that the caller got.
