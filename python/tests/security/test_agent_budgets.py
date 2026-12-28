@@ -136,13 +136,19 @@ def test_workers_share_the_budget_over_redis(bare):
 
 
 @pytest.mark.parametrize("url", [None, REDIS], ids=["memory", "redis"])
-@pytest.mark.parametrize("budget, code", [("per_session", SESSION), ("per_minute", RATE)])
-def test_opening_sessions_uses_the_budget_of_the_token(url, budget, code):
+@pytest.mark.parametrize(
+    "budget, status, wait, body",
+    [
+        ("per_session", 403, None, {"error": "forbidden", "detail": f"{SESSION}: agent budget exceeded"}),
+        ("per_minute", 429, "60", {"error": f"{RATE}: agent budget exceeded"}),
+    ],
+)
+def test_opening_sessions_uses_the_budget_of_the_token(url, budget, status, wait, body):
     ch = boot(url, **{budget: 2})
     head = session(ch)
     assert call(ch, TOKEN) == "ok"
     r = ch.client.post("/ux-channel/mcp/session", headers=TOKEN)
-    assert (r.status_code, r.json()) == (429, {"error": code})
+    assert (r.status_code, r.headers.get("retry-after"), r.json()) == (status, wait, body)
     # The session that is open keeps its own budget.
     assert [call(ch, head), call(ch, head)] == ["ok", "ok"]
 

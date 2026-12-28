@@ -17,6 +17,7 @@ import logging
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.agent_runtime.runner import AgentRunner, ToolCall
+from ux_channel.agent_runtime.session import AgentSession
 from ux_channel.host.off_loop import off_loop
 from ux_channel.mcp.effects import effects_from_result
 from ux_channel.mcp.annotations import enrich_tools
@@ -44,6 +45,14 @@ def tool_call(body: Mapping[str, Any]) -> dict[str, Any]:
 
 class CallRateExceeded(PermissionError):
     """The calls of this minute are used up; the next minute has new ones."""
+
+
+def count_call(session: AgentSession) -> None:
+    """Count one call in the agent's budget; ``PermissionError`` when that is used up."""
+    refused = session.take_call()
+    if refused:
+        kind = CallRateExceeded if refused == "agent_budget_rate" else PermissionError
+        raise kind(f"{refused}: agent budget exceeded")
 
 
 class _NotInScope(KeyError):
@@ -146,10 +155,7 @@ class McpToolAdapter:
         """Counts as a call in the agent's budget; ``PermissionError`` when that is used up."""
         from ux_channel.mcp.resources import read_resource
 
-        refused = self.runner.session.take_call()
-        if refused:
-            kind = CallRateExceeded if refused == "agent_budget_rate" else PermissionError
-            raise kind(f"{refused}: agent budget exceeded")
+        count_call(self.runner.session)
         ch = self.channel
         situation_fn = None
         if ch is not None:
