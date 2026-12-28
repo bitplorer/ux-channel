@@ -217,8 +217,8 @@ a plain dialog in the page that can be read.
 The button switches the input between hidden and shown, in the browser alone: no call goes
 out, also when the button has a `data-channel-action`. The value of `data-channel-reveal` is
 the `id` of a password input in the same component; nothing else can be switched. The client
-sets `aria-pressed`, so keep the text of the button the same. The next paint and a submit of
-the form hide the password again. Give the input no action of its own: leaving a field for
+sets `aria-pressed`, so keep the text of the button the same. The next paint, a submit of
+the form and the closing of its dialog hide the password again. Give the input no action of its own: leaving a field for
 the button is a `change`, which would send the form.
 
 ### Expired Caps

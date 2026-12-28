@@ -31,6 +31,13 @@ export const cases = {
     await t.click("go");
     return [await state(t), (await t.sent()).length];
   } },
+  "hidden when its dialog closes": { html: region(`<dialog open id="d" data-channel-modal="x"><button id="x" data-channel-action="close">x</button>${field()}</dialog>`), async run(t) {
+    await typed(t);
+    const on = await state(t);
+    await t.key("Escape");
+    await t.answer([], { ok: false, error: { code: "forbidden", message: "no" } });
+    return [on, await t.open(), await state(t)];
+  } },
   "only a password": { html: region(field().replace('reveal="pw"', 'reveal="mail"')), async run(t) {
     await t.click("show");
     return t.ev("[mail.type, show.getAttribute('aria-pressed')]");

@@ -373,6 +373,7 @@
   function closedByVisitor(m) {
     m.shown = false;
     m.closing = true;
+    hidePasswords(m.el);
     focusOpener(m.opener); // the browser does it too, but not if a paint replaced the opener
     raiseToasts();
     var ctrl = document.getElementById(m.el.getAttribute(MODAL_ATTR));
@@ -2763,8 +2764,9 @@
   }
 
   // Before the form goes out: the browser stores what a text input holds, for its suggestions.
-  function hidePasswords(form) {
-    Array.prototype.forEach.call(form ? form.elements : [], function (input) {
+  // And when a dialog closes: it may open again.
+  function hidePasswords(root) {
+    Array.prototype.forEach.call(root ? root.elements || qsa("input", root) : [], function (input) {
       if (!shown.has(input)) return;
       input.type = "password";
       shown.get(input).setAttribute("aria-pressed", "false");
