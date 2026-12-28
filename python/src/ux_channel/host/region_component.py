@@ -55,6 +55,7 @@ def _publish_refresh(ch: Any, topic: str, uids: list[str]) -> None:
     """Repaint ``uids`` for everyone on ``topic``: nothing of the visitor who acted."""
     result = contextvars.Context().run(ch.refresh, *uids)
     if result.ok:  # else no region could be painted; the log has why
+        result.meta.pop("refresh_errors", None)
         ch.push_bus.publish(topic, result)
 
 

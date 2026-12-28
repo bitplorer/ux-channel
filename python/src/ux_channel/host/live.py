@@ -137,7 +137,9 @@ class LivePlane:
             # empty success — still useful as heartbeat
             return Result.success()
         # An empty context: everyone on the topic sees this, so nothing of the actor may be in it.
-        return contextvars.Context().run(self.ch.refresh, *uids, scope=scope)
+        result = contextvars.Context().run(self.ch.refresh, *uids, scope=scope)
+        result.meta.pop("refresh_errors", None)  # the readers cannot do anything with it
+        return result
 
     def publish(
         self,

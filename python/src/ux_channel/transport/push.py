@@ -18,6 +18,7 @@ from ux_channel.security.security import filter_outbound_ops
 
 
 class PushBackend(Protocol):
+    # Must not block, or have a ``publish_soon`` that does not: ``broadcast=`` pushes of a topic wait for it.
     def publish(self, topic: str, payload: dict) -> int: ...
     # On an event loop it may return a future, done once pushes of other workers arrive.
     def subscribe_local(self, topic: str, queue: asyncio.Queue) -> asyncio.Future | None: ...
