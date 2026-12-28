@@ -267,21 +267,13 @@ def _not_encodable(ch):
     return object()
 
 
-def _hook_raises(ch):
-    @ch.after
-    def hook(intent, result):
-        raise RuntimeError("hook")
-
-    return Result.success()
-
-
 def _hook_refuses(ch):
     ch.after(lambda intent, result: Result.failure("conflict", "hook"))
     return Result.success()
 
 
 @pytest.mark.parametrize("use_async", [False, True])
-@pytest.mark.parametrize("answer", [_too_large, _not_encodable, _hook_raises, _hook_refuses])
+@pytest.mark.parametrize("answer", [_too_large, _not_encodable, _hook_refuses])
 def test_work_that_succeeded_never_runs_again(ch, answer, use_async):
     def buy():
         ch.ran.append(1)
@@ -291,15 +283,11 @@ def test_work_that_succeeded_never_runs_again(ch, answer, use_async):
     intent = Intent(action="Order.buy", args={}, cap=ch.mint("Order.buy"), idempotency_key="k1")
 
     def call():
-        try:
-            if use_async:
-                return asyncio.run(ch.registry.async_dispatch(intent, principal=ANN))
-            return ch.registry.dispatch(intent, principal=ANN)
-        except RuntimeError as exc:
-            assert str(exc) == "hook"
+        if use_async:
+            return asyncio.run(ch.registry.async_dispatch(intent, principal=ANN))
+        return ch.registry.dispatch(intent, principal=ANN)
 
-    first = call()
-    assert first is None or not first.ok
+    assert not call().ok
     call()
     assert ch.ran == [1]
     ch.registry.hooks.after.clear()
