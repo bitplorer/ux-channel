@@ -33,7 +33,7 @@ from ux_channel.asgi.pipeline import (
     rate_limited,
     warn_without_forms,
 )
-from ux_channel.asgi.starlette import form_body, html_response
+from ux_channel.asgi.starlette import form_body, form_response, html_response
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
 from ux_channel.host.registry import ActionRegistry
@@ -248,7 +248,7 @@ def mount_channel(
             return StreamingResponse(gen(), media_type="text/event-stream")
 
         if want_html:
-            return html_response(result)
+            return await form_response(request, registry, intent, result) if form else html_response(result)
 
         status = _status_for(result)
         headers: dict[str, str] = {}

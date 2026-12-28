@@ -100,6 +100,8 @@ class Intent:
     accept_stream: bool = False
     idempotency_key: Optional[str] = None
     meta: Optional[dict] = None
+    # The page in the signed extra of its Cap. Set by the dispatch, never read from the client.
+    page: Optional[str] = field(default=None, init=False, repr=False, compare=False)
     v: str = PROTOCOL_VERSION  # protocol version — NOT a region id
 
     def to_dict(self) -> dict[str, Any]:

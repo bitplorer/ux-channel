@@ -343,6 +343,11 @@ def _single_slash_path(href: str) -> bool:
     return True
 
 
+def navigable_path(href: str) -> bool:
+    """A path of this site that a redirect may name."""
+    return _single_slash_path(href) and not _navigate_forbidden(href)
+
+
 def _http_host(rest: str) -> str | None:
     """Host after an http(s) scheme, or None when the authority is not ``//host``.
 

@@ -1,0 +1,260 @@
+"""What a browser without ux-channel.js gets from /action: one run per once-Cap, a page back, its text kept."""
+
+from __future__ import annotations
+
+import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
+
+import pytest
+from fastapi import FastAPI
+from starlette.applications import Starlette
+from starlette.responses import HTMLResponse
+from starlette.testclient import TestClient
+
+from ux_channel import Channel, ChannelConfig, Intent, Principal, Result, navigate
+
+pytest.importorskip("python_multipart")
+
+URL = "/ux-channel/action"
+SHOP = "http://testserver/shop?q=1"
+
+
+class Shop:
+    def __init__(self, app_class, host, cek):
+        app = app_class()
+        self.ch = Channel.boot(app, host=host, config=ChannelConfig.development(
+            secret="form-door-secret-of-32-bytes-ok!", cek=cek, rate_limit_per_minute=0,
+        ))
+        self.ch.registry.auth_resolver = (
+            lambda r: Principal(id=r.headers["x-user"]) if r and "x-user" in r.headers else None
+        )
+        self.http = TestClient(app, follow_redirects=False, headers={"accept": "text/html", "referer": SHOP})
+        self.ran = []
+        self.inside, self.leave = threading.Event(), threading.Event()
+
+        def order(sku: str = "", note: str = "", to: str = "", photo=None):
+            if note == "slow":
+                self.inside.set()
+                assert self.leave.wait(30)
+            if note == "bad":
+                return Result.failure("validation", "Please check", fields={"note": ["too short"]})
+            self.ran.append((sku, note))
+            return Result.success(*([navigate(to)] if to else []))
+
+        self.ch.registry.register("order", order)
+
+    def fields(self, args=None, **mint):
+        cap = self.ch.registry.mint("order", args or {}, **mint)
+        return {"_ux_action": "order", "_ux_cap": cap, **({"_ux_args": json.dumps(args)} if args else {})}
+
+    def post(self, fields, typed=None, **kw):
+        return self.http.post(URL, data={**fields, **(typed or {})}, **kw)
+
+
+@pytest.fixture(params=["require", "off"])
+def cek(request):
+    return request.param
+
+
+@pytest.fixture(params=[(FastAPI, "fastapi"), (Starlette, "starlette")], ids=["fastapi", "starlette"])
+def shop(request, cek):
+    return Shop(*request.param, cek)
+
+
+def place(answer):
+    return answer.status_code, answer.headers.get("location")
+
+
+# --- a second click ------------------------------------------------------------
+
+
+def test_a_second_click_on_a_once_cap_gets_the_first_answer(shop):
+    fields = shop.fields(once=True)
+    first, second = (shop.post(fields, {"to": "/thanks"}) for _ in range(2))
+    assert place(first) == place(second) == (303, "/thanks")
+    assert len(shop.ran) == 1
+
+
+def test_each_click_on_a_reusable_cap_runs(shop):
+    fields = shop.fields()
+    assert [place(shop.post(fields)) for _ in range(2)] == [(303, "/shop?q=1")] * 2
+    assert len(shop.ran) == 2
+
+
+def test_a_second_click_while_the_first_runs_does_not_wait(shop):
+    fields = shop.fields(once=True)
+    with ThreadPoolExecutor(1) as pool:
+        first = pool.submit(shop.post, fields, {"note": "slow"})
+        try:
+            assert shop.inside.wait(30)
+            second = shop.post(fields, {"note": "slow"})
+        finally:
+            shop.leave.set()
+        assert first.result(30).status_code == 303
+    assert second.status_code == 422 and "still working" in second.text
+    assert len(shop.ran) == 1
+
+
+def test_other_text_with_a_used_cap_hears_that_the_first_one_went_through(shop):
+    fields = shop.fields(once=True)
+    assert shop.post(fields, {"note": "a"}).status_code == 303
+    r = shop.post(fields, {"note": "b"})
+    assert r.status_code == 422 and "went through" in r.text
+    assert shop.ran == [("", "a")]
+
+
+def test_a_failed_action_does_not_run_again_with_its_cap(shop):
+    fields = shop.fields(once=True)
+    assert "too short" in shop.post(fields, {"note": "bad"}).text
+    assert shop.post(fields, {"note": "good"}).status_code == 422
+    assert shop.ran == []
+
+
+@pytest.mark.parametrize("other", [{"x-user": "bob"}, {}], ids=["bob", "nobody"])
+def test_another_visitor_does_not_get_the_stored_answer(shop, other):
+    fields = shop.fields(once=True, sub="ann")
+    assert shop.post(fields, {"to": "/order/7"}, headers={"x-user": "ann"}).status_code == 303
+    r = shop.post(fields, {"to": "/order/7"}, headers=other)
+    assert r.status_code == 422 and "/order/7" not in r.text
+    assert len(shop.ran) == 1
+
+
+def test_a_worker_with_its_own_answers_refuses_a_used_cap(cek):
+    """Only the record of used Caps is shared: the other worker has no answer, and does not run it."""
+    one, two = (Shop(FastAPI, "fastapi", cek) for _ in range(2))
+    two.ch.registry.nonce_store = one.ch.registry.nonce_store
+    if cek == "require":
+        two.ch.registry._caps = one.ch.registry._caps
+    fields = one.fields(once=True)
+    assert one.post(fields).status_code == 303
+    r = two.post(fields)
+    assert r.status_code == 422 and ("already used" in r.text or "replay" in r.text)
+    assert two.ran == []
+
+
+# --- signed values -------------------------------------------------------------
+
+
+def test_a_signed_value_beats_a_typed_one(shop):
+    fields = shop.fields({"sku": "linen"})
+    assert shop.post(fields, {"sku": "gold", "note": "hi"}).status_code == 303
+    assert shop.ran == [("linen", "hi")]
+
+
+@pytest.mark.parametrize("args", ['{"sku": "gold"}', "", "{}"])
+def test_changed_signed_values_are_refused(shop, args):
+    assert shop.post({**shop.fields({"sku": "linen"}), "_ux_args": args}).status_code == 422
+    assert shop.ran == []
+
+
+@pytest.mark.parametrize(
+    "args", ["[1]", "x", '{"a": NaN}', '{"a":' * 60 + "1" + "}" * 60], ids=["list", "text", "nan", "deep"]
+)
+def test_signed_values_that_are_no_object_are_a_400(shop, args):
+    assert shop.post({**shop.fields(), "_ux_args": args}).status_code == 400
+
+
+@pytest.mark.parametrize("name", ["_ux_action", "_ux_args", "_ux_cap", "_ux_target"])
+def test_a_control_field_that_is_there_twice_is_refused(shop, name):
+    fields = {"_ux_target": "#x", **shop.fields({"sku": "linen"})}
+    r = shop.post({**fields, name: [fields[name]] * 2})
+    assert r.status_code == 400 and f"{name} is in the form twice" in r.text
+    assert shop.ran == []
+
+
+# --- where the 303 goes --------------------------------------------------------
+
+
+@pytest.mark.parametrize("referer, page", [
+    (SHOP, "/shop?q=1"),
+    ("http://testserver", "/"),
+    ("http://testserver/shop#top", "/shop"),
+    ("", "/"),
+    ("http://evil.example/shop", "/"),
+    ("http://testserver:81/shop", "/"),
+    ("http://testserver@evil.example/shop", "/"),
+    ("http://testserver//evil.example", "/"),
+    ("http://testserver//evil.example:80/x", "/"),
+    ("http://testserver/\\evil.example", "/"),
+    ("http://[/shop", "/"),
+    ("/shop", "/"),
+    (f"http://testserver{URL}", "/"),  # the door has no page
+])
+def test_the_page_comes_from_a_referer_of_this_host(shop, referer, page):
+    assert place(shop.post(shop.fields(), headers={"referer": referer})) == (303, page)
+
+
+def test_a_form_value_does_not_decide_the_page(shop):
+    typed = {"page": "/a", "_ux_page": "/b", "extra": '{"page": "/c"}'}
+    assert place(shop.post(shop.fields(), typed)) == (303, "/shop?q=1")
+
+
+@pytest.mark.parametrize("page, to", [
+    ("/shop?q=2", "/shop?q=2"), ("//evil.example", "/"), ("http://evil.example", "/"),
+])
+def test_the_signed_page_wins_over_the_referer(shop, page, to):
+    fields = shop.fields(extra={"page": page})
+    assert place(shop.post(fields, headers={"referer": f"http://testserver{URL}"})) == (303, to)
+
+
+@pytest.mark.parametrize("href, to", [
+    ("/thanks", "/thanks"),
+    ("?tab=2", "/shop?tab=2"),
+    ("https://pay.example/x", "https://pay.example/x"),
+])
+def test_an_action_may_send_the_visitor_elsewhere(shop, href, to):
+    assert place(shop.post(shop.fields({"to": href}))) == (303, to)
+
+
+@pytest.mark.parametrize("href", ["javascript:alert(1)", "//evil.example", "/\\evil.example", ".//evil.example"])
+def test_a_navigate_to_an_unsafe_address_stays_on_this_site(shop, href):
+    @shop.ch.registry.action("go")
+    def go():
+        return Result.success({"op": "navigate", "href": href})
+
+    status, to = place(shop.post({"_ux_action": "go", "_ux_cap": shop.ch.registry.mint("go", {})}))
+    assert status == 303 and to.startswith("/") and not to.startswith(("//", "/\\"))
+
+
+# --- a refused form ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("is_async", [False, True], ids=["sync", "async"])
+def test_the_host_paints_the_page_again(shop, is_async):
+    seen = []
+
+    def paint(request, page, result, form):
+        seen.append((request.url.path, page, result.error.fields, form))
+        return HTMLResponse("<p>painted</p>")
+
+    async def later(*args):
+        return paint(*args)
+
+    shop.ch.form_page(later if is_async else paint)
+    r = shop.post(shop.fields({"sku": "linen"}), {"note": "bad"}, files={"photo": ("p.png", b"x")})
+    assert (r.status_code, r.text) == (422, "<p>painted</p>")
+    assert r.headers["cache-control"] == "private, no-store"
+    assert seen == [(URL, "/shop?q=1", {"note": ["too short"]}, {"note": "bad"})]
+
+
+@pytest.mark.parametrize("painter", [None, lambda *a: 1 / 0, lambda *a: None], ids=["none", "raises", "no answer"])
+def test_without_a_painted_page_there_is_a_link_back(shop, painter):
+    if painter:
+        shop.ch.form_page(painter)
+    r = shop.post(shop.fields(), {"note": "bad"}, headers={"referer": 'http://testserver/a?q="><i>'})
+    assert r.status_code == 422
+    assert "<p>Please check</p><p>note: too short</p>" in r.text
+    assert 'href="/a?q=&quot;&gt;&lt;i&gt;"' in r.text
+    assert r.headers["cache-control"] == "private, no-store"
+
+
+def test_an_expired_cap_keeps_its_page_and_does_not_run(shop):
+    fields = shop.fields(extra={"page": "/shop?q=3"}, not_after=1.0)
+    r = shop.post(fields, headers={"referer": f"http://testserver{URL}"})
+    assert r.status_code == 422 and 'href="/shop?q=3"' in r.text
+    assert shop.ran == []
+
+
+def test_a_client_cannot_set_the_page_of_an_intent():
+    assert Intent.from_dict({"action": "x", "page": "//evil.example"}).page is None

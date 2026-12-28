@@ -5,6 +5,8 @@ Starlette host adapter — security parity with FastAPI (next steps).
 from __future__ import annotations
 
 import html
+import inspect
+import logging
 
 from ux_channel.asgi.core import limited_body
 from ux_channel.asgi.pipeline import (
@@ -15,11 +17,12 @@ from ux_channel.wire.core import MEDIA_TYPES
 
 from pathlib import Path
 from typing import Any, Callable, Optional
+from urllib.parse import urljoin, urlsplit
 
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
-from ux_channel.host.registry import ActionRegistry
-from ux_channel.security.security import warn_trusted_proxy
+from ux_channel.host.registry import ActionRegistry, cap_key
+from ux_channel.security.security import navigable_path, warn_trusted_proxy
 from ux_channel.transport.push import close_channel_at_shutdown, stream_filter_args
 from ux_channel.transport.stream import ResultStream, format_sse
 from ux_channel.devtools.trace import FrameKind, get_tracer
@@ -52,6 +55,7 @@ def static_dir() -> Path:
 
 
 MAX_FORM_FIELDS = 1000  # not every Starlette we allow has a limit of its own
+CONTROL_FIELDS = ("_ux_action", "_ux_args", "_ux_cap", "_ux_target")
 
 
 async def form_body(request: Request) -> dict[str, Any]:
@@ -60,6 +64,10 @@ async def form_body(request: Request) -> dict[str, Any]:
     items = form.multi_items()
     if len(items) > MAX_FORM_FIELDS:
         raise ValueError(f"a form has at most {MAX_FORM_FIELDS} fields")
+
+    names = [name for name, _ in items]
+    if twice := next((n for n in CONTROL_FIELDS if names.count(n) > 1), None):
+        raise ValueError(f"{twice} is in the form twice")
 
     def text(*names: str) -> Optional[str]:
         values = (form.get(n) for n in names)
@@ -72,16 +80,19 @@ async def form_body(request: Request) -> dict[str, Any]:
     for name, value in items:  # one pass: getlist() reads the whole form for each name
         if not name.startswith("_"):
             fields.setdefault(name, []).append(value)
+    cap = text("_ux_cap", "cap")
     return {
         "action": action,
         "form": {k: v if len(v) > 1 else v[0] for k, v in fields.items()},
-        "cap": text("_ux_cap", "cap"),
+        "args": json_object((text("_ux_args") or "").encode()),  # signed: the Cap has their hash
+        "cap": cap,
+        "idempotency_key": cap and cap_key(cap),
         "target": text("_ux_target", "target"),
     }
 
 
 def html_response(result: Result) -> Response:
-    """The answer for a browser that posted a form itself: a redirect, or the first fragment."""
+    """The answer to an Intent in JSON whose caller asks for HTML: a redirect, or the first fragment."""
     for op in result.ops:
         if op.get("op") == "navigate":
             return RedirectResponse(op["href"], status_code=303)
@@ -92,6 +103,61 @@ def html_response(result: Result) -> Response:
     if not page and result.error:
         page = f"<pre>{html.escape(f'{result.error.code}: {result.error.message}')}</pre>"
     return HTMLResponse(page, status_code=200 if result.ok else 422)
+
+
+def _page_of(request: Request, intent: Intent) -> str:
+    """Path and query of the page with the form: as its Cap says, else its Referer on this host, else ``/``."""
+    page = intent.page
+    if page is None:
+        try:
+            sent = urlsplit(request.headers.get("referer") or "")
+        except ValueError:
+            return "/"
+        if sent.netloc.lower() != (request.headers.get("host") or "").lower():
+            return "/"
+        page = f"{sent.path}?{sent.query}" if sent.query else sent.path
+    here = page.partition("?")[0] == request.url.path  # after a 422 the browser stands on the door
+    return page if navigable_path(page) and not here else "/"
+
+
+async def form_response(request: Request, registry: ActionRegistry, intent: Intent, result: Result) -> Response:
+    """The answer for a browser that posted a form itself.
+
+    A 303 to the page once the action ran, so a reload does not send the form again. A refusal
+    paints the page here (``ch.form_page``), so the typed text is not lost.
+    """
+    page = _page_of(request, intent)
+    href = next((op["href"] for op in result.ops if op.get("op") == "navigate"), None)
+    answer: Optional[Response] = None
+    if href or result.ok:
+        to = urljoin(page, href or "")  # as in the browser, where "?tab=2" is on the page
+        answer = RedirectResponse(page if to.startswith("//") else to, status_code=303)
+    elif registry.form_page is not None:
+        form = {
+            name: value
+            for name, value in (intent.form or {}).items()
+            if not any(hasattr(v, "filename") for v in (value if isinstance(value, list) else [value]))
+        }
+        try:
+            answer = registry.form_page(request, page, result, form)
+            if inspect.isawaitable(answer):
+                answer = await answer
+            answer.status_code = 422
+        except Exception:
+            logging.getLogger("ux_channel.asgi").exception("form_page failed action=%s", intent.action)
+            answer = None
+    if answer is None:
+        error = result.error
+        lines = [error.message, *(f"{k}: {', '.join(v)}" for k, v in (error.fields or {}).items())] if error else []
+        answer = HTMLResponse(
+            '<!doctype html><html lang="en"><meta charset="utf-8"><title>Not done</title>'
+            '<meta name="viewport" content="width=device-width">'
+            f'<div role="alert">{"".join(f"<p>{html.escape(line)}</p>" for line in lines)}</div>'
+            f'<p><a href="{html.escape(page)}">Back to the page</a></p></html>',
+            status_code=422,
+        )
+    answer.headers["cache-control"] = "private, no-store"
+    return answer
 
 
 class StarletteHostAdapter:
@@ -203,7 +269,7 @@ def channel_routes(
 
             return StreamingResponse(gen(), media_type="text/event-stream")
         if "text/html" in accept and CHANNEL_JSON not in accept:
-            return html_response(result)
+            return await form_response(request, registry, intent, result) if form else html_response(result)
         from ux_channel.protocol.error_map import ensure_error_meta, http_status_for
         from ux_channel.transport.backoff import extract_retry_after_s
 
