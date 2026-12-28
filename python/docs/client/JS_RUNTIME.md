@@ -142,8 +142,8 @@ control still runs:
 
 - **with the same form values** is a double click and is dropped;
 - **with other values** is kept as it was at that moment. It goes out after the answer,
-  in order, with the Cap that the answer painted. Up to five wait. A sixth is not sent:
-  the visitor gets a toast, the console a warning, and the text stays in the field.
+  in order, with the Cap that the answer painted. Up to five wait. A sixth is not sent,
+  and its text stays in the field.
 
 For 280 ms after the answer (`SIGNAL_COOLDOWN_MS`) a second click is dropped too, unless
 the visitor changed a field of the form after the request left, or the answer was a
@@ -151,17 +151,27 @@ refusal and the form has other values now.
 
 **An answer does not overwrite a field that the visitor changed after its request left.**
 This needs no mark and holds for text, checkbox, radio and select, on `morph` and `swap`.
-The field is found again by component, form, `id`, `name` and kind; two rows are told
-apart by the action and args of their controls. A field that cannot be told apart is
-painted as the server sent it, and the console names it: give it an `id`. A push, from
-another visitor or your own `broadcast=`, still paints the field. Use
+A push, from another visitor or your own `broadcast=`, still paints the field. Use
 `data-ux-keep-value` there.
+
+**A text never moves to another record.** A waiting submit is sent, and a changed field is
+kept, only if the page still shows the same thing:
+
+- the control, or the controls of the form, have the same action and the same args;
+- if one of them has no args, the form has the same fields, and the server painted in each what it had
+  painted before or what the request sent.
+
+Otherwise the server's page wins, and the visitor reads that the entry was not sent or the
+change not kept (`channel:error` with the code `stale`). So put the id of the record into
+the args of its control. Two records without args, whose forms show the same values,
+cannot be told apart.
 
 **Enter in a form without a submit button:** if the form has no `action`, its method is
 `get` and it holds a control with `data-channel-action`, the browser does not load the
-page with the values in its address. With one control to click, Enter runs that one. With
-several nothing runs and the console says so: put `data-channel-action` on the form, or
-give the main button `type="submit"`.
+page with the values in its address. With one control to click, Enter runs that one, also
+when it deletes something: give such a form a `type="submit"` button for the main action.
+With several nothing runs and the console says so: put `data-channel-action` on the form,
+or give the main button `type="submit"`.
 
 ### Expired Caps
 

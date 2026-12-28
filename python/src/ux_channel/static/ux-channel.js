@@ -488,7 +488,7 @@
   // An answer does not overwrite a field that the visitor changed after its request left.
   var edits = 0; // counts the changes, so that a request knows which ones came later
   var edited = new WeakMap(); // field -> { at, state } of its last change
-  var answerTo = null; // `edits` when the request left whose answer is applied now
+  var answerTo = null; // the request whose answer is applied now
 
   function fieldState(el) {
     if (el.type === "checkbox" || el.type === "radio") return el.checked;
@@ -498,11 +498,26 @@
     return el.value;
   }
 
+  // False: a select has no such option any more, and shows what the server painted.
   function setFieldState(el, state) {
     if (el.type === "checkbox" || el.type === "radio") el.checked = state;
-    else if (el.type === "select-multiple") {
-      Array.prototype.forEach.call(el.options, function (o) { o.selected = state.indexOf(o.value) !== -1; });
-    } else el.value = state;
+    else if (el.tagName !== "SELECT") el.value = state;
+    else {
+      var options = Array.prototype.slice.call(el.options);
+      var kept = [].concat(state).every(function (v) { return options.some(function (o) { return o.value === v; }); });
+      options.forEach(function (o) { o.selected = kept ? [].concat(state).indexOf(o.value) !== -1 : o.defaultSelected; });
+      return kept;
+    }
+    return true;
+  }
+
+  // The state that the server painted, whatever the visitor did since.
+  function paintedState(el) {
+    if (el.type === "checkbox" || el.type === "radio") return el.defaultChecked;
+    if (el.tagName !== "SELECT") return el.defaultValue;
+    var on = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; });
+    if (!on.length && !el.multiple) on = Array.prototype.slice.call(el.options, 0, 1);
+    return on.map(function (o) { return o.value; });
   }
 
   function noteEdit(ev) {
@@ -525,19 +540,53 @@
       keepKind(el) || el.type, group]);
   }
 
-  // What tells the forms of two rows apart: the actions in them.
-  function fieldRow(el) {
-    return el.form ? [el.form].concat(qsa("[data-channel-action]", el.form)).map(capKey).join() : "";
+  // What a field or a control belongs to: the actions of its form with their args, and
+  // what the form shows. Position, id and names can be the same for another record.
+  function belongsTo(el) {
+    var form = el.tagName === "FORM" ? el : el.form || el.closest("form");
+    var thing = { actions: [], painted: {}, live: {} };
+    (form ? [form].concat(qsa("[data-channel-action]", form)) : [el]).forEach(function (c) {
+      if (c.getAttribute("data-channel-action")) thing.actions.push(capKey(c));
+    });
+    (form ? qsa("input, textarea, select", form) : [el]).forEach(function (f) {
+      var name = f.getAttribute("name");
+      if (!name || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)
+          || /^(file|submit|button|reset|image)$/.test(f.type)
+          || /^_ux_|csrf|xsrf|authenticity/i.test(name)) return; // new with every answer
+      thing.painted[fieldKey(f)] = String(paintedState(f)).trim();
+      thing.live[fieldKey(f)] = String(fieldState(f)).trim();
+    });
+    return thing;
+  }
+
+  function hasArgs(key) {
+    return key.slice(-3) !== "\n{}";
+  }
+
+  // Without args only what the form shows can tell: the same fields, and in each what the
+  // server had painted before, or what `sent` told it. Else it may be another record.
+  function sameRecord(was, now, sent) {
+    return Object.keys(was.painted).every(function (key) {
+      var value = now.painted[key];
+      return value === was.painted[key] || (sent && value === sent.live[key]);
+    });
+  }
+
+  function sameThing(was, now, sent) {
+    return was.actions.every(function (key) { return now.actions.indexOf(key) !== -1; })
+      && ((was.actions.length && was.actions.every(hasArgs)) || sameRecord(was, now, sent));
   }
 
   function snapshotEdits(root) {
-    if (answerTo === null) return [];
+    if (!answerTo) return [];
     var fields = qsa("input, textarea, select", root);
-    return fields.filter(function (el) { return editedAfter(el, answerTo); }).map(function (el) {
-      var key = fieldKey(el);
+    return fields.filter(function (el) { return editedAfter(el, answerTo.taken); }).map(function (el) {
+      var key = fieldKey(el), thing = belongsTo(el);
       return {
-        key: key, row: fieldRow(el), last: { at: edited.get(el).at, state: fieldState(el) },
-        alone: fields.filter(function (other) { return fieldKey(other) === key; }).length === 1,
+        el: el, key: key, thing: thing, last: { at: edited.get(el).at, state: fieldState(el) },
+        alone: fields.filter(function (other) {
+          return fieldKey(other) === key && sameThing(thing, belongsTo(other));
+        }).length === 1,
       };
     });
   }
@@ -545,19 +594,22 @@
   function restoreEdits(root, saved) {
     if (!saved.length) return;
     var fields = qsa("input, textarea, select", root);
+    // A morph may have made the element a field of another record.
+    saved.forEach(function (item) { edited.delete(item.el); });
     saved.forEach(function (item) {
-      var found = fields.filter(function (el) { return fieldKey(el) === item.key; });
-      if (!found.length) return; // the answer took the field away
-      if (!item.alone || found.length > 1) {
-        found = found.filter(function (el) { return fieldRow(el) === item.row; });
-      }
-      if (found.length !== 1) {
-        console.warn("[ux-channel] changed field not kept: give it an id", item.key);
+      var named = fields.filter(function (el) { return fieldKey(el) === item.key; });
+      var found = named.filter(function (el) { return sameThing(item.thing, belongsTo(el), answerTo); });
+      if (item.alone && found.length === 1 && setFieldState(found[0], item.last.state)) {
+        edited.set(found[0], item.last);
         return;
       }
-      setFieldState(found[0], item.last.state);
-      edited.set(found[0], item.last);
+      console.warn("[ux-channel] changed field not kept: it is gone or may belong to something else", item.key);
+      if (named.length) tellVisitor("Your last change was not kept. The page shows something else now.");
     });
+  }
+
+  function tellVisitor(message) {
+    reportError("stale", { message: message, code: "stale", source: "client", level: "warning" });
   }
 
   function snapshotFocus() {
@@ -1281,7 +1333,7 @@
               return;
             }
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
-            answerTo = applyOpts.taken == null ? null : applyOpts.taken;
+            answerTo = applyOpts.sent || null;
             var r;
             try { r = applyOp(op); } finally { answerTo = null; }
             if (r && typeof r.then === "function") {
@@ -1619,7 +1671,7 @@
             parts.forEach(function (body) {
               chain = chain.then(function () {
                 if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
-                return applyResult(body, { source: "sse-response", taken: holder.taken });
+                return applyResult(body, { source: "sse-response", sent: holder.item });
               });
             });
             return chain.then(function () { return parts[parts.length - 1] || { ok: true, ops: [] }; });
@@ -1660,7 +1712,7 @@
             else if (errorConfig.autoToast) { /* applyResult will toast error */ }
             emitChannel("channel:retryAfter", { seconds: ra, result: body, status: res.status });
           }
-          return applyResult(body, { source: "http", taken: holder.taken }).then(function () { return body; });
+          return applyResult(body, { source: "http", sent: holder.item }).then(function () { return body; });
         });
       })
       .catch(function (err) {
@@ -1978,12 +2030,14 @@
     return formObj;
   }
 
+  // The values of this moment, and what they are for.
   function takeForm(ctrl) {
-    return { ctrl: ctrl, form: liveForm(ctrl), taken: edits };
+    var thing = belongsTo(ctrl);
+    return { ctrl: ctrl, form: liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live };
   }
 
-  function sameForm(a, b) {
-    return JSON.stringify(a.form) === JSON.stringify(b.form);
+  function sameSubmit(a, b) {
+    return a.key === b.key && JSON.stringify(a.form) === JSON.stringify(b.form);
   }
 
   // `item`: values taken earlier, by a call that had to wait. `waiting`: the ones after it.
@@ -2006,17 +2060,15 @@
       item = takeForm(ctrl);
       if (inflight.live) { // Newest wins.
         dropPending(ctrl);
-        if (!inflight.sent && !inflight.passed) {
-          inflight.form = item.form;
-          inflight.taken = item.taken;
-        } else if (inflight.passed || !sameForm(item, inflight)) inflight.next = item;
-      } else if (!sameForm(item, inflight.waiting[inflight.waiting.length - 1] || inflight)) {
+        if (!inflight.sent && !inflight.passed) inflight.item = item;
+        else if (inflight.passed || !sameSubmit(item, inflight.item)) inflight.next = item;
+      } else if (!sameSubmit(item, inflight.waiting[inflight.waiting.length - 1] || inflight.item)) {
         if (inflight.waiting.length < WAITING_MAX) {
           dropPending(ctrl);
           inflight.waiting.push(item);
         } else {
           console.warn("[ux-channel] not sent, " + WAITING_MAX + " submits wait already:", action);
-          safeToast("Not sent yet. Wait a moment, then try again.", "warning");
+          tellVisitor("Not sent yet. Wait a moment, then try again.");
         }
       }
       return Promise.resolve();
@@ -2025,8 +2077,8 @@
     var coolKey = groupKey(ctrl) + "|" + action + "|" + signal;
     var cooling = signalCooling[coolKey];
     // A refused answer painted nothing, so other values are a correction.
-    if (!replace && !item && cooling && !formEditedAfter(ctrl, cooling.taken)
-        && !(cooling.refused && !sameForm(takeForm(ctrl), cooling))) {
+    if (!replace && !item && cooling && !formEditedAfter(ctrl, cooling.item.taken)
+        && !(cooling.refused && !sameSubmit(takeForm(ctrl), cooling.item))) {
       if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
       return Promise.resolve();
     }
@@ -2041,8 +2093,7 @@
       live: replace || signal === "blur", // carries text
       kept: replace || signal === "blur" || leaving, // outlives the page
       waiting: waiting || [],
-      form: item.form,
-      taken: item.taken,
+      item: item,
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -2059,7 +2110,7 @@
       if (holder.sent || holder.passed) return holder.sent || Promise.resolve();
       return holder.sent = runAction(action, args, cap, target, {
         idempotency_key: idem,
-        form: holder.form,
+        form: holder.item.form,
         abortHolder: holder,
       });
     }
@@ -2078,11 +2129,7 @@
         ctrl.classList.remove("ux-busy");
         delete signalInFlight[key];
         if (holder.live) return;
-        var next = holder.waiting.shift();
-        if (next) {
-          fireControl(paintedAgain(next.ctrl, key, signal), signal, next, holder.waiting);
-          return;
-        }
+        if (sendWaiting(holder)) return;
         signalCooling[coolKey] = holder;
         setTimeout(function () {
           if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
@@ -2101,7 +2148,9 @@
   function sendNext(holder) {
     var item = holder.next;
     holder.next = null;
-    if (item) fireControl(holder.ctrl, "blur", item);
+    if (!item) return;
+    if (!item.ctrl.isConnected || capKey(item.ctrl) === item.key) fireControl(item.ctrl, "blur", item);
+    else tellVisitor("Your last change was not sent. The page shows something else now.");
   }
 
   function formEditedAfter(ctrl, at) {
@@ -2109,15 +2158,29 @@
     return Array.prototype.some.call(form ? form.elements : [ctrl], function (el) { return editedAfter(el, at); });
   }
 
-  // The control as the answer painted it: it has the fresh Cap.
-  function paintedAgain(ctrl, key, signal) {
-    if (ctrl.isConnected) return ctrl;
-    var action = ctrl.getAttribute("data-channel-action");
-    var all = qsa("[data-channel-action]").filter(function (el) {
-      return el.getAttribute("data-channel-action") === action && groupKey(el) === groupKey(ctrl);
+  // The next submit that waits, if its control still stands for the same thing.
+  function sendWaiting(holder) {
+    var item;
+    while ((item = holder.waiting.shift())) {
+      var ctrl = paintedAgain(item, holder.item);
+      if (ctrl) {
+        fireControl(ctrl, holder.signal, item, holder.waiting);
+        return true;
+      }
+      console.warn("[ux-channel] not sent: its control is gone or stands for something else:", item.key);
+      tellVisitor("Not sent. The page shows something else now. Check it, then try again.");
+    }
+    return false;
+  }
+
+  // The control with the action and args of `item`, which has the fresh Cap.
+  function paintedAgain(item, sent) {
+    var ctrl = item.ctrl;
+    var same = qsa("[data-channel-action]").filter(function (el) {
+      return capKey(el) === item.key && keepComponentId(el) === keepComponentId(ctrl) && (hasArgs(item.key)
+        || (el.getAttribute("id") === ctrl.getAttribute("id") && sameRecord(item.thing, belongsTo(el), sent)));
     });
-    return all.filter(function (el) { return hostKey(el) + "|" + action + "|" + signal === key; })[0]
-      || (all.length === 1 ? all[0] : ctrl);
+    return same.indexOf(ctrl) !== -1 ? ctrl : same[0];
   }
 
   // `passed`: a later call of the field goes out now, so an older text must not follow it.
@@ -2153,7 +2216,7 @@
       var holder = signalInFlight[key];
       if (holder.live) holder.run();
       sendNext(holder);
-      holder.waiting.splice(0).forEach(function (item) { fireControl(item.ctrl, holder.signal, item); });
+      while (sendWaiting(holder));
     });
     leaving = false;
   }

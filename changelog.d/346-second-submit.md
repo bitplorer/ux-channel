@@ -1,3 +1,3 @@
-- A form that is sent again with other values before the first answer is back: the second entry is sent after the answer, with its fresh Cap. Before, it was dropped without a word. A double click is still dropped, now also for a form that carries the action itself. (#346)
-- The answer to an action no longer overwrites a field that the visitor changed after the request left. (#346)
+- A form that is sent again with other values before the first answer is back: the second entry is sent after the answer, with its fresh Cap. Before, it was dropped without a word. If the page then shows another record, it is not sent, and the visitor is told. A double click is still dropped, now also for a form that carries the action itself. (#346)
+- The answer to an action no longer overwrites a field that the visitor changed after the request left, as long as the page still shows the same record. (#346)
 - Enter in a form without a submit button and without its own `action` runs its one action, and no longer loads the page with the typed values in the address. (#346)

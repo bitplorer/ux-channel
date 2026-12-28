@@ -80,7 +80,7 @@ async function answerAll() { for (const c of calls) c.answer(); await settle(); 
 (async () => {
   await wait(100);
   const out = await (new Function("t", "return (async () => {" + process.argv[3] + "})()"))(
-    { win, el, type, key, submit, signal, wait, settle, sent, answerAll, calls, now: () => now });
+    { win, el, type, key, submit, signal, wait, settle, sent, answerAll, calls, now: () => now, require });
   process.stdout.write(JSON.stringify(out));
   process.exit(0);
 })().catch((err) => { console.error(err && err.stack || err); process.exit(1); });

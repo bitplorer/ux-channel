@@ -8,10 +8,12 @@ from __future__ import annotations
 import pytest
 
 from gate.test_live_field_order import _run
+from gate.test_review_r8_client_safe_href import _jsdom_api
 
 # Every answer paints the form empty, with a new Cap.
 _STEPS = """
     const doc = t.win.document, log = [];
+    const toasts = () => [...doc.querySelectorAll("#ux-channel-toasts > div")].map((el) => el.textContent.split(".")[0]);
     t.win.console.warn = (...line) => log.push(line.join(" "));
     const paint = (n) => PAGE.replaceAll("CAP", "cap-" + n);
     doc.body.innerHTML = paint(1);
@@ -28,22 +30,26 @@ _FORM = """<div data-channel-id="todo"><form data-channel-action="add" data-chan
   <input name="item"><button>Add</button></form></div>"""
 
 
-def run(steps: str, page: str = _BUTTON):
-    return _run(_STEPS.replace("PAGE", f"`{page}`") + steps)
+def run(steps: str, page: str = _BUTTON, idiomorph: bool = False):
+    path = str(_jsdom_api().parents[2] / "idiomorph" / "dist" / "idiomorph.js")
+    lib = f't.win.eval(t.require("fs").readFileSync({path!r}, "utf8"));' if idiomorph else ""
+    return _run(lib + _STEPS.replace("PAGE", f"`{page}`") + steps)
 
 
 both = pytest.mark.parametrize("page", [_BUTTON, _FORM], ids=["button", "form"])
+libs = pytest.mark.parametrize("idiomorph", [False, True], ids=["plain", "idiomorph"])
 
 
+@libs
 @both
-def test_other_values_are_sent_in_order_each_with_the_fresh_cap(page):
+def test_other_values_are_sent_in_order_each_with_the_fresh_cap(page, idiomorph):
     sent, fields = run("""
         const fields = [];
         await send("one"); await send("two"); await send("three");
         for (const n of [0, 1, 2]) { await answer(n, n + 2); fields.push(field().value); }
         await t.wait(2000);
         return [out(), fields];
-    """, page)
+    """, page, idiomorph)
     assert sent == [["one", "cap-1"], ["two", "cap-2"], ["three", "cap-3"]]
     assert fields == ["three", "three", ""]
 
@@ -131,6 +137,71 @@ def test_every_kind_of_field_goes_back_to_its_own_row(op):
         return [...doc.querySelectorAll("form")].map((f) => [item(f).value, f.elements.done.checked, f.elements.size.value]);
     """)
     assert rows == [["", False, "S"], ["", False, "S"], ["mine", True, "M"]]
+
+
+def _record(n: int, args: str = "", fields: str = "", form: bool = False) -> str:
+    """Record ``n``, whose text is ``v<n>``. Its Cap is ``cap-<n>``."""
+    control = f"data-channel-action='add' data-channel-cap='cap-{n}' data-channel-args='{args}'"
+    return (
+        f"<form {control if form else ''}>{fields or f'<input name=item value=v{n}>'}"
+        f"<button {'' if form else control}>Save</button></form>"
+    )
+
+
+_ONE, _TWO, _THREE = (_record(n, f'{{"i":{n}}}') for n in (1, 2, 3))
+_HIDDEN = [_record(n, fields=f"<input name=item><input type=hidden name=nr value={n}>") for n in (1, 2)]
+_TAB = '<button type=button data-channel-action=tab data-channel-args={"nr":7}>Tab</button></form>'
+_TABS = [_record(n).replace("</form>", _TAB) for n in (1, 2)]
+_STEP = [_record(1), _record(2, fields="<input name=mail>")]
+
+
+@libs
+@pytest.mark.parametrize(
+    "before, after, sent, values",
+    [
+        (_ONE + _TWO + _THREE, _TWO + _THREE, [], ["v2", "v3"]),
+        (_ONE + _TWO, _TWO, [], ["v2"]),
+        (_ONE, _TWO, [], ["v2"]),
+        (_record(1, '{"i":1}', form=True), _record(2, '{"i":2}', form=True), [], ["v2"]),
+        (_record(1), _record(2), [], ["v2"]),
+        (*_HIDDEN, [], [""]),
+        (*_TABS, [], ["v2"]),
+        (*_STEP, [], None),
+        (_ONE + _TWO, _TWO + _ONE, [["again", "cap-1"]], ["v2", "again"]),
+    ],
+    ids=["row gone", "one row left", "next record", "form", "no args", "hidden number", "other args", "next step", "new order"],
+)
+def test_text_never_reaches_another_record(before, after, sent, values, idiomorph):
+    """Saved, saved again with other text, and the first answer paints ``after``."""
+    waiting, typed = [
+        run(f"""
+            const wrap = (html) => `<div data-channel-id="todo">${{html}}</div>`;
+            doc.body.innerHTML = wrap(`{before}`);
+            await send("one"); write("again"); {again}
+            t.calls[0].answer({{ ops: [{{ op: "morph", target: "[data-channel-id=todo]", html: wrap(`{after}`) }}] }});
+            await t.settle(); await t.settle();
+            return [out().slice(1), [...doc.querySelectorAll("[name=item]")].map((el) => el.value), toasts()];
+        """, idiomorph=idiomorph)
+        for again in ("await send();", "")
+    ]
+    values = values or []
+    lost = ["Your last change was not kept"] if values and not sent else []
+    assert waiting == [sent, values, lost + ([] if sent else ["Not sent"])]
+    assert typed == [[], values, lost]
+
+
+@libs
+def test_a_chosen_option_that_is_gone_leaves_what_the_server_painted(idiomorph):
+    assert run("""
+        const page = (options) => PAGE.replace('<input name="item">', `<input name="item"><select>${options}</select>`)
+          .replace("<select", "<select name=size");
+        doc.body.innerHTML = page("<option>S<option>M");
+        await send("one");
+        const size = doc.querySelector("select"); size.value = "M"; t.signal(size, "change");
+        t.calls[0].answer({ ops: [{ op: "morph", target: "[data-channel-id=todo]", html: page("<option>S<option selected>L") }] });
+        await t.settle(); await t.settle();
+        return doc.querySelector("select").value;
+    """.replace("PAGE", f"`{_BUTTON}`"), idiomorph=idiomorph) == "L"
 
 
 def test_a_field_that_is_not_certain_is_left_alone_and_named():
