@@ -124,6 +124,12 @@ def _cancelled(intent: Intent) -> Result:
     )
 
 
+def _log_unseen(task: "asyncio.Task[Result]") -> None:
+    """The error of a dispatch whose caller is gone."""
+    if not task.cancelled() and task.exception() is not None:
+        logger.error("a dispatch failed after its caller was cancelled", exc_info=task.exception())
+
+
 def _status(end: Any) -> str:
     """How a handler ended, for the audit record: what it returned, or raised."""
     while isinstance(end, Later):  # its painting comes after it
@@ -404,6 +410,7 @@ class ActionRegistry:
         self.action_limiter: Optional[RateLimiter] = None
         # The calls that may run at once; None without max_in_flight.
         self._bulkhead: Any = None
+        self._running: set[asyncio.Task[Result]] = set()  # each async dispatch, also when its request is gone
         # /ws connect and message limits; mount_channel builds it from the config.
         self.ws_limiter: Optional["WsRateLimiter"] = None
         # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
@@ -787,10 +794,41 @@ class ActionRegistry:
         request: Any = NOT_GIVEN,
         client: Optional[str] = NOT_GIVEN,
     ) -> Result:
-        """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
+        """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers.
+
+        It runs in a task of its own. When the caller is cancelled, the action gets that
+        cancel once, and the caller does not wait for its end: a sync handler, a store and
+        the after-hooks finish in the background.
+        """
+        whole = self._dispatch_whole(intent, principal, request, client)
+        around = _client_ops.get()
+        if around is not None and not around.closed:
+            return await whole  # part of the dispatch around it
+        task = asyncio.create_task(whole)
+        self._running.add(task)
+        task.add_done_callback(self._running.discard)
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            task.cancel()
+            task.add_done_callback(_log_unseen)
+            raise
+        return task.result()
+
+    async def _dispatch_whole(
+        self, intent: Intent | Mapping[str, Any], principal: Any, request: Any, client: Any
+    ) -> Result:
         with self._dispatching(principal, request, client) as ops:
             ops.result = await self._async_dispatch(intent)
             return ops.result
+
+    async def join_actions(self, timeout: float) -> None:
+        """Wait for the actions of this loop that still run, at most ``timeout`` seconds."""
+        loop = asyncio.get_running_loop()
+        tasks = [task for task in list(self._running) if task.get_loop() is loop]
+        late = (await asyncio.wait(tasks, timeout=timeout))[1] if tasks else ()
+        if late:
+            logger.warning("shutdown does not wait any longer for %d running action(s)", len(late))
 
     dispatch_async = async_dispatch
 

@@ -812,13 +812,13 @@ def test_cancel_during_sync_thread_runs_the_handler_once() -> None:
         while not started.is_set():
             await asyncio.sleep(0.01)
         task.cancel()
-        # The handler is still blocked. Cancellation must not finish the task
-        # (and free the slot) before the worker returns.
-        await asyncio.sleep(0.05)
-        assert not task.done(), "slot released while the sync worker was still running"
-        release.set()
         with pytest.raises(asyncio.CancelledError):
             await task
+        # The handler is still blocked, so its key is still taken.
+        early = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+        assert not early.ok, "slot released while the sync worker was still running"
+        release.set()
+        await reg.join_actions(30)
         second = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
         assert calls["n"] == 1
         assert second.ok, second.error
@@ -867,13 +867,13 @@ def test_second_cancel_during_sync_worker_runs_the_handler_once() -> None:
             reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
         )
         await started
+        [run] = reg._running
         task.cancel()
-        # One loop turn: the task takes the cancel and starts joining the worker.
-        await asyncio.sleep(0)
-        task.cancel()  # e.g. server shutdown
-        release.set()
         with pytest.raises(asyncio.CancelledError):
             await task
+        run.cancel()  # the server ends its loop
+        release.set()
+        await reg.join_actions(30)
         second = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
         assert calls["n"] == 1
         assert second.ok, second.error
@@ -896,13 +896,15 @@ def test_second_cancel_in_async_after_hook_runs_sync_handler_once() -> None:
             reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
         )
         await started
+        [run] = reg._running
         task.cancel()
-        release.set()
-        await in_hook.wait()
-        task.cancel()  # lands while the after-hook awaits
-        gate.set()
         with pytest.raises(asyncio.CancelledError):
             await task
+        release.set()
+        await in_hook.wait()
+        run.cancel()  # lands while the after-hook awaits
+        gate.set()
+        await reg.join_actions(30)
         second = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
         assert calls["n"] == 1
         assert second.ok, second.error
@@ -929,9 +931,10 @@ def test_cancel_in_async_after_hook_keeps_async_handler_result() -> None:
         )
         await in_hook.wait()
         task.cancel()
-        gate.set()
         with pytest.raises(asyncio.CancelledError):
             await task
+        gate.set()
+        await reg.join_actions(30)
         second = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
         assert calls["n"] == 1
         assert second.ok, second.error
@@ -978,10 +981,10 @@ def test_timeout_in_async_after_hook_keeps_the_success() -> None:
         task = asyncio.create_task(body())
         await in_hook.wait()
         scopes[0].reschedule(asyncio.get_running_loop().time())
-        await _until_cancel_taken(task)
-        gate.set()
         with pytest.raises(TimeoutError):
             await task
+        gate.set()
+        await reg.join_actions(30)
         second = await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
         assert calls["n"] == 1
         assert second.ok, second.error
@@ -1000,7 +1003,8 @@ def test_outside_cancel_inside_timeout_stays_a_cancel() -> None:
         async def body() -> Result:
             async with asyncio.timeout(None) as scope:
                 scopes.append(scope)
-                return await reg.async_dispatch(_intent("Pay.go", idempotency_key="k"))
+                # As for a dispatch inside an action, which waits for its end.
+                return await reg._dispatch_whole(_intent("Pay.go", idempotency_key="k"), None, None, None)
 
         scopes: list = []
         task = asyncio.create_task(body())
