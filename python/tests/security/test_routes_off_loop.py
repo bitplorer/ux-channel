@@ -54,17 +54,17 @@ class Gate:
 
 
 class SlowTickets(MemoryRevocationStore):
-    def is_revoked(self, token_id):
-        self.gate("is_revoked", token_id)
-        return super().is_revoked(token_id)
+    def marks(self, *key_ids):
+        self.gate("marks", key_ids[0])
+        return super().marks(*key_ids)
 
 
 class LateTickets(SlowTickets):
     """Its answer is old when it comes: a revoke meanwhile is not in it."""
 
-    def is_revoked(self, token_id):
-        answer = MemoryRevocationStore.is_revoked(self, token_id)
-        self.gate("is_revoked", token_id)
+    def marks(self, *key_ids):
+        answer = MemoryRevocationStore.marks(self, *key_ids)
+        self.gate("marks", key_ids[0])
         return answer
 
 
@@ -172,12 +172,12 @@ def site():
 
 
 REQUESTS = {
-    "push": ("is_revoked", "/push/news?ticket={0.push}", {}),
+    "push": ("marks", "/push/news?ticket={0.push}", {}),
     "ws connect": ("allow_connect", "/ws?ticket={0.push}", {"kind": "websocket"}),
-    "ws ticket": ("is_revoked", "/ws?ticket={0.push}", {"kind": "websocket"}),
-    "ice ticket": ("is_revoked", "/rtc/ice?room=r&ticket={0.room}", {}),
+    "ws ticket": ("marks", "/ws?ticket={0.push}", {"kind": "websocket"}),
+    "ice ticket": ("marks", "/rtc/ice?room=r&ticket={0.room}", {}),
     "ice limit": ("allow", "/rtc/ice?room=r&ticket={0.room}", {}),
-    "sfu ticket": ("is_revoked", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
+    "sfu ticket": ("marks", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
     "sfu limit": ("allow", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
 }
 
@@ -200,7 +200,7 @@ def test_another_request_ends_while_a_store_waits(site, name):
     asyncio.run(main())
 
 
-@pytest.mark.parametrize("held", ["is_revoked", "allow_message"])
+@pytest.mark.parametrize("held", ["marks", "allow_message"])
 def test_a_slow_message_holds_up_only_its_own_socket_and_keeps_the_order(site, held):
     async def main():
         slow = Conn(site.app, f"/ws?ticket={site.push}", kind="websocket")
@@ -234,7 +234,7 @@ def test_the_items_of_a_stream_keep_their_order_and_stop_with_the_ticket(site, r
             assert (await stream.hear())["status"] == 200
         site.ch.push_bus.publish("news", {"n": 0})
         assert [await stream.item() for stream in streams.values()] == [0, 0]
-        site.gate.armed = "is_revoked"
+        site.gate.armed = "marks"
         site.ch.push_bus.publish("news", {"n": 1})
         await site.gate.reached()
         site.ch.push_bus.publish("news", {"n": 2})
@@ -263,7 +263,7 @@ def test_a_revoke_during_the_check_of_an_item_stops_that_item(site):
         assert (await stream.hear())["status"] == 200
         site.ch.push_bus.publish("news", {"n": 0})
         assert await stream.item() == 0
-        site.gate.armed = "is_revoked"
+        site.gate.armed = "marks"
         site.ch.push_bus.publish("news", {"n": 1})
         await site.gate.reached()
         site.ch.registry.revocations.revoke(site.push)
@@ -273,7 +273,7 @@ def test_a_revoke_during_the_check_of_an_item_stops_that_item(site):
     asyncio.run(main())
 
 
-@pytest.mark.parametrize("held", ["is_revoked", "allow_message"])
+@pytest.mark.parametrize("held", ["marks", "allow_message"])
 def test_a_revoke_during_the_check_of_a_message_stops_its_action(site, held):
     site.ch.registry.revocations.store = tickets = LateTickets()
     tickets.gate = site.gate
@@ -304,7 +304,7 @@ def test_a_reader_that_leaves_does_not_wait_for_its_ticket_check(site):
         assert (await stream.hear())["status"] == 200
         site.ch.push_bus.publish("news", {"n": 0})
         await stream.hear()
-        site.gate.armed = "is_revoked"
+        site.gate.armed = "marks"
         site.ch.push_bus.publish("news", {"n": 1})
         await site.gate.reached()
         stream.sent.put_nowait({"type": "http.disconnect"})
