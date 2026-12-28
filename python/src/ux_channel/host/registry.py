@@ -1539,7 +1539,10 @@ class ActionRegistry:
         # The action ran, so its outcome stands. A cancel of the caller is
         # delivered at an await, never here, so this one is the sink's own.
         with contextlib.suppress(Exception, asyncio.CancelledError):
-            self.emit_audit(action, getattr(principal, "id", None), detail)
+            # The id may name one sign-in of a user: the record is about the user.
+            actor = getattr(principal, "id", None)
+            claims = getattr(principal, "claims", None) or {}
+            self.emit_audit(action, claims.get("user_id") or actor, detail)
 
     def emit_audit(self, action: str, actor: Any, detail: Callable[[], Mapping[str, Any]]) -> Any:
         """Write one record to ``audit_log``; report one that is lost, and raise."""
