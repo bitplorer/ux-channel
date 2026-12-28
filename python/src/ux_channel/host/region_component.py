@@ -53,7 +53,8 @@ _mutating = threading.local()
 def _publish_refresh(ch: Any, topic: str, uids: list[str]) -> None:
     """Repaint ``uids`` for everyone on ``topic``: nothing of the visitor who acted."""
     result = contextvars.Context().run(ch.refresh, *uids)
-    ch.push_bus.publish(topic, result)
+    if result.ok:  # else no region could be painted; the log has why
+        ch.push_bus.publish(topic, result)
 
 
 def class_to_uid(cls_or_name: Any) -> str:

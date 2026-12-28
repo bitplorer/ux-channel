@@ -142,6 +142,25 @@ def test_a_push_to_a_private_topic_paints_for_the_visitor_it_names(ch):
     assert painted == ["bob", "alice"]
 
 
+@pytest.mark.parametrize("action", ["box.broadcast_sync", "box.broadcast_async", "publish_sync", "fallback"])
+def test_a_push_that_cannot_be_painted_is_not_sent_and_the_actor_gets_her_result(ch, action, caplog):
+    tenant = contextvars.ContextVar("tenant")  # a middleware of the app sets it
+    tenant.set("t1")
+    ch.box.render = lambda ctx: f"<b>{tenant.get()}</b>"
+    result = act(ch, action)
+    assert result.ok and "<b>t1</b>" in str(result.ops)
+    assert ch.sent == []
+    assert "region_render_failed uid=box" in caplog.text and "name='tenant'" in caplog.text
+
+
+def test_a_region_that_fails_does_not_hold_back_the_others_of_a_push(ch):
+    bodies = []
+    ch.push_bus.publish = lambda topic, body: bodies.append(body) or 1
+    ch.region("broken")(lambda ctx: 1 / 0)
+    ch.live.publish("room", "broken", "box")
+    assert [op["target"] for op in bodies[0]["ops"]] == ['[data-channel-id="box"]']
+
+
 def test_an_op_queued_while_a_push_paints_does_not_reach_the_actor(ch):
     @ch.region("busy")
     def busy(ctx):
