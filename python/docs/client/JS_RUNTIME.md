@@ -120,6 +120,8 @@ aborts the in-flight fetch (the `AbortController` already on
 A `blur` that
 comes while the call of the field runs waits for its answer, also for an error, and then
 sends the newest text, unless that call already had it.
+A paint that replaces the field is no `blur`. Only if the field holds text that no request
+has taken yet, the text goes out before the field is gone.
 `delay:` is still the debounce before the first fire.
 
 Text that still waits for its `delay:` goes out at once, and only once, when the

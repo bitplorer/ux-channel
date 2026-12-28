@@ -819,16 +819,26 @@
     });
   }
 
+  var painting = 0;
+
+  // The browser says blur also when a paint takes the focused field away. That is no
+  // leaving, unless there is text in it that no request has taken: it would be gone.
+  function blurOfPaint(el) {
+    return painting > 0 && (answerTo ? !editedAfter(el, answerTo.taken) : !edited.has(el));
+  }
+
   function applyMorph(targetSel, html) {
     // Reason: a morph started from a connectedCallback must not wipe the
     // outer list, or one field warns again for the same throw.
     var previous = keepFailed;
     keepFailed = [];
+    painting++;
     try {
       var done = applyMorphBody(targetSel, html);
       syncModals();
       return done;
     } finally {
+      painting--;
       keepFailed = previous;
     }
   }
@@ -1504,7 +1514,8 @@
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             answerTo = applyOpts.sent || null;
             var r;
-            try { r = applyOp(op); syncModals(); } finally { answerTo = null; }
+            painting++;
+            try { r = applyOp(op); syncModals(); } finally { answerTo = null; painting--; }
             if (r && typeof r.then === "function") {
               var done = Promise.resolve(r).then(function (v) {
                 emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
@@ -2650,7 +2661,7 @@
   function onInput(ev) { noteEdit(ev); onFieldSignal(ev, "input"); }
   function onChange(ev) { noteEdit(ev); onFieldSignal(ev, "change"); }
   function onBlur(ev) {
-    onFieldSignal(ev, "blur");
+    if (!blurOfPaint(ev.target)) onFieldSignal(ev, "blur");
     sendPending(ev);
   }
   function onKeyDown(ev) {

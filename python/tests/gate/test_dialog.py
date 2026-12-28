@@ -20,6 +20,10 @@ IDIOMORPH = HERE / "js_keep_value" / "node_modules" / "idiomorph" / "dist" / "id
 
 ASK = 'close {}'
 WANT = {
+    "blur: one call for one leaving": [[1, "f"], 2],
+    "blur: a push is no leaving": [[], "f"],
+    "blur: a push that takes typed text": 1,
+    "blur: a field in a dialog": [["d"], "live", []],
     "without the script": True,
     "painted open with the page": [["d"], "x"],
     "tab stays inside": ["note", "ok", "x"],
