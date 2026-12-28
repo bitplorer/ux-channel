@@ -20,10 +20,13 @@ See: docs/SSE.md, docs/WEBSOCKET.md, docs/COURSE.md.
 from __future__ import annotations
 
 import contextvars
+import logging
 import threading
 import time
 from collections import defaultdict
-from typing import Any, DefaultDict, Dict, List, Mapping, Optional
+from typing import Any, DefaultDict, Dict, Iterable, List, Mapping, Optional
+
+logger = logging.getLogger("ux_channel.host.live")
 
 
 class LivePlane:
@@ -33,7 +36,8 @@ class LivePlane:
         self._bindings: Dict[str, List[str]] = {}
         self._presence: DefaultDict[str, Dict[str, float]] = defaultdict(dict)
         self._seq: Dict[str, int] = {}
-        self._order: Dict[str, threading.RLock] = {}
+        # Topics being painted for an action, with the regions asked for meanwhile.
+        self._asked: Dict[str, Optional[Dict[str, None]]] = {}
 
     def bind(self, topic: str, *uids: Any) -> "LivePlane":
         """Declare regions that refresh when ``topic`` is published."""
@@ -78,10 +82,44 @@ class LivePlane:
             self._seq[topic] = n
             return n
 
-    def in_order(self, topic: str) -> threading.RLock:
-        """Held by an action from painting to publishing: the last push shows the newest state."""
+    def publish_newest(self, topic: str, uids: Iterable[str]) -> None:
+        """The push of an action: the last one on a topic shows the newest state.
+
+        One painting per topic at a time. An action that comes meanwhile does not wait:
+        its regions are painted after it, in a thread of their own.
+        """
         with self._lock:
-            return self._order.setdefault(topic, threading.RLock())
+            if topic in self._asked:
+                self._asked[topic] = {**(self._asked[topic] or {}), **dict.fromkeys(uids)}
+                return
+            self._asked[topic] = None
+        try:
+            self.publish(topic, *uids, wait=False)
+        finally:
+            with self._lock:
+                more = self._asked[topic] is not None
+                if not more:
+                    del self._asked[topic]
+            if more:
+                try:
+                    threading.Thread(
+                        target=self._publish_asked, args=(topic,), name="ux-live-push", daemon=True
+                    ).start()
+                except RuntimeError:  # no thread to be had: later than asked is better than never
+                    self._publish_asked(topic)
+
+    def _publish_asked(self, topic: str) -> None:
+        while True:
+            with self._lock:
+                uids = self._asked[topic]
+                if uids is None:
+                    del self._asked[topic]
+                    return
+                self._asked[topic] = None
+            try:
+                self.publish(topic, *uids, wait=False)
+            except Exception:
+                logger.warning("push after an action failed topic=%s", topic, exc_info=True)
 
     def publish(
         self,

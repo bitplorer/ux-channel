@@ -141,37 +141,62 @@ def test_an_action_called_by_render_does_not_wait_for_the_thread_of_the_painting
 
 
 @pytest.mark.parametrize("actions", [("box.add", "box.add"), ("box.one", "box.two")])
-def test_the_last_push_shows_the_newest_state(box, monkeypatch, actions):
-    live, pushed = box.ch.live, []
-    first_paints, second_is_there = threading.Event(), threading.Event()
-    monkeypatch.setattr(box.ch.push_bus, "publish_soon", lambda topic, body: pushed.append(str(body)))
-    in_order = getattr(live, "in_order", None)
+def test_a_painting_that_hangs_holds_up_no_action_and_the_last_push_is_the_newest(box, monkeypatch, actions):
+    pushed, both = [], threading.Event()
+    painting, go = threading.Event(), threading.Event()
 
-    def asked(topic):
-        if first_paints.is_set():
-            second_is_there.set()
-        return in_order(topic)
+    def publish(topic, body):
+        pushed.append(str(body))
+        if len(pushed) == 2:
+            both.set()
 
-    if in_order:
-        monkeypatch.setattr(live, "in_order", asked)
+    monkeypatch.setattr(box.ch.push_bus, "publish_soon", publish)
 
     def hold(box, ctx):
-        if first_paints.is_set():
-            second_is_there.set()
-        else:
-            first_paints.set()
-            assert second_is_there.wait(HANG)
+        if not painting.is_set():
+            painting.set()
+            assert go.wait(HANG)
 
     box.in_render = hold
 
     async def main():
         first = asyncio.create_task(call(box, actions[0]))
-        assert await asyncio.to_thread(first_paints.wait, HANG)
-        second = asyncio.create_task(call(box, actions[1]))
-        return await asyncio.gather(first, second)
+        try:
+            assert await asyncio.to_thread(painting.wait, HANG)
+            for _ in range(3):
+                assert (await asyncio.wait_for(call(box, actions[1]), HANG / 3)).ok
+            assert pushed == []
+        finally:
+            go.set()
+        assert (await first).ok
 
-    assert all(result.ok for result in asyncio.run(main()))
-    assert ["<b>1</b>" in pushed[0], "<b>2</b>" in pushed[1]] == [True, True]
+    asyncio.run(main())
+    assert both.wait(HANG)
+    assert ["<b>1</b>" in pushed[0], "<b>4</b>" in pushed[1]] == [True, True]  # three asked, one push
+
+
+@pytest.mark.parametrize("inner", ["box.add", "box.two"])
+def test_a_render_that_calls_an_action_with_the_same_topic_does_not_wait_for_itself(box, inner):
+    called = []
+
+    def nested(box, ctx):
+        if not called:
+            called.append(inner)
+            assert asyncio.run(asyncio.wait_for(call(box, inner), HANG)).ok
+
+    box.in_render = nested
+    assert asyncio.run(asyncio.wait_for(call(box, "box.one"), HANG)).ok
+    assert called == [inner]
+
+
+def test_a_push_that_fails_does_not_block_its_topic(box, monkeypatch):
+    live = box.ch.live
+    monkeypatch.setattr(box.ch.push_bus, "publish_soon", lambda topic, body: 1 / 0)
+    assert box.ch.registry.dispatch(Intent(action="box.one")).ok
+    assert live._asked == {}
+    live._asked[TOPIC] = {"box": None}  # what another action asked for meanwhile
+    live._publish_asked(TOPIC)
+    assert live._asked == {}
 
 
 def test_a_wrapper_of_the_app_around_an_action_still_runs(box):
