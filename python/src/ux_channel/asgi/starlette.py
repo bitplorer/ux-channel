@@ -127,10 +127,13 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
     paints the page here (``ch.form_page``), so the typed text is not lost.
     """
     page = _page_of(request, intent)
-    href = next((op["href"] for op in result.ops if op.get("op") == "navigate"), None)
+    error = result.error
+    if error and (error.details or {}).get("once"):  # an expired Cap for one use
+        error.message += "; an earlier click may have gone through"
     answer: Optional[Response] = None
-    if href or result.ok:
-        to = urljoin(page, href or "")  # as in the browser, where "?tab=2" is on the page
+    if result.ok:
+        href = next((op["href"] for op in result.ops if op.get("op") == "navigate"), "")
+        to = urljoin(page, href)  # as in the browser, where "?tab=2" is on the page
         answer = RedirectResponse(page if to.startswith("//") else to, status_code=303)
     elif registry.form_page is not None:
         form = {
@@ -147,7 +150,6 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
             logging.getLogger("ux_channel.asgi").exception("form_page failed action=%s", intent.action)
             answer = None
     if answer is None:
-        error = result.error
         lines = [error.message, *(f"{k}: {', '.join(v)}" for k, v in (error.fields or {}).items())] if error else []
         answer = HTMLResponse(
             '<!doctype html><html lang="en"><meta charset="utf-8"><title>Not done</title>'

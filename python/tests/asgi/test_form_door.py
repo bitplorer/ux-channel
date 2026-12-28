@@ -76,6 +76,13 @@ def test_a_second_click_on_a_once_cap_gets_the_first_answer(shop):
     assert len(shop.ran) == 1
 
 
+def test_a_second_click_with_a_file_runs_nothing(shop):
+    fields = shop.fields(once=True)
+    for _ in range(2):
+        shop.post(fields, files={"photo": ("p.png", b"x")})
+    assert len(shop.ran) == 1
+
+
 def test_each_click_on_a_reusable_cap_runs(shop):
     fields = shop.fields()
     assert [place(shop.post(fields)) for _ in range(2)] == [(303, "/shop?q=1")] * 2
@@ -249,10 +256,21 @@ def test_without_a_painted_page_there_is_a_link_back(shop, painter):
     assert r.headers["cache-control"] == "private, no-store"
 
 
-def test_an_expired_cap_keeps_its_page_and_does_not_run(shop):
-    fields = shop.fields(extra={"page": "/shop?q=3"}, not_after=1.0)
+def test_a_refusal_does_not_redirect(shop):
+    @shop.ch.registry.action("no")
+    def no():
+        return Result.failure("validation", "Please check", navigate("/elsewhere"))
+
+    r = shop.post({"_ux_action": "no", "_ux_cap": shop.ch.registry.mint("no", {})})
+    assert place(r) == (422, None)
+
+
+@pytest.mark.parametrize("once", [False, True], ids=["reusable", "once"])
+def test_an_expired_cap_keeps_its_page_and_does_not_run(shop, once):
+    fields = shop.fields(extra={"page": "/shop?q=3"}, not_after=1.0, once=once)
     r = shop.post(fields, headers={"referer": f"http://testserver{URL}"})
     assert r.status_code == 422 and 'href="/shop?q=3"' in r.text
+    assert ("an earlier click may have gone through" in r.text) == once
     assert shop.ran == []
 
 

@@ -1,0 +1,4 @@
+- **Breaking:** a form that the browser posts to `/action` itself, without `ux-channel.js`, gets a page back, not a fragment (#347). Success is a 303 to the page with the form, or to where the Result navigates. A refusal is a 422 with the page painted again and the typed text kept, by the function you give to `ch.form_page`; without one, a short page with the error and a link back. Neither is stored by a cache. An Intent in JSON is answered as before.
+- A form can carry signed values in `_ux_args` (#347). Before, a Cap with `trust=` was always refused in a plain form.
+- A second click on a plain form whose Cap is for one use (`once=True`) gets the answer of the first one, or "still working" while that one runs (#347). It was refused, which looked as if nothing had happened.
+- **Security:** a form with a second `_ux_action`, `_ux_args`, `_ux_cap` or `_ux_target` is refused, and `ux-channel.js` no longer sends these fields as values of the action (#347).
