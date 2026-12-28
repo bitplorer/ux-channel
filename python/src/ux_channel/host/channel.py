@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
-from ux_channel.host.config import ChannelConfig, environment_name
+from ux_channel.host.config import ChannelConfig, environment_or_development
 from ux_channel.protocol.navigate_markers import Go
 from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
 from ux_channel.render.html_safe import esc
@@ -448,8 +448,8 @@ class Channel:
         without that too it is ``development``.
         """
         if config is None:
-            environment = environment_name(environment)
-        if config is None and environment in (None, "development"):
+            environment = environment_or_development(environment)
+        if config is None and environment == "development":
             fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
             given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
             given.update(secret=secret, path=path, require_cap=require_cap)

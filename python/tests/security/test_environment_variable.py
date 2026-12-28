@@ -35,6 +35,18 @@ def test_an_argument_wins_over_the_variable(monkeypatch, build):
     assert build(environment="production").environment == "production"
 
 
+@pytest.mark.parametrize("build", [Channel.boot, create_channel])
+def test_the_log_says_so_when_nobody_chose_development(monkeypatch, caplog, build):
+    monkeypatch.delenv("UX_CHANNEL_ENV", raising=False)
+    build(secret=SECRET, environment="development")
+    assert "UX_CHANNEL_ENV" not in caplog.text
+    build(secret=SECRET)
+    assert caplog.text.count("environment is development: set UX_CHANNEL_ENV=production on a public server") == 1
+    caplog.clear()
+    monkeypatch.setenv("UX_CHANNEL_ENV", "development")
+    build(secret=SECRET)
+    assert "UX_CHANNEL_ENV" not in caplog.text
+
 def test_boot_with_development_wins_over_the_variable(monkeypatch):
     monkeypatch.setenv("UX_CHANNEL_ENV", "production")
     assert WAYS["boot"](environment="development").environment == "development"
