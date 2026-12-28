@@ -207,7 +207,8 @@ f"""<form method="post" action="/ux-channel/action" {save.attr_string}>
   form has to fit `max_request_bytes` (256 KB by default); more is a 413. `ux-channel.js` does not
   send files, so leave `{save.attr_string}` out of a form that has one, or use a route of your own.
   With `verify_form_in_cap=True` a form with a file is refused, since a Cap cannot cover a file.
-- **Origin** is checked as for JSON. The channel header is not needed, since a form cannot send it.
+- **Origin** must be there and allowed, since a form cannot send the channel header. Browsers send
+  it; a script that posts a form sends `X-Channel: 1` instead.
   On a page with `Referrer-Policy: no-referrer` the browser sends `Origin: null` with a form, as a
   sandboxed frame does, and the answer is a 403. Use `same-origin` or
   `strict-origin-when-cross-origin` on that page.

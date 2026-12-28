@@ -68,9 +68,8 @@ def warn_without_forms() -> None:
 def content_type_error(content_type: str | None, route: str, *, forms: bool = False) -> str:
     """Why *route* refuses this Content-Type, or ``""``.
 
-    Routes read JSON; only ``/action`` reads forms too. A form type is exempt from the
-    channel header, so a route that takes one but reads JSON has no CSRF check. A missing
-    type is refused. ``/whip`` and ``/whep`` read SDP and do not ask.
+    Routes read JSON; only ``/action`` reads forms too. A missing type is refused.
+    ``/whip`` and ``/whep`` read SDP and do not ask.
     """
     if media_type_name(content_type) in _HTTP_JSON_TYPES or (forms and is_form(content_type)):
         return ""
@@ -191,25 +190,40 @@ def origin_refused(h: Mapping[str, str], config: Any) -> Optional[PreflightFail]
     return Result.failure("forbidden", "origin not allowed"), 403, []
 
 
-def _header_refused(
-    h: Mapping[str, str], *, required: bool = True, content_type: str = ""
-) -> Optional[PreflightFail]:
-    if channel_header_ok(h, required=required, content_type=content_type):
+def _form_of_own_page(h: Mapping[str, str], config: Any) -> bool:
+    """A form cannot send ``X-Channel``. Its Origin has to be there, and allowed by a real comparison."""
+    origin, host = h.get("origin"), h.get("host")
+    allowed = tuple(getattr(config, "allowed_origins", ()) or ())
+    if not origin or not is_form(h.get("content-type")):
+        return False
+    # The Origin rule ignores the port. The browser tells ("none": the visitor did it, no page),
+    # also behind a proxy that changes Host.
+    if not allowed and (not host or h.get("sec-fetch-site", "none") not in ("same-origin", "none")):
+        return False
+    return origin_allowed(origin, allowed_origins=allowed, enforce_same_origin=True, request_host=host)
+
+
+def _header_refused(h: Mapping[str, str], config: Any) -> Optional[PreflightFail]:
+    if channel_header_ok(h, required=True) or _form_of_own_page(h, config):
         return None
     try:
         from ux_channel.security.security_events import emit_security
         emit_security("http_csrf_deny", reason="missing X-Channel header")
     except Exception:
         pass
-    return Result.failure("forbidden", "missing X-Channel header"), 403, []
+    why = "missing X-Channel header"
+    if is_form(h.get("content-type")):
+        why += ", and the form is not from a page of this origin"
+    return Result.failure("forbidden", why), 403, []
 
 
 def csrf_refused(headers: Mapping[str, str], config: Any) -> Optional[PreflightFail]:
     """Why another site may have sent this request: a foreign origin, or no ``X-Channel``.
 
-    Unlike ``/action`` it always asks for the header, also of a form.
+    A form needs no header if its Origin is there and allowed. Unlike ``/action`` this also
+    holds with ``require_channel_header=False``.
     """
-    return origin_refused(headers, config) or _header_refused(headers)
+    return origin_refused(headers, config) or _header_refused(headers, config)
 
 
 def preflight_action(
@@ -250,7 +264,7 @@ def preflight_action(
     wrong_type = content_type_error(ctype, route, forms=forms)
     if wrong_type:
         return Result.failure("bad_request", wrong_type), 400, []
-    refused = _header_refused(h, required=require_ch, content_type=ctype)
+    refused = _header_refused(h, config) if require_ch else None
     if refused:
         return refused
 

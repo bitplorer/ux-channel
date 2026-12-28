@@ -26,7 +26,9 @@ class Site:
         self.ch = Channel.boot(app, host=host, config=ChannelConfig.development(
             secret="s" * 40, require_channel_header=True, max_request_bytes=LIMIT, rate_limit_per_minute=0,
         ))
-        self.client = TestClient(app, follow_redirects=False, headers={"accept": "text/html"})
+        self.client = TestClient(app, follow_redirects=False, headers={
+            "accept": "text/html", "origin": "http://testserver", "sec-fetch-site": "same-origin",
+        })
         self.seen = []
 
         async def save(email="", color=None, photo=None):

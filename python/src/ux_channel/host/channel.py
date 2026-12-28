@@ -345,7 +345,8 @@ class Channel:
         """Refuses (403) a request that another site may have sent, on a route of your own.
 
         FastAPI: ``dependencies=[Depends(ch.csrf_guard)]``. Starlette: ``ch.csrf_guard(request)``.
-        The Origin rule of the config, and always ``X-Channel: 1``. It is no login.
+        The Origin rule of the config, and ``X-Channel: 1`` or a form from a page of this
+        origin. It is no login.
         """
         from ux_channel.asgi.starlette import csrf_guard
 
