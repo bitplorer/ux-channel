@@ -162,17 +162,19 @@ def test_the_listener_ends_when_the_last_reader_leaves_after_close(client) -> No
 def test_close_ends_while_redis_hangs(client, caplog, monkeypatch) -> None:
     taken_back = []
     monkeypatch.setattr(atexit, "unregister", taken_back.append)
-    answers = threading.Event()
-    client.publish = lambda *args: answers.wait(HANG) and 0
+    answers, sending = threading.Event(), threading.Event()
+    client.publish = lambda *args: sending.set() or answers.wait(HANG) and 0
     backend = RedisPushBackend(client)
 
     async def push() -> None:
         backend.publish("t", {"n": 1})
+        assert await asyncio.to_thread(sending.wait, HANG)
+        backend.publish("t", {"n": 2})
 
     asyncio.run(push())
     backend.close(timeout=0.1)
     assert not answers.is_set()
-    assert "Redis did not take the last pushes" in caplog.text
+    assert "Redis did not take the last pushes before exit: 2" in caplog.text
     assert taken_back == []  # what still waits gets its time at exit
     answers.set()
     _ended(backend)

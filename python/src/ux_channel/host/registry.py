@@ -85,7 +85,7 @@ from ux_channel.security.limits import (
     enforce_result_limits,
 )
 from ux_channel.host.nonce import NonceStore
-from ux_channel.host.off_loop import join_through_cancel, may_wait, off_loop
+from ux_channel.host.off_loop import Later, join_through_cancel, may_wait, off_loop
 from ux_channel.security.security import filter_outbound_ops, validate_action_name
 
 
@@ -2089,11 +2089,17 @@ class ActionRegistry:
                     },
                 )
                 t_handler = time.perf_counter()
+                work: Optional[asyncio.Task[Any]] = None
                 if inspect.iscoroutinefunction(handler):
                     if _cap and _cap.get("once"):
                         await off_loop([self._once_store()], claim)
-                    value = await self._run_with_timeout(handler, bound)
+                    whole, body = getattr(handler, "_ux_body", (None, None))
+                    value = await self._run_with_timeout(
+                        body if whole is handler else handler, bound
+                    )
                     ran.append(True)
+                    if isinstance(value, Later):
+                        work = asyncio.create_task(asyncio.to_thread(value))
                 else:
                     waiting = self._wait_alone(_cap)
                     # Preserve ContextVars (principal) across threads
@@ -2104,6 +2110,7 @@ class ActionRegistry:
                             ctx_run.run, self._run_sync_handler, handler, bound, ran, claim
                         )
                     )
+                if work is not None:
                     try:
                         value = await asyncio.shield(work)
                     except asyncio.CancelledError:
