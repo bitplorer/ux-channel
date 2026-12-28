@@ -187,31 +187,76 @@ def index():
 ## Forms without JavaScript
 
 `ux-channel.js` posts a form as JSON. For browsers without JavaScript, give the same form an
-`action` and hidden fields; `_ux_cap` holds the Cap:
+`action` and hidden fields. `_ux_cap` holds the Cap and `_ux_args` the signed values, as JSON:
 
 ```python
-save = ch.control("Profile.save")
-f"""<form method="post" action="/ux-channel/action" {save.attr_string}>
-  <input type="hidden" name="_ux_action" value="{save.action}">
-  <input type="hidden" name="_ux_cap" value="{save.cap}">
-  <input name="email" type="email"> <button>Save</button>
+add = ch.control("Cart.add", trust={"sku": sku})
+f"""<form method="post" action="/ux-channel/action" {add.attr_string}>
+  <input type="hidden" name="_ux_action" value="{add.action}">
+  <input type="hidden" name="_ux_cap" value="{add.cap}">
+  <input type="hidden" name="_ux_args" value="{attr_escape(json.dumps({"sku": sku}))}">
+  <input name="note"> <button>Add</button>
 </form>"""
 ```
 
+(`attr_escape` is in `ux_channel.render.html`.)
+
+- **A Cap is not a permission check.** It says that your page offered this button to this visitor.
+  The action still checks role and ownership itself: both can change while the page is open.
+- **Signed values** cannot be changed, and win over a typed field of the same name. The visitor can
+  read them, so put no secret in there. A form without signed values needs no `_ux_args`. A form
+  that has one of these hidden fields twice is refused.
+
 - **Fields** reach the handler as keyword arguments, as they do from `ux-channel.js`. A name that
   occurs more than once arrives as a list. A form has at most 1000 fields. Names that start with
-  `_` are left out; `ux-channel.js` does send them, so with `**fields` a handler sees them.
-- **The browser gets a page:** a redirect (303) if the Result navigates, else the HTML of its
-  first `morph` or `swap`, else the error. A failed Result has status 422. The HTML is only that
-  fragment, so navigate to show a whole page.
+  `_` are left out; `ux-channel.js` leaves out only `_ux_...`, so with `**fields` a handler
+  sees the others.
+- **Success is a redirect (303)** back to the page with the form, or to where the Result navigates
+  (another site must be in `navigate_allowed_hosts`).
+  The page is painted fresh, so patches are no loss, but **a toast is not shown**: put what the
+  visitor must know on the page. The page is the `Referer`, if it is on the same host, else `/`.
+- **A refusal is a 422 with the page painted again**, so the typed text is not lost. Your app paints
+  it, see below. Without that, the visitor gets the error and a link back. A refusal that navigates
+  ("log in first") redirects like a success; the typed text is lost then.
+- **A post that no action sees** (a foreign origin, too large, too many requests) gets the short page
+  too, with its own status: 403, 413, 429.
+- **A button that must not run twice** (place an order) gets a Cap for one use:
+  `ch.control("Order.place", once=True)`. A second click gets the answer of the first one, and
+  "still working" while that one runs. If other text was typed, the answer says that the first one
+  went through. A click after a failure is refused, with a fresh page to try again. Workers must
+  share the idempotency store, as they do with Redis: without that, a second click that reaches
+  another worker is told that the Cap was used.
 - **Files** need `enctype="multipart/form-data"` and arrive as Starlette's `UploadFile`. The whole
   form has to fit `max_request_bytes` (256 KB by default); more is a 413. `ux-channel.js` does not
   send files, so leave `{save.attr_string}` out of a form that has one, or use a route of your own.
   With `verify_form_in_cap=True` a form with a file is refused, since a Cap cannot cover a file.
-- **Origin** is checked as for JSON. The channel header is not needed, since a form cannot send it.
+- **Origin** must be there and allowed, since a form cannot send the channel header. Browsers send
+  it; a script that posts a form sends `X-Channel: 1` instead.
   On a page with `Referrer-Policy: no-referrer` the browser sends `Origin: null` with a form, as a
   sandboxed frame does, and the answer is a 403. Use `same-origin` or
   `strict-origin-when-cross-origin` on that page.
+
+### Paint the page after a refusal
+
+```python
+@ch.form_page
+async def paint(request, page, result, form):
+    html = render(page, error=result.error, typed=form, cap_extra={"page": page})
+    return HTMLResponse(html)
+```
+
+- `page` is the path and query of the page with the form. `result.error` has `code`, `message` and
+  `fields` (messages per field). `form` has the typed values without files. **Leave password fields
+  empty.** Escape everything else as usual.
+- Give the new Caps `cap_extra={"page": page}`. The browser now stands on `/ux-channel/action`, so
+  the next `Referer` no longer names the page; the signed Cap does.
+- The status 200 becomes 422, or 429 with `Retry-After` after too many posts. A redirect or an error
+  that you return goes out as it is (a 307 or 308 as 303, or the browser would post the form
+  again there): check again whether the visitor may see the page. `Cache-Control: private, no-store` is set. Send that header with every
+  page that has Caps: a shared cache would hand the Caps of one visitor to another.
+- With `result.error.code == "unavailable"` the first click may still be running. Do not offer the
+  form again then: its new Cap for one use would let the visitor order twice.
+- If the function returns `None`, the visitor gets the short page. If it fails, the error is also logged.
 
 The parser is `python-multipart`, part of the `asgi`, `fastapi` and `starlette` extras. Without it
 the log says so at startup, and form posts get a 503.

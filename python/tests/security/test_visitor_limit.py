@@ -28,7 +28,7 @@ from ux_channel.security.ratelimit import MemoryRateLimiter, client_ip_from_scop
 from ux_channel.transport.batch import dispatch_batch
 from ux_channel.transport.concurrency import dispatch_parallel
 
-SECRET = "0123456789abcdef" * 3
+SECRET = "test-only-0123456789-abcdefghijklm"
 ANN, BOB = "192.0.2.1", "192.0.2.2"
 
 

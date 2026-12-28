@@ -52,13 +52,13 @@ CALLS = [  # every fetch() in the client files
 
 @pytest.fixture(params=["fastapi", "starlette"])
 def app(request):
-    config = ChannelConfig.production("s" * 40, allow_memory_stores=True, allowed_origins=[SPA])
+    config = ChannelConfig.production("test-only-0123456789-abcdefghijklm", allow_memory_stores=True, allowed_origins=[SPA])
     if request.param == "fastapi":
         app = FastAPI()
         Channel.boot(app, config=config)
     else:
         app = Starlette()
-        mount_channel_starlette(app, ActionRegistry("s" * 40, config=config), config=config)
+        mount_channel_starlette(app, ActionRegistry("test-only-0123456789-abcdefghijklm", config=config), config=config)
     apply_cors(app, origins=[SPA])
     return app
 

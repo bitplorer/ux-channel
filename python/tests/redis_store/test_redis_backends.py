@@ -202,7 +202,7 @@ def test_redis_push_publish_local(r):
 
 
 def test_with_redis_config_url_roundtrip():
-    cfg = ChannelConfig.production("s" * 32, allow_memory_stores=True).with_redis(
+    cfg = ChannelConfig.production("test-only-0123456789-abcdefghijklm", allow_memory_stores=True).with_redis(
         "redis://example:6379/0"
     )
     assert cfg.redis_url == "redis://example:6379/0"
@@ -215,7 +215,7 @@ def test_production_starts_with_own_stores_and_no_url():
 
     fake = fakeredis.FakeRedis(decode_responses=True)
     app = FastAPI()
-    cfg = ChannelConfig.production("s" * 32, allow_memory_stores=False)
+    cfg = ChannelConfig.production("test-only-0123456789-abcdefghijklm", allow_memory_stores=False)
     reg, hub = create_channel(
         config=cfg,
         app=app,
