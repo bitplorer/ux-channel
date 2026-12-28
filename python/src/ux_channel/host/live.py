@@ -110,6 +110,7 @@ class LivePlane:
                 result = contextvars.Context().run(self.ch.refresh, *uids, scope=scope)
                 if not result.ok:  # no region could be painted; the log has why
                     return 0
+                result.meta.pop("refresh_errors", None)  # the readers cannot do anything with it
                 if notice and hasattr(result, "ops"):
                     # append toast if builder available
                     try:

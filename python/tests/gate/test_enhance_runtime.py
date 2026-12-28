@@ -9,7 +9,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ux_channel.asgi.enhance_routes import mount_enhance_routes
+from ux_channel import ActionRegistry, Channel, ChannelConfig
+from ux_channel.asgi.enhance_routes import HELLOS_PER_MINUTE, mount_enhance_routes
 from ux_channel.enhance.attach import (
     EnhanceFacade,
     attach_enhance,
@@ -145,7 +146,7 @@ def _hello_app():
     fac, client = attach_enhance(ch), TestClient(app)
 
     def hello(body=None, **headers):
-        headers["Content-Type"] = "application/json"
+        headers = {"Content-Type": "application/json", "X-Channel": "1", **headers}
         return client.post("/ux-channel/hello", content=json.dumps(body or {}), headers=headers)
 
     return fac, client, hello
@@ -196,7 +197,7 @@ def test_two_long_ids_do_not_become_one_session():
 
 def test_a_dropped_client_says_hello_again_over_http():
     fac, _, hello = _hello_app()
-    fac.handshake.max_sessions = 2
+    fac.handshake.max_sessions, fac.handshake.idle_s = 2, 0
     first, *_ = [hello(TOAST).json()["session_id"] for _ in range(3)]
     assert _kinds(fac, **{"X-Channel-Session": first}) == ["morph", "toast"]
     again = hello(TOAST, **{"X-Channel-Session": first}).json()["session_id"]
@@ -220,6 +221,37 @@ def test_a_refused_hello_changes_nothing(body, status):
     assert _kinds(fac, **{"X-Channel-Session": ann}) == ["toast"]
 
 
+def test_a_hello_is_refused_when_all_sessions_are_in_use():
+    fac, _, hello = _hello_app()
+    fac.handshake.max_sessions = 1
+    ann = hello(TOAST).json()["session_id"]
+    full = hello(TOAST)
+    assert (full.status_code, full.headers["retry-after"]) == (503, "60")
+    assert hello({"session_id": ann, **TOAST}).status_code == 200
+    assert _kinds(fac, **{"X-Channel-Session": ann}) == ["toast"]
+
+
+@pytest.mark.parametrize("proxy, status", [(False, 429), (True, 200)])
+def test_an_address_has_its_own_budget_of_hellos(proxy, status):
+    app, registry = FastAPI(), ActionRegistry("s" * 40)
+    mount_enhance_routes(app, registry, trusted_proxy=proxy)
+    friend = "https://good.example"  # the config counts, also one that comes after the mount
+    ch = Channel(registry, config=ChannelConfig(
+        secret="s" * 40, allow_memory_stores=True, allowed_origins=(friend,)
+    ))
+    client = TestClient(app)
+
+    def hello(address):
+        headers = {"X-Channel": "1", "X-Forwarded-For": address, "Origin": friend}
+        return client.post("/ux-channel/hello", headers=headers)
+
+    assert [hello("192.0.2.1").status_code for _ in range(HELLOS_PER_MINUTE)] == [200] * HELLOS_PER_MINUTE
+    assert "retry-after" in hello("192.0.2.1").headers
+    assert hello("192.0.2.2").status_code == status
+    counted = {s.address for s in ch.enhance.handshake.sessions.values()}
+    assert ("192.0.2.1" in counted) == proxy
+
+
 def test_a_hello_without_a_body_gets_a_session():
     fac, client, _ = _hello_app()
-    assert client.post("/ux-channel/hello").json()["session_id"] in fac.handshake.sessions
+    assert client.post("/ux-channel/hello", headers={"X-Channel": "1"}).json()["session_id"] in fac.handshake.sessions

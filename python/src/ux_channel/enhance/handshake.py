@@ -6,6 +6,7 @@ surfaces the peer actually advertised.
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass, field
 from typing import Any, Mapping
 
@@ -24,6 +25,8 @@ class PeerSession:
     hello: PeerHello | None = None
     surfaces: SurfaceSet = field(default_factory=SurfaceSet)
     warnings: list[str] = field(default_factory=list)
+    used: float = 0.0  # time.monotonic() of its last hello or result
+    address: str | None = None  # of its first hello; None: not counted
 
     def accept_hello(self, data: Mapping[str, Any] | PeerHello) -> PeerHello:
         if isinstance(data, PeerHello):
@@ -66,17 +69,34 @@ class HandshakeRegistry:
 
     sessions: dict[str, PeerSession] = field(default_factory=dict)  # longest unused first
     max_sessions: int = 2_000
+    max_per_address: int = 200  # so one address alone cannot fill the table
+    idle_s: float = 600.0  # unused this long, it may make room for a new one
     _lock: Any = field(default_factory=threading.Lock, repr=False, compare=False)
 
-    def accept_hello(self, session_id: str, data: Mapping[str, Any] | PeerHello) -> PeerHello:
-        """Keep the session. The longest unused one goes when there are too many."""
-        sess = PeerSession()
+    def accept_hello(
+        self, session_id: str, data: Mapping[str, Any] | PeerHello, *, address: str | None = None
+    ) -> PeerHello:
+        """Keep the session. ``OverflowError`` for a new one when no place is free.
+
+        Only a session unused for ``idle_s`` makes room, and at the limit of an address
+        only one of its own.
+        """
+        sess = PeerSession(used=time.monotonic(), address=address)
         hello = sess.accept_hello(data)  # raises before anything is kept
         with self._lock:
-            self.sessions.pop(session_id, None)
+            known = self.sessions.get(session_id)
+            if known is not None:
+                sess.address = known.address
+                del self.sessions[session_id]
+            else:
+                own = [k for k, s in self.sessions.items() if address and s.address == address]
+                full = own if len(own) >= self.max_per_address else self.sessions
+                if full is own or len(full) >= self.max_sessions:
+                    oldest = next(iter(full))
+                    if sess.used - self.sessions[oldest].used < self.idle_s:
+                        raise OverflowError("too many sessions in use")
+                    del self.sessions[oldest]
             self.sessions[session_id] = sess
-            while len(self.sessions) > self.max_sessions:
-                del self.sessions[next(iter(self.sessions))]
         return hello
 
     def project_result(
@@ -90,6 +110,7 @@ class HandshakeRegistry:
         with self._lock:
             sess = self.sessions.pop(session_id, None)
             if sess is not None:
+                sess.used = time.monotonic()
                 self.sessions[session_id] = sess  # used last
         return (sess or PeerSession()).project_result(result, drop_unknown=drop_unknown)
 
