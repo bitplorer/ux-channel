@@ -51,8 +51,8 @@ win.setTimeout = (fn, ms) => { timers.push({ fn, at: now + (ms || 0) }); return 
 win.clearTimeout = (t) => { timers = timers.filter((x) => x !== t); };
 win.fetch = (url, init) => new Promise((resolve, reject) => {
   const body = JSON.parse(init.body);
-  calls.push({ text: body.action + " " + JSON.stringify(body.form || body.args), at: now, keepalive: init.keepalive, fail: () => reject(new Error("down")), answer: () => resolve({
-    ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ v: "1", ok: true, ops: win.OPS || [] }),
+  calls.push({ text: body.action + " " + JSON.stringify(body.form || body.args), at: now, cap: body.cap, keepalive: init.keepalive, fail: () => reject(new Error("down")), answer: (result) => resolve({
+    ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ v: "1", ok: true, ops: win.OPS || [], ...result }),
   }) });
 });
 win.eval(src);

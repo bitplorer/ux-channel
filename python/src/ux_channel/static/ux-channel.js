@@ -485,6 +485,81 @@
     }
   }
 
+  // An answer does not overwrite a field that the visitor changed after its request left.
+  var edits = 0; // counts the changes, so that a request knows which ones came later
+  var edited = new WeakMap(); // field -> { at, state } of its last change
+  var answerTo = null; // `edits` when the request left whose answer is applied now
+
+  function fieldState(el) {
+    if (el.type === "checkbox" || el.type === "radio") return el.checked;
+    if (el.type === "select-multiple") {
+      return Array.prototype.map.call(el.selectedOptions, function (o) { return o.value; });
+    }
+    return el.value;
+  }
+
+  function setFieldState(el, state) {
+    if (el.type === "checkbox" || el.type === "radio") el.checked = state;
+    else if (el.type === "select-multiple") {
+      Array.prototype.forEach.call(el.options, function (o) { o.selected = state.indexOf(o.value) !== -1; });
+    } else el.value = state;
+  }
+
+  function noteEdit(ev) {
+    var el = ev.target;
+    if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.type === "file") return;
+    var last = edited.get(el);
+    // The change event of a text comes on leaving the field, maybe after the request.
+    if (ev.type === "change" && last && String(last.state) === String(fieldState(el))) return;
+    edited.set(el, { at: ++edits, state: fieldState(el) });
+  }
+
+  function editedAfter(el, at) {
+    var last = edited.get(el);
+    return !!last && last.at > at;
+  }
+
+  function fieldKey(el) {
+    var group = el.type === "checkbox" || el.type === "radio" ? el.value : "";
+    return JSON.stringify([keepComponentId(el), keepFormPart(el), el.id, el.getAttribute("name"),
+      keepKind(el) || el.type, group]);
+  }
+
+  // What tells the forms of two rows apart: the actions in them.
+  function fieldRow(el) {
+    return el.form ? [el.form].concat(qsa("[data-channel-action]", el.form)).map(capKey).join() : "";
+  }
+
+  function snapshotEdits(root) {
+    if (answerTo === null) return [];
+    var fields = qsa("input, textarea, select", root);
+    return fields.filter(function (el) { return editedAfter(el, answerTo); }).map(function (el) {
+      var key = fieldKey(el);
+      return {
+        key: key, row: fieldRow(el), last: { at: edited.get(el).at, state: fieldState(el) },
+        alone: fields.filter(function (other) { return fieldKey(other) === key; }).length === 1,
+      };
+    });
+  }
+
+  function restoreEdits(root, saved) {
+    if (!saved.length) return;
+    var fields = qsa("input, textarea, select", root);
+    saved.forEach(function (item) {
+      var found = fields.filter(function (el) { return fieldKey(el) === item.key; });
+      if (!found.length) return; // the answer took the field away
+      if (!item.alone || found.length > 1) {
+        found = found.filter(function (el) { return fieldRow(el) === item.row; });
+      }
+      if (found.length !== 1) {
+        console.warn("[ux-channel] changed field not kept: give it an id", item.key);
+        return;
+      }
+      setFieldState(found[0], item.last.state);
+      edited.set(found[0], item.last);
+    });
+  }
+
   function snapshotFocus() {
     var ae = document.activeElement;
     if (!ae || ae === document.body) return null;
@@ -563,11 +638,13 @@
     var focusSnap = snapshotFocus();
     var scrollSnap = snapshotScroll(targetSel);
     var keepSnap = snapshotKeepValues(target);
+    var editSnap = snapshotEdits(target);
     var tpl = document.createElement("template");
     tpl.innerHTML = String(html).trim();
     var next = tpl.content.firstElementChild;
     if (!next) {
       target.innerHTML = html;
+      restoreEdits(target, editSnap);
       restoreFocus(focusSnap);
       restoreScroll(scrollSnap);
       return target;
@@ -587,7 +664,10 @@
         global.Idiomorph.morph(target, next);
       } finally {
         try {
-          if (target.parentNode) restoreKeepValues(target, keepSnap);
+          if (target.parentNode) {
+            restoreKeepValues(target, keepSnap);
+            restoreEdits(target, editSnap);
+          }
         } catch (re) {
           keepFailure(re);
         }
@@ -600,6 +680,7 @@
           restoreRoot = next.parentNode ? next : target;
           if (restoreRoot && restoreRoot.parentNode) {
             restoreKeepValues(restoreRoot, keepSnap);
+            restoreEdits(restoreRoot, editSnap);
           }
         } catch (re2) {
           keepFailure(re2);
@@ -617,7 +698,13 @@
     var target = qs(targetSel);
     if (!target) return;
     mode = mode || "outerHTML";
-    if (mode === "innerHTML") { target.innerHTML = html; reaperBridges(); return; }
+    if (mode === "innerHTML") {
+      var editSnap = snapshotEdits(target);
+      target.innerHTML = html;
+      restoreEdits(target, editSnap);
+      reaperBridges();
+      return;
+    }
     if (mode === "outerHTML") { applyMorph(targetSel, html); return; }
     if (mode === "delete") { target.remove(); reaperBridges(); return; }
     if (mode === "none") return;
@@ -1194,7 +1281,9 @@
               return;
             }
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
-            var r = applyOp(op);
+            answerTo = applyOpts.taken == null ? null : applyOpts.taken;
+            var r;
+            try { r = applyOp(op); } finally { answerTo = null; }
             if (r && typeof r.then === "function") {
               var done = Promise.resolve(r).then(function (v) {
                 emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
@@ -1486,7 +1575,7 @@
     });
     intent.cap = newestCap(intent.cap);
     var payload = JSON.stringify(intent);
-    var kept = holder.live ? new Blob([payload]).size : 0;
+    var kept = holder.kept ? new Blob([payload]).size : 0;
     if (keepaliveBytes + kept > KEEPALIVE_MAX_BYTES) kept = 0;
     keepaliveBytes += kept;
     function release() { keepaliveBytes -= kept; kept = 0; }
@@ -1530,7 +1619,7 @@
             parts.forEach(function (body) {
               chain = chain.then(function () {
                 if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
-                return applyResult(body, { source: "sse-response" });
+                return applyResult(body, { source: "sse-response", taken: holder.taken });
               });
             });
             return chain.then(function () { return parts[parts.length - 1] || { ok: true, ops: [] }; });
@@ -1571,7 +1660,7 @@
             else if (errorConfig.autoToast) { /* applyResult will toast error */ }
             emitChannel("channel:retryAfter", { seconds: ra, result: body, status: res.status });
           }
-          return applyResult(body, { source: "http" }).then(function () { return body; });
+          return applyResult(body, { source: "http", taken: holder.taken }).then(function () { return body; });
         });
       })
       .catch(function (err) {
@@ -1677,6 +1766,7 @@
   var SIGNAL_MIN_VELOCITY = 0.35;
   var SIGNAL_COOLDOWN_MS = 280;
   var SIGNAL_LONGPRESS_MS = 520;
+  var WAITING_MAX = 5; // submits of one control that wait for its answer
   var SIGNAL_DEBOUNCE_MS = { input: 300, change: 180 };
   var KEEPALIVE_MAX_BYTES = 60000; // all running calls together; over 64 KiB the browser refuses the call
   var keepaliveBytes = 0;
@@ -1836,13 +1926,14 @@
   }
 
   function groupKey(el) {
-    if (el.id) return "#" + el.id;
+    var id = el.getAttribute("id"); // form.id can be a field with the name "id"
+    if (id) return "#" + id;
     var region = el.closest("[data-channel-id]");
     return "el:" + (region ? region.getAttribute("data-channel-id") : "");
   }
 
   function hostKey(el) {
-    if (el.id) return "#" + el.id;
+    if (el.getAttribute("id")) return groupKey(el);
     // Without an id: what tells two fields or two rows apart and survives a morph.
     return [groupKey(el), el.getAttribute("name"),
       el.getAttribute("data-channel-action"), el.getAttribute("data-channel-args")].join("|");
@@ -1887,39 +1978,69 @@
     return formObj;
   }
 
-  // `form`: values taken earlier, by a blur call that had to wait.
-  function fireControl(el, signal, form) {
+  function takeForm(ctrl) {
+    return { ctrl: ctrl, form: liveForm(ctrl), taken: edits };
+  }
+
+  function sameForm(a, b) {
+    return JSON.stringify(a.form) === JSON.stringify(b.form);
+  }
+
+  // `item`: values taken earlier, by a call that had to wait. `waiting`: the ones after it.
+  function fireControl(el, signal, item, waiting) {
     var ctrl = controlFromEl(el);
-    if (!ctrl || (!form && isControlDisabled(ctrl))) return Promise.resolve();
+    if (!ctrl || (!item && isControlDisabled(ctrl))) return Promise.resolve();
     var action = ctrl.getAttribute("data-channel-action");
     if (!action) return Promise.resolve();
     var opts = signalOpts(ctrl, signal);
     var key = hostKey(ctrl) + "|" + action + "|" + (signal || "");
     if (opts.once && signalThrottleAt[key + "|once"]) return Promise.resolve();
     // Live fields: later input/change of the same control aborts the in-flight
-    // Intent (AbortController already on postIntent). Clicks still drop.
+    // Intent (AbortController already on postIntent). A click or a submit with
+    // other values waits for the answer, which may bring its Cap; the same
+    // values are a double click, and dropped.
     var replace = (signal === "input" || signal === "change");
     var inflight = signalInFlight[key];
-    if (inflight && !replace && !form && !(inflight.live && inflight.over)) {
-      if (inflight.live) {
-        // Its answer may set the field back, so the values are taken now. Newest wins.
+    if (inflight && !replace && !item && !(inflight.live && inflight.over)) {
+      // Its answer may set the field back, so the values are taken now.
+      item = takeForm(ctrl);
+      if (inflight.live) { // Newest wins.
         dropPending(ctrl);
-        form = liveForm(ctrl) || {};
-        if (!inflight.sent && !inflight.passed) inflight.form = form;
-        else if (inflight.passed || JSON.stringify(form) !== JSON.stringify(inflight.form)) inflight.next = form;
+        if (!inflight.sent && !inflight.passed) {
+          inflight.form = item.form;
+          inflight.taken = item.taken;
+        } else if (inflight.passed || !sameForm(item, inflight)) inflight.next = item;
+      } else if (!sameForm(item, inflight.waiting[inflight.waiting.length - 1] || inflight)) {
+        if (inflight.waiting.length < WAITING_MAX) {
+          dropPending(ctrl);
+          inflight.waiting.push(item);
+        } else {
+          console.warn("[ux-channel] not sent, " + WAITING_MAX + " submits wait already:", action);
+          safeToast("Not sent yet. Wait a moment, then try again.", "warning");
+        }
       }
       return Promise.resolve();
     }
     // Not per row: the answer may have moved the next row under the second click.
     var coolKey = groupKey(ctrl) + "|" + action + "|" + signal;
-    if (!replace && signalCooling[coolKey]) return Promise.resolve();
-    dropPending(ctrl, true); // this call has the latest text
+    var cooling = signalCooling[coolKey];
+    if (!replace && !item && cooling && !formEditedAfter(ctrl, cooling.taken)) {
+      if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
+      return Promise.resolve();
+    }
+    if (!item || signal === "blur") dropPending(ctrl, true); // this call has the latest text
+    item = item || takeForm(ctrl);
     if (replace && inflight && inflight.abort) {
       try { inflight.abort(); } catch (eAb) {}
     }
     var holder = {
       ctrl: ctrl,
+      signal: signal,
       live: replace || signal === "blur", // carries text
+      kept: replace || signal === "blur" || leaving, // outlives the page
+      waiting: waiting || [],
+      form: item.form,
+      taken: item.taken,
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -1927,7 +2048,6 @@
     var cap = ctrl.getAttribute("data-channel-cap") || undefined;
     var target = ctrl.getAttribute("data-channel-target") || effectiveTarget(ctrl) || undefined;
     var idem = ctrl.getAttribute("data-channel-idempotency") || undefined;
-    holder.form = form || liveForm(ctrl);
     signalInFlight[key] = holder;
     if (opts.once) signalThrottleAt[key + "|once"] = 1;
     ctrl.setAttribute("aria-busy", "true");
@@ -1954,6 +2074,11 @@
         ctrl.classList.remove("ux-busy");
         delete signalInFlight[key];
         if (holder.live) return;
+        var next = holder.waiting.shift();
+        if (next) {
+          fireControl(paintedAgain(next.ctrl, key, signal), signal, next, holder.waiting);
+          return;
+        }
         signalCooling[coolKey] = holder;
         setTimeout(function () {
           if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
@@ -1970,9 +2095,25 @@
   }
 
   function sendNext(holder) {
-    var form = holder.next;
+    var item = holder.next;
     holder.next = null;
-    if (form) fireControl(holder.ctrl, "blur", form);
+    if (item) fireControl(holder.ctrl, "blur", item);
+  }
+
+  function formEditedAfter(ctrl, at) {
+    var form = ctrl.closest("form");
+    return Array.prototype.some.call(form ? form.elements : [ctrl], function (el) { return editedAfter(el, at); });
+  }
+
+  // The control as the answer painted it: it has the fresh Cap.
+  function paintedAgain(ctrl, key, signal) {
+    if (ctrl.isConnected) return ctrl;
+    var action = ctrl.getAttribute("data-channel-action");
+    var all = qsa("[data-channel-action]").filter(function (el) {
+      return el.getAttribute("data-channel-action") === action && groupKey(el) === groupKey(ctrl);
+    });
+    return all.filter(function (el) { return hostKey(el) + "|" + action + "|" + signal === key; })[0]
+      || (all.length === 1 ? all[0] : ctrl);
   }
 
   // `passed`: a later call of the field goes out now, so an older text must not follow it.
@@ -2008,6 +2149,7 @@
       var holder = signalInFlight[key];
       if (holder.live) holder.run();
       sendNext(holder);
+      holder.waiting.splice(0).forEach(function (item) { fireControl(item.ctrl, holder.signal, item); });
     });
     leaving = false;
   }
@@ -2266,8 +2408,8 @@
     if (!acceptsSignal(ctrl, signal)) return;
     scheduleSignal(ctrl, signal);
   }
-  function onInput(ev) { onFieldSignal(ev, "input"); }
-  function onChange(ev) { onFieldSignal(ev, "change"); }
+  function onInput(ev) { noteEdit(ev); onFieldSignal(ev, "input"); }
+  function onChange(ev) { noteEdit(ev); onFieldSignal(ev, "change"); }
   function onBlur(ev) {
     onFieldSignal(ev, "blur");
     sendPending(ev);
@@ -2291,44 +2433,29 @@
     fireControl(el, "click");
   }
 
+  // Enter in a form without a submit button. The browser would load the page again
+  // with what was typed in its address, and no action would run.
+  function onEnterInForm(ev, form) {
+    if (ev.submitter || form.hasAttribute("action") || (form.getAttribute("method") || "get").toLowerCase() !== "get") return;
+    var controls = qsa("[data-channel-action]", form);
+    if (!controls.length) return;
+    ev.preventDefault();
+    var buttons = controls.filter(function (el) {
+      return !isTypingSurface(el) && !isControlDisabled(el) && acceptsSignal(el, "click");
+    });
+    if (buttons.length === 1) fireControl(buttons[0], "click");
+    else if (buttons.length) {
+      console.warn("[ux-channel] Enter did nothing: the form has " + buttons.length +
+        " actions. Put data-channel-action on the form, or give its main button type=submit.");
+    }
+  }
+
   function onSubmit(ev) {
     var form = ev.target;
     if (!form || form.tagName !== "FORM") return;
-    var action = form.getAttribute("data-channel-action");
-    if (!action) { sendPending(ev); return; }
+    if (!form.getAttribute("data-channel-action")) { sendPending(ev); onEnterInForm(ev, form); return; }
     ev.preventDefault();
-    dropPending(form); // a live form: this submit sends the same fields
-    var args = parseJSON(form.getAttribute("data-channel-args"), {});
-    var cap = form.getAttribute("data-channel-cap") || undefined;
-    var target = form.getAttribute("data-channel-target") || effectiveTarget(form) || undefined;
-    var fd = new FormData(form);
-    var formObj = {};
-    fd.forEach(function (v, k) {
-      if (Object.prototype.hasOwnProperty.call(formObj, k)) {
-        if (!Array.isArray(formObj[k])) formObj[k] = [formObj[k]];
-        formObj[k].push(v);
-      } else formObj[k] = v;
-    });
-    var intent = {
-      v: "1",
-      action: action,
-      args: args,
-      form: formObj,
-      cap: cap,
-      target: target,
-      request_id: requestId(),
-      idempotency_key: form.getAttribute("data-channel-idempotency") || undefined,
-    };
-    attachHello(intent);
-    form.setAttribute("aria-busy", "true");
-    afterLiveFields(form, function () {
-      return enqueue(function () { return postIntent(intent); });
-    })
-      .catch(function (err) {
-        console.error("[ux-channel]", err);
-        if (!err || !err.handled) safeToast(String(err.message || err), "error");
-      })
-      .finally(function () { form.removeAttribute("aria-busy"); });
+    fireControl(form, "submit");
   }
 
 
