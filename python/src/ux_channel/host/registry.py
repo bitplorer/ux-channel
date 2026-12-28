@@ -1276,11 +1276,11 @@ class ActionRegistry:
         cfg = getattr(self, "config", None)
         if cfg is not None:
             hosts = tuple(getattr(cfg, "navigate_allowed_hosts", ()) or ())
-        policy = "off"
+        policy = "strict"
         if cfg is not None:
             raw_policy = getattr(cfg, "morph_html_policy", None)
             if raw_policy is None:
-                policy = "off"
+                policy = "strict"
             elif raw_policy not in ("off", "strict"):
                 raise ValueError('morph_html_policy must be "off" or "strict"')
             else:
