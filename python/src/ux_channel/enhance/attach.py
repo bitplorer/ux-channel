@@ -74,7 +74,10 @@ class EnhanceFacade:
 
     def recorder(self, session_id: str) -> SessionRecorder:
         if session_id not in self.recorders:
-            self.recorders[session_id] = SessionRecorder(session_id=session_id)
+            config = getattr(self.channel, "config", None)
+            self.recorders[session_id] = SessionRecorder(
+                session_id=session_id, payloads=bool(getattr(config, "trace_capture_payloads", False))
+            )
         return self.recorders[session_id]
 
     def record_intent(
