@@ -149,6 +149,12 @@ class PushBus:
         body = result.to_dict() if isinstance(result, Result) else dict(result)
         return self.backend.publish(topic, self.filter_payload(body))
 
+    def publish_soon(self, topic: str, result: Result | dict) -> int:
+        """``publish`` without waiting for Redis, also in a thread. A push that fails is logged."""
+        body = result.to_dict() if isinstance(result, Result) else dict(result)
+        send = getattr(self.backend, "publish_soon", self.backend.publish)
+        return send(topic, self.filter_payload(body))
+
     def topics(self) -> list[str]:
         b = self.backend
         if hasattr(b, "topics"):

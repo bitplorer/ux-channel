@@ -90,6 +90,7 @@ class LivePlane:
         result: Any = None,
         notice: Optional[str] = None,
         scope: Optional[Mapping[str, Any]] = None,
+        wait: bool = True,
     ) -> int:
         """
         Publish a Result to ``topic``.
@@ -97,6 +98,8 @@ class LivePlane:
         If ``result`` is None, builds ``ch.refresh(*bound, *extra)`` as for nobody: no
         principal, session value or ContextVar of an action that calls this. What the
         painting needs to know, such as whose private topic it is, goes in ``scope``.
+
+        In a thread this waits until Redis has the push, unless ``wait=False``.
         """
         from ux_channel.protocol.types import Result
 
@@ -137,7 +140,8 @@ class LivePlane:
         meta["seq"] = self.next_seq(topic)
         meta["topic"] = topic
         body["meta"] = meta
-        return self.ch.push_bus.publish(topic, body)
+        bus = self.ch.push_bus
+        return (bus.publish if wait else bus.publish_soon)(topic, body)
 
     # --- presence (Wave 2 / 5) ---------------------------------------------
 

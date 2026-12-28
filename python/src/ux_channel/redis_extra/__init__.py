@@ -559,12 +559,17 @@ class RedisPushBackend:
     def publish(self, topic: str, payload: dict) -> int:
         """Send to every worker; the pushes of this process keep their order.
 
-        On an event loop this does not wait for Redis: it returns the number of
-        readers in this process. A push that fails is logged.
+        On an event loop this is ``publish_soon``.
         """
+        return self._put(topic, payload, soon=subscriber_loop() is not None)
+
+    def publish_soon(self, topic: str, payload: dict) -> int:
+        """Do not wait for Redis: return the number of readers in this process. A failure is logged."""
+        return self._put(topic, payload, soon=True)
+
+    def _put(self, topic: str, payload: dict, *, soon: bool) -> int:
         data = _serde.dumps(payload, default=str)
         sent: Future = Future()
-        on_loop = subscriber_loop() is not None
         try:
             with self._lock:
                 if self._publisher is None:
@@ -575,14 +580,14 @@ class RedisPushBackend:
                     self._publisher = thread  # only once it runs: after an error the next push tries again
                     atexit.register(self._flush, 2.0)
                 self._outgoing.put_nowait((topic, data, sent))  # with the lock, or the thread may just end
-            if not on_loop:
+            if not soon:
                 # Ends also for a client of the app that has no time limit.
                 return sent.result(self._wait_s)
         except (queues.Full, TimeoutError):
             # Taken back if it still waits: a caller that tries again must not send it twice.
             late = "" if sent.cancel() else ", and it may still arrive"
             logger.warning("push publish failed topic=%s: Redis is too slow%s", topic, late)
-            if on_loop or self._soft_fail:
+            if soon or self._soft_fail:
                 return 0
             raise
         with self._lock:

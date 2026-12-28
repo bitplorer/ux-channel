@@ -365,7 +365,7 @@ class Region:
                     try:
                         if live is not None:
                             with live.in_order(topic):
-                                live.publish(topic, *rev)
+                                live.publish(topic, *rev, wait=False)
                         else:
                             _publish_refresh(owner.ch, topic, rev)
                     except Exception:

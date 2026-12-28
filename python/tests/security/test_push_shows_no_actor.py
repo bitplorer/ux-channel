@@ -68,7 +68,7 @@ def ch():
     ch.box = ch.use(Box)
     ch.on("open")(lambda: None)
     ch.sent = []
-    ch.push_bus.publish = lambda topic, body: ch.sent.append(topic) or 1
+    ch.push_bus.publish = ch.push_bus.publish_soon = lambda topic, body: ch.sent.append(topic) or 1
 
     def publish():
         note.set("private")

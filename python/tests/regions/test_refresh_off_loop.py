@@ -13,6 +13,7 @@ import pytest
 from ux_channel import Channel, ChannelConfig, Intent, Principal, Region
 from ux_channel.host import off_loop
 from ux_channel.host.idempotency import MemoryIdempotencyStore
+from ux_channel.redis_extra import RedisPushBackend
 
 HANG = 30  # only decides when a hang fails
 TOPIC = "public.box"
@@ -71,7 +72,7 @@ def test_render_runs_in_a_thread_and_sees_what_the_handler_set(box):
     box.in_render = look
     result = asyncio.run(call(box, "box.add"))
     assert result.ok and "<b>1</b>" in str(result.ops)
-    assert seen == [(None, "de"), ("ann", "de")]  # the push is for everyone on the topic
+    assert seen == [(None, "en"), ("ann", "de")]  # the push knows nobody
 
 
 def test_a_cancel_while_it_paints_keeps_the_result_of_the_action(box):
@@ -143,7 +144,7 @@ def test_an_action_called_by_render_does_not_wait_for_the_thread_of_the_painting
 def test_the_last_push_shows_the_newest_state(box, monkeypatch, actions):
     live, pushed = box.ch.live, []
     first_paints, second_is_there = threading.Event(), threading.Event()
-    monkeypatch.setattr(box.ch.push_bus, "publish", lambda topic, body: pushed.append(str(body)))
+    monkeypatch.setattr(box.ch.push_bus, "publish_soon", lambda topic, body: pushed.append(str(body)))
     in_order = getattr(live, "in_order", None)
 
     def asked(topic):
@@ -205,3 +206,15 @@ def test_an_async_render_is_refused(box):
 
     result = asyncio.run(call(box, "go"))
     assert result.error.code == "render_error" and "coroutine" not in str(result.to_dict())
+
+
+def test_an_action_does_not_wait_until_redis_has_its_push(box, monkeypatch):
+    backend, answers = RedisPushBackend("redis://127.0.0.1:1/0"), threading.Event()
+    monkeypatch.setattr(backend, "_publish", lambda topic, data: answers.wait(HANG))
+    box.ch.push_bus.backend = backend
+    try:
+        assert box.ch.registry.dispatch(Intent(action="box.one")).ok
+        assert not answers.is_set() and backend._outgoing.unfinished_tasks == 1
+    finally:
+        answers.set()
+        backend.close()

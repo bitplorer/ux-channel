@@ -43,6 +43,14 @@ badge = ch.use(CartBadge)
 ## Refresh behavior
 
 - `ch.done(refresh=[…])` / decorator `refresh=` re-runs loaders and emits morph ops.
+- `render` runs in a thread, after a sync and after an async action, and has no running event
+  loop. It must be a plain `def`. Two threads can paint one region at the same time.
+- What you call yourself in an `async def` action, such as `ch.done(refresh=[…])` or
+  `ch.live.publish(…)`, paints right there, on the event loop. Return `None` or a text and use
+  the decorator's `refresh=`, or `await asyncio.to_thread(ch.refresh, "cart")`, if `render` waits
+  for a store or a database.
+- Pushes of `broadcast=` for one topic go out in the order of their state, per worker: the last
+  one shows the newest.
 - A bare `ch.done()` uses the decorator's `refresh=` only in the handler itself. In
   another task or thread (`gather`, `create_task`, `to_thread`) it refreshes nothing:
   wait for the work, then `return ch.done()` in the handler.
