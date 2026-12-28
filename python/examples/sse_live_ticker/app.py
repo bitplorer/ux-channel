@@ -154,9 +154,9 @@ def do_tick(*, notice: str | None = None) -> Any:
     return r
 
 
-def publish_board(result=None) -> int:
-    result = result or ch.refresh(ticker, status)
-    return ch.push_bus.publish(TOPIC, result)
+def publish_board(*, notice: str | None = None) -> int:
+    # Not the Result of an action: a push paints for everyone on the topic.
+    return ch.live.publish(TOPIC, ticker, status, notice=notice)
 
 
 async def feeder_loop(stop: asyncio.Event) -> None:
@@ -172,8 +172,8 @@ async def feeder_loop(stop: asyncio.Event) -> None:
         s = _state()
         if not s.get("running", True):
             continue
-        result = do_tick()
-        n = publish_board(result)
+        do_tick()
+        n = publish_board()
         # n == subscribers; 0 is fine when no browser open yet
 
 
@@ -214,7 +214,7 @@ def pause():
 
     _change(edit)
     r = ch.done(notice="Auto-tick paused")
-    publish_board(ch.refresh(ticker, status))
+    publish_board()
     return r
 
 
@@ -226,14 +226,14 @@ def resume():
 
     _change(edit)
     r = ch.done(notice="Auto-tick resumed")
-    publish_board(ch.refresh(ticker, status))
+    publish_board()
     return r
 
 
 @ch.on(name="Live.tick", refresh=[ticker, status])
 def manual_tick():
     r = do_tick(notice="Manual tick")
-    publish_board(r)
+    publish_board(notice="Manual tick")
     return r
 
 
@@ -244,7 +244,7 @@ def faster():
 
     s = _change(edit)
     r = ch.done(notice=f"Interval {s['interval_s']}s")
-    publish_board(ch.refresh(ticker, status))
+    publish_board()
     return r
 
 
@@ -255,7 +255,7 @@ def slower():
 
     s = _change(edit)
     r = ch.done(notice=f"Interval {s['interval_s']}s")
-    publish_board(ch.refresh(ticker, status))
+    publish_board()
     return r
 
 
@@ -398,7 +398,7 @@ def index():
   <div id="sse-log" class="log" aria-live="polite"></div>
   <div class="arch">
     <strong>Flow</strong><br/>
-    <code>feeder_loop</code> → <code>do_tick()</code> → <code>ch.refresh(live.ticker, live.status)</code>
+    <code>feeder_loop</code> → <code>do_tick()</code> → <code>ch.live.publish(topic, live.ticker, live.status)</code>
     → <code>PushBus.publish("{TOPIC}", result)</code><br/>
     → <code>GET /ux-channel/push/{TOPIC}</code> (SSE)<br/>
     → <code>uxChannel.applyResult(result)</code> (same ops as a click)
