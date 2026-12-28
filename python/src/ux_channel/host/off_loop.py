@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import contextvars
-import functools
 import os
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any, Callable, Iterable
@@ -31,49 +30,15 @@ if hasattr(os, "register_at_fork"):
     os.register_at_fork(after_in_child=_new_pool)  # a fork copies the pool, not its threads
 
 
-@functools.cache  # imported on first use: they import the registry
-def _ours() -> tuple[dict[type, str], tuple[type, ...]]:
-    """What wraps a store, with the attribute that holds it, and the stores in memory."""
-    from ux_channel.cek.host_adapter import _NonceStoreOnce
-    from ux_channel.cek.runtime_host import StateStoreOnceBackend
-    from ux_channel.devtools.intent_log import MemoryIntentLog
-    from ux_channel.devtools.ticket_revoke import (
-        MemoryRevocationStore,
-        StateRevocationStore,
-        TicketRevocationList,
-    )
-    from ux_channel.host.idempotency import MemoryIdempotencyStore
-    from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
-    from ux_channel.host.stores import MemoryStateStore
-    from ux_channel.security.ratelimit import MemoryRateLimiter
-    from ux_channel.transport.intent_sync import MemoryIntentSyncBus
-    from ux_channel.transport.ws_limits import WsRateLimiter
-
-    return {
-        _NonceStoreOnce: "_store",
-        StateNonceStore: "_store",
-        StateRevocationStore: "state",
-        StateStoreOnceBackend: "_store",
-        TicketRevocationList: "store",
-        WsRateLimiter: "_redis",  # None: it counts in memory
-    }, (
-        MemoryIdempotencyStore,
-        MemoryIntentLog,
-        MemoryIntentSyncBus,
-        MemoryNonceStore,
-        MemoryRateLimiter,
-        MemoryRevocationStore,
-        MemoryStateStore,
-    )
-
-
 def may_wait(store: Any) -> bool:
-    """False only for no store and for ours in memory: SQLite waits for a lock, Redis for the network."""
-    wrappers, memory = _ours()
-    while type(store) in wrappers:
-        store = getattr(store, wrappers[type(store)])
-    # By type: a subclass is the app's own store.
-    return store is not None and type(store) not in memory
+    """False only for no store and for ours in memory: SQLite waits for a lock, Redis for the network.
+
+    A store in memory says so with ``_in_memory``; what wraps a store names its attribute in ``_wraps``.
+    """
+    # From the class itself: a subclass is the app's own store.
+    while inner := vars(type(store)).get("_wraps"):
+        store = getattr(store, inner)
+    return store is not None and not vars(type(store)).get("_in_memory")
 
 
 async def join_through_cancel(work: "asyncio.Future[Any]") -> Any:
@@ -96,6 +61,7 @@ async def off_loop(
     *args: Any,
     refused: bool = False,
     lane: str = "",
+    to_end: bool = False,
 ) -> Any:
     """``fn(*args)``, in a thread if one of the ``stores`` it calls may wait.
 
@@ -103,7 +69,8 @@ async def off_loop(
     what it took from a store is known then, and can be given back.
 
     A route gives its ``lane``: "connect" for a request, "stream" for what is open already.
-    It only asks and has nothing to give back, so its cancel does not wait for the call.
+    It only asks and has nothing to give back, so its cancel does not wait for the call,
+    unless it goes ``to_end``.
     """
     if not any(map(may_wait, stores)):
         return fn(*args)
@@ -111,7 +78,7 @@ async def off_loop(
     work = asyncio.get_running_loop().run_in_executor(
         _refused_pool if refused else _lanes[lane] if lane else _pool, ctx.run, fn, *args
     )
-    if lane:  # Starlette repeats the cancel of a stream at every turn of the loop until it ends
+    if lane and not to_end:  # Starlette repeats the cancel of a stream at every turn of the loop until it ends
         return await work
     try:
         await asyncio.wait({work})  # a cancel of this task does not reach the work

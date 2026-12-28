@@ -44,12 +44,12 @@ too, so with an intent log or intent sync its answer waits for that entry. These
 entries have 4 threads of their own: many refused calls wait for each other, not the good calls for them.
 For the entry of a guest or of a refused call, `auth_resolver` can run in that thread.
 
-The tickets and limits of `/push`, `/ws`, `/rtc/ice` and `/sfu/token` are checked in threads of their own:
+The tickets and limits of `/push`, `/ws` and `/sfu/token`, and WebRTC rooms with theirs, have threads of their own:
 32 for requests and 32 for streams and sockets that are open already. An open one checks its ticket
 before every item, so a push to 1,000 readers is 1,000 checks, 32 at a time. New connections do not wait for them.
 Your topic policy and your sinks for security events can run in these threads.
 
-These still wait on the event loop: WebRTC rooms, MCP sessions, both with their tickets, and what an async
+These still wait on the event loop: MCP sessions with their tickets, and what an async
 handler itself reads or paints. The refresh after it runs in a thread.
 
 ## A wrong setting is not an outage

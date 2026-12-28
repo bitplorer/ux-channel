@@ -58,6 +58,8 @@ class IdempotencyStore(Protocol):
 
 
 class MemoryIdempotencyStore:
+    _in_memory = True
+
     def __init__(self, *, max_keys: int = 50_000, max_per_caller: Optional[int] = None):
         # (expiry, body or _PENDING, claim token or "")
         self._data: dict[str, tuple[float, dict[str, Any], str]] = {}

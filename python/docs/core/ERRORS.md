@@ -45,7 +45,7 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | Layer | Typical codes |
 |-------|----------------|
 | Preflight (origin, header, rate, size) | `forbidden`, `payload_too_large`, `rate_limited`, `upgrade_required` |
-| Cap / auth | `unauthorized`; `cap_expired` when the lifetime is the only reason |
+| Cap / auth | `unauthorized`; `cap_expired` when the lifetime is the only reason. A page from before a sign-in or sign-out gets a message for the visitor; the `ux_channel.security` log has the reason |
 | Registry (unknown action, bad args) | `not_found`, `bad_request` |
 | Action `raise ActionError` / `ch.fail.*` | `validation`, `forbidden`, … |
 | Region paint total failure | `render_error` |
@@ -96,7 +96,7 @@ Browser maps `error.code` → toast/kind in [CLIENT_ERRORS.md](CLIENT_ERRORS.md)
 Prefer `meta.error_kind` when present (server-authoritative).
 
 ```js
-uxChannel.on("uid:error", ({ error, entry, result }) => {
+uxChannel.on("channel:error", ({ error, entry, result }) => {
   const kind = (result.meta && result.meta.error_kind) || entry.kind;
   ...
 });
@@ -329,7 +329,7 @@ dispatch_batch(..., retry_retryable=True, retry_after_mode="max")
 
 ### Client
 
-`ux-channel.js` merges the header into `result.meta.retry_after` and emits `uid:retryAfter`.
+`ux-channel.js` merges the header into `result.meta.retry_after` and emits `channel:retryAfter`.
 
 ## A cancelled request
 

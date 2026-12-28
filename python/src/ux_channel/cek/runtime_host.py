@@ -176,6 +176,8 @@ class StateStoreOnceBackend:
     ``set_if_absent``. A store error is ``StoreDown``: the Host refuses.
     """
 
+    _wraps = "_store"
+
     # "/" never appears in a state key (session/shared keys forbid it), so no
     # st.shared / st.session key can read or overwrite a once record.
     PREFIX = "cek/once/"

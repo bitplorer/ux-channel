@@ -67,7 +67,7 @@ uxChannel.subscribePush({
 });
 uxChannel.unsubscribePush("live.board");
 
-document.addEventListener("uid:push", (ev) => {
+document.addEventListener("channel:push", (ev) => {
   console.log(ev.detail.topic, ev.detail.result);
 });
 ```
