@@ -15,7 +15,7 @@ Safety defaults (long-term)
 - Envelope HTTP: 200 / 207 mixed / worst status / 413 oversize
 - Retry-After on items overrides backoff (max mode)
 
-See: docs/ERRORS.md (batch envelope, retry, Retry-After).
+See: python/docs/core/ERRORS.md (batch envelope, retry, Retry-After).
 """
 from __future__ import annotations
 
