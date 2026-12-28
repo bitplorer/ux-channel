@@ -2670,7 +2670,9 @@
         endLines(Object.keys(pushSubs).map(function (key) { return pushSubs[key]; }).concat(wsLine));
       }
       if (!page) return;
-      return takeRegions(page).then(function () {
+      return Promise.resolve(page).then(takeRegions).catch(function (err) {
+        console.warn("[ux-channel] live regions not painted again", err); // the line opens all the same
+      }).then(function () {
         downLines.splice(0).forEach(function (line) {
           line.refused = (line.refused || 0) + 1; // until it opens
           line.open();

@@ -216,6 +216,15 @@ def test_a_connection_that_is_refused_again_and_again_ends(run):
     assert out == [7, 6, 0, ["push_ended"]]
 
 
+def test_it_connects_also_when_the_regions_cannot_be_painted(run):
+    out = run("""
+      win.document.body.setAttribute("data-channel-push-regions", '{"not": "a list"}');
+      await lines[0].lost(); await back(); await gets[0].html(page(7, tickets.ann2));
+      return [gets.length, live(), timers().length];
+    """)
+    assert out == [1, 1, 0]
+
+
 def test_a_hidden_tab_waits_until_it_is_seen(run):
     out = run("""
       await show(false); await lines[0].lost();

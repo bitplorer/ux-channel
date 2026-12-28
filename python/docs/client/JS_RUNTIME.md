@@ -216,7 +216,7 @@ connections of the page):
    bound with `ch.live.bind(topic, …)` before `ch.body_attrs(push_topic=…)` ran, and those
    that a push has changed on this page. So the page shows what it missed. Typed text stays, as
    after an answer, and a region that something else painted meanwhile is left alone.
-2. It connects with the new ticket.
+2. It connects with the new ticket. A push between these two steps is missed, as on a first load.
 
 - **While the server is down** it tries again after up to 4, 8, 16 and then 30 seconds, at a
   random moment in that time, so that not all pages come back in the same second.
