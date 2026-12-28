@@ -63,7 +63,7 @@ Python **never** holds a Chart.js instance. It only holds **ids + JSON**.
 | Method allowlist | **Python** `BridgeManifest` | `ch.bridge.register("chart.js", methods=("resetZoom",))` then `call(..., package="chart.js")` raises if method unknown |
 | Adapter present | **JS** runtime | Missing adapter → console warn, no throw (page stays up) |
 | Method exists on instance | **JS** runtime | `adapter.call` or `handle[method]`; else warn |
-| Wire shape | **Protocol version** `uid: "1"` + op names | Additive ops only without major bump |
+| Wire shape | **Protocol version** `v: "1"` + op names | Additive ops only without major bump |
 | Idempotent **actions** | **Python** `@ch.on(idempotent=True)` + idempotency keys | Protects *server* re-POST; does **not** auto-dedupe client `bridge.call` |
 | Idempotent **mount** | **JS** | Remount destroys previous instance for same `id` |
 | One **mount** at a time per `id` | **JS** | It lasts until `adapter.mount` and `handle.ready` (if any) resolve. Other ops for the `id` wait, and nothing else on the page does: the next op of the Result runs at once. An update that waits while its host is replaced is dropped, because the new host brings its own props; a host removed meanwhile is destroyed then; after a failure the next scan retries |
