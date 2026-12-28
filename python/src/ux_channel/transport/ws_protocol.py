@@ -18,8 +18,6 @@ Server → client
 
 from __future__ import annotations
 
-from ux_channel.protocol import serde as _serde
-
 from typing import Any, Mapping
 
 from ux_channel._version import __version__
@@ -46,15 +44,10 @@ def result_message(result: Mapping[str, Any] | Any) -> dict[str, Any]:
 
 
 def parse_client_message(raw: str | bytes, *, max_bytes: int) -> dict[str, Any]:
-    if isinstance(raw, bytes):
-        if len(raw) > max_bytes:
-            raise ValueError("message too large")
-        text = raw.decode("utf-8")
-    else:
-        if len(raw.encode("utf-8")) > max_bytes:
-            raise ValueError("message too large")
-        text = raw
-    data = _serde.loads(text)
-    if not isinstance(data, dict):
-        raise ValueError("message must be a JSON object")
-    return data
+    """The JSON object in a message, by the same rules as an HTTP body; else ``ValueError``."""
+    from ux_channel.asgi.pipeline import json_object
+
+    data = raw if isinstance(raw, bytes) else raw.encode("utf-8")
+    if len(data) > max_bytes:
+        raise ValueError("message too large")
+    return json_object(data)
