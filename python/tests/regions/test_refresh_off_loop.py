@@ -89,13 +89,15 @@ def test_a_cancel_while_it_paints_keeps_the_result_of_the_action(box):
     async def main():
         first = asyncio.create_task(call(box, "box.quiet", idempotency_key="k"))
         assert await asyncio.to_thread(painting.wait, HANG)
-        for _ in range(2):
-            first.cancel()
-            await asyncio.sleep(0)
-            assert not first.done()
-        go.set()
+        [run] = box.ch.registry._running
+        first.cancel()
         with pytest.raises(asyncio.CancelledError):
             await first
+        run.cancel()
+        await asyncio.sleep(0)
+        assert not run.done()
+        go.set()
+        await box.ch.registry.join_actions(HANG)
         assert ended == [True]
         return await call(box, "box.quiet", idempotency_key="k")
 

@@ -230,6 +230,9 @@ def close_channel_at_shutdown(app: Any, registry: Any) -> None:
                     yield state
                 finally:
                     registry.running_apps -= 1
+                    if not registry.running_apps:
+                        # Before the app closes what they use; with the bus below 5 seconds in all.
+                        await registry.join_actions(3)
         finally:
             if not registry.running_apps:
                 # Looked up now: boot may replace the bus, and the store is built on first use.

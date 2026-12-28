@@ -183,14 +183,16 @@ def test_a_cancel_waits_for_the_store_and_leaves_nothing_behind(ch, name):
 
         first = asyncio.create_task(again())
         await reached(store, first)
-        for _ in range(2):  # a second cancel does not cut it short either
-            first.cancel()
-            await asyncio.sleep(0)
-            assert not first.done()
-        assert ch.registry._bulkhead.stats()["in_flight"] == 1
-        store.answers.set()
+        [run] = ch.registry._running
+        first.cancel()
         with pytest.raises(asyncio.CancelledError):
             await first
+        run.cancel()  # a second cancel does not cut it short either
+        await asyncio.sleep(0)
+        assert not run.done()
+        assert ch.registry._bulkhead.stats()["in_flight"] == 1
+        store.answers.set()
+        await ch.registry.join_actions(HANG)
         assert ch.registry._bulkhead.stats()["in_flight"] == 0
         return await again()
 
