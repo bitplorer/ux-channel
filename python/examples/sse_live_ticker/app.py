@@ -337,7 +337,7 @@ button.primary { background: linear-gradient(135deg,#6366f1,#4f46e5); border-col
 
 SSE_JS = """
 <script>
-document.addEventListener('uid:push', function (ev) {
+document.addEventListener('channel:push', function (ev) {
   var logEl = document.getElementById('sse-log');
   if (!logEl || !ev.detail) return;
   var r = ev.detail.result || {};

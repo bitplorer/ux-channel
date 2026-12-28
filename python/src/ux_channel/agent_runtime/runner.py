@@ -30,6 +30,7 @@ from ux_channel.agent_runtime.tool_audit import (
 )
 from ux_channel.agent_runtime.session import AgentSession
 from ux_channel.agent_runtime.tools import tool_meta, tools_from_registry
+from ux_channel.host.off_loop import off_loop
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.protocol.types import Intent, Result
 
@@ -133,7 +134,10 @@ class AgentRunner:
                 idempotency_key=call.get("idempotency_key"),
             )
         t0 = time.perf_counter()
-        blocked = self._precheck(call, only_marked, verticals)
+        count = self.session.budget.count
+        # Where the calls are counted, and what remembers a used confirmation.
+        stores = [getattr(count, "__self__", count), self.registry.nonce_store]
+        blocked = await off_loop(stores, self._precheck, call, only_marked, verticals)
         if blocked is not None:
             self._audit(call, blocked, t0)
             return blocked

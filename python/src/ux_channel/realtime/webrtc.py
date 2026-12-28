@@ -20,6 +20,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from ux_channel.devtools.ticket_revoke import RTC_TICKET_SALT
+
 _log = logging.getLogger(__name__)
 
 DEFAULT_ROOM = "default"
@@ -199,6 +201,8 @@ class MemoryRtcStore:
     Also fans out signals to in-process WebSocket subscriber queues so
     trickle ICE does not wait on the next HTTP poll.
     """
+
+    _in_memory = True
 
     def __init__(
         self,
@@ -469,9 +473,6 @@ async def await_rtc_inbox(
 
 
 # Tickets (HMAC) — optional door for /rtc
-
-RTC_TICKET_SALT = "ux-channel-rtc-v1"
-
 
 GUEST = "guest."  # SFU and TURN names of people without a ``sub`` start with it
 

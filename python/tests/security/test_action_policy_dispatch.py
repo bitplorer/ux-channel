@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import contextlib
 import functools
 import gc
 import threading
@@ -13,7 +14,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig, Intent, Principal, Result, agents
+from ux_channel import ActionError, Channel, ChannelConfig, Intent, Principal, Result, agents
 from ux_channel.agent_runtime import AgentPolicy, AgentRunner, AgentSession, agent_tool
 from ux_channel.devtools.audit import attach_audit
 from ux_channel.devtools.enterprise import ActionPolicy, AuditLog, attach_enterprise
@@ -357,8 +358,90 @@ def test_policy_audit_records_each_run(ch):
         intent = Intent(action=action, args={}, cap=ch.mint(action))
         asyncio.run(ch.registry.async_dispatch(intent, principal=WRITER))
     assert refused(run(ch, "forged", WRITER), "unauthorized")
-    assert [(e.action, e.actor) for e in ch.audit_log.list()] == [("add_line", "ann"), ("pay", "ann")]
+    assert [(e.action, e.actor, e.detail["status"]) for e in ch.audit_log.list()] == [
+        ("add_line", "ann", "ok"), ("pay", "ann", "ok"), ("broken", "ann", "failed"),
+    ]
 
+
+def _raise(error):
+    raise error
+
+
+PATHS = pytest.mark.parametrize(
+    "dispatch, handler", [("sync", "sync"), ("async", "sync"), ("async", "async")]
+)
+
+ENDS = {
+    "ok": lambda: Result.success(),
+    "a plain value": lambda: "done",
+    "failed": lambda: Result.failure("conflict", "Already paid"),
+    "a refusal it raises": lambda: _raise(ActionError("conflict", "Already paid")),
+    "an error": lambda: _raise(RuntimeError("boom")),
+    "cancelled": lambda: _raise(asyncio.CancelledError()),
+}
+
+
+@PATHS
+@pytest.mark.parametrize("end", ENDS)
+def test_a_record_says_how_the_action_ended(ch, dispatch, handler, end):
+    async def later():
+        return ENDS[end]()
+
+    ch.on("Pay.go", audit=True)(later if handler == "async" else ENDS[end])
+    intent = Intent(action="Pay.go", args={}, cap=ch.mint("Pay.go"))
+    with contextlib.suppress(asyncio.CancelledError):
+        ch.registry.dispatch(intent) if dispatch == "sync" else asyncio.run(ch.registry.async_dispatch(intent))
+    status = {"a plain value": "ok", "ok": "ok", "cancelled": "cancelled"}.get(end, "failed")
+    assert [e.detail["status"] for e in ch.audit_log.list()] == [status]
+
+
+@pytest.mark.parametrize("end, status", [("ok", "ok"), ("failed", "failed")])
+@pytest.mark.parametrize("broadcast", [None, "public.till"])
+def test_the_painting_after_an_action_does_not_change_its_status(ch, broadcast, end, status):
+    class Till(Region):
+        def render(self, ctx):
+            return "<b>till</b>"
+
+        @Region.action(broadcast=broadcast, audit=True)
+        async def pay(self):
+            return ENDS[end]()
+
+    till = ch.use(Till)
+    intent = Intent(action="till.pay", args={}, cap=_cap(till.control("pay")))
+    assert asyncio.run(ch.registry.async_dispatch(intent)).ok is (end == "ok")
+    assert [e.detail["status"] for e in ch.audit_log.list()] == [status]
+
+
+@pytest.mark.parametrize("stopped_by, status", [("our timeout", "failed"), ("the caller", "cancelled")])
+def test_an_action_that_is_stopped_is_recorded(ch, stopped_by, status):
+    async def main():
+        started = asyncio.Event()
+
+        @ch.on("Pay.go", audit=True)
+        async def pay():
+            started.set()
+            await asyncio.Event().wait()
+
+        if stopped_by == "our timeout":
+            ch.registry.action_timeout_s = 0.01
+        intent = Intent(action="Pay.go", args={}, cap=ch.mint("Pay.go"))
+        call = asyncio.create_task(ch.registry.async_dispatch(intent, principal=WRITER))
+        await started.wait()
+        if stopped_by == "the caller":
+            call.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await call
+
+    asyncio.run(main())
+    assert [(e.actor, e.detail["status"]) for e in ch.audit_log.list()] == [("ann", status)]
+
+
+def test_audit_names_the_user_when_the_principal_is_a_session(ch):
+    """A host may use the id of a sign-in as the principal; the record says whose it is."""
+    ch.policies.set("add_line", ActionPolicy(audit=True))
+    session = Principal(id="signin:4f2a", claims={"user_id": 7})
+    assert run(ch, ch.mint("add_line", ARGS), session).ok
+    assert [e.actor for e in ch.audit_log.list()] == [7]
 
 def test_audited_action_still_works_with_attach_audit(ch):
     """attach_audit rebinds ch.audit; the action used to fail after it had run."""
@@ -392,9 +475,6 @@ class Sink:
         self.got.append(action)
 
 
-PATHS = pytest.mark.parametrize(
-    "dispatch, handler", [("sync", "sync"), ("async", "sync"), ("async", "async")]
-)
 
 
 def _audited_pay(ch, handler):
@@ -605,7 +685,7 @@ def test_an_audit_record_names_its_fields(ch):
     claims = {"tenant_id": "t1", "session_id": "secret", "roles": ["clerk"]}
     assert run(ch, ch.mint("add_line", ARGS), Principal(id="ann", claims=claims)).ok
     (event,) = ch.audit_log.list()
-    assert (event.actor, event.detail) == ("ann", {"tenant_id": "t1", "roles": ["clerk"]})
+    assert (event.actor, event.detail) == ("ann", {"status": "ok", "tenant_id": "t1", "roles": ["clerk"]})
 
 
 @pytest.mark.parametrize("retain", [0, 2])

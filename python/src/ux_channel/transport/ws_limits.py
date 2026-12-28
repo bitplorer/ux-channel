@@ -18,6 +18,8 @@ class WsRateLimiter:
     In process: token buckets, which forget idle keys. In Redis: fixed windows.
     """
 
+    _wraps = "_redis"  # None: it counts in memory
+
     def __init__(
         self,
         *,

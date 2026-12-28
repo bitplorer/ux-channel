@@ -18,6 +18,8 @@ from ux_channel.host.context import Principal
 class CallCounter:
     """Counts per key in this process; a key starts again ``ttl_s`` after its first count."""
 
+    _in_memory = True
+
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._counts: dict[str, tuple[int, float]] = {}

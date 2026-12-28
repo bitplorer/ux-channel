@@ -128,7 +128,7 @@ jobs:
         env:
           UX_KEEP_VALUE_REQUIRE_BROWSER: "1"
           PYTHONPATH: src
-        run: python3 -m pytest tests/gate/test_keep_value.py tests/gate/test_dialog.py -s --tb=short
+        run: python3 -m pytest tests/gate/test_keep_value.py tests/gate/test_dialog.py tests/gate/test_field_errors.py tests/gate/test_reveal.py -s --tb=short
 
   verify-chrome:
     name: chrome payloads

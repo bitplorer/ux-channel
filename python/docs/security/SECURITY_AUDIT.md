@@ -140,7 +140,7 @@ Client apply ops ── morph / toast / navigate (dangerous schemes already stri
 
 For `memory_stores` and `redis_or_opt_in` the doctor looks at the nonce and idempotency stores your Channel has. A Redis URL gives it shared ones, also when only the variable `REDIS_URL` is set. A store class of your own counts as shared; the doctor cannot tell.
 
-The command `uxchannel doctor` does not see your app: it checks a Channel it builds itself, a development one unless you pass `--env production`.
+The command `uxchannel doctor` does not see your app: it checks a Channel it builds itself, a development one unless `UX_CHANNEL_ENV` or `--env` says `production`.
 
 ### Check these yourself
 
@@ -149,7 +149,7 @@ The command `uxchannel doctor` does not see your app: it checks a Channel it bui
 - [ ] HTTPS only in front of the app
 - [ ] Escape **all** user-controlled strings in region HTML / notices
 - [ ] Validate navigate targets if absolute URLs are used
-- [ ] Multi-worker: a Redis URL, or shared stores of your own. With your own nonce and idempotency stores and no URL the doctor says ok, and its `one_process` hint names what stays in each worker. Without a shared `state=` that is also the state and the revoked tickets: **a ticket revoked on one worker still works on the others**
+- [ ] Multi-worker: a Redis URL, or shared stores of your own. With your own nonce and idempotency stores and no URL the doctor says ok, and its `one_process` hint names what stays in each worker. Without a shared `state=` that is also the state and the revoked tickets: **a ticket or subject revoked on one worker still works on the others**
 - [ ] `once=True` + shared nonce for payments / irreversible actions
 - [ ] Prefer `bind_cap_to_principal=True` for logged-in mutations
 - [ ] Agent/MCP: confirm secret + explicit allowlist

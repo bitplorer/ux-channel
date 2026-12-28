@@ -31,10 +31,10 @@ class _StoreDown(ConnectionError):
 
 
 class _DownRevocationStore:
-    def revoke(self, token_id: str, *, ttl_s: float = 3600) -> None:
+    def revoke(self, key_id, *, before=0.0, ttl_s=3600) -> None:
         raise _StoreDown("revocation store unreachable")
 
-    def is_revoked(self, token_id: str) -> bool:
+    def marks(self, *key_ids):
         raise _StoreDown("revocation store unreachable")
 
 
