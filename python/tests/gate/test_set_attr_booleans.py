@@ -31,6 +31,26 @@ win.uxChannel.applyResult({ v: "1", ok: true, ops: JSON.parse(ops) }).then(() =>
 
 SWITCHES = ["disabled", "hidden", "autofocus", "popover", "href"]
 TEXTS = ["aria-expanded", "data-open", "contenteditable", "draggable", "spellcheck"]
+WORDS = {
+    **dict.fromkeys(["autocapitalize", "autocomplete", "autocorrect"], ("on", "off")),
+    **dict.fromkeys(
+        ["focusable", "hx-boost", "hx-history", "hx-push-url", "hx-replace-url", "hx-validate"], ("true", "false")
+    ),
+    "translate": ("yes", "no"),
+}
+
+
+def _patched(script, page, attrs):
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node is not installed")
+    ops = filter_outbound_ops([set_attr("#a", attrs)])
+    proc = subprocess.run(
+        [node, "-e", RUNNER, str(_jsdom_api()), str(STATIC / script), page, json.dumps(ops)],
+        capture_output=True, text=True, encoding="utf-8", check=False, timeout=60,
+    )  # fmt: skip
+    assert proc.returncode == 0 and proc.stdout, proc.stderr
+    return json.loads(proc.stdout)
 
 
 @pytest.mark.parametrize("script", ["ux-channel.js", "ux-channel.min.js"])
@@ -39,17 +59,15 @@ TEXTS = ["aria-expanded", "data-open", "contenteditable", "draggable", "spellche
     [(False, None, "false"), (True, "", "true"), (None, None, None), ("false", "false", "false")],
 )
 def test_a_patched_attribute(script, value, switch, text):
-    node = shutil.which("node")
-    if node is None:
-        pytest.skip("node is not installed")
     page = f"<button id='a' {' '.join(f'{name}=x' for name in SWITCHES + TEXTS)}>x</button>"
-    ops = filter_outbound_ops([set_attr("#a", dict.fromkeys(SWITCHES + TEXTS, value))])
-    proc = subprocess.run(
-        [node, "-e", RUNNER, str(_jsdom_api()), str(STATIC / script), page, json.dumps(ops)],
-        capture_output=True, text=True, encoding="utf-8", check=False, timeout=60,
-    )  # fmt: skip
-    assert proc.returncode == 0 and proc.stdout, proc.stderr
-    seen = json.loads(proc.stdout)
+    seen = _patched(script, page, dict.fromkeys(SWITCHES + TEXTS, value))
     want = {"id": "a", **dict.fromkeys(SWITCHES, switch), **dict.fromkeys(TEXTS, text)}
     assert seen["attrs"] == {name: v for name, v in want.items() if v is not None}
     assert seen["disabled"] is (switch is not None)
+
+
+@pytest.mark.parametrize("script", ["ux-channel.js", "ux-channel.min.js"])
+@pytest.mark.parametrize("value", [True, False])
+def test_an_attribute_with_its_own_words(script, value):
+    seen = _patched(script, "<p id='a'></p>", dict.fromkeys(WORDS, value))
+    assert seen["attrs"] == {"id": "a", **{name: words[not value] for name, words in WORDS.items()}}

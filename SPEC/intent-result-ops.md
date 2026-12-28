@@ -72,7 +72,7 @@ Common core ops (must be understood by any DOM surface):
 | `morph` | Patch DOM at target | `target`, `html`, `morph?` |
 | `swap` | outerHTML-style replace | `target`, `html`, `swap?`, `settle_ms?` |
 | `remove` | Remove node | `target` |
-| `set_attr` | Set attributes. `null` and `false` remove one, `true` sets it empty; on `aria-*`, `data-*`, `contenteditable`, `draggable`, `spellcheck` and `writingsuggestions` a boolean is written as text | `target`, `attrs` |
+| `set_attr` | Set attributes. `null` and `false` remove one, `true` sets it empty; on `aria-*`, `data-*`, `contenteditable`, `draggable`, `focusable`, `spellcheck`, `writingsuggestions`, `hx-boost`, `hx-history`, `hx-push-url`, `hx-replace-url` and `hx-validate` a boolean is written as `true` / `false`, on `autocapitalize`, `autocomplete` and `autocorrect` as `on` / `off`, on `translate` as `yes` / `no` | `target`, `attrs` |
 | `set_text` | Set text content | `target`, `text` |
 | `toast` | User-visible message | `message` / `text`, `level?` |
 | `navigate` | Hard navigation | `href` (unsafe schemes stripped) |

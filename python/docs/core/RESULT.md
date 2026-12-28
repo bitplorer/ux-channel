@@ -27,7 +27,7 @@ Wire protocol version field: **`"v": "1"`**.
 | `ok` | Success flag |
 | `ops` | Ordered apply list |
 | `error` | `{code, message, fields?}` when not ok |
-| `meta` | `action`, `duration_ms`, `runtime`, … |
+| `meta` | `action`, `duration_ms`, `runtime`, `once_cap` (a new Cap after refused values), … |
 
 ## Common ops
 

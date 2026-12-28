@@ -172,7 +172,7 @@
               "type": "object",
               "additionalProperties": {
                 "type": ["string", "number", "boolean", "null"],
-                "description": "null removes the attribute; the browser writes a number or a boolean as text"
+                "description": "null and false remove the attribute, true sets it empty; where a word for off has a meaning (aria-*, data-*, translate, autocomplete, ...) the browser writes the word. A number is written as text"
               }
             },
             "meta": { "type": "object", "additionalProperties": true }
