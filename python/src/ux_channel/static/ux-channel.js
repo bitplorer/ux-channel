@@ -455,6 +455,7 @@
   function closePopover(panel) {
     var entry = { el: panel, display: panel.style.display, holder: clickOnce(closeControl(panel)) };
     closing.push(entry);
+    hidePasswords(panel);
     hideClosing();
     // Whatever the answer is, the page then has what the server painted.
     Promise.resolve(entry.holder && entry.holder.done).then(function () {
@@ -2854,7 +2855,7 @@
   }
 
   // Before the form goes out: the browser stores what a text input holds, for its suggestions.
-  // And when a dialog closes: it may open again.
+  // And when a dialog or a popover closes: it may open again.
   function hidePasswords(root) {
     Array.prototype.forEach.call(root ? root.elements || qsa("input", root) : [], function (input) {
       if (!shown.has(input)) return;

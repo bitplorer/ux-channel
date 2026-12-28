@@ -38,6 +38,12 @@ export const cases = {
     await t.answer([], { ok: false, error: { code: "forbidden", message: "no" } });
     return [on, await t.open(), await state(t)];
   } },
+  "hidden when its panel closes": { html: region(`<button id="o" data-channel-action="toggle" aria-controls="p" aria-expanded="true">o</button><div id="p" data-channel-popover="o">${field()}</div>`), async run(t) {
+    await typed(t);
+    await t.key("Escape");
+    await t.answer([], { ok: false, error: { code: "forbidden", message: "no" } });
+    return [await t.ev("p.getClientRects().length"), await state(t)];
+  } },
   "only a password": { html: region(field().replace('reveal="pw"', 'reveal="mail"')), async run(t) {
     await t.click("show");
     return t.ev("[mail.type, show.getAttribute('aria-pressed')]");

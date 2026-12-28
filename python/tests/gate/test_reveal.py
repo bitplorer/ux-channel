@@ -19,6 +19,7 @@ WANT = {
     "hidden when the form goes": ["password", HIDDEN],
     "hidden when the button sends": [HIDDEN, 1],
     "hidden when its dialog closes": [SHOWN, ["d"], HIDDEN],
+    "hidden when its panel closes": [1, HIDDEN],
     "only a password": ["text", "false"],
     "only in its component": "password",
 }
