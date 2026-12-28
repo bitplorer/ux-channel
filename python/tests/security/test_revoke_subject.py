@@ -353,3 +353,22 @@ def test_the_subject_is_in_no_key_and_no_log_line(server, caplog):
     assert "hook failed" in caplog.text and ANN not in caplog.text
     keys = fakeredis.FakeRedis(server=server, decode_responses=True).keys("*")
     assert any(":revoke:" in key for key in keys) and not any(ANN in key for key in keys)
+
+
+def test_a_ticket_that_nobody_signed_is_not_kept_in_memory():
+    ch, app = _boot()
+    revocations = ch.registry.revocations
+    good = ch.sign_push("orders", sub=ANN)
+    for junk in ("x" * 5000, good + "x", "a.b.c"):
+        assert not revocations.is_revoked(junk)
+        TestClient(app).post(f"{ch.path}/rtc", json={"room": "lobby", "ticket": junk})
+    assert revocations._signed_ref.cache_info().currsize == 0
+    revocations.is_revoked(good)
+    assert revocations._signed_ref.cache_info().currsize == 1
+
+
+def test_a_subject_signed_as_the_number_zero_can_be_revoked():
+    ch, _ = _boot()
+    ticket = ch.sign_push("orders", sub=0)
+    ch.revoke_subject("0")
+    assert not _push_ok(ch, ticket)

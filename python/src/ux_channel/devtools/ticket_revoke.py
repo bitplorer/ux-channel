@@ -181,7 +181,7 @@ class TicketRevocationList:
         self.min_ttl_s = min_ttl_s
         self._config: Any = None  # reads the subject of a ticket
         # Kept: an open stream asks before each item, and a signature costs 0.2 ms.
-        self.ref = functools.lru_cache(4096)(self._ref)
+        self._signed_ref = functools.lru_cache(4096)(self._read_ref)
         self._hook_lock = threading.Lock()
         self._hooks: dict[str, list[Callable[[], None]]] = {}
 
@@ -191,7 +191,7 @@ class TicketRevocationList:
         Not those already stored, also by a worker whose config has shorter ages.
         """
         self._config = config
-        self.ref.cache_clear()
+        self._signed_ref.cache_clear()
         ages = (
             float(getattr(config, "push_ticket_max_age", None) or 0),
             float(getattr(config, "webrtc_ticket_max_age", None) or 0),  # workplace tickets too
@@ -199,14 +199,22 @@ class TicketRevocationList:
         )
         self.min_ttl_s = max(self.min_ttl_s, max(ages) + _SKEW_S)
 
-    def _ref(self, ticket: str) -> str:
+    def ref(self, ticket: str) -> str:
         """What ``ref_revoked`` needs to know of a ticket: neither the ticket nor its subject in clear."""
-        token_id, signer = _token_id(ticket), self._config and _signer(self._config, ticket)
-        if not signer:
-            return token_id
+        try:
+            return self._signed_ref(ticket)
+        except BadData:
+            return _token_id(ticket)
+
+    def _read_ref(self, ticket: str) -> str:
+        signer = self._config and _signer(self._config, ticket)
+        if not signer:  # raised, because the cache would keep what anyone sends
+            raise BadData("not signed here")
         claims, issued = signer.loads(ticket, return_timestamp=True)
-        sub = str(claims.get("sub") or "")
-        return f"{token_id}:{_subject_id(sub)}:{issued.timestamp():.0f}" if sub else token_id
+        token_id, sub = _token_id(ticket), claims.get("sub")
+        if sub is None or sub == "":
+            return token_id
+        return f"{token_id}:{_subject_id(str(sub))}:{issued.timestamp():.0f}"
 
     def ref_revoked(self, ref: str) -> bool:
         token_id, *subject = ref.split(":")
