@@ -16,6 +16,7 @@ from ux_channel.wire.core import MEDIA_TYPES
 
 import functools
 import logging
+import math
 import secrets
 
 from pathlib import Path
@@ -284,7 +285,7 @@ def mount_channel(
 
     @router.post("/batch")
     async def batch_action(request: Request):
-        """Dispatch multiple Intents in one round-trip (max 16 by default).
+        """Dispatch the ``intents`` of the body in one round-trip (max 16 by default).
 
         Each entry, and each retry of one, counts as a call of its address: it is as much
         work as an ``/action``.
@@ -322,7 +323,9 @@ def mount_channel(
             )
         try:
             body = json_object(raw)
-            items = typed(body, list, "batch", "intents", default=[])
+            items = typed(body, list, "intents")
+            if items is None:
+                raise ValueError("intents is missing: the list of Intents to run")
             # All of them before the first one runs: no half-done batch.
             intents = [Intent.from_dict(item) for item in items]
             options = {
@@ -381,7 +384,7 @@ def mount_channel(
                     if s is not None:
                         ra_h = max(ra_h or 0.0, s)
             if ra_h is not None:
-                resp_headers["Retry-After"] = str(int(max(0, round(ra_h))))
+                resp_headers["Retry-After"] = str(math.ceil(ra_h))
             elif status == 429:
                 resp_headers["Retry-After"] = "5"
         except Exception:
@@ -970,7 +973,7 @@ def mount_channel(
 
         from ux_channel.agent_runtime.policy import AgentPolicy
         from ux_channel.agent_runtime.session import CallBudget
-        from ux_channel.mcp.adapter import tool_call
+        from ux_channel.mcp.adapter import CallRateExceeded, count_call, tool_call
         from ux_channel.mcp.asgi_routes import create_mcp_adapter, open_session, resolve_mcp_auth
         from ux_channel.mcp.sessions import build_session_store
         from ux_channel.mcp.verticals import register_builtin_verticals
@@ -996,6 +999,10 @@ def mount_channel(
                 resolve_mcp_auth, request, config=config, sessions=sessions, revocations=revocations
             )
             return await off_loop([sessions, revocations], check, lane="connect")
+
+        def _too_many(exc: CallRateExceeded) -> JSONResponse:
+            # The budget is a minute from its first call, so this wait is always enough.
+            return JSONResponse({"error": str(exc)}, status_code=429, headers={"Retry-After": "60"})
 
         def _agent_policy() -> AgentPolicy:
             p = getattr(app.state, "uid_agent_policy", None)
@@ -1088,7 +1095,9 @@ def mount_channel(
             if not uri:
                 return JSONResponse({"error": "uri required"}, status_code=400)
             try:
-                return await asyncio.to_thread(_adapter_for(sess).read_resource, uri)  # it paints
+                return await _adapter_for(sess).read_resource_async(uri)
+            except CallRateExceeded as exc:
+                return _too_many(exc)
             except PermissionError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=403)
             except ValueError as exc:
@@ -1110,15 +1119,13 @@ def mount_channel(
 
             def mint() -> Any:
                 # Each session has a budget of its own, so opening them must have an end too.
-                return caller.take_call() or open_session(
-                    body, config=config, sessions=sessions, revocations=registry.revocations
-                )
+                count_call(caller)
+                return open_session(body, config=config, sessions=sessions, revocations=registry.revocations)
 
             try:
-                made = await off_loop([sessions], mint, lane="connect")
-                if isinstance(made, str):
-                    return JSONResponse({"error": made}, status_code=429)
-                return made.to_public()
+                return (await off_loop([sessions], mint, lane="connect")).to_public()
+            except CallRateExceeded as exc:
+                return _too_many(exc)
             except PermissionError as exc:
                 return JSONResponse({"error": "forbidden", "detail": str(exc)}, status_code=403)
             except ValueError as exc:
@@ -1836,7 +1843,7 @@ def _retry_after_header(result: Result, status: int) -> str | None:
     ensure_error_meta(result)
     ra = extract_retry_after_s(result)
     if ra is not None:
-        return str(int(max(0, round(ra))))
+        return str(math.ceil(ra))
     if status == 429:
         return "5"
     return None

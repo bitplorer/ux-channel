@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, Sequence
+from typing import Any, Sequence
 
 from ux_channel.protocol.types import map_ops
 
@@ -131,17 +131,14 @@ def negotiate_ops(
     warnings: list[str] = []
 
     def negotiate(op: Any) -> Any:
-        if not isinstance(op, Mapping):
-            warnings.append("dropped unknown op: not an object")
-            return None if drop_unknown else op
         kind = str(op.get("op") or "")
         surface = _OP_TO_SURFACE.get(kind, f"unknown.{kind}")
         if surfaces.supports(surface) or surface.startswith("unknown."):
             if surface.startswith("unknown.") and drop_unknown:
                 warnings.append(f"dropped unknown op: {kind}")
                 return None
-            return dict(op)
+            return op
         warnings.append(f"peer lacks surface {surface} for op {kind}")
-        return None if drop_unknown else dict(op)
+        return None if drop_unknown else op
 
     return map_ops(ops, negotiate), warnings

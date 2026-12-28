@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -23,6 +24,8 @@ def test_parse_retry_after_seconds():
     assert parse_retry_after("12") == 12.0
     assert parse_retry_after(3.5) == 3.5
     assert parse_retry_after(None) is None
+    for unusable in (float("inf"), float("-inf"), float("nan"), 10**400, "9" * 400):
+        assert parse_retry_after(unusable) is None
 
 
 def test_extract_from_meta_and_default():
@@ -78,7 +81,8 @@ def test_batch_uses_retry_after():
     assert det["wait_ms"] == 10.0
 
 
-def test_http_retry_after_header():
+@pytest.mark.parametrize("asked, sent", [(42, "42"), (0.2, "1"), (7.1, "8")])
+def test_http_retry_after_header(asked, sent):
     app = FastAPI()
     ch = Channel.boot(
         app,
@@ -87,7 +91,7 @@ def test_http_retry_after_header():
 
     @ch.on(name="T.hdr", idempotent=True)
     def hdr():
-        return Result.failure("rate_limited", "no", retryable=True, retry_after=42)
+        return Result.failure("rate_limited", "no", retryable=True, retry_after=asked)
 
     client = TestClient(app)
     res = client.post(
@@ -101,8 +105,8 @@ def test_http_retry_after_header():
         headers={"X-Channel": "1", "Content-Type": "application/json"},
     )
     assert res.status_code == 429
-    assert res.headers["Retry-After"] == "42"
-    assert res.json()["meta"]["retry_after"] == 42
+    assert res.headers["Retry-After"] == sent
+    assert res.json()["meta"]["retry_after"] == asked
 
 
 def test_client_js_has_retry_after_helpers():

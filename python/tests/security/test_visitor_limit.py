@@ -85,7 +85,7 @@ def _by_action(app, address, action="save", **headers):
 def _by_batch(app, address, action="save", **headers):
     client = TestClient(app, client=(address, 1))
     response = client.post(
-        "/ux-channel/batch", json={"batch": [{"action": action}]}, headers={"x-channel": "1", **headers}
+        "/ux-channel/batch", json={"intents": [{"action": action}]}, headers={"x-channel": "1", **headers}
     )
     return response.json()["batch"][0]
 

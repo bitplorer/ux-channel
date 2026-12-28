@@ -35,11 +35,27 @@ class SessionEvent:
         )
 
 
+def _outline(payload: Mapping[str, Any]) -> dict[str, Any]:
+    """The names in an Intent, a Result or a hello. The client writes them too, so no other text."""
+    from ux_channel.devtools.trace import _name
+
+    out: dict[str, Any] = {k: _name(payload.get(k)) for k in ("action", "request_id")}
+    out["ok"] = payload.get("ok")
+    if isinstance(payload.get("error"), Mapping):
+        out["error"] = {"code": _name(payload["error"].get("code"))}
+    if isinstance(payload.get("ops"), list):
+        out["ops"] = [{"op": _name(o.get("op"))} for o in payload["ops"] if isinstance(o, Mapping)]
+    if isinstance(payload.get("surfaces"), list):
+        out["surfaces"] = [s for s in payload["surfaces"] if _name(s)]
+    return {k: v for k, v in out.items() if v is not None}
+
+
 @dataclass
 class SessionRecorder:
     session_id: str
     events: list[SessionEvent] = field(default_factory=list)
     meta: dict[str, Any] = field(default_factory=dict)
+    payloads: bool = True  # False: names only, as the trace does
 
     def record(
         self,
@@ -49,11 +65,18 @@ class SessionRecorder:
         peer: str | None = None,
         at: float | None = None,
     ) -> None:
+        """Keep one event, without Caps and other secrets."""
+        from ux_channel.devtools.trace import TraceConfig, _name, _redact
+
+        if self.payloads:
+            payload = _redact(dict(payload), TraceConfig.redact_keys)
+        else:
+            payload, peer = _outline(payload), _name(peer)
         self.events.append(
             SessionEvent(
                 kind=kind,
                 at=at if at is not None else time.time(),
-                payload=dict(payload),
+                payload=payload,
                 peer=peer,
             )
         )

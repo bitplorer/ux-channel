@@ -21,7 +21,9 @@ import json
 import logging
 import re
 from pathlib import Path
-from typing import Any, Callable, Mapping
+from typing import Any, Callable
+
+from ux_channel.protocol.types import map_ops
 
 logger = logging.getLogger("ux_channel.render.morph_policy")
 _html5lib_missing_logged = False
@@ -407,33 +409,6 @@ def _nesting_depth(html: str) -> int:
     return deepest
 
 
-def _filter_one(op: Any, scrub: Callable[[str], str]) -> Any:
-    """Run ``scrub`` on one op and any ops nested inside it."""
-    body = op
-    if not isinstance(op, Mapping):
-        to_dict = getattr(op, "to_dict", None)
-        if callable(to_dict):
-            try:
-                body = to_dict()
-            except Exception:
-                logger.error("morph op to_dict failed")
-                return {"op": "noop", "meta": {"dropped": "to_dict"}}
-    if not isinstance(body, Mapping):
-        return op
-    cloned = dict(body)
-    name = str(cloned.get("op") or "")
-    if name in ("morph", "swap") and "html" in cloned:
-        cloned["html"] = scrub(str(cloned.get("html") or ""))
-    elif name == "toast":
-        for key in ("message", "text", "display"):
-            if key in cloned and cloned[key] is not None:
-                cloned[key] = scrub(str(cloned[key]))
-    nested = cloned.get("ops")
-    if isinstance(nested, (list, tuple)):
-        cloned["ops"] = [_filter_one(child, scrub) for child in nested]
-    return cloned
-
-
 def apply_morph_policy(ops: list[Any], *, policy: str = "strict") -> list[Any]:
     """Remove refused vectors from morph, swap, and toast in both modes.
 
@@ -445,4 +420,15 @@ def apply_morph_policy(ops: list[Any], *, policy: str = "strict") -> list[Any]:
     if policy not in ("off", "strict"):
         raise ValueError('morph_html_policy must be "off" or "strict"')
     scrub = strip_dangerous_html if policy == "strict" else strip_off_html
-    return [_filter_one(op, scrub) for op in ops]
+
+    def check(op: dict[str, Any]) -> dict[str, Any]:
+        name = str(op.get("op") or "")
+        if name in ("morph", "swap") and "html" in op:
+            op["html"] = scrub(str(op.get("html") or ""))
+        elif name == "toast":
+            for key in ("message", "text", "display"):
+                if op.get(key) is not None:
+                    op[key] = scrub(str(op[key]))
+        return op
+
+    return map_ops(ops, check)

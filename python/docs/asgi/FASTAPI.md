@@ -82,7 +82,7 @@ per worker only.
 | Method | Path | Purpose |
 |--------|------|---------|
 | **POST** | `/ux-channel/action` | Intent → Result (`application/ux-channel+json` or JSON) |
-| **POST** | `/ux-channel/batch` | Batch intents |
+| **POST** | `/ux-channel/batch` | `{"intents": [...]}` → their Results |
 | **GET** | `/ux-channel/health` | Liveness |
 | **GET** | `/ux-channel/ready` | Readiness |
 | **GET** | `/ux-channel/version` | Library / protocol info |

@@ -52,6 +52,20 @@ def uid_attr(uid_id: str) -> str:
     return f'data-channel-id="{esc(uid_id)}"'
 
 
+def _attr_name(name: str) -> str:
+    """The attribute for a Python keyword, by the rule of ux-dom (``clean_attribute``)."""
+    name = {
+        **dict.fromkeys(("cls", "className", "classname", "classes", "class_name"), "class"),
+        **dict.fromkeys(("fr", "html_for", "htmlFor"), "for"),
+    }.get(name, name)
+    name = name.removeprefix("_").removesuffix("_")
+    if name.startswith(("aria_", "data_", "hx_")) or name == "http_equiv":
+        return name.replace("_", "-")
+    if name.startswith(("xlink_", "xml_", "xmlns_")):
+        return name.replace("_", ":", 1)
+    return name
+
+
 @dataclass
 class UiBuilder:
     """
@@ -108,7 +122,9 @@ class UiBuilder:
         return self
 
     def set_attr(self, uid_id: str, **attrs: Any) -> "UiBuilder":
-        self._ops.append(set_attr(target=sel(uid_id), attrs=attrs))
+        """Set attributes. ``class_=``, ``for_=`` and ``aria_label=`` are named as in ux-dom."""
+        named = {_attr_name(name): value for name, value in attrs.items()}
+        self._ops.append(set_attr(target=sel(uid_id), attrs=named))
         return self
 
     def clear_errors(self, uid_id: Optional[str] = None) -> "UiBuilder":

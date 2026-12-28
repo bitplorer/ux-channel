@@ -60,7 +60,7 @@ def encode_result(
         except Exception:
             rebuilt = Result(
                 ok=bool(value.get("ok", True)),
-                ops=list(value.get("ops") or []),
+                ops=value.get("ops") or [],
             )
         rebuilt.meta = {
             **base_meta,
