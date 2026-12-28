@@ -39,6 +39,8 @@ ERROR_HTTP_STATUS: dict[str, int] = {
     # Rare / agent
     "not_implemented": 501,
     "unavailable": 503,
+    # Only after-hooks see it: the caller of a cancelled action gets the cancel.
+    "cancelled": 503,
 }
 
 DEFAULT_ERROR_STATUS = 422  # unprocessable — safe default for app-level failures
@@ -69,6 +71,7 @@ CODE_TO_KIND: dict[str, str] = {
     "rate_limited": "network",
     "timeout": "network",
     "unavailable": "network",
+    "cancelled": "network",
     "render_error": "refresh",
     "internal": "protocol",
     "encode_error": "protocol",

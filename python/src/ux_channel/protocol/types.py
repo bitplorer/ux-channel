@@ -9,7 +9,7 @@ dependency-free…"""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any, Mapping, MutableMapping, Optional, Sequence
+from typing import Any, Callable, Iterable, Mapping, MutableMapping, Optional, Sequence
 
 # Major protocol version embedded in every Intent/Result.
 # Additive op types do not bump this; breaking wire changes must.
@@ -42,6 +42,22 @@ def typed(data: Mapping[str, Any], kind: Any, *names: str, default: Any = None) 
             raise ValueError(f"{name} must be {_KINDS[kind]}")
         return value
     return default
+
+
+def map_ops(ops: Iterable[Any], each: Callable[[Any], Any]) -> list[Any]:
+    """``each`` on every op, also on those inside a ``seq``, a timer or another op.
+
+    ``each`` returns the op to keep, or None to drop it with all that is inside.
+    """
+    kept = []
+    for op in ops:
+        op = each(op)
+        if op is None:
+            continue
+        if isinstance(op, Mapping) and isinstance(op.get("ops"), (list, tuple)):
+            op = {**op, "ops": map_ops(op["ops"], each)}
+        kept.append(op)
+    return kept
 
 
 @dataclass
@@ -100,6 +116,8 @@ class Intent:
     accept_stream: bool = False
     idempotency_key: Optional[str] = None
     meta: Optional[dict] = None
+    # The page in the signed extra of its Cap. Set by the dispatch, never read from the client.
+    page: Optional[str] = field(default=None, init=False, repr=False, compare=False)
     v: str = PROTOCOL_VERSION  # protocol version — NOT a region id
 
     def to_dict(self) -> dict[str, Any]:

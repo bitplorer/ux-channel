@@ -31,7 +31,6 @@ from ux_channel.render.kit import (
     demo_scripts,
     script_tags,
 )
-from ux_channel.protocol.types import Result
 
 log = logging.getLogger("ws_live_board")
 
@@ -94,13 +93,9 @@ def _spark(vals: list[float], color: str, w: int = 220, h: int = 40) -> str:
 
 
 def _push(*uids: str, topic: str | None = None) -> None:
-    """Publish a multi-region Result so all WS/SSE clients morph (not only the clicker)."""
-    result = ch.refresh(*uids)
-    if not isinstance(result, Result) or not result.ops:
-        return
-    bus = ch.push_bus
+    """Publish the regions so all WS/SSE clients morph (not only the clicker)."""
     if topic:
-        bus.publish(topic, result)
+        ch.live.publish(topic, *uids)
         return
     # fan-out: map primary region → topic so subscribers of any topic get updates
     for uid in uids:
@@ -113,7 +108,7 @@ def _push(*uids: str, topic: str | None = None) -> None:
         }.get(uid)
         if t:
             # each topic gets full multi-morph result (idempotent morphs)
-            bus.publish(t, result)
+            ch.live.publish(t, *uids)
 
 
 # ── Regions ──────────────────────────────────────────────────────────────
@@ -325,13 +320,12 @@ async def _feeder() -> None:
                     s["shouts"] = s["shouts"][:20]
 
             s = _change(edit)
-            bus = ch.push_bus
-            bus.publish(TOPIC_TICKER, ch.refresh("ws.ticker"))
-            bus.publish(TOPIC_STATUS, ch.refresh("ws.status"))
+            ch.live.publish(TOPIC_TICKER, "ws.ticker")
+            ch.live.publish(TOPIC_STATUS, "ws.status")
             if s["ticks"] % 5 == 0:
-                bus.publish(TOPIC_TAPE, ch.refresh("ws.tape"))
+                ch.live.publish(TOPIC_TAPE, "ws.tape")
             if s.get("private_n"):
-                bus.publish(TOPIC_PRIVATE, ch.refresh("ws.private"))
+                ch.live.publish(TOPIC_PRIVATE, "ws.private")
         except asyncio.CancelledError:
             raise
         except Exception:

@@ -20,6 +20,8 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
+from ux_channel.devtools.ticket_revoke import RTC_TICKET_SALT
+
 _log = logging.getLogger(__name__)
 
 DEFAULT_ROOM = "default"
@@ -470,9 +472,6 @@ async def await_rtc_inbox(
 
 # Tickets (HMAC) — optional door for /rtc
 
-RTC_TICKET_SALT = "ux-channel-rtc-v1"
-
-
 GUEST = "guest."  # SFU and TURN names of people without a ``sub`` start with it
 
 
@@ -633,7 +632,7 @@ def authorize_rtc(
     """
     Gate /rtc access.
 
-    * ``webrtc_require_origin`` → same origin policy as actions
+    * ``webrtc_require_origin``, or no ticket required → same origin policy as actions
     * ``webrtc_require_ticket`` → valid HMAC ticket for room
 
     ``room=None``: the request has not named its room yet.
@@ -645,9 +644,9 @@ def authorize_rtc(
             rtc_name(room)
         except ValueError as exc:
             return False, str(exc)
-    if config is None:
-        return True, ""
-    if getattr(config, "webrtc_require_origin", False):
+    require_ticket = getattr(config, "webrtc_require_ticket", False)
+    # Without a ticket the origin is all that tells another site's page from ours.
+    if getattr(config, "webrtc_require_origin", False) or not require_ticket:
         from ux_channel.security.security import origin_allowed
 
         if not origin_allowed(
@@ -657,7 +656,7 @@ def authorize_rtc(
             request_host=host,
         ):
             return False, "origin not allowed"
-    if getattr(config, "webrtc_require_ticket", False):
+    if require_ticket:
         if not ticket:
             try:
                 from ux_channel.realtime.webrtc_metrics import note_auth_fail

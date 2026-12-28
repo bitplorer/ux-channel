@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
-from ux_channel.host.config import ChannelConfig
+from ux_channel.host.config import ChannelConfig, environment_or_development
 from ux_channel.protocol.navigate_markers import Go
 from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
 from ux_channel.render.html_safe import esc
@@ -345,7 +345,8 @@ class Channel:
         """Refuses (403) a request that another site may have sent, on a route of your own.
 
         FastAPI: ``dependencies=[Depends(ch.csrf_guard)]``. Starlette: ``ch.csrf_guard(request)``.
-        The Origin rule of the config, and always ``X-Channel: 1``. It is no login.
+        The Origin rule of the config, and ``X-Channel: 1`` or a form from a page of this
+        origin. It is no login.
         """
         from ux_channel.asgi.starlette import csrf_guard
 
@@ -443,8 +444,12 @@ class Channel:
         The other keywords are those of ``create_channel``, such as
         ``trusted_proxy=True`` behind a proxy that rewrites ``X-Forwarded-For``.
         One that cannot be used, or that contradicts ``config=``, raises.
+        Without ``config=`` and ``environment=``, ``UX_CHANNEL_ENV`` decides;
+        without that too it is ``development``.
         """
-        if config is None and environment in (None, "development"):
+        if config is None:
+            environment = environment_or_development(environment)
+        if config is None and environment == "development":
             fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
             given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
             given.update(secret=secret, path=path, require_cap=require_cap)
@@ -831,6 +836,15 @@ class Channel:
         """
         self.registry.revocations.revoke(ticket, ttl_s=ttl_s or 0)
 
+    def revoke_subject(self, sub: str, *, for_good: bool = False) -> None:
+        """Sign ``sub`` out: end its streams, sockets, rooms and MCP sessions, and refuse its tickets.
+
+        Tickets signed later work again, from 5 seconds after the call on. For a ``sub`` that is
+        never used again pass ``for_good=True``, which refuses those too. Kept as long, and as
+        far, as ``revoke_ticket``. Waits for the store: in an ``async def`` call it in a thread.
+        """
+        self.registry.revocations.revoke_subject(sub, for_good=for_good)
+
     def security_events(self, n: int = 50, *, kind: str | None = None) -> list:
         """Recent security events (cap fail, origin, rate, ticket…)."""
         from ux_channel.security.security_events import get_security_bus
@@ -844,15 +858,26 @@ class Channel:
     def after(self, fn: Handler) -> Handler:
         """Register ``fn(intent, result)``, which may return a new Result.
 
-        An async hook needs ``async_dispatch``. After a successful action,
-        a cancel or timeout of the dispatch waits for the hooks to finish,
-        so the idempotency store keeps the success. A hook that never
-        returns therefore blocks shutdown: give a slow async hook its own
-        ``asyncio.timeout``.
+        An async hook needs ``async_dispatch``. A cancel or timeout of the
+        dispatch waits for the hooks to finish, so the audit log gets its entry
+        and the idempotency store keeps a success. If the action itself was
+        cancelled, the hooks get a Result with the error code ``cancelled``.
+        A hook that never returns blocks shutdown: give a slow async hook its
+        own ``asyncio.timeout``.
         """
         self.registry.after(fn)
         return fn
 
+    def form_page(self, fn: Handler) -> Handler:
+        """Register ``fn(request, page, result, form)``, which paints a page again after a refused form.
+
+        For a form that the browser posts itself, without ``ux-channel.js``. It returns the
+        Response for ``page`` (path and query) with ``result.error`` shown; the door makes a 200 a 422,
+        and nobody stores it. Return None for the short page of the door. ``form`` has the typed values without files. Leave password fields empty.
+        Mint the Caps with ``cap_extra={"page": page}``: the next post comes from another address.
+        """
+        self.registry.form_page = fn
+        return fn
     # --- HTML / control helpers --------------------------------------------
 
     @staticmethod

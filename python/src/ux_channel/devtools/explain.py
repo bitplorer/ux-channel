@@ -67,7 +67,7 @@ TEACH: dict[str, str] = {
         "allow_memory_stores=True is single-worker only. uxchannel doctor --fail"
     ),
     "short_secret": (
-        "Secret shorter than 32 bytes (or a known placeholder). "
+        "Secret can be guessed: shorter than 32 characters, few different ones, or a pattern. "
         "Generate with secrets.token_urlsafe(48) and set UX_CHANNEL_SECRET."
     ),
     "require_cap_false": (

@@ -61,10 +61,10 @@ def test_p0_sfu_error_teaches():
 
 
 def test_p0_config_factories_exist():
-    d = ChannelConfig.development(secret="x" * 40, allow_memory_stores=True)
+    d = ChannelConfig.development(secret="test-only-0123456789-abcdefghijklm", allow_memory_stores=True)
     assert d.environment == "development"
     p = ChannelConfig.production(
-        "x" * 40, allow_memory_stores=True, allowed_origins=("https://a.example",)
+        "test-only-0123456789-abcdefghijklm", allow_memory_stores=True, allowed_origins=("https://a.example",)
     )
     assert p.environment == "production"
 

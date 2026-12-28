@@ -1,0 +1,1 @@
+- `Channel.boot(secret=...)` and `create_channel(secret=...)` log a warning when they run as development because neither the code nor `UX_CHANNEL_ENV` chose an environment.

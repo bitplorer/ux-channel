@@ -1,0 +1,1 @@
+- **Security, breaking:** production refuses a short secret, one with fewer than 8 different characters and one that repeats a pattern, also in `previous_secrets`. Before, 32 equal letters were accepted. The message shows the command that makes a good one. It does not find every bad secret: a sentence of your own still passes.

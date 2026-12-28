@@ -37,6 +37,7 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | `internal` | 500 | protocol | no |
 | `encode_error` | 500 | protocol | no |
 | `not_implemented` | 501 | protocol | no |
+| `cancelled` | 503 | network | no; only after-hooks see it |
 | *(unknown)* | **422** | protocol | no |
 
 ## Who emits what
@@ -51,6 +52,7 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | Handler crash | `internal` |
 | Encode / limits | `encode_error`, `payload_too_large` |
 | Timeout | `timeout` |
+| Action cancelled, by a timeout of the app or a shutdown | `cancelled`, for the after-hooks; the caller gets the cancel |
 
 ## Product API (`ch.fail`)
 

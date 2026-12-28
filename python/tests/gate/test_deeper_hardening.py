@@ -97,7 +97,7 @@ def test_agent_confirm_no_secret():
 
 
 def test_production_ws_require_origin_default():
-    cfg = ChannelConfig.production(secret="x" * 32)
+    cfg = ChannelConfig.production(secret="test-only-0123456789-abcdefghijklm")
     assert cfg.ws_require_origin is True
     assert cfg.webrtc_require_ticket is True
     assert cfg.webrtc_require_origin is True
@@ -105,7 +105,7 @@ def test_production_ws_require_origin_default():
 
 def test_production_navigate_hosts_derived_from_origins():
     cfg = ChannelConfig.production(
-        secret="x" * 32,
+        secret="test-only-0123456789-abcdefghijklm",
         allowed_origins=("https://app.example.com", "https://admin.example.com"),
     )
     assert "app.example.com" in cfg.navigate_allowed_hosts

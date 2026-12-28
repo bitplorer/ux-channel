@@ -119,24 +119,19 @@ def channel_header_ok(
     headers: dict | Any,
     *,
     required: bool,
-    content_type: str = "",
 ) -> bool:
     """
-    For JSON Channel posts, require X-Channel: 1 (CSRF mitigation).
+    Require X-Channel: 1 (CSRF mitigation).
 
     Browsers' cross-site form posts cannot set custom headers easily;
     fetch() from our client always sets the header.
-    Form-urlencoded progressive enhance is exempt.
+    A form that cannot send it is judged by its Origin, in ``asgi.pipeline``.
 
     Orthogonal to host/framework CSRF (any meta/header name). Presence of a
     framework token does **not** satisfy this check; both may be sent.
     See ``ux_channel.host_csrf``.
     """
     if not required:
-        return True
-    # The type itself, not a parameter that spells it: "text/plain; x=multipart/form-data" is JSON.
-    ct = (content_type or "").split(";")[0].strip().lower()
-    if ct in ("application/x-www-form-urlencoded", "multipart/form-data"):
         return True
     # headers may be Starlette Headers or dict
     def _get(name: str) -> str:
@@ -343,6 +338,11 @@ def _single_slash_path(href: str) -> bool:
     return True
 
 
+def navigable_path(href: str) -> bool:
+    """A path of this site that a redirect may name."""
+    return _single_slash_path(href) and not _navigate_forbidden(href)
+
+
 def _http_host(rest: str) -> str | None:
     """Host after an http(s) scheme, or None when the authority is not ``//host``.
 
@@ -524,7 +524,7 @@ def _sanitize_one(
     op: Any,
     allowed_hosts: tuple[str, ...] | list[str] | None,
     *,
-    policy: str = "off",
+    policy: str = "strict",
     origin_host: str | None = None,
 ) -> Any:
     """Href-check one op and every op nested under ``ops``."""
@@ -556,7 +556,7 @@ def _sanitize_one(
             op = dict(op)
             op["href"] = safe
     nested = op.get("ops")
-    if isinstance(nested, list):
+    if isinstance(nested, (list, tuple)):
         op = dict(op)
         op["ops"] = [
             _sanitize_one(child, allowed_hosts, policy=policy, origin_host=origin_host)
@@ -569,7 +569,7 @@ def sanitize_op_hrefs(
     ops: list,
     *,
     allowed_hosts: tuple[str, ...] | list[str] | None = None,
-    policy: str = "off",
+    policy: str = "strict",
     origin_host: str | None = None,
 ) -> list:
     """Drop unsafe navigate/push_url hrefs and set_attr URL attributes.
@@ -586,7 +586,7 @@ def sanitize_op_hrefs(
 def filter_outbound_ops(
     ops: list,
     *,
-    policy: str = "off",
+    policy: str = "strict",
     allowed_hosts: tuple[str, ...] | list[str] | None = None,
     origin_host: str | None = None,
 ) -> list:

@@ -15,7 +15,7 @@ from ux_channel.devtools.doctor import CHECKLIST, production_go_nogo
 REPO = Path(__file__).resolve().parents[3]
 STATIC = Path(ux_channel.__file__).parent / "static"
 GOOD = replace(
-    ChannelConfig.production("s" * 32, redis_url="redis://cache/0"),
+    ChannelConfig.production("test-only-0123456789-abcdefghijklm", redis_url="redis://cache/0"),
     morph_html_policy="strict",
     mount_agent_mcp=True,
     agent_token="t" * 32,
@@ -56,7 +56,7 @@ def test_a_row_that_passes_never_has_the_text_of_the_failure(monkeypatch):
 
 
 def test_a_development_secret_that_is_long_enough_is_not_called_too_short():
-    config = ChannelConfig.development("s" * 32)
+    config = ChannelConfig.development("test-only-0123456789-abcdefghijklm")
     ok, text = _texts(config)["secret_length"]
     assert ok and "too short" not in text
     ok, text = _texts(replace(config, secret="s" * 7))["secret_length"]
@@ -73,7 +73,7 @@ def _strings(value):
 
 @pytest.mark.parametrize("make", [ChannelConfig.development, ChannelConfig.production])
 def test_every_file_the_doctor_names_exists(make):
-    report = Channel.boot(config=make("s" * 32, allow_memory_stores=True)).doctor()
+    report = Channel.boot(config=make("test-only-0123456789-abcdefghijklm", allow_memory_stores=True)).doctor()
     text = "\n".join(_strings(report))
     paths = re.findall(r"[\w@./-]+(?:\.md\b|/\*)", text)
     assert len(paths) >= 3

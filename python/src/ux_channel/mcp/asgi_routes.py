@@ -12,14 +12,17 @@ from __future__ import annotations
 
 import hmac
 import math
+import secrets
 from dataclasses import replace
 from typing import Any, Mapping, Optional, Sequence
+
+from itsdangerous import URLSafeTimedSerializer
 
 from ux_channel.agent_runtime.tool_audit import LoggingAuditSink, MemoryAuditSink, MultiAuditSink
 from ux_channel.agent_runtime.policy import AgentPolicy
 from ux_channel.agent_runtime.runner import AgentRunner
 from ux_channel.agent_runtime.session import AgentSession, CallBudget
-from ux_channel.devtools.ticket_revoke import ticket_revoked
+from ux_channel.devtools.ticket_revoke import MCP_TICKET_SALT, signed_ticket, ticket_revoked
 from ux_channel.host.context import Principal
 from ux_channel.mcp.adapter import McpToolAdapter
 from ux_channel.mcp.sessions import McpSession
@@ -139,7 +142,9 @@ def open_session(body: Any, *, config: Any, sessions: Any, revocations: Any) -> 
     ttl = body.get("ttl_s", longest)
     if type(ttl) not in (int, float) or not 0 < ttl < math.inf:
         raise ValueError("ttl_s must be a positive number of seconds")
+    signer = URLSafeTimedSerializer(str(config.secret), salt=MCP_TICKET_SALT)
     return sessions.create(
+        ticket=signer.dumps({"sub": me.id, "jti": secrets.token_urlsafe(16)}),
         agent_id=me.id,
         sub=me.id,
         room=room,
@@ -197,7 +202,12 @@ def resolve_mcp_auth(
     cand = ticket_hdr or bearer
     if cand:
         sess = sessions.get_by_ticket(cand)
-        if sess is not None and not ticket_revoked(revocations, sess.ticket):
+        # Signed: a ticket that does not name its subject would outlive revoke_subject.
+        if (
+            sess is not None
+            and signed_ticket(config, sess.ticket)
+            and not ticket_revoked(revocations, sess.ticket)
+        ):
             sess = _narrow(sess, config)
             return sess is not None, sess, "session" if sess else "none"
 

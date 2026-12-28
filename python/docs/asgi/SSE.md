@@ -50,7 +50,9 @@ attr_string(ch.body_attrs(push_topic="live.board"))
 
 Comma-separated topics: `data-channel-push-topic="a,b"`.
 
-On load, `ux-channel.js` calls `subscribePush` (EventSource) automatically.
+On load, `ux-channel.js` calls `subscribePush` (EventSource) automatically. Bind the regions of
+the topic first (`ch.live.bind("live.board", …)`): `body_attrs` names them in
+`data-channel-push-regions`, and the client paints them again after a lost connection.
 
 ---
 
@@ -81,8 +83,7 @@ async def feeder():
     while True:
         await asyncio.sleep(1.5)
         # update draft / DB …
-        result = ch.refresh("live.ticker", "live.status")
-        ch.push_bus.publish("live.board", result)
+        ch.live.publish("live.board", "live.ticker", "live.status")
 
 # FastAPI lifespan: asyncio.create_task(feeder())
 ```
@@ -362,8 +363,8 @@ body = attr_string(ch.body_attrs(
 
 ```python
 # After updating non-sensitive board state:
-result = ch.refresh("board.ticker", "board.rates")  # renderers must escape
-ch.push_bus.publish("sarrafa.public", result)
+# Paints with nothing of the visitor who acts. Renderers must escape.
+ch.live.publish("sarrafa.public", "board.ticker", "board.rates")
 ```
 
 ---
@@ -424,6 +425,7 @@ Tests: `tests/webrtc/test_push_security.py`.
 ## Refresh reliability
 
 - Server queues are bounded; on overflow the **oldest** event is dropped so clients prefer fresh morphs.
-- EventSource **auto-reconnects**; apps should listen to `channel:pushError` for health UI (not only console).
+- After a lost connection the client loads the page again for a new ticket and what was missed, then connects:
+  [Lost live connections](../client/JS_RUNTIME.md#lost-live-connections). `channel:pushError` is there for health UI.
 - Keepalive comments (`: keepalive`) are ignored by browsers; they reset idle timeouts.
 - Prefer `public.*` or tickets; failed auth is HTTP 401 (not a hung stream).

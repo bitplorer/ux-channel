@@ -89,7 +89,7 @@ Class `Region` action wire names are `{uid}.{method}` so many instances can coex
 Without user clicks, a feeder publishes Results:
 
 ```python
-ch.push_bus.publish("live.board", ch.refresh(ticker))
+ch.live.publish("live.board", ticker)
 ```
 
 The browser auto-subscribes when:

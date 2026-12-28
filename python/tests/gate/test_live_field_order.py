@@ -51,8 +51,8 @@ win.setTimeout = (fn, ms) => { timers.push({ fn, at: now + (ms || 0) }); return 
 win.clearTimeout = (t) => { timers = timers.filter((x) => x !== t); };
 win.fetch = (url, init) => new Promise((resolve, reject) => {
   const body = JSON.parse(init.body);
-  calls.push({ text: body.action + " " + JSON.stringify(body.form || body.args), at: now, keepalive: init.keepalive, fail: () => reject(new Error("down")), answer: () => resolve({
-    ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ v: "1", ok: true, ops: win.OPS || [] }),
+  calls.push({ text: body.action + " " + JSON.stringify(body.form || body.args), at: now, cap: body.cap, keepalive: init.keepalive, fail: () => reject(new Error("down")), answer: (result) => resolve({
+    ok: true, status: 200, headers: { get: () => "application/json" }, json: async () => ({ v: "1", ok: true, ops: win.OPS || [], ...result }),
   }) });
 });
 win.eval(src);
@@ -80,7 +80,7 @@ async function answerAll() { for (const c of calls) c.answer(); await settle(); 
 (async () => {
   await wait(100);
   const out = await (new Function("t", "return (async () => {" + process.argv[3] + "})()"))(
-    { win, el, type, key, submit, signal, wait, settle, sent, answerAll, calls, now: () => now });
+    { win, el, type, key, submit, signal, wait, settle, sent, answerAll, calls, now: () => now, require });
   process.stdout.write(JSON.stringify(out));
   process.exit(0);
 })().catch((err) => { console.error(err && err.stack || err); process.exit(1); });

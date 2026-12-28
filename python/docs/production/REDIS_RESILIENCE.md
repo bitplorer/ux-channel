@@ -33,15 +33,24 @@ A push that ran out of time may also run later. See [What a push promises](#what
 
 While one action waits for Redis, the worker goes on with the others. On an event loop the rate limit,
 the idempotency key and the once-Cap of an action are checked in a thread, 32 at a time per process.
+The entries of `attach_intent_log` and `attach_intent_sync` are written there too.
 Only the stores in memory run on the loop; `FileStateStore` and a store of your own get a thread too.
 A cancelled call still ends its store call, then frees its key. If the cancel comes while a once-Cap is being
 spent, the Cap is used up and the action does not run: the visitor needs a new one.
 
 More calls wait in line for a thread. Set `max_in_flight` to bound them: a call beyond it gets
-`rate_limited` at once, and does not count against the visitor's rate limit.
+`rate_limited` at once, and does not count against the visitor's rate limit. A refused call is logged
+too, so with an intent log or intent sync its answer waits for that entry. These
+entries have 4 threads of their own: many refused calls wait for each other, not the good calls for them.
+For the entry of a guest or of a refused call, `auth_resolver` can run in that thread.
 
-These still wait on the event loop: tickets, WebRTC rooms, MCP sessions, the limits of `/ws`, the hooks
-of `attach_intent_log` and `attach_intent_sync`, and state that an async handler or its region reads.
+The tickets and limits of `/push`, `/ws`, `/rtc/ice` and `/sfu/token` are checked in threads of their own:
+32 for requests and 32 for streams and sockets that are open already. An open one checks its ticket
+before every item, so a push to 1,000 readers is 1,000 checks, 32 at a time. New connections do not wait for them.
+Your topic policy and your sinks for security events can run in these threads.
+
+These still wait on the event loop: WebRTC rooms, MCP sessions, both with their tickets, and what an async
+handler itself reads or paints. The refresh after it runs in a thread.
 
 ## A wrong setting is not an outage
 

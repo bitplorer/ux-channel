@@ -43,17 +43,19 @@ def handle_hello(
     *,
     headers: Mapping[str, str],
     body: Mapping[str, Any],
+    address: str | None = None,
 ) -> dict[str, Any]:
     """Accept PeerHello; return ack with session_id + surface count.
 
     The client uses the ``session_id`` of the ack from then on. It is the one it
     sent if that session is live, else a new random one. ``ValueError`` or
-    ``TypeError`` for a malformed body. The route limits its size.
+    ``TypeError`` for a malformed body, ``OverflowError`` when no session is free.
+    The route limits its size.
     """
     sid = str(body.get("session_id") or "") or session_id_from_headers(headers)
     if sid not in enhance.handshake.sessions:
         sid = secrets.token_urlsafe(16)
-    hello = enhance.accept_hello(sid, body)
+    hello = enhance.accept_hello(sid, body, address=address)
     return {
         "ok": True,
         "v": "1",
