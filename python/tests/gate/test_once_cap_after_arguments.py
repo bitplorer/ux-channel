@@ -134,7 +134,8 @@ def test_a_corrected_call_runs_with_the_same_once_cap(ch, way, door):
     assert code(send(ch, action, {}, cap=cap)) in ("bad_request", "validation")
     assert ch.ran == []
     assert send(ch, action, {"n": "5"}, cap=cap)["ok"]
-    assert code(send(ch, action, {"n": "6"}, cap=cap)) == "unauthorized"
+    # A form is told that the first one went through.
+    assert code(send(ch, action, {"n": "6"}, cap=cap)) == ("conflict" if door == "form" else "unauthorized")
     assert ch.ran == [5]
 
 
