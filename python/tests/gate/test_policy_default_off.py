@@ -1,8 +1,6 @@
-"""A channel with no policy is off on JSON, SSE, and push.
+"""A channel with no policy is strict on JSON, SSE, and push.
 
-Strict is opt-in. A bare ``PushBus`` or a stream with no channel is the
-only place a missing policy is strict. Policy off still refuses event
-handlers, ``srcdoc``, and script URLs.
+Policy off still refuses event handlers, ``srcdoc``, and script URLs.
 """
 
 from __future__ import annotations
@@ -127,8 +125,7 @@ def test_unknown_policy_strings_raise_and_bare_bus_is_strict() -> None:
     assert resolve_stream_policy(None) == "strict"
 
 
-def test_no_config_is_off_for_json_sse_and_push() -> None:
-    """No config matches explicit off: handlers go, script and markup stay."""
+def test_no_config_is_strict_for_json_sse_and_push() -> None:
     app, ch = _no_config()
     _handler(ch, swap("#t", _CLICK))
     client = TestClient(app)
@@ -149,7 +146,7 @@ def test_no_config_is_off_for_json_sse_and_push() -> None:
         ("push", pushed),
     ):
         assert "onclick" not in blob.lower(), label + " " + blob
-        assert "<script" in blob.lower(), label + " " + blob
+        assert "<script" not in blob.lower(), label + " " + blob
         assert _MARK in blob, label + " " + blob
 
 

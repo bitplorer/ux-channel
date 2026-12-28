@@ -90,7 +90,8 @@ def test_go_javascript_encodes_to_failure_not_throw():
 
 def test_sanitize_protocol_relative_and_js():
     out = sanitize_op_hrefs(
-        [navigate("https://ok.example/"), {"op": "navigate", "href": "//evil.com"}]
+        [navigate("https://ok.example/"), {"op": "navigate", "href": "//evil.com"}],
+        allowed_hosts=("ok.example",),
     )
     # second becomes noop
     assert out[0]["href"] == "https://ok.example/"
