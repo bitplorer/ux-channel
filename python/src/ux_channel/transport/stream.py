@@ -25,7 +25,7 @@ class ResultStream:
     """
 
     chunk_index: int = 0
-    uid: str = PROTOCOL_VERSION
+    v: str = PROTOCOL_VERSION
 
     def chunk(
         self,
@@ -45,7 +45,7 @@ class ResultStream:
           - \"replace\" — client replaces accumulated ops (rare)
         """
         env = {
-            "uid": self.uid,
+            "v": self.v,
             "stream": True,
             "chunk": self.chunk_index,
             "merge": merge,

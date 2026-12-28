@@ -9,7 +9,7 @@ Wire protocol version field: **`"v": "1"`**.
 
 | Field | Role |
 |-------|------|
-| `uid` | Protocol major (`"1"`) |
+| `v` | Protocol major (`"1"`) |
 | `action` | Dotted action name |
 | `args` | JSON object |
 | `cap` | Capability token (required when `require_cap`) |
@@ -22,6 +22,7 @@ Wire protocol version field: **`"v": "1"`**.
 
 | Field | Role |
 |-------|------|
+| `v` | Protocol major (`"1"`) |
 | `ok` | Success flag |
 | `ops` | Ordered apply list |
 | `error` | `{code, message, fields?}` when not ok |
@@ -38,7 +39,7 @@ Wire protocol version field: **`"v": "1"`**.
 | `bridge.*` | npm bridge lifecycle |
 | `noop` | Dropped / no-op |
 
-Schema file: `uid-result.schema.json`.
+Schema file: [`ux-channel-result.schema.json`](../ux-channel-result.schema.json).
 
 
 ## Refresh errors (0.1)
