@@ -105,6 +105,15 @@ def _sec(kind: str, **kw) -> None:
         logger.debug("security_events emit failed kind=%s", kind, exc_info=True)
 
 
+def _hook_failed(intent: Intent, hook: Any) -> None:
+    """Log the error of an after-hook. The action has run, so the Result stays and the other hooks run."""
+    logger.exception(
+        "after_hook_failed action=%s hook=%s",
+        intent.action,
+        getattr(hook, "__name__", repr(hook)),
+    )
+
+
 def _refusal_snapshot(result: Result) -> Optional[Result]:
     """Shallow copy of a failed Result that an after-hook cannot reach.
 
@@ -1078,7 +1087,10 @@ class ActionRegistry:
         renewable = _expired(result) and not handler_ran  # before a hook can change it
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
-            out = hook(intent, result)
+            try:
+                out = hook(intent, result)
+            except Exception:
+                out = _hook_failed(intent, hook)
             if inspect.isawaitable(out):
                 close = getattr(out, "close", None)
                 if callable(close):
@@ -1107,9 +1119,12 @@ class ActionRegistry:
         for hook in self.hooks.after:
             refusal = _refusal_snapshot(result)
             # ``_ux_store``: what our own hooks write to.
-            out = await off_loop([getattr(hook, "_ux_store", None)], hook, intent, result, refused=refused)
-            if inspect.isawaitable(out):
-                out = await out
+            try:
+                out = await off_loop([getattr(hook, "_ux_store", None)], hook, intent, result, refused=refused)
+                if inspect.isawaitable(out):
+                    out = await out
+            except Exception:
+                out = _hook_failed(intent, hook)
             result = self._after_hook_result(intent, hook, result, out, refusal)
         if not renewable:
             result = _not_renewable(result)
