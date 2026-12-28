@@ -556,7 +556,7 @@ def _sanitize_one(
             op = dict(op)
             op["href"] = safe
     nested = op.get("ops")
-    if isinstance(nested, list):
+    if isinstance(nested, (list, tuple)):
         op = dict(op)
         op["ops"] = [
             _sanitize_one(child, allowed_hosts, policy=policy, origin_host=origin_host)

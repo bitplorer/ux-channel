@@ -144,7 +144,7 @@ def test_raw_corpus_through_morph_has_no_hits(script: str) -> None:
 
 _SWAP_PAGE = """<!doctype html>
 <html><body id="body">
-<div id="html"></div><svg id="svg"></svg><table><tbody id="rows"></tbody></table>
+<div id="html"></div><svg id="svg"></svg><table><tbody id="rows"></tbody></table><form id="form"></form>
 <pre id="score">PENDING</pre>
 <script src="{js}"></script>
 <script>
@@ -158,7 +158,8 @@ window.PWN = function (n) {{ window.__hits.push(n); }};
     }});
     await new Promise(function (r) {{ setTimeout(r, 30); }});
     const at = document.getElementById(id), next = at.nextElementSibling;
-    out.push(mode === "innerHTML" ? at.innerHTML : next ? next.outerHTML : "");
+    const html_ = Object.getOwnPropertyDescriptor(Element.prototype, "innerHTML").get;
+    out.push(mode === "innerHTML" ? html_.call(at) : next ? next.outerHTML : "");
   }}
   document.getElementById("score").textContent = JSON.stringify({{ hits: window.__hits, out: out }});
 }})().catch(function (err) {{
@@ -179,6 +180,10 @@ _KEPT = [
     '<template><p title="on=1">srcdoc</p><template><a href="/x">x</a></template></template>',
 ]
 # Elements where they arrive, and not in a div or a template: in an svg, in a tbody, with scripting on.
+_READ = (
+    "attributes", "content", "innerHTML", "localName", "nodeType",
+    "parentElement", "querySelectorAll", "removeAttribute", "tagName",
+)
 _HIDDEN = [
     ["svg", "<style><img src=x onerror=window.PWN(1)></style>"],
     ["svg", "<title><img src=x onerror=window.PWN(2)></title>"],
@@ -190,6 +195,11 @@ _HIDDEN = [
     ["html", '<template><template><a href="java\tscript:window.PWN(11)">x</a></template></template>'],
     ["html", """<table><noscript><tbody><p title='</noscript><img src="x"onerror=window.PWN(12)>'>"""],
     ["body", '<frameset><image src="x"onerror=window.PWN(13)><xmp>', "afterend"],
+    # A field with the name of a property that the guard reads.
+    *[["html", f'<form onclick=PWN(1) action="javascript:PWN(1)"><{tag}={name}></form>']
+      for tag in ("input name", "input id", "img name") for name in _READ],
+    *[["form", f"<input name={name}><img src=x onerror=window.PWN(14)>"]
+      for name in _READ],
     ["html", "<col><img src=x onerror=window.PWN(5)>"],
     ["rows", "<tr onclick=window.PWN(6)><td onclick=window.PWN(7)>x</td></tr>"],
 ]
