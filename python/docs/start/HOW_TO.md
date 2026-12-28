@@ -285,8 +285,7 @@ Server publishes Results; browser EventSource applies them automatically.
 
 ```python
 # body: attr_string(ch.body_attrs(push_topic="live.board"))
-result = ch.refresh(ticker_region)
-ch.push_bus.publish("live.board", result)
+ch.live.publish("live.board", ticker_region)
 ```
 
 Full guide: [SSE.md](../asgi/SSE.md) · demo: `examples/sse_live_ticker/`.
