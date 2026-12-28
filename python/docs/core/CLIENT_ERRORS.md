@@ -24,7 +24,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | `channel:push` / `channel:pushError` | SSE | topic / reason |
 | `channel:wsError` | WebSocket | reason / code |
 
-Kinds on `channel:error.kind`: `protocol` · `validation` · `auth` · `refresh` · `network` · `op` · `transport` · `unknown`.
+Kinds on `channel:error.kind`: `protocol` · `validation` · `auth` · `refresh` · `network` · `op` · `transport` · `stale` · `unknown`.
 
 ## API
 
@@ -107,6 +107,9 @@ uxChannel.on("channel:beforeApply", (d) => {
 ## SSE / WS
 
 Same `applyResult(result, { source })` path. Transport blips → `channel:pushError` / `channel:wsError`. Queue overflow on server drops **oldest** (prefer fresh morphs).
+
+A lost connection comes back by itself: [Lost live connections](../client/JS_RUNTIME.md#lost-live-connections).
+When the client gives up, it sends `channel:error` with the kind `auth` and the code `push_ended`, and tells the visitor.
 
 ## Recommended app pattern
 
