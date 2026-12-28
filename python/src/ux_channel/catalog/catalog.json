@@ -215,6 +215,7 @@
       "idempotency": "ux_channel.host.idempotency",
       "live": "ux_channel.host.live",
       "nonce": "ux_channel.host.nonce",
+      "off_loop": "ux_channel.host.off_loop",
       "outcomes": "ux_channel.host.outcomes",
       "patterns": "ux_channel.host.patterns",
       "region_component": "ux_channel.host.region_component",

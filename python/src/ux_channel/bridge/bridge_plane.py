@@ -367,10 +367,10 @@ class BridgePlane:
             "contracts": __import__(
                 "ux_channel.bridge.bridge_contract", fromlist=["get_contract_registry"]
             ).get_contract_registry().packages(),
-            "npm_workspace": "packages/@ux-channel/*",
-            "strategy_doc": "docs/NPM.md",
+            "npm_workspace": "python/packages/@ux-channel/*",
+            "strategy_doc": "python/docs/bridges/NPM.md",
             "public_api": list(BRIDGE_PUBLIC_API),
-            "docs": "docs/BRIDGE_STRATEGY.md",
+            "docs": "python/docs/bridges/BRIDGE_STRATEGY.md",
         }
 
 

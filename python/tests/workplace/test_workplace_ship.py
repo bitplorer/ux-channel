@@ -39,11 +39,11 @@ def _boot(**kw):
 def test_revoke_workplace_ticket_blocks_rebind():
     app, ch = _boot()
     mem = issue_mesh_membership(ch, "r", sub="u", scopes=["pos", "add"])
-    wp = workplace_from_membership(ch, mem, attach=False)
+    wp = workplace_from_membership(ch, mem)
     assert wp.membership_ticket
     wp.revoke_membership()
     with pytest.raises(WorkplaceTicketError):
-        workplace_from_membership(ch, mem, attach=False)
+        workplace_from_membership(ch, mem)
 
 
 def test_revoke_mesh_membership_both_tickets():
@@ -54,10 +54,10 @@ def test_revoke_mesh_membership_both_tickets():
     assert mem.rtc_ticket and mem.workplace_ticket
     revoke_mesh_membership(mem, channel=ch)
     with pytest.raises(WorkplaceTicketError):
-        workplace_from_membership(ch, mem, attach=False)
+        workplace_from_membership(ch, mem)
     with pytest.raises(Exception):
         ch.webrtc.workplace_from_ticket(
-            mem.rtc_ticket, "lab", scopes=["lab"], attach=False
+            mem.rtc_ticket, "lab", scopes=["lab"]
         )
 
 

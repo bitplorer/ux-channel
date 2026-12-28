@@ -166,6 +166,7 @@
       "idempotency",
       "live",
       "nonce",
+      "off_loop",
       "outcomes",
       "patterns",
       "region_component",
@@ -386,6 +387,7 @@
     "host.idempotency": "host",
     "host.live": "host",
     "host.nonce": "host",
+    "host.off_loop": "host",
     "host.outcomes": "host",
     "host.patterns": "host",
     "host.region_component": "host",
@@ -609,5 +611,5 @@
       "extension_doors_A_to_G"
     ]
   },
-  "module_count": 192
+  "module_count": 193
 }
