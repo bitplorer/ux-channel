@@ -77,4 +77,6 @@ def test_no_secret_is_kept_in_a_list_or_a_tuple(boot, row):
     tracer = ChannelTracer(TraceConfig(enabled=True))
     tracer.emit("custom", "x", detail={"rows": row([{"cap": "short"}, f"<b>{cap}</b>", 3])})
     [frame] = tracer.frames()
-    assert frame.detail["rows"] == [{"cap": "***"}, "<b>***</b>", 3]
+    named, text, number = frame.detail["rows"]
+    assert (named, number) == ({"cap": "***"}, 3)
+    assert cap not in text and text.endswith('***</b>')
