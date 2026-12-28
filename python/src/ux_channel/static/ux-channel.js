@@ -1882,6 +1882,7 @@
       var fd = new FormData(form);
       var formObj = {};
       fd.forEach(function (v, k) {
+        if (k.slice(0, 4) === "_ux_") return; // for the browser's own post
         if (Object.prototype.hasOwnProperty.call(formObj, k)) {
           if (!Array.isArray(formObj[k])) formObj[k] = [formObj[k]];
           formObj[k].push(v);
@@ -2320,6 +2321,7 @@
     var fd = new FormData(form);
     var formObj = {};
     fd.forEach(function (v, k) {
+      if (k.slice(0, 4) === "_ux_") return; // for the browser's own post
       if (Object.prototype.hasOwnProperty.call(formObj, k)) {
         if (!Array.isArray(formObj[k])) formObj[k] = [formObj[k]];
         formObj[k].push(v);

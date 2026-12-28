@@ -260,6 +260,11 @@ def _digest(value: Any) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
+def cap_key(cap: str) -> str:
+    """The idempotency key of a form post: a second click sends the same Cap again."""
+    return f"cap:{_digest(cap)}"
+
+
 def _checked_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
     """The given metadata without its None values; refuses a policy it cannot check."""
     from ux_channel.devtools.enterprise import ActionPolicy
@@ -359,6 +364,7 @@ class ActionRegistry:
             raise ValueError("max_cap_age must be at least 1; leave it out for the default")
         self._nonce_store = nonce_store
         self.idempotency_store = idempotency_store
+        self.form_page: Any = None  # `ch.form_page`
         # The one Redis URL of all stores, and what its keys start with; connect_stores sets both.
         self.redis_url: Optional[str] = None
         self.redis_prefix = "uidch"
@@ -1008,6 +1014,8 @@ class ActionRegistry:
                     )
                 except CapExpired as exc:
                     cap_data, late = exc.claims, exc
+                page = (cap_data.get("extra") or {}).get("page")
+                intent.page = page if isinstance(page, str) else None
                 # A subject-bound Cap runs only for the authenticated principal
                 # it names (cek-host claims "subject", classic CapService "sub").
                 subject = cap_subject(cap_data)
@@ -1669,6 +1677,9 @@ class ActionRegistry:
         store = self.idempotency_store
         if not intent.idempotency_key or store is None:
             return None, None
+        by_cap = bool(intent.cap) and intent.idempotency_key == cap_key(intent.cap)
+        if by_cap and not (cap_data or {}).get("once"):
+            return None, None  # each click on a reusable Cap is a call of its own
         from ux_channel.devtools.enterprise import roles_of
         from ux_channel.host.regions import _principal_scope
 
@@ -1725,7 +1736,11 @@ class ActionRegistry:
             if body["fingerprint"] != fingerprint:
                 return (
                     Result.failure(
-                        "conflict", "idempotency key was used for a different request", **meta
+                        "conflict",
+                        "this was sent before and went through; the new values were not used"
+                        if by_cap
+                        else "idempotency key was used for a different request",
+                        **meta,
                     ),
                     None,
                 )
@@ -1741,7 +1756,9 @@ class ActionRegistry:
             return (
                 Result.failure(
                     "unavailable",
-                    "idempotency key in progress; if this lasts, the action may have run",
+                    "still working; if this lasts, the action may have run"
+                    if by_cap
+                    else "idempotency key in progress; if this lasts, the action may have run",
                     retryable=True,
                     **meta,
                 ),

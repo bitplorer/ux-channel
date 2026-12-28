@@ -54,9 +54,9 @@ def site(request):
     return Site(*request.param)
 
 
-def test_a_plain_form_gets_the_fragment(site):
-    r = site.post({"email": "a@b.c"})
-    assert (r.status_code, r.text) == (200, "<p>saved</p>")
+def test_a_plain_form_goes_back_to_its_page(site):
+    r = site.post({"email": "a@b.c"}, headers={"referer": "http://testserver/me?tab=1"})
+    assert (r.status_code, r.headers["location"]) == (303, "/me?tab=1")
     assert r.request.headers["content-type"] == FORM
     assert site.seen == [{"email": "a@b.c", "color": None, "photo": None}]
 
@@ -65,7 +65,7 @@ def test_the_form_in_the_docs(site):
     """Attributes for ux-channel.js and hidden fields for no JavaScript, on one form."""
     save = site.ch.control("Profile.save")
     r = site.client.post(URL, data={"_ux_action": save.action, "_ux_cap": save.cap, "email": "a@b.c"})
-    assert r.status_code == 200, r.text
+    assert r.status_code == 303, r.text
 
 
 def test_a_form_runs_for_its_own_request(site):
@@ -78,7 +78,7 @@ def test_a_form_runs_for_its_own_request(site):
 
     form = {"_ux_action": "whoami", "_ux_cap": site.ch.registry.mint("whoami", {})}
     for user in ("alice", "bob"):
-        assert site.client.post(URL, data=form, headers={"x-user": user}).status_code == 200
+        assert site.client.post(URL, data=form, headers={"x-user": user}).status_code == 303
     assert seen == ["alice", "bob"]
 
 def test_a_navigate_is_a_redirect(site):
@@ -89,7 +89,7 @@ def test_a_navigate_is_a_redirect(site):
 def test_an_error_is_shown_as_text(site):
     r = site.post({"email": "<script>x</script>"})
     assert r.status_code == 422
-    assert r.text == "<pre>validation: not an address: &lt;script&gt;x&lt;/script&gt;</pre>"
+    assert "<p>not an address: &lt;script&gt;x&lt;/script&gt;</p>" in r.text
 
 
 def test_a_repeated_name_is_a_list(site):
@@ -143,7 +143,7 @@ def test_too_many_fields_is_a_400(site):
 def test_a_file_within_the_limit_and_over_it(site):
     r = site.post({"email": "a@b.c"}, files={"photo": ("p.png", b"x" * 1000)})
     assert r.request.headers["content-type"].startswith("multipart/form-data")
-    assert (r.status_code, site.seen[0]["photo"]) == (200, b"x" * 1000)
+    assert (r.status_code, site.seen[0]["photo"]) == (303, b"x" * 1000)
     assert site.post({"email": "a@b.c"}, files={"photo": ("p.png", b"x" * LIMIT)}).status_code == 413
     assert len(site.seen) == 1
 
@@ -152,7 +152,7 @@ def test_a_file_that_the_cap_would_have_to_cover(site):
     site.ch.registry.verify_form_in_cap = True
     r = site.post(files={"photo": ("p.png", b"x")})
     assert r.status_code == 422
-    assert r.text.startswith("<pre>unauthorized: a Cap cannot cover an uploaded file (verify_form_in_cap=True)")
+    assert "<p>a Cap cannot cover an uploaded file (verify_form_in_cap=True)" in r.text
     assert site.seen == []
 
 
@@ -197,16 +197,16 @@ def test_the_cap_in_the_form_is_checked(site, cap):
         r = site.post({"email": "a@b.c"}, cap=False, files={"_ux_cap": ("cap", good)})
     else:
         r = site.post({"email": "a@b.c", **({"_ux_cap": cap} if cap else {})}, cap=False)
-    assert r.status_code == 422 and r.text.startswith("<pre>unauthorized: ")
+    assert r.status_code == 422 and "cap" in r.text
     assert site.seen == []
 
 
 @pytest.mark.parametrize("origin, status", [
-    ("https://evil.example", 403), ("null", 403), ("http://testserver", 200),
+    ("https://evil.example", 403), ("null", 403), ("http://testserver", 303),
 ])
 def test_a_forged_origin_is_refused(site, origin, status):
     assert site.post({"email": "a@b.c"}, headers={"origin": origin}).status_code == status
-    assert len(site.seen) == (status == 200)
+    assert len(site.seen) == (status == 303)
 
 
 def test_a_parameter_does_not_make_json_a_form(site):
@@ -222,6 +222,6 @@ def test_without_the_parser_the_log_says_so_and_a_form_is_a_503(monkeypatch, cap
     site = Site(app_class, host)
     assert "python-multipart is not installed" in caplog.text
     r = site.post({"email": "a@b.c"})
-    assert (r.status_code, r.json()["error"]["code"]) == (503, "unavailable")
+    assert r.status_code == 503 and "this server cannot read form posts" in r.text
     ok = {"action": "Profile.save", "cap": site.ch.registry.mint("Profile.save", {}), "form": {"email": "a@b.c"}}
     assert site.client.post(URL, json=ok, headers={"x-channel": "1"}).status_code == 200
