@@ -512,13 +512,14 @@ def mount_channel(
                         item = await asyncio.wait_for(q.get(), timeout=15.0)
                         if not isinstance(item, dict) or item.get("__ticket_revoked__"):
                             break
-                        if await is_revoked(ticket):
+                        # The flag last: a revoke during the check is not in its answer.
+                        if await is_revoked(ticket) or revoked["on"]:
                             break
                         yield f"data: {_serde.dumps(item, default=str)}\n\n"
                     except asyncio.TimeoutError:
                         # Immediate close via on_revoke is in-process
                         # only. Check the denylist before another keepalive.
-                        if revoked["on"] or await is_revoked(ticket):
+                        if await is_revoked(ticket) or revoked["on"]:
                             break
                         yield ": keepalive\n\n"
             finally:
@@ -673,7 +674,8 @@ def mount_channel(
                 return
 
         async def _ticket_dead() -> bool:
-            return revoked_flag["on"] or await is_revoked(ticket)
+            # The flag last: a revoke during the check is not in its answer.
+            return await is_revoked(ticket) or revoked_flag["on"]
 
         async def _subscribe(topic: str) -> None:
             if await _ticket_dead():
@@ -790,6 +792,8 @@ def mount_channel(
                     except Exception:
                         _log.exception("ws message rate limiter failed; closing socket")
                         await websocket.close(code=1013, reason=_LIMITER_DOWN)
+                        break
+                    if revoked_flag["on"]:
                         break
                     if not ok_m:
                         await websocket.send_json(error_message("rate", why_m or "rate limit"))

@@ -47,6 +47,7 @@ For the entry of a guest or of a refused call, `auth_resolver` can run in that t
 The tickets and limits of `/push`, `/ws`, `/rtc/ice` and `/sfu/token` are checked in threads of their own:
 32 for requests and 32 for streams and sockets that are open already. An open one checks its ticket
 before every item, so a push to 1,000 readers is 1,000 checks, 32 at a time. New connections do not wait for them.
+Your topic policy and your sinks for security events can run in these threads.
 
 These still wait on the event loop: WebRTC rooms, MCP sessions, both with their tickets, and what an async
 handler itself reads or paints. The refresh after it runs in a thread.

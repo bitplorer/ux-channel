@@ -59,6 +59,15 @@ class SlowTickets(MemoryRevocationStore):
         return super().is_revoked(token_id)
 
 
+class LateTickets(SlowTickets):
+    """Its answer is old when it comes: a revoke meanwhile is not in it."""
+
+    def is_revoked(self, token_id):
+        answer = MemoryRevocationStore.is_revoked(self, token_id)
+        self.gate("is_revoked", token_id)
+        return answer
+
+
 class SlowSockets(WsRateLimiter):
     def allow_connect(self, key):
         self.gate("allow_connect", key)
@@ -240,6 +249,51 @@ def test_the_items_of_a_stream_keep_their_order_and_stop_with_the_ticket(site, r
         assert [await slow.item() for _ in expected] == expected
         for stream in (slow, other):
             await stream.end()
+
+    asyncio.run(main())
+
+
+def test_a_revoke_during_the_check_of_an_item_stops_that_item(site):
+    site.ch.registry.revocations.store = tickets = LateTickets()
+    tickets.gate = site.gate
+    site.ch.push_bus.filter_payload = lambda body: body
+
+    async def main():
+        stream = Conn(site.app, f"/push/news?ticket={site.push}")
+        assert (await stream.hear())["status"] == 200
+        site.ch.push_bus.publish("news", {"n": 0})
+        assert await stream.item() == 0
+        site.gate.armed = "is_revoked"
+        site.ch.push_bus.publish("news", {"n": 1})
+        await site.gate.reached()
+        site.ch.registry.revocations.revoke(site.push)
+        site.gate.answers.set()
+        assert await stream.item() is None
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("held", ["is_revoked", "allow_message"])
+def test_a_revoke_during_the_check_of_a_message_stops_its_action(site, held):
+    site.ch.registry.revocations.store = tickets = LateTickets()
+    tickets.gate = site.gate
+    ran = []
+    site.ch.on("mark")(lambda: ran.append(1))
+
+    async def main():
+        socket = Conn(site.app, f"/ws?ticket={site.push}", kind="websocket")
+        await socket.hear()
+        socket.say(type="ping")
+        assert [(await socket.json())["type"] for _ in range(2)] == ["hello", "pong"]
+        site.gate.armed = held
+        socket.say(type="intent", action="mark", args={}, cap=site.ch.registry.mint("mark", {}))
+        await site.gate.reached()
+        site.ch.registry.revocations.revoke(site.push)
+        site.gate.answers.set()
+        assert (await socket.hear())["code"] == 1008
+        socket.sent.put_nowait({"type": "websocket.disconnect", "code": 1008})
+        await asyncio.wait({socket.task}, timeout=HANG)
+        assert socket.task.done() and not ran
 
     asyncio.run(main())
 
