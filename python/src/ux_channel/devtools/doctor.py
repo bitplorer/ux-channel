@@ -1,4 +1,4 @@
-"""Production go/no-go — same checklist as SECURITY_AUDIT.md deploy list.
+"""Production go/no-go — same checklist as python/docs/security/SECURITY_AUDIT.md deploy list.
 
 Channel.doctor() historically always returned ok=True. This module is the
 contract: CLI ``uxchannel doctor --fail`` and tests assert these rows.

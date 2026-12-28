@@ -30,7 +30,7 @@
  *   RTCDataChannel label "uid", MediaStream tracks via getUserMedia.
  *   Secure context required for A/V (https or localhost).
  *
- * See docs/STANDARDS.md · docs/WEBRTC_SIGNALING.md
+ * See python/docs/production/STANDARDS.md · python/docs/webrtc/WEBRTC_SIGNALING.md
  * =============================================================================
  */
 (function (global) {

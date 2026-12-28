@@ -9,7 +9,7 @@ Do not rename or dual-path these without a major version:
 
 * `Channel.boot` · `@ch.region` · `@ch.on` · `ch.control` · `ch.done` / `ch.fail`
 * `agents(ch)` · `state(ch)` · `attach_audit`
-* Wire: Intent / Result / `uid: "1"` · ops vocabulary
+* Wire: Intent / Result / `v: "1"` · ops vocabulary
 * Caps, CSRF headers, production store requirements
 
 ## Frozen power speech (0.1)

@@ -45,7 +45,7 @@ FORMAT_NAME = "cxb"
 # * Require CXBZ_MIN_SAVE bytes *and* CXBZ_MIN_RATIO — skips high-entropy
 #   "barely smaller" wraps that tax decode more than they help the wire.
 # * zlib level 6: good size; level 1 is ~2× faster compress with near-equal size
-#   on repetitive HTML (see docs/core/CXB.md).
+#   on repetitive HTML (see python/docs/core/CXB.md).
 CXBZ_MIN_PLAIN = 384
 CXBZ_MIN_SAVE = 48          # absolute bytes saved (includes 4B magic)
 CXBZ_MIN_RATIO = 1.20       # plain / compressed >= 1.15
