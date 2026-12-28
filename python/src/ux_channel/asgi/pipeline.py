@@ -174,7 +174,7 @@ def rate_limited(ip_limiter: Any, client_ip: str, *, cost: int = 1) -> Optional[
     )
 
 
-def _origin_refused(h: Mapping[str, str], config: Any) -> Optional[PreflightFail]:
+def origin_refused(h: Mapping[str, str], config: Any) -> Optional[PreflightFail]:
     origin = h.get("origin")
     if origin_allowed(
         origin,
@@ -209,7 +209,7 @@ def csrf_refused(headers: Mapping[str, str], config: Any) -> Optional[PreflightF
 
     Unlike ``/action`` it always asks for the header, also of a form.
     """
-    return _origin_refused(headers, config) or _header_refused(headers)
+    return origin_refused(headers, config) or _header_refused(headers)
 
 
 def preflight_action(
@@ -242,7 +242,7 @@ def preflight_action(
             [],
         )
 
-    refused = _origin_refused(h, config)
+    refused = origin_refused(h, config)
     if refused:
         return refused
 

@@ -113,6 +113,17 @@ def test_the_list_of_routes_is_complete(full):
 
 
 @pytest.mark.parametrize("route", GOOD)
+def test_a_post_from_another_site_is_refused(full, route):
+    """Also in development, where no route needs a ticket. The right one works: see the next test."""
+    foreign = {"origin": "https://evil.example", "x-channel": "1"}
+    response = full.post(BASE + route, GOOD[route], headers=foreign)
+    assert response.status_code in (401, 403), response.text
+    assert full.ran == []
+    assert not full.sessions._by_id
+    assert not traced()
+
+
+@pytest.mark.parametrize("route", GOOD)
 def test_the_good_bodies_are_good(full, route):
     want = {"/whip/{room}": 202, "/whep/{room}": 404}.get(route, 200)
     response = full.post(BASE + route, GOOD[route])

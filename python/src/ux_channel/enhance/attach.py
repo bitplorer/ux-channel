@@ -45,8 +45,10 @@ class EnhanceFacade:
         self,
         session_id: str,
         data: Mapping[str, Any] | PeerHello,
+        *,
+        address: str | None = None,
     ) -> PeerHello:
-        hello = self.handshake.accept_hello(session_id, data)
+        hello = self.handshake.accept_hello(session_id, data, address=address)
         if self.record:
             rec = self.recorder(session_id)
             rec.record("hello", hello.to_dict(), peer=hello.peer_id)
