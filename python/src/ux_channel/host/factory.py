@@ -197,7 +197,7 @@ def create_channel(
     to the host mount. Any other option that cannot be used raises
     ``TypeError``.
     """
-    from ux_channel.host.config import ChannelConfig, check_environment
+    from ux_channel.host.config import ChannelConfig, check_environment, environment_name
     from ux_channel.host.config import mount_path as resolve_path
 
     if secret is not None and not secret:
@@ -217,7 +217,8 @@ def create_channel(
             raise ValueError(
                 f"{', '.join(clash)}: config= says otherwise; set it on the ChannelConfig"
             )
-    environment = "development" if environment is None else environment
+    if config is None:
+        environment = environment_name(environment) or "development"
     require_cap = True if require_cap is None else require_cap
     mount_options = {k: options.pop(k) for k in _MOUNT_OPTIONS if k in options}
     mount_options = {k: v for k, v in mount_options.items() if v is not None}

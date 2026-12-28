@@ -165,6 +165,14 @@ def check_environment(name: str) -> None:
         raise ValueError(f'environment must be "development" or "production", not {name!r}')
 
 
+def environment_name(given: str | None = None, prefix: str = "UX_CHANNEL_") -> str | None:
+    """``given``, else what ``UX_CHANNEL_ENV`` says, else ``None``: nobody chose one."""
+    name = given if given is not None else (os.environ.get(f"{prefix}ENV") or "").lower() or None
+    if name is not None:
+        check_environment(name)
+    return name
+
+
 @dataclass(frozen=True)
 class ChannelConfig:
     """
@@ -561,8 +569,7 @@ class ChannelConfig:
             prefix = "UX_CHANNEL_"
         if not prefix.endswith("_"):
             prefix = prefix + "_"
-        env = (os.environ.get(f"{prefix}ENV") or "production").lower()
-        check_environment(env)
+        env = environment_name(prefix=prefix) or "production"
         secret = os.environ.get(f"{prefix}SECRET", "")
         if not secret and env == "production":
             raise ValueError(f"{prefix}SECRET environment variable is required")
