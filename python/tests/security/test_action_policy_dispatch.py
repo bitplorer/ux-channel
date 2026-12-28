@@ -436,6 +436,13 @@ def test_an_action_that_is_stopped_is_recorded(ch, stopped_by, status):
     assert [(e.actor, e.detail["status"]) for e in ch.audit_log.list()] == [("ann", status)]
 
 
+def test_audit_names_the_user_when_the_principal_is_a_session(ch):
+    """A host may use the id of a sign-in as the principal; the record says whose it is."""
+    ch.policies.set("add_line", ActionPolicy(audit=True))
+    session = Principal(id="signin:4f2a", claims={"user_id": 7})
+    assert run(ch, ch.mint("add_line", ARGS), session).ok
+    assert [e.actor for e in ch.audit_log.list()] == [7]
+
 def test_audited_action_still_works_with_attach_audit(ch):
     """attach_audit rebinds ch.audit; the action used to fail after it had run."""
     ch.on("Pay.go", audit=True)(lambda: ch.done())

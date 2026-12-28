@@ -117,8 +117,7 @@ Implements: `static/ux-channel.js`
 `input` / `change` on the same control are latest-wins: a later signal
 aborts the in-flight fetch (the `AbortController` already on
 `postIntent`). The replaced Result does not morph and does not toast.
-Click, swipe, and longpress still drop while in-flight (no double submit),
-and for 280 ms after the answer (`SIGNAL_COOLDOWN_MS`). A `blur` that
+A `blur` that
 comes while the call of the field runs waits for its answer, also for an error, and then
 sends the newest text, unless that call already had it.
 `delay:` is still the debounce before the first fire.
@@ -136,6 +135,44 @@ wait and only the last text is sent.
 
 
 
+### Two submits of one control
+
+A click, swipe, longpress or form submit that comes while an earlier one of the same
+control still runs:
+
+- **with the same form values** is a double click and is dropped;
+- **with other values** is kept as it was at that moment. It goes out after the answer,
+  in order, with the Cap that the answer painted. Up to five wait. A sixth is not sent,
+  and its text stays in the field.
+
+For 280 ms after the answer (`SIGNAL_COOLDOWN_MS`) a second click is dropped too, unless
+the visitor changed a field of the form after the request left, or the answer was a
+refusal and the form has other values now.
+
+**An answer does not overwrite a field that the visitor changed after its request left.**
+This needs no mark and holds for text, checkbox, radio and select, on `morph` and `swap`.
+A push, from another visitor or your own `broadcast=`, still paints the field. Use
+`data-ux-keep-value` there.
+
+**A text never moves to another record.** A waiting submit is sent, and a changed field is
+kept, only if the page still shows the same thing:
+
+- the control, or the controls of the form, have the same action and the same args;
+- if one of them has no args, the form has the same fields, and the server painted in each what it had
+  painted before or what the request sent.
+
+Otherwise the server's page wins, and the visitor reads that the entry was not sent or the
+change not kept (`channel:error` with the code `stale`). So put the id of the record into
+the args of its control. Two records without args, whose forms show the same values,
+cannot be told apart. If the args hold a revision number, a second quick save is not sent.
+
+**Enter in a form without a submit button:** if the form has no `action`, its method is
+`get` and it holds a control with `data-channel-action`, the browser does not load the
+page with the values in its address. With one control to click, Enter runs that one, also
+when it deletes something: give such a form a `type="submit"` button for the main action.
+With several nothing runs and the console says so: put `data-channel-action` on the form,
+or give the main button `type="submit"`.
+
 ### Expired Caps
 
 A Cap ends after `max_cap_age`, 15 minutes in production. A page that is open for
@@ -144,8 +181,9 @@ longer goes on without a reload:
 1. The server refuses the call with `cap_expired`. The action has not run.
 2. The client loads the current address again (`GET`, no cache, same origin). Your app
    checks visitor, login and roles as on a first load.
-3. It takes only the Caps from that HTML, for every control with the same action and
-   args. Typed text, focus and scroll stay, and no script of the fetched page runs.
+3. It takes only the Caps and the push ticket from that HTML, the Caps for every control
+   with the same action and args. Typed text, focus and scroll stay, and no script of
+   the fetched page runs.
 4. It sends the call once more, with the same idempotency key.
 
 The visitor is told to reload when there is no new Cap: the page redirects (the login
@@ -166,6 +204,31 @@ expired too. `channel:error` then has the code `cap_expired`.
   Cap goes to one of them. If such Caps differ in their signed `extra`, give the
   controls different args, so that each finds its own.
 - Actions that you send over `/ws` yourself are not repeated. They get `cap_expired`.
+
+### Lost live connections
+
+The push ticket of a page ends after 5 minutes, and a stream or WebSocket is not refused
+before it connects again. So after a lost connection the client first loads the current
+address again, in the same way as for an expired Cap (one load for both, and for all
+connections of the page):
+
+1. It takes the new ticket and the new Caps, and paints the live regions: those that were
+   bound with `ch.live.bind(topic, …)` before `ch.body_attrs(push_topic=…)` ran, and those
+   that a push has changed on this page. So the page shows what it missed. Typed text stays, as
+   after an answer, and a region that something else painted meanwhile is left alone.
+2. It connects with the new ticket. A push between these two steps is missed, as on a first load.
+
+- **While the server is down** it tries again after up to 4, 8, 16 and then 30 seconds, at a
+  random moment in that time, so that not all pages come back in the same second.
+- **A hidden tab** waits until it is seen.
+- **It ends** when the page redirects or is refused, has no ticket any more, or has one for
+  another `sub`, and when the connection is refused 6 times in a row although the page loads.
+  A message in the page then asks the visitor to reload. It stays, and `channel:error` has the
+  code `push_ended`. Sign tickets with `sub=`: without it a page cannot notice another sign-in.
+- **A ticket that you pass to `subscribePush` or `subscribeWs` yourself** is not renewed. Leave
+  it out to use the one of the page.
+- A region that only a push would show for the first time, and that is not bound, stays old.
+- An answer that comes over `/ws` counts as a push here: its regions are painted as the page has them.
 
 ## Client persist vs morph restore-focus
 

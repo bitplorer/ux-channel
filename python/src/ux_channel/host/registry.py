@@ -124,6 +124,12 @@ def _cancelled(intent: Intent) -> Result:
     )
 
 
+def _log_unseen(task: "asyncio.Task[Result]") -> None:
+    """The error of a dispatch whose caller is gone."""
+    if not task.cancelled() and task.exception() is not None:
+        logger.error("a dispatch failed after its caller was cancelled", exc_info=task.exception())
+
+
 def _status(end: Any) -> str:
     """How a handler ended, for the audit record: what it returned, or raised."""
     while isinstance(end, Later):  # its painting comes after it
@@ -238,6 +244,14 @@ def _not_renewable(result: Result) -> Result:
     return result
 
 
+_SIGN_IN_CHANGED = "Your sign-in changed since this page was loaded. Load the page again."
+_OF_ANOTHER_SUBJECT = (
+    "subject bind mismatch",  # also cek-host's own text
+    "capability principal mismatch",
+    "capability subject requires an authenticated principal",
+)
+
+
 def _cap_refusal(exc: CapError) -> ActionError:
     """The answer to a refused Cap. The action has not run in this call.
 
@@ -246,7 +260,9 @@ def _cap_refusal(exc: CapError) -> ActionError:
     """
     if isinstance(exc, CapExpired):
         return _CapRefused("cap_expired", str(exc), details={"once": bool(exc.claims.get("once"))})
-    return _CapRefused("unauthorized", str(exc))
+    why = str(exc)
+    # A visitor sees this one: the page is from before they signed in or out. The log keeps ``why``.
+    return _CapRefused("unauthorized", _SIGN_IN_CHANGED if why in _OF_ANOTHER_SUBJECT else why)
 
 
 def _digest(value: Any) -> str:
@@ -410,6 +426,7 @@ class ActionRegistry:
         self.action_limiter: Optional[RateLimiter] = None
         # The calls that may run at once; None without max_in_flight.
         self._bulkhead: Any = None
+        self._running: set[asyncio.Task[Result]] = set()  # each async dispatch, also when its request is gone
         # /ws connect and message limits; mount_channel builds it from the config.
         self.ws_limiter: Optional["WsRateLimiter"] = None
         # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
@@ -778,7 +795,7 @@ class ActionRegistry:
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
-                ops.result = self._dispatch_sync(intent)
+                ops.result = self._with_new_cap(self._dispatch_sync(intent), ops)
                 return ops.result
             raise RuntimeError(
                 "ActionRegistry.dispatch() called from a running event loop; "
@@ -793,12 +810,53 @@ class ActionRegistry:
         request: Any = NOT_GIVEN,
         client: Optional[str] = NOT_GIVEN,
     ) -> Result:
-        """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
+        """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers.
+
+        It runs in a task of its own. When the caller is cancelled, the action gets that
+        cancel once, and the caller does not wait for its end: a sync handler, a store and
+        the after-hooks finish in the background.
+        """
+        whole = self._dispatch_whole(intent, principal, request, client)
+        around = _client_ops.get()
+        if around is not None and not around.closed:
+            return await whole  # part of the dispatch around it
+        task = asyncio.create_task(whole)
+        self._running.add(task)
+        task.add_done_callback(self._running.discard)
+        try:
+            await asyncio.wait({task})
+        except asyncio.CancelledError:
+            task.cancel()
+            task.add_done_callback(_log_unseen)
+            raise
+        return task.result()
+
+    async def _dispatch_whole(
+        self, intent: Intent | Mapping[str, Any], principal: Any, request: Any, client: Any
+    ) -> Result:
         with self._dispatching(principal, request, client) as ops:
-            ops.result = await self._async_dispatch(intent)
+            ops.result = self._with_new_cap(await self._async_dispatch(intent), ops)
             return ops.result
 
+    async def join_actions(self, timeout: float) -> None:
+        """Wait for the actions of this loop that still run, at most ``timeout`` seconds."""
+        loop = asyncio.get_running_loop()
+        tasks = [task for task in list(self._running) if task.get_loop() is loop]
+        late = (await asyncio.wait(tasks, timeout=timeout))[1] if tasks else ()
+        if late:
+            logger.warning("shutdown does not wait any longer for %d running action(s)", len(late))
+
     dispatch_async = async_dispatch
+
+    def _with_new_cap(self, result: Result, ops: ClientOps) -> Result:
+        """``result``; refused values that used up a once-Cap bring a new one, for the corrected call.
+
+        After the hooks, so no log or trace has it.
+        """
+        result.meta.pop("once_cap", None)  # of a dispatch inside the action, for another control
+        if ops.next_cap and result.error is not None and result.error.code == "validation":
+            result.meta["once_cap"] = ops.next_cap
+        return result
 
     def _over_budget(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]:
         """Count the call for its visitor; the refusal if it is one too many."""
@@ -1539,7 +1597,10 @@ class ActionRegistry:
         # The action ran, so its outcome stands. A cancel of the caller is
         # delivered at an await, never here, so this one is the sink's own.
         with contextlib.suppress(Exception, asyncio.CancelledError):
-            self.emit_audit(action, getattr(principal, "id", None), detail)
+            # The id may name one sign-in of a user: the record is about the user.
+            actor = getattr(principal, "id", None)
+            claims = getattr(principal, "claims", None) or {}
+            self.emit_audit(action, claims.get("user_id") or actor, detail)
 
     def emit_audit(self, action: str, actor: Any, detail: Callable[[], Mapping[str, Any]]) -> Any:
         """Write one record to ``audit_log``; report one that is lost, and raise."""
@@ -1642,10 +1703,14 @@ class ActionRegistry:
             }
             if not self._cek_require_owns_once():
                 verify_kw["nonce_store"] = self.nonce_store
-            self._caps.verify(intent.cap, intent.action, verify_args, **verify_kw)
+            claims = self._caps.verify(intent.cap, intent.action, verify_args, **verify_kw)
         except CapError as exc:
             _sec("cap_fail", action=intent.action, reason=str(exc))
             raise _cap_refusal(exc) from exc
+        # Signed now: the handler may change the args. It ends when the old one would, so
+        # refusals in a row never make it last longer.
+        same = {k: claims.get(k) for k in ("sub", "scopes", "extra", "not_after")}
+        _client_ops.get().next_cap = self.mint(intent.action, verify_args, once=True, **same)
 
     def _idem_release(self, slot: Optional[_IdemSlot]) -> None:
         """Release only the reservation this dispatch holds."""

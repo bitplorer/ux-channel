@@ -14,13 +14,13 @@ from ux_channel.transport.outbox import attach_outbox
 
 
 def test_production_defaults_disallow_memory():
-    cfg = ChannelConfig.production("s" * 32)
+    cfg = ChannelConfig.production("test-only-0123456789-abcdefghijklm")
     assert cfg.allow_memory_stores is False
     assert cfg.max_cap_age == 900
 
 
 def test_doctor_nogo_on_memory_without_redis():
-    cfg = ChannelConfig.production("s" * 32, allow_memory_stores=True)
+    cfg = ChannelConfig.production("test-only-0123456789-abcdefghijklm", allow_memory_stores=True)
     report = production_go_nogo(cfg)
     assert report["ok"] is False
     assert any("memory" in x.lower() or "redis" in x.lower() for x in report["no_go"])
@@ -37,15 +37,15 @@ def one_redis(monkeypatch):
 @pytest.mark.parametrize("where", ["env", "argument", "config", "env, secret only"])
 def test_every_backend_and_the_doctor_see_the_redis_of_the_channel(where, one_redis, monkeypatch):
     url = "redis://cache:6379/0"
-    start = {"config": ChannelConfig.production("s" * 32)}
+    start = {"config": ChannelConfig.production("test-only-0123456789-abcdefghijklm")}
     if where.startswith("env"):
         monkeypatch.setenv("REDIS_URL", url)
     if where == "env, secret only":
-        start = {"secret": "s" * 32, "environment": "production"}
+        start = {"secret": "test-only-0123456789-abcdefghijklm", "environment": "production"}
     elif where == "argument":
         start["redis_url"] = url
     elif where == "config":
-        start["config"] = ChannelConfig.production("s" * 32, redis_url=url)
+        start["config"] = ChannelConfig.production("test-only-0123456789-abcdefghijklm", redis_url=url)
     ch = Channel.boot(**start)
     used = [ch.registry.nonce_store, ch.state, ch.webrtc.store(), attach_outbox(ch)]
     assert [type(x).__name__ for x in used] == [
@@ -60,11 +60,11 @@ def test_doctor_goes_with_own_shared_stores(one_redis, monkeypatch):
         "nonce_store": RedisNonceStore("redis://cache"),
         "idempotency_store": RedisIdempotencyStore("redis://cache"),
     }
-    assert Channel.boot(config=ChannelConfig.production("s" * 32), **stores).doctor()["go"]
+    assert Channel.boot(config=ChannelConfig.production("test-only-0123456789-abcdefghijklm"), **stores).doctor()["go"]
 
 
 def test_doctor_go_with_redis_url():
-    cfg = ChannelConfig.production("s" * 32, redis_url="redis://localhost:6379/0")
+    cfg = ChannelConfig.production("test-only-0123456789-abcdefghijklm", redis_url="redis://localhost:6379/0")
     report = production_go_nogo(cfg)
     assert report["go"] is True
     assert report["ok"] is True
@@ -73,7 +73,7 @@ def test_doctor_go_with_redis_url():
 def test_boot_still_refuses_prod_without_durable_or_opt_in():
     from ux_channel.host.factory import create_channel
 
-    cfg = ChannelConfig.production("s" * 32)
+    cfg = ChannelConfig.production("test-only-0123456789-abcdefghijklm")
     with pytest.raises(ValueError, match="durable stores"):
         create_channel(config=cfg, app=None, host=None)
 
@@ -85,4 +85,4 @@ def test_a_redis_url_without_the_redis_extra_is_refused(environment, stores, mon
 
     monkeypatch.setitem(sys.modules, "redis", None)  # import redis -> ImportError
     with pytest.raises(ImportError, match=r"ux-channel\[redis\]"):
-        create_channel("s" * 32, environment=environment, redis_url="redis://cache:6379/0", **stores)
+        create_channel("test-only-0123456789-abcdefghijklm", environment=environment, redis_url="redis://cache:6379/0", **stores)

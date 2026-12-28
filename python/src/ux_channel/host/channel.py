@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
-from ux_channel.host.config import ChannelConfig
+from ux_channel.host.config import ChannelConfig, environment_or_development
 from ux_channel.protocol.navigate_markers import Go
 from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
 from ux_channel.render.html_safe import esc
@@ -444,8 +444,12 @@ class Channel:
         The other keywords are those of ``create_channel``, such as
         ``trusted_proxy=True`` behind a proxy that rewrites ``X-Forwarded-For``.
         One that cannot be used, or that contradicts ``config=``, raises.
+        Without ``config=`` and ``environment=``, ``UX_CHANNEL_ENV`` decides;
+        without that too it is ``development``.
         """
-        if config is None and environment in (None, "development"):
+        if config is None:
+            environment = environment_or_development(environment)
+        if config is None and environment == "development":
             fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
             given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
             given.update(secret=secret, path=path, require_cap=require_cap)
@@ -854,12 +858,14 @@ class Channel:
     def after(self, fn: Handler) -> Handler:
         """Register ``fn(intent, result)``, which may return a new Result.
 
-        An async hook needs ``async_dispatch``. A cancel or timeout of the
-        dispatch waits for the hooks to finish, so the audit log gets its entry
-        and the idempotency store keeps a success. If the action itself was
+        An async hook needs ``async_dispatch``. After a cancel or timeout of the
+        dispatch the hooks still run, in the background, so the audit log gets its
+        entry and the idempotency store keeps a success. If the action itself was
         cancelled, the hooks get a Result with the error code ``cancelled``.
-        A hook that never returns blocks shutdown: give a slow async hook its
-        own ``asyncio.timeout``.
+        A hook that gives a failure the code ``validation`` also gives the visitor
+        a new once-Cap for the corrected call.
+        A shutdown waits 3 seconds for them: give a slow async hook its own
+        ``asyncio.timeout``.
         """
         self.registry.after(fn)
         return fn

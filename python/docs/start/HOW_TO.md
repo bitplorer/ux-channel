@@ -115,6 +115,16 @@ async def place(order_id: str):
 
 Async `async def` actions are supported and **do run** (registration preserves async).
 
+`once=True`: a Cap of this action works one time, for example to place an order. If the action refuses the
+values (`ch.fail.valid(...)` or `ActionError("validation", ...)`), the answer brings a new Cap for the same
+control, so the visitor can correct the field and send again. No other failure does.
+
+- **Refuse before you change anything.** An action that charges a card and then refuses the values is run again,
+  and charges a second time.
+- **Check in the action what may have changed**, such as an item that is sold out by now. The button only shows how
+  things were when the page was painted.
+- The new Cap ends when the old one would have, however often the values are refused.
+
 ## 5. Controls (wire the DOM)
 
 ```python

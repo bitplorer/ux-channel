@@ -48,10 +48,10 @@ def cmd_info(_: argparse.Namespace) -> int:
 
 def cmd_check(args: argparse.Namespace) -> int:
     from ux_channel._version import __version__
-    from ux_channel.host.config import ChannelConfig
+    from ux_channel.host.config import ChannelConfig, environment_name
 
     errors: list[str] = []
-    env = (args.env or "production").lower()
+    env = environment_name(args.env) or "production"
     secret = args.secret or ""
     try:
         if env == "development":
@@ -205,9 +205,10 @@ def cmd_doctor(args: argparse.Namespace) -> int:
 
     from ux_channel import Channel, ChannelConfig
     from ux_channel.devtools.doctor import production_go_nogo
+    from ux_channel.host.config import environment_name
 
     secret = args.secret or "doctor-dev-secret-key-32chars-min!!"
-    env = (getattr(args, "env", None) or "development").lower()
+    env = environment_name(getattr(args, "env", None)) or "development"
     if env == "production":
         kwargs = {}
         if getattr(args, "allow_memory", False):
@@ -716,7 +717,7 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.set_defaults(func=cmd_info)
 
     p = sub.add_parser("check", help="validate ChannelConfig for env")
-    p.add_argument("--env", default="production", choices=("production", "development"))
+    p.add_argument("--env", default=None, choices=("production", "development"))
     p.add_argument("--secret", default="")
     p.add_argument("--redis-url", default="")
     p.add_argument("--allow-memory", action="store_true")
@@ -776,9 +777,10 @@ def main(argv: Optional[list[str]] = None) -> int:
     p.add_argument("--secret", default="", help="secret for throwaway boot")
     p.add_argument(
         "--env",
-        default="development",
+        default=None,
         choices=("development", "production"),
-        help="which factory to doctor (production exercises the deploy checklist)",
+        help="which factory to doctor (production exercises the deploy checklist); "
+        "default UX_CHANNEL_ENV, else development",
     )
     p.add_argument(
         "--allow-memory",
