@@ -91,3 +91,18 @@ async def off_loop(
             await join_through_cancel(work)
         raise
     return work.result()
+
+
+class Later:
+    """What is left of an async action: ``fn(value)``, its refresh. Call it in a thread.
+
+    It sees the context of the handler. ``value`` can itself be such a rest, which goes first.
+    """
+
+    def __init__(self, fn: Callable[[Any], Any], value: Any) -> None:
+        self._context = contextvars.copy_context()
+        self._fn, self._value = fn, value
+
+    def __call__(self) -> Any:
+        value = self._value() if isinstance(self._value, Later) else self._value
+        return self._context.run(self._fn, value)

@@ -50,6 +50,8 @@ See: python/docs/regions/REGIONS.md, python/docs/start/COURSE.md.
 from __future__ import annotations
 
 
+import asyncio
+import inspect
 import logging
 
 logger = logging.getLogger("ux_channel.host.regions")
@@ -59,6 +61,7 @@ from types import MappingProxyType
 from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
 from ux_channel.render.html_safe import SafeHtml
+from ux_channel.host.off_loop import Later
 from ux_channel.protocol.types import Result
 from ux_channel.host.context import (
     IDENTITY_KEYS,
@@ -181,6 +184,9 @@ class RegionDef:
         if data is None:
             data = self.data(ctx)
         out = self.render(data, ctx)
+        if inspect.isawaitable(out):
+            getattr(out, "close", lambda: None)()
+            raise TypeError("render of a region must be a plain def, not async")
         if isinstance(out, SafeHtml):
             return str(out)
         if out is None:
@@ -398,7 +404,10 @@ class RegionBook:
             except Exception as exc:  # noqa: BLE001
                 # One broken region must not wipe the whole action as a bare
                 # traceback-as-internal — skip + warn (same class as unknown uid).
-                logger.exception("region_render_failed uid=%s", uid)
+                hint = ""
+                if isinstance(exc, RuntimeError) and "event loop" in str(exc):
+                    hint = " (render runs in a thread, without an event loop)"
+                logger.exception("region_render_failed uid=%s%s", uid, hint)
                 missing.append(f"{uid}!(render:{type(exc).__name__})")
                 continue
         if missing:
@@ -470,7 +479,6 @@ class RegionBook:
 
         def decorator(fn: Callable[..., Any]):
             import functools
-            import inspect
 
             try:
                 sig = action_signature(fn)
@@ -563,10 +571,16 @@ class RegionBook:
                 )
 
             if inspect.iscoroutinefunction(fn):
-                async def _wrapped(*args: Any, **kwargs: Any) -> Any:
+                async def _body(*args: Any, **kwargs: Any) -> Any:
                     args, call_kwargs, principal, scope = _prepare_call(args, kwargs)
                     out = await fn(*args, **call_kwargs)
-                    return _coerce_out(out, principal, scope)
+                    if isinstance(out, Result):
+                        return out
+                    return Later(lambda out: _coerce_out(out, principal, scope), out)
+
+                async def _wrapped(*args: Any, **kwargs: Any) -> Any:
+                    out = await _body(*args, **kwargs)
+                    return await asyncio.to_thread(out) if isinstance(out, Later) else out
             else:
                 def _wrapped(*args: Any, **kwargs: Any) -> Any:
                     args, call_kwargs, principal, scope = _prepare_call(args, kwargs)
@@ -583,6 +597,10 @@ class RegionBook:
             _wrapped.__name__ = getattr(fn, "__name__", name)
             if sig is not None:
                 _wrapped.__signature__ = sig
+            if inspect.iscoroutinefunction(fn):
+                # The registry paints itself, so that a timeout or a cancel does not undo the
+                # action. With its owner: ``functools.wraps`` copies this onto an app's wrapper.
+                _wrapped._ux_body = (_wrapped, _body)
             # Last: the registry reads the signature now.
             return ch.registry.action(name, idempotent=idempotent, policy=policy, replace=replace)(_wrapped)
 
