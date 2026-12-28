@@ -81,12 +81,13 @@ def test_any_other_fault_is_answered_as_before(desk, refused):
 @pytest.mark.parametrize("bind", [False, True])
 @pytest.mark.parametrize("cek", ["require", "off"])
 @pytest.mark.parametrize("minted,sent_by", [("ann", "bob"), ("ann", None)])
-def test_a_page_from_before_the_sign_in_says_so(cek, bind, minted, sent_by, caplog):
-    """The visitor signed in or out in another tab. The reason stays in the log."""
+@pytest.mark.parametrize("old", [False, True])
+def test_a_page_from_before_the_sign_in_says_so(cek, bind, minted, sent_by, old, caplog):
+    """The visitor signed in or out in another tab, maybe long ago. The reason stays in the log."""
     config = ChannelConfig.production(SECRET, allow_memory_stores=True, cek=cek, bind_cap_to_principal=bind)
     ch = Channel.boot(config=config)
     ch.registry.action("pay")(lambda n=0: pytest.fail("ran"))
-    cap = ch.mint("pay", {"n": 1}, sub=minted)
+    cap = ch.mint("pay", {"n": 1}, sub=minted, **({"not_after": time.time() - 5} if old else {}))
     with caplog.at_level("INFO"):
         r = _send(ch, cap, principal=sent_by and Principal.of(sent_by))
     assert r.error.code == "unauthorized"
