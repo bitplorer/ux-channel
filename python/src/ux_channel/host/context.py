@@ -273,11 +273,12 @@ class ClientOps(list):
     closed = False
     parent: Optional["ClientOps"] = None  # of the dispatch around this one
     result: Any = None  # of the dispatch, once it has one
+    spent: Any = None  # the args and claims of the once-Cap it used up
     on_end: Optional[Callable[[], None]] = None  # called once when the dispatch ends, however it ends
 
     def close(self) -> None:
         self.closed = True
-        self.result = self.on_end = None  # a late task may keep this object
+        self.result = self.on_end = self.spent = None  # a late task may keep this object
         self.parent = None  # nothing looks past an ended dispatch
         self.clear()
 

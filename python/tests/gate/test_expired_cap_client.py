@@ -229,6 +229,39 @@ def test_a_form_that_was_refused_and_corrected_is_sent():
     assert out == {"cap": "order-2", "form": {"qty": "3"}, "value": "3"}
 
 
+_REFUSED = """const refused = (post, next) => post.result({ ok: false, error: { code: "validation", message: "no" }, meta: { once_cap: next } });"""
+
+
+def test_refused_values_bring_a_new_once_cap_and_the_text_stays():
+    out = _run(_REFUSED + """
+      el("qty").value = "x"; await submit(); await refused(posts[0], "new-1");
+      const kept = [cap("order"), el("qty").value, cap("add")];
+      el("qty").value = "y"; await submit(); await refused(posts[1], "new-2");
+      el("qty").value = "3"; await submit(); await posts[2].ok();
+      return { kept, sent: sent(), pages: gets.length };
+    """)
+    assert out == {"kept": ["new-1", "x", "add-1"], "sent": ["order-1", "new-1", "new-2"], "pages": 0}
+
+
+@pytest.mark.parametrize("first", [0, 1])
+def test_a_second_submit_with_the_used_cap_leaves_the_new_one(first):
+    out = _run(_REFUSED + f"""
+      el("qty").value = "x"; await submit(); await submit();
+      const answers = [() => refused(posts[0], "new-1"), () => posts[1].error("unauthorized")];
+      await answers[{first}](); await answers[{1 - first}]();
+      await submit();
+      return sent();
+    """)
+    assert out == ["order-1", "order-1", "new-1"]
+
+def test_a_new_once_cap_that_ended_is_renewed_from_the_page():
+    out = _run(_REFUSED + """
+      await submit(); await refused(posts[0], "new-1");
+      await submit(); await posts[1].expired(true); await gets[0].html(page(2));
+      return sent();
+    """)
+    assert out == ["order-1", "new-1", "order-2"]
+
 def test_live_text_is_renewed_before_the_action_that_follows_it():
     out = _run("""
       await type("a"); await click("add");

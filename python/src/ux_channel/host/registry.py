@@ -757,7 +757,7 @@ class ActionRegistry:
             try:
                 asyncio.get_running_loop()
             except RuntimeError:
-                ops.result = self._dispatch_sync(intent)
+                ops.result = self._with_new_cap(self._dispatch_sync(intent), ops)
                 return ops.result
             raise RuntimeError(
                 "ActionRegistry.dispatch() called from a running event loop; "
@@ -774,10 +774,23 @@ class ActionRegistry:
     ) -> Result:
         """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers."""
         with self._dispatching(principal, request, client) as ops:
-            ops.result = await self._async_dispatch(intent)
+            ops.result = self._with_new_cap(await self._async_dispatch(intent), ops)
             return ops.result
 
     dispatch_async = async_dispatch
+
+    def _with_new_cap(self, result: Result, ops: ClientOps) -> Result:
+        """``result``; refused values that used up a once-Cap bring a new one, for the corrected call.
+
+        It ends when the old one would, so refusals in a row never make it last longer.
+        After the hooks, so no log or trace has it.
+        """
+        result.meta.pop("once_cap", None)  # of a dispatch inside the action, for another control
+        if ops.spent and result.error is not None and result.error.code == "validation":
+            args, claims = ops.spent
+            same = {k: claims.get(k) for k in ("sub", "scopes", "extra", "not_after")}
+            result.meta["once_cap"] = self.mint(claims["action"], args, once=True, **same)
+        return result
 
     def _over_budget(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]:
         """Count the call for its visitor; the refusal if it is one too many."""
@@ -1621,10 +1634,11 @@ class ActionRegistry:
             }
             if not self._cek_require_owns_once():
                 verify_kw["nonce_store"] = self.nonce_store
-            self._caps.verify(intent.cap, intent.action, verify_args, **verify_kw)
+            claims = self._caps.verify(intent.cap, intent.action, verify_args, **verify_kw)
         except CapError as exc:
             _sec("cap_fail", action=intent.action, reason=str(exc))
             raise _cap_refusal(exc) from exc
+        _client_ops.get().spent = (verify_args, claims)
 
     def _idem_release(self, slot: Optional[_IdemSlot]) -> None:
         """Release only the reservation this dispatch holds."""

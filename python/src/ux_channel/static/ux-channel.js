@@ -1563,6 +1563,12 @@
     return cap;
   }
 
+  function placeCap(old, next) {
+    capControls().forEach(function (el) {
+      if (el.getAttribute("data-channel-cap") === old) el.setAttribute("data-channel-cap", next);
+    });
+  }
+
   function takeCaps(html) {
     var fresh = Object.create(null);
     capControls(new DOMParser().parseFromString(html, "text/html")).forEach(function (el) {
@@ -1617,9 +1623,7 @@
     return (renewals > seen ? Promise.resolve() : renewCaps()).then(function () {
       var next = newestCap(old);
       if (renewals === seen || next === old) return false;
-      capControls().forEach(function (el) {
-        if (el.getAttribute("data-channel-cap") === old) el.setAttribute("data-channel-cap", next);
-      });
+      placeCap(old, next);
       intent.cap = next;
       return true;
     });
@@ -1657,7 +1661,12 @@
     // The second send after an expired Cap, else `show`. Null: nothing to renew.
     function renewed(body, show) {
       var error = (body && body.error) || {};
-      if (error.code === "validation" && !sentBefore) delete sentCaps[intent.cap]; // to be corrected
+      var next = body && body.meta && body.meta.once_cap;
+      if (next) { // the action refused the values and used up the old one
+        renewedCaps[intent.cap] = next;
+        placeCap(intent.cap, next);
+      }
+      if (error.code === "validation" && (next || !sentBefore)) delete sentCaps[intent.cap]; // to be corrected
       if (error.code !== "cap_expired" || holder.renewed || holder.replaced) return null;
       holder.renewed = true; // once per call
       return renewIntent(intent, error, sentBefore, seen).then(function (ok) {
