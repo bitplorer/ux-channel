@@ -238,6 +238,14 @@ def _not_renewable(result: Result) -> Result:
     return result
 
 
+_SIGN_IN_CHANGED = "Your sign-in changed since this page was loaded. Load the page again."
+_OF_ANOTHER_SUBJECT = (
+    "subject bind mismatch",  # also cek-host's own text
+    "capability principal mismatch",
+    "capability subject requires an authenticated principal",
+)
+
+
 def _cap_refusal(exc: CapError) -> ActionError:
     """The answer to a refused Cap. The action has not run in this call.
 
@@ -246,7 +254,9 @@ def _cap_refusal(exc: CapError) -> ActionError:
     """
     if isinstance(exc, CapExpired):
         return _CapRefused("cap_expired", str(exc), details={"once": bool(exc.claims.get("once"))})
-    return _CapRefused("unauthorized", str(exc))
+    why = str(exc)
+    # A visitor sees this one: the page is from before they signed in or out. The log keeps ``why``.
+    return _CapRefused("unauthorized", _SIGN_IN_CHANGED if why in _OF_ANOTHER_SUBJECT else why)
 
 
 def _digest(value: Any) -> str:

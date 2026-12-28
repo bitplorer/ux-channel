@@ -74,7 +74,7 @@ def test_other_principal_is_refused(cek, bind):
     ch = _channel(cek, bind)
     r = _pay(ch, {"order_id": "o1"}, principal=Principal.of("mallory"))
     assert _refused(ch, r), r.error
-    assert "mismatch" in r.error.message
+    assert "sign-in changed" in r.error.message
 
 
 @HOSTS
