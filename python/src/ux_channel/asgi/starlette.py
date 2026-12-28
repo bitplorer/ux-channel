@@ -174,6 +174,8 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
                 answer = await answer
             if answer is not None and answer.status_code < 300:  # else the page itself redirects or refuses
                 answer.status_code = 422
+            elif answer is not None and answer.status_code in (307, 308):  # would post the form again, there
+                answer.status_code = 303
         except Exception:
             logging.getLogger("ux_channel.asgi").exception("form_page failed action=%s", intent.action)
             answer = None

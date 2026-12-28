@@ -249,7 +249,8 @@ async def paint(request, page, result, form):
 - Give the new Caps `cap_extra={"page": page}`. The browser now stands on `/ux-channel/action`, so
   the next `Referer` no longer names the page; the signed Cap does.
 - The status 200 becomes 422, or 429 with `Retry-After` after too many posts. A redirect or an error
-  that you return goes out as it is: check again whether the visitor may see the page. `Cache-Control: private, no-store` is set. Send that header with every
+  that you return goes out as it is (a 307 or 308 as 303, or the browser would post the form
+  again there): check again whether the visitor may see the page. `Cache-Control: private, no-store` is set. Send that header with every
   page that has Caps: a shared cache would hand the Caps of one visitor to another.
 - With `result.error.code == "unavailable"` the first click may still be running. Do not offer the
   form again then: its new Cap for one use would let the visitor order twice.

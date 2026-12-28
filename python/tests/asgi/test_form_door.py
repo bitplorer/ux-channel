@@ -246,11 +246,12 @@ def test_the_host_paints_the_page_again(shop, is_async):
     assert seen == [(URL, "/shop?q=1", {"note": ["too short"]}, {"note": "bad"})]
 
 
-@pytest.mark.parametrize("status", [303, 403, 404])
-def test_a_redirect_or_error_of_the_page_goes_out_as_it_is(shop, status):
+@pytest.mark.parametrize("status, sent", [(302, 302), (303, 303), (307, 303), (308, 303), (403, 403), (404, 404)])
+def test_a_redirect_or_error_of_the_page_goes_out_and_never_posts_again(shop, status, sent):
     shop.ch.form_page(lambda *a: HTMLResponse("gone", status, {"location": "/login"}))
     r = shop.post(shop.fields(), {"note": "bad"})
-    assert (r.status_code, r.text, r.headers["cache-control"]) == (status, "gone", "private, no-store")
+    assert (r.status_code, r.text, r.headers["cache-control"]) == (sent, "gone", "private, no-store")
+    assert r.headers["location"] == "/login"
 
 
 @pytest.mark.parametrize("asked, seconds", [(0.2, "1"), (7.1, "8"), (float("inf"), "86400"), (float("nan"), None)])
