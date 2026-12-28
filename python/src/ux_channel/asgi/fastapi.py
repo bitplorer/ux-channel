@@ -970,7 +970,7 @@ def mount_channel(
 
         from ux_channel.agent_runtime.policy import AgentPolicy
         from ux_channel.agent_runtime.session import CallBudget
-        from ux_channel.mcp.adapter import tool_call
+        from ux_channel.mcp.adapter import CallRateExceeded, tool_call
         from ux_channel.mcp.asgi_routes import create_mcp_adapter, open_session, resolve_mcp_auth
         from ux_channel.mcp.sessions import build_session_store
         from ux_channel.mcp.verticals import register_builtin_verticals
@@ -1089,6 +1089,8 @@ def mount_channel(
                 return JSONResponse({"error": "uri required"}, status_code=400)
             try:
                 return await _adapter_for(sess).read_resource_async(uri)
+            except CallRateExceeded as exc:
+                return JSONResponse({"error": str(exc)}, status_code=429, headers={"Retry-After": "60"})
             except PermissionError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=403)
             except ValueError as exc:

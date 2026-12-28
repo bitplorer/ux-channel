@@ -42,6 +42,10 @@ def tool_call(body: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+class CallRateExceeded(PermissionError):
+    """The calls of this minute are used up; the next minute has new ones."""
+
+
 class _NotInScope(KeyError):
     """A region asked ``ctx.scope[...]`` for a key the agent does not have."""
 
@@ -144,7 +148,8 @@ class McpToolAdapter:
 
         refused = self.runner.session.take_call()
         if refused:
-            raise PermissionError(f"{refused}: agent budget exceeded")
+            kind = CallRateExceeded if refused == "agent_budget_rate" else PermissionError
+            raise kind(f"{refused}: agent budget exceeded")
         ch = self.channel
         situation_fn = None
         if ch is not None:

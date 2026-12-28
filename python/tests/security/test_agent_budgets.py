@@ -89,16 +89,18 @@ def read(ch, head, door):
     uri = "uid://region/desk"
     if door == "get":
         r = ch.client.get("/ux-channel/mcp/resources/read", headers=head, params={"uri": uri})
-        return "ok" if r.status_code == 200 else (r.status_code, r.json()["error"])
+        return "ok" if r.status_code == 200 else (r.status_code, r.headers.get("retry-after"), r.json()["error"])
     rpc = {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": uri}}
     out = ch.client.post("/ux-channel/mcp/rpc", headers=head, json=rpc).json()
-    return "ok" if "result" in out else (out["error"]["code"], out["error"]["message"])
+    return "ok" if "result" in out else (out["error"]["code"], None, out["error"]["message"])
 
 
-@pytest.mark.parametrize("door, refused", [("get", 403), ("rpc", -32001)])
+@pytest.mark.parametrize("door", ["get", "rpc"])
 @pytest.mark.parametrize("url", [None, REDIS], ids=["memory", "redis"])
-@pytest.mark.parametrize("budget, code", [("per_session", SESSION), ("per_minute", RATE)])
-def test_reads_and_calls_share_one_budget_and_a_refused_read_paints_nothing(url, budget, code, door, refused):
+@pytest.mark.parametrize(
+    "budget, code, status", [("per_session", SESSION, (403, None)), ("per_minute", RATE, (429, "60"))]
+)
+def test_reads_and_calls_share_one_budget_and_a_refused_read_paints_nothing(url, budget, code, status, door):
     ch = boot(url, mcp_resource_regions=("desk",), **{budget: 2})
     painted = []
 
@@ -108,7 +110,7 @@ def test_reads_and_calls_share_one_budget_and_a_refused_read_paints_nothing(url,
         return "desk"
 
     head = session(ch)
-    over = (refused, f"{code}: agent budget exceeded")
+    over = (*(status if door == "get" else (-32001, None)), f"{code}: agent budget exceeded")
     assert [call(ch, head), read(ch, head, door), read(ch, head, door)] == ["ok", "ok", over]
     assert call(ch, head) == code
     # In threads of its own: neither actions nor visitors who connect wait for a slow one.

@@ -21,8 +21,8 @@ def _new_pool() -> None:
     # ticket at every item: a push to many readers must not hold up who connects. Nor must an
     # agent that reads many regions, so painting them has its own too.
     _lanes = {
-        name: ThreadPoolExecutor(max_workers=32, thread_name_prefix=f"ux-{name}")
-        for name in ("connect", "stream", "paint")
+        name: ThreadPoolExecutor(max_workers=size, thread_name_prefix=f"ux-{name}")
+        for name, size in {"connect": 32, "stream": 32, "paint": 8}.items()
     }
 
 
