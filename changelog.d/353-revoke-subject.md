@@ -1,0 +1,3 @@
+- **`ch.revoke_subject(sub)`** ends every push stream, socket, room ticket and MCP session of one subject, and refuses its tickets, on every worker that shares the store. Tickets signed later work again; `for_good=True` refuses those too.
+- **Breaking:** an MCP session ticket is signed now and names its subject. Sessions opened before the upgrade are refused with 401; open a new one.
+- **Breaking:** a `RevocationStore` of your own has `revoke(key_id, *, before, ttl_s)` and `marks(*key_ids)` instead of `is_revoked(token_id)`.

@@ -59,17 +59,17 @@ class Gate:
 
 
 class SlowTickets(MemoryRevocationStore):
-    def is_revoked(self, token_id):
-        self.gate("is_revoked", token_id)
-        return super().is_revoked(token_id)
+    def marks(self, *key_ids):
+        self.gate("marks", key_ids[0])
+        return super().marks(*key_ids)
 
 
 class LateTickets(SlowTickets):
     """Its answer is old when it comes: a revoke meanwhile is not in it."""
 
-    def is_revoked(self, token_id):
-        answer = MemoryRevocationStore.is_revoked(self, token_id)
-        self.gate("is_revoked", token_id)
+    def marks(self, *key_ids):
+        answer = MemoryRevocationStore.marks(self, *key_ids)
+        self.gate("marks", key_ids[0])
         return answer
 
 
@@ -251,30 +251,30 @@ TOOL = {"method": "POST", "bearer": "agent-token", "body": {"name": "read"}}
 SESSION = {"method": "POST", "bearer": "agent-token", "body": {}}
 READ = {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": "uid://region/orders"}}
 REQUESTS = {
-    "push": ("is_revoked", "/push/news?ticket={0.push}", {}),
+    "push": ("marks", "/push/news?ticket={0.push}", {}),
     "ws connect": ("allow_connect", "/ws?ticket={0.push}", {"kind": "websocket"}),
-    "ws ticket": ("is_revoked", "/ws?ticket={0.push}", {"kind": "websocket"}),
-    "ice ticket": ("is_revoked", "/rtc/ice?room=r&ticket={0.room}", {}),
+    "ws ticket": ("marks", "/ws?ticket={0.push}", {"kind": "websocket"}),
+    "ice ticket": ("marks", "/rtc/ice?room=r&ticket={0.room}", {}),
     "ice limit": ("allow", "/rtc/ice?room=r&ticket={0.room}", {}),
-    "room poll ticket": ("is_revoked", ROOM, {}),
+    "room poll ticket": ("marks", ROOM, {}),
     "room poll limit": ("allow", ROOM, {}),
     "room poll": ("poll", ROOM, {}),
     "room signal": ("signal", ROOM, {"method": "POST", "body": SIGNAL}),
     "room leave": ("leave", ROOM, {"method": "POST", "body": {**SIGNAL, "op": "leave"}}),
-    "room ws ticket": ("is_revoked", "/rtc/ws?room=r&peer=a&ticket={0.room}", {"kind": "websocket"}),
-    "whip ticket": ("is_revoked", "/whip/r?ticket={0.room}", OFFER),
+    "room ws ticket": ("marks", "/rtc/ws?room=r&peer=a&ticket={0.room}", {"kind": "websocket"}),
+    "whip ticket": ("marks", "/whip/r?ticket={0.room}", OFFER),
     "whip": ("claim_publisher", "/whip/r?ticket={0.room}", OFFER),
-    "whep ticket": ("is_revoked", "/whep/r?ticket={0.room}", OFFER),
+    "whep ticket": ("marks", "/whep/r?ticket={0.room}", OFFER),
     "whep": ("publisher", "/whep/r?ticket={0.room}", OFFER),
     "mcp token": ("get_by_ticket", "/mcp/tools", {"bearer": "agent-token"}),
-    "mcp ticket": ("is_revoked", "/mcp/resources", {"bearer": "{0.agent}"}),
+    "mcp ticket": ("marks", "/mcp/resources", {"bearer": "{0.agent}"}),
     "mcp tool": ("count", "/mcp/tools/call", TOOL),
     "mcp open budget": ("count", "/mcp/session", SESSION),
     "mcp open": ("create", "/mcp/session", SESSION),
     "mcp revoke": ("revoke", "/mcp/session/revoke", {**SESSION, "bearer": "{0.agent}"}),
     "mcp paint": ("render", "/mcp/resources/read?uri=uid://region/orders", {"bearer": "agent-token"}),
     "mcp paint rpc": ("render", "/mcp/rpc", {**SESSION, "body": READ}),
-    "sfu ticket": ("is_revoked", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
+    "sfu ticket": ("marks", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
     "sfu limit": ("allow", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
 }
 
@@ -299,7 +299,7 @@ def test_another_request_ends_while_a_store_waits(site, name):
     asyncio.run(main())
 
 
-@pytest.mark.parametrize("held", ["is_revoked", "allow_message"])
+@pytest.mark.parametrize("held", ["marks", "allow_message"])
 def test_a_slow_message_holds_up_only_its_own_socket_and_keeps_the_order(site, held):
     async def main():
         slow = Conn(site.app, f"/ws?ticket={site.push}", kind="websocket")
@@ -333,7 +333,7 @@ def test_the_items_of_a_stream_keep_their_order_and_stop_with_the_ticket(site, r
             assert (await stream.hear())["status"] == 200
         site.ch.push_bus.publish("news", {"n": 0})
         assert [await stream.item() for stream in streams.values()] == [0, 0]
-        site.gate.armed = "is_revoked"
+        site.gate.armed = "marks"
         site.ch.push_bus.publish("news", {"n": 1})
         await site.gate.reached()
         site.ch.push_bus.publish("news", {"n": 2})
@@ -362,7 +362,7 @@ def test_a_revoke_during_the_check_of_an_item_stops_that_item(site):
         assert (await stream.hear())["status"] == 200
         site.ch.push_bus.publish("news", {"n": 0})
         assert await stream.item() == 0
-        site.gate.armed = "is_revoked"
+        site.gate.armed = "marks"
         site.ch.push_bus.publish("news", {"n": 1})
         await site.gate.reached()
         site.ch.registry.revocations.revoke(site.push)
@@ -372,7 +372,7 @@ def test_a_revoke_during_the_check_of_an_item_stops_that_item(site):
     asyncio.run(main())
 
 
-@pytest.mark.parametrize("held", ["is_revoked", "allow_message"])
+@pytest.mark.parametrize("held", ["marks", "allow_message"])
 def test_a_revoke_during_the_check_of_a_message_stops_its_action(site, held):
     site.ch.registry.revocations.store = tickets = LateTickets()
     tickets.gate = site.gate
@@ -414,7 +414,7 @@ async def in_room(site, room="r", ticket=None):
     return socket
 
 
-@pytest.mark.parametrize("held", ["is_revoked", "allow_message", "signal"])
+@pytest.mark.parametrize("held", ["marks", "allow_message", "signal"])
 def test_a_slow_signal_holds_up_only_its_own_socket_and_keeps_the_order(site, held):
     async def main():
         slow, other = await in_room(site), await in_room(site, "r2", site.room2)
@@ -503,7 +503,7 @@ def test_a_revoke_during_the_check_of_a_signal_stops_it(site, monkeypatch):
 
     async def main():
         socket = await in_room_during_its_poll(site, monkeypatch)
-        tickets.gate.armed = "is_revoked"
+        tickets.gate.armed = "marks"
         socket.say(op="signal", to="b", kind="ice", payload={"candidate": ""})
         await tickets.gate.reached()
         site.ch.registry.revocations.revoke(site.room)
@@ -547,7 +547,7 @@ def test_a_revoke_during_the_check_stops_the_event_of_an_mcp_stream(site):
         stream = Conn(site.app, "/mcp/resources/subscribe?topic=mcp.resource.desk", bearer=site.agent)
         assert (await stream.hear())["status"] == 200
         assert b"subscribed" in (await stream.hear())["body"]
-        site.gate.armed = "is_revoked"
+        site.gate.armed = "marks"
         site.ch.push_bus.publish("mcp.resource.desk", {"event": "resource.updated"})
         await site.gate.reached()
         site.ch.registry.revocations.revoke(site.agent)
@@ -563,7 +563,7 @@ def test_a_reader_that_leaves_does_not_wait_for_its_ticket_check(site):
         assert (await stream.hear())["status"] == 200
         site.ch.push_bus.publish("news", {"n": 0})
         await stream.hear()
-        site.gate.armed = "is_revoked"
+        site.gate.armed = "marks"
         site.ch.push_bus.publish("news", {"n": 1})
         await site.gate.reached()
         stream.sent.put_nowait({"type": "http.disconnect"})
