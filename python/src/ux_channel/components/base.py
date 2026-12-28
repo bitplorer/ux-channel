@@ -14,7 +14,7 @@ Not part of the core import surface::
     from ux_channel.components import Badge, Modal, Form
 
 Prefer ux-dom + ``ch.control`` for product UI. Do not port into compose
-``kit/``. See docs/COMPONENTS.md, docs/COURSE.md.
+``kit/``. See python/docs/regions/COMPONENTS.md, python/docs/start/COURSE.md.
 """
 from __future__ import annotations
 
