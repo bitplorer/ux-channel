@@ -26,6 +26,7 @@ See: ``python/docs/production/PRODUCTION.md``, ``python/docs/start/COURSE.md``.
 """
 from __future__ import annotations
 
+import logging
 import os
 import secrets
 import warnings
@@ -171,6 +172,16 @@ def environment_name(given: str | None = None, prefix: str = "UX_CHANNEL_") -> s
     if name is not None:
         check_environment(name)
     return name
+
+
+def environment_or_development(given: str | None = None) -> str:
+    """``environment_name``, else ``development`` with a line in the log."""
+    if name := environment_name(given):
+        return name
+    logging.getLogger("ux_channel.boot").warning(
+        "environment is development: set UX_CHANNEL_ENV=production on a public server"
+    )
+    return "development"
 
 
 @dataclass(frozen=True)

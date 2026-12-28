@@ -264,7 +264,14 @@ class CekHostCapService:
         except StoreDown as exc:
             raise CapError("once store down") from exc
         except Exception as exc:
-            claims = self._claims_if_only_late(token, action, args, expected_sub)
+            try:
+                claims = self._claims_if_late(token, action, args, expected_sub)
+            except OnceUsed:
+                raise CapError("once cap already used") from exc
+            except StoreDown:
+                raise CapError("once store down") from exc
+            except Exception as why:  # the Host looks at the lifetime first: this is the reason besides it
+                raise CapError(str(why)) from exc
             if claims is None:
                 raise CapError(str(exc)) from exc
             late = CapExpired(str(exc), claims)
@@ -288,15 +295,15 @@ class CekHostCapService:
         # store after use_once_store). Do not consume it a second time.
         return claims
 
-    def _claims_if_only_late(
+    def _claims_if_late(
         self, token: str, action: str, args: Mapping[str, Any] | None, subject: str | None
     ) -> dict[str, Any] | None:
-        """The claims of a refused Cap when its lifetime is the only reason, else None."""
+        """The claims of a refused Cap when its lifetime is over, else None. Raises any other reason."""
         caps = self._host.caps
+        claims = dataclasses.replace(caps, now_fn=lambda: -math.inf).verify(
+            token, action, dict(args or {}), consume_once=False, subject=subject
+        )
         try:
-            claims = dataclasses.replace(caps, now_fn=lambda: -math.inf).verify(
-                token, action, dict(args or {}), consume_once=False, subject=subject
-            )
             end = cap_end(claims["not_after"], math.inf)  # raises for a wrong type
             return claims if caps.now_fn() >= end else None
         except Exception:

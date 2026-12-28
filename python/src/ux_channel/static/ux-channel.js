@@ -4,7 +4,7 @@
  *
  * Closed core. Ops are minted in Python (or a driver). This file only applies
  * the payload. New behaviour uses a door — do not add applyOp cases.
- *   uxChannel.on(phase, fn)           beforeApply | beforeOp | afterOp | afterApply
+ *   uxChannel.on(event, fn)           "channel:beforeApply", "channel:afterApply", "channel:error", …
  *   uxChannel.registerOp(name, fn)    apply adapter for a non-core op name
  *   uxChannel.configure({…})          intended side effects, visible
  *   uxBridge.register(pkg, impl)      islands / fx (separate file)
@@ -485,6 +485,137 @@
     }
   }
 
+  // An answer does not overwrite a field that the visitor changed after its request left.
+  var edits = 0; // counts the changes, so that a request knows which ones came later
+  var edited = new WeakMap(); // field -> { at, state } of its last change
+  var answerTo = null; // the request whose answer is applied now
+
+  function fieldState(el) {
+    if (el.type === "checkbox" || el.type === "radio") return el.checked;
+    if (el.type === "select-multiple") {
+      return Array.prototype.map.call(el.selectedOptions, function (o) { return o.value; });
+    }
+    return el.value;
+  }
+
+  // False: a select has no such option any more, and shows what the server painted.
+  function setFieldState(el, state) {
+    if (el.type === "checkbox" || el.type === "radio") el.checked = state;
+    else if (el.tagName !== "SELECT") el.value = state;
+    else {
+      var options = Array.prototype.slice.call(el.options);
+      var kept = [].concat(state).every(function (v) { return options.some(function (o) { return o.value === v; }); });
+      options.forEach(function (o) { o.selected = kept ? [].concat(state).indexOf(o.value) !== -1 : o.defaultSelected; });
+      return kept;
+    }
+    return true;
+  }
+
+  // The state that the server painted, whatever the visitor did since.
+  function paintedState(el) {
+    if (el.type === "checkbox" || el.type === "radio") return el.defaultChecked;
+    if (el.tagName !== "SELECT") return el.defaultValue;
+    var on = Array.prototype.filter.call(el.options, function (o) { return o.defaultSelected; });
+    if (!on.length && !el.multiple) on = Array.prototype.slice.call(el.options, 0, 1);
+    return on.map(function (o) { return o.value; });
+  }
+
+  function noteEdit(ev) {
+    var el = ev.target;
+    if (!el || !/^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.type === "file") return;
+    var last = edited.get(el);
+    // The change event of a text comes on leaving the field, maybe after the request.
+    if (ev.type === "change" && last && String(last.state) === String(fieldState(el))) return;
+    edited.set(el, { at: ++edits, state: fieldState(el) });
+  }
+
+  function editedAfter(el, at) {
+    var last = edited.get(el);
+    return !!last && last.at > at;
+  }
+
+  function fieldKey(el) {
+    var group = el.type === "checkbox" || el.type === "radio" ? el.value : "";
+    return JSON.stringify([keepComponentId(el), keepFormPart(el), el.id, el.getAttribute("name"),
+      keepKind(el) || el.type, group]);
+  }
+
+  // What a field or a control belongs to: the actions of its form with their args, and
+  // what the form shows. Position, id and names can be the same for another record.
+  function belongsTo(el) {
+    var form = el.tagName === "FORM" ? el : el.form || el.closest("form");
+    var thing = { actions: [], painted: {}, live: {} };
+    (form ? [form].concat(qsa("[data-channel-action]", form)) : [el]).forEach(function (c) {
+      if (c.getAttribute("data-channel-action")) thing.actions.push(capKey(c));
+    });
+    (form ? qsa("input, textarea, select", form) : [el]).forEach(function (f) {
+      var name = f.getAttribute("name");
+      if (!name || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)
+          || /^(file|submit|button|reset|image)$/.test(f.type)
+          || /^_ux_|csrf|xsrf|authenticity/i.test(name)) return; // new with every answer
+      thing.painted[fieldKey(f)] = String(paintedState(f)).trim();
+      thing.live[fieldKey(f)] = String(fieldState(f)).trim();
+    });
+    return thing;
+  }
+
+  function hasArgs(key) {
+    return key.slice(-3) !== "\n{}";
+  }
+
+  // Without args only what the form shows can tell: the same fields, and in each what the
+  // server had painted before, or what `sent` told it. Else it may be another record.
+  function sameRecord(was, now, sent) {
+    return Object.keys(was.painted).every(function (key) {
+      var value = now.painted[key];
+      return value === was.painted[key] || (sent && value === sent.live[key]);
+    });
+  }
+
+  function sameControls(was, now) {
+    return was.actions.every(function (key) { return now.actions.indexOf(key) !== -1; });
+  }
+
+  function sameThing(was, now, sent) {
+    return sameControls(was, now)
+      && ((was.actions.length && was.actions.every(hasArgs)) || sameRecord(was, now, sent));
+  }
+
+  function snapshotEdits(root) {
+    if (!answerTo) return [];
+    var fields = qsa("input, textarea, select", root);
+    return fields.filter(function (el) { return editedAfter(el, answerTo.taken); }).map(function (el) {
+      var key = fieldKey(el), thing = belongsTo(el);
+      return {
+        el: el, key: key, thing: thing, last: { at: edited.get(el).at, state: fieldState(el) },
+        alone: fields.filter(function (other) {
+          return fieldKey(other) === key && sameThing(thing, belongsTo(other));
+        }).length === 1,
+      };
+    });
+  }
+
+  function restoreEdits(root, saved) {
+    if (!saved.length) return;
+    var fields = qsa("input, textarea, select", root);
+    // A morph may have made the element a field of another record.
+    saved.forEach(function (item) { edited.delete(item.el); });
+    saved.forEach(function (item) {
+      var named = fields.filter(function (el) { return fieldKey(el) === item.key; });
+      var found = named.filter(function (el) { return sameThing(item.thing, belongsTo(el), answerTo); });
+      if (item.alone && found.length === 1 && setFieldState(found[0], item.last.state)) {
+        edited.set(found[0], item.last);
+        return;
+      }
+      console.warn("[ux-channel] changed field not kept: it is gone or may belong to something else", item.key);
+      if (named.length) tellVisitor("Your last change was not kept. The page shows something else now.");
+    });
+  }
+
+  function tellVisitor(message) {
+    reportError("stale", { message: message, code: "stale", source: "client", level: "warning" });
+  }
+
   function snapshotFocus() {
     var ae = document.activeElement;
     if (!ae || ae === document.body) return null;
@@ -563,11 +694,13 @@
     var focusSnap = snapshotFocus();
     var scrollSnap = snapshotScroll(targetSel);
     var keepSnap = snapshotKeepValues(target);
+    var editSnap = snapshotEdits(target);
     var tpl = document.createElement("template");
     tpl.innerHTML = String(html).trim();
     var next = tpl.content.firstElementChild;
     if (!next) {
       target.innerHTML = guardedHtml(html, target);
+      restoreEdits(target, editSnap);
       restoreFocus(focusSnap);
       restoreScroll(scrollSnap);
       return target;
@@ -587,7 +720,10 @@
         global.Idiomorph.morph(target, next);
       } finally {
         try {
-          if (target.parentNode) restoreKeepValues(target, keepSnap);
+          if (target.parentNode) {
+            restoreKeepValues(target, keepSnap);
+            restoreEdits(target, editSnap);
+          }
         } catch (re) {
           keepFailure(re);
         }
@@ -600,6 +736,7 @@
           restoreRoot = next.parentNode ? next : target;
           if (restoreRoot && restoreRoot.parentNode) {
             restoreKeepValues(restoreRoot, keepSnap);
+            restoreEdits(restoreRoot, editSnap);
           }
         } catch (re2) {
           keepFailure(re2);
@@ -616,7 +753,13 @@
     var target = qs(targetSel);
     if (!target) return;
     mode = mode || "outerHTML";
-    if (mode === "innerHTML") { target.innerHTML = guardedHtml(html, target); reaperBridges(); return; }
+    if (mode === "innerHTML") {
+      var editSnap = snapshotEdits(target);
+      target.innerHTML = guardedHtml(html, target);
+      restoreEdits(target, editSnap);
+      reaperBridges();
+      return;
+    }
     if (mode === "outerHTML") { applyMorph(targetSel, html); return; }
     if (mode === "delete") { target.remove(); reaperBridges(); return; }
     if (mode === "none") return;
@@ -932,6 +1075,7 @@
 
   function applyOp(op) {
     if (!op || !op.op) return;
+    if (renewal && op.target) touched.push(op.target);
     switch (op.op) {
       case "morph": applyMorph(op.target, op.html); break;
       case "swap": applySwap(op.target, op.html, op.swap); break;
@@ -1210,7 +1354,9 @@
               return;
             }
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
-            var r = applyOp(op);
+            answerTo = applyOpts.sent || null;
+            var r;
+            try { r = applyOp(op); } finally { answerTo = null; }
             if (r && typeof r.then === "function") {
               var done = Promise.resolve(r).then(function (v) {
                 emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
@@ -1400,7 +1546,8 @@
   var sentCaps = Object.create(null); // Caps whose action may have run
   var renewedCaps = Object.create(null); // old Cap -> new one
   var renewals = 0;
-  var renewal = null; // the one that runs now: calls that expire together share it
+  var renewal = null; // the one that runs now: calls and connections share it
+  var touched = []; // targets of the ops since it began: newer than its page
 
   function capControls(root) {
     return qsa("[data-channel-action][data-channel-cap]", root);
@@ -1418,9 +1565,15 @@
     return cap;
   }
 
-  function takeCaps(html) {
+  function placeCap(old, next) {
+    capControls().forEach(function (el) {
+      if (el.getAttribute("data-channel-cap") === old) el.setAttribute("data-channel-cap", next);
+    });
+  }
+
+  function takeCaps(page) {
     var fresh = Object.create(null);
-    capControls(new DOMParser().parseFromString(html, "text/html")).forEach(function (el) {
+    capControls(page).forEach(function (el) {
       var key = capKey(el);
       (fresh[key] = fresh[key] || []).push(el.getAttribute("data-channel-cap"));
     });
@@ -1435,27 +1588,61 @@
     renewals++;
   }
 
-  function renewCaps() {
+  // Who a push ticket was signed for. Only compared: the server checks the signature.
+  function ticketSubject(ticket) {
+    var packed = ticket.charAt(0) === "."; // zlib
+    var bytes = atob(ticket.split(".")[packed ? 1 : 0].replace(/-/g, "+").replace(/_/g, "/"));
+    if (!packed) return JSON.stringify([JSON.parse(bytes).sub]);
+    var stream = new Blob([Uint8Array.from(bytes, function (c) { return c.charCodeAt(0); })]).stream();
+    return new Response(stream.pipeThrough(new DecompressionStream("deflate"))).json()
+      .then(function (claims) { return JSON.stringify([claims.sub]); });
+  }
+
+  // Resolves to the parsed page, or to null when it is painted for another sign-in.
+  function takePage(html) {
+    var page = new DOMParser().parseFromString(html, "text/html");
+    var old = document.body.getAttribute(PUSH_TICKET_ATTR);
+    var next = page.body.getAttribute(PUSH_TICKET_ATTR);
+    if (!old !== !next) return null;
+    return Promise.all(old ? [ticketSubject(old), ticketSubject(next)] : []).then(function (subs) {
+      if (subs[0] !== subs[1]) return null;
+      if (next) document.body.setAttribute(PUSH_TICKET_ATTR, next);
+      takeCaps(page);
+      return page;
+    });
+  }
+
+  // Resolves to the page as the server paints it now, to null if this visitor does not
+  // get it any more, and to undefined if the server gave no answer: try again later.
+  function renewPage() {
     if (renewal) return renewal;
     var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, fetchTimeoutMs());
+    touched = [];
     renewal = fetch(location.href, {
       headers: { Accept: "text/html" },
       credentials: "same-origin",
       mode: "same-origin",
       cache: "no-store",
-      redirect: "manual", // to the login: no Caps for this visitor
+      redirect: "manual", // to the login: nothing for this visitor
       signal: ctrl ? ctrl.signal : undefined,
     })
       .then(function (res) {
-        if (res.ok) return res.text().then(takeCaps);
+        if (!res.ok) return res.status >= 500 || res.status === 408 || res.status === 429 ? undefined : null;
+        return res.text().then(function (html) {
+          return Promise.resolve(html).then(takePage).catch(function (err) {
+            console.warn("[ux-channel] page not renewed", err);
+            return null; // it cannot be read, and would not be next time
+          });
+        });
       })
       .catch(function (err) {
-        if (isDev()) console.warn("[ux-channel] caps not renewed", err);
+        if (isDev()) console.warn("[ux-channel] page not renewed", err);
       })
-      .then(function () {
+      .then(function (page) {
         clearTimeout(timer);
         renewal = null;
+        return page;
       });
     return renewal;
   }
@@ -1469,12 +1656,10 @@
     if (sentBefore && (once || intent.idempotency_key)) return Promise.resolve(false);
     var old = intent.cap;
     delete sentCaps[old];
-    return (renewals > seen ? Promise.resolve() : renewCaps()).then(function () {
+    return (renewals > seen ? Promise.resolve() : renewPage()).then(function () {
       var next = newestCap(old);
       if (renewals === seen || next === old) return false;
-      capControls().forEach(function (el) {
-        if (el.getAttribute("data-channel-cap") === old) el.setAttribute("data-channel-cap", next);
-      });
+      placeCap(old, next);
       intent.cap = next;
       return true;
     });
@@ -1502,7 +1687,7 @@
     });
     intent.cap = newestCap(intent.cap);
     var payload = JSON.stringify(intent);
-    var kept = holder.live ? new Blob([payload]).size : 0;
+    var kept = holder.kept ? new Blob([payload]).size : 0;
     if (keepaliveBytes + kept > KEEPALIVE_MAX_BYTES) kept = 0;
     keepaliveBytes += kept;
     function release() { keepaliveBytes -= kept; kept = 0; }
@@ -1512,7 +1697,12 @@
     // The second send after an expired Cap, else `show`. Null: nothing to renew.
     function renewed(body, show) {
       var error = (body && body.error) || {};
-      if (error.code === "validation" && !sentBefore) delete sentCaps[intent.cap]; // to be corrected
+      var next = body && body.meta && body.meta.once_cap;
+      if (next) { // the action refused the values and used up the old one
+        renewedCaps[intent.cap] = next;
+        placeCap(intent.cap, next);
+      }
+      if (error.code === "validation" && (next || !sentBefore)) delete sentCaps[intent.cap]; // to be corrected
       if (error.code !== "cap_expired" || holder.renewed || holder.replaced) return null;
       holder.renewed = true; // once per call
       return renewIntent(intent, error, sentBefore, seen).then(function (ok) {
@@ -1546,7 +1736,7 @@
             parts.forEach(function (body) {
               chain = chain.then(function () {
                 if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
-                return applyResult(body, { source: "sse-response" });
+                return applyResult(body, { source: "sse-response", sent: holder.item });
               });
             });
             return chain.then(function () { return parts[parts.length - 1] || { ok: true, ops: [] }; });
@@ -1587,7 +1777,7 @@
             else if (errorConfig.autoToast) { /* applyResult will toast error */ }
             emitChannel("channel:retryAfter", { seconds: ra, result: body, status: res.status });
           }
-          return applyResult(body, { source: "http" }).then(function () { return body; });
+          return applyResult(body, { source: "http", sent: holder.item }).then(function () { return body; });
         });
       })
       .catch(function (err) {
@@ -1693,6 +1883,7 @@
   var SIGNAL_MIN_VELOCITY = 0.35;
   var SIGNAL_COOLDOWN_MS = 280;
   var SIGNAL_LONGPRESS_MS = 520;
+  var WAITING_MAX = 5; // submits of one control that wait for its answer
   var SIGNAL_DEBOUNCE_MS = { input: 300, change: 180 };
   var KEEPALIVE_MAX_BYTES = 60000; // all running calls together; over 64 KiB the browser refuses the call
   var keepaliveBytes = 0;
@@ -1852,13 +2043,14 @@
   }
 
   function groupKey(el) {
-    if (el.id) return "#" + el.id;
+    var id = el.getAttribute("id"); // form.id can be a field with the name "id"
+    if (id) return "#" + id;
     var region = el.closest("[data-channel-id]");
     return "el:" + (region ? region.getAttribute("data-channel-id") : "");
   }
 
   function hostKey(el) {
-    if (el.id) return "#" + el.id;
+    if (el.getAttribute("id")) return groupKey(el);
     // Without an id: what tells two fields or two rows apart and survives a morph.
     return [groupKey(el), el.getAttribute("name"),
       el.getAttribute("data-channel-action"), el.getAttribute("data-channel-args")].join("|");
@@ -1904,39 +2096,70 @@
     return formObj;
   }
 
-  // `form`: values taken earlier, by a blur call that had to wait.
-  function fireControl(el, signal, form) {
+  // The values of this moment, and what they are for.
+  function takeForm(ctrl) {
+    var thing = belongsTo(ctrl);
+    return { ctrl: ctrl, form: liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live };
+  }
+
+  function sameSubmit(a, b) {
+    return a.key === b.key && JSON.stringify(a.form) === JSON.stringify(b.form);
+  }
+
+  // `item`: values taken earlier, by a call that had to wait. `waiting`: the ones after it.
+  function fireControl(el, signal, item, waiting) {
     var ctrl = controlFromEl(el);
-    if (!ctrl || (!form && isControlDisabled(ctrl))) return Promise.resolve();
+    if (!ctrl || (!item && isControlDisabled(ctrl))) return Promise.resolve();
     var action = ctrl.getAttribute("data-channel-action");
     if (!action) return Promise.resolve();
     var opts = signalOpts(ctrl, signal);
     var key = hostKey(ctrl) + "|" + action + "|" + (signal || "");
     if (opts.once && signalThrottleAt[key + "|once"]) return Promise.resolve();
     // Live fields: later input/change of the same control aborts the in-flight
-    // Intent (AbortController already on postIntent). Clicks still drop.
+    // Intent (AbortController already on postIntent). A click or a submit with
+    // other values waits for the answer, which may bring its Cap; the same
+    // values are a double click, and dropped.
     var replace = (signal === "input" || signal === "change");
     var inflight = signalInFlight[key];
-    if (inflight && !replace && !form && !(inflight.live && inflight.over)) {
-      if (inflight.live) {
-        // Its answer may set the field back, so the values are taken now. Newest wins.
+    if (inflight && !replace && !item && !(inflight.live && inflight.over)) {
+      // Its answer may set the field back, so the values are taken now.
+      item = takeForm(ctrl);
+      if (inflight.live) { // Newest wins.
         dropPending(ctrl);
-        form = liveForm(ctrl) || {};
-        if (!inflight.sent && !inflight.passed) inflight.form = form;
-        else if (inflight.passed || JSON.stringify(form) !== JSON.stringify(inflight.form)) inflight.next = form;
+        if (!inflight.sent && !inflight.passed) inflight.item = item;
+        else if (inflight.passed || !sameSubmit(item, inflight.item)) inflight.next = item;
+      } else if (!sameSubmit(item, inflight.waiting[inflight.waiting.length - 1] || inflight.item)) {
+        if (inflight.waiting.length < WAITING_MAX) {
+          dropPending(ctrl);
+          inflight.waiting.push(item);
+        } else {
+          console.warn("[ux-channel] not sent, " + WAITING_MAX + " submits wait already:", action);
+          tellVisitor("Not sent yet. Wait a moment, then try again.");
+        }
       }
       return Promise.resolve();
     }
     // Not per row: the answer may have moved the next row under the second click.
     var coolKey = groupKey(ctrl) + "|" + action + "|" + signal;
-    if (!replace && signalCooling[coolKey]) return Promise.resolve();
-    dropPending(ctrl, true); // this call has the latest text
+    var cooling = signalCooling[coolKey];
+    // A refused answer painted nothing, so other values are a correction.
+    if (!replace && !item && cooling && !formEditedAfter(ctrl, cooling.item.taken)
+        && !(cooling.refused && !sameSubmit(takeForm(ctrl), cooling.item))) {
+      if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
+      return Promise.resolve();
+    }
+    if (!item || signal === "blur") dropPending(ctrl, true); // this call has the latest text
+    item = item || takeForm(ctrl);
     if (replace && inflight && inflight.abort) {
       try { inflight.abort(); } catch (eAb) {}
     }
     var holder = {
       ctrl: ctrl,
+      signal: signal,
       live: replace || signal === "blur", // carries text
+      kept: replace || signal === "blur" || leaving, // outlives the page
+      waiting: waiting || [],
+      item: item,
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -1944,7 +2167,6 @@
     var cap = ctrl.getAttribute("data-channel-cap") || undefined;
     var target = ctrl.getAttribute("data-channel-target") || effectiveTarget(ctrl) || undefined;
     var idem = ctrl.getAttribute("data-channel-idempotency") || undefined;
-    holder.form = form || liveForm(ctrl);
     signalInFlight[key] = holder;
     if (opts.once) signalThrottleAt[key + "|once"] = 1;
     ctrl.setAttribute("aria-busy", "true");
@@ -1954,14 +2176,16 @@
       if (holder.sent || holder.passed) return holder.sent || Promise.resolve();
       return holder.sent = runAction(action, args, cap, target, {
         idempotency_key: idem,
-        form: holder.form,
+        form: holder.item.form,
         abortHolder: holder,
       });
     }
     holder.run = run;
     var answered = new Promise(function (resolve) { holder.answered = resolve; });
     var done = (replace ? run() : afterLiveFields(ctrl, run, holder.live))
+      .then(function (body) { holder.refused = !!body && body.ok === false; })
       .catch(function (err) {
+        holder.refused = true;
         console.error("[ux-channel] signal", signal, err);
         if (!err || !err.handled) safeToast(String(err.message || err), "error");
       })
@@ -1971,6 +2195,7 @@
         ctrl.classList.remove("ux-busy");
         delete signalInFlight[key];
         if (holder.live) return;
+        if (sendWaiting(holder)) return;
         signalCooling[coolKey] = holder;
         setTimeout(function () {
           if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
@@ -1987,9 +2212,42 @@
   }
 
   function sendNext(holder) {
-    var form = holder.next;
+    var item = holder.next;
     holder.next = null;
-    if (form) fireControl(holder.ctrl, "blur", form);
+    if (!item) return;
+    if (!item.ctrl.isConnected || capKey(item.ctrl) === item.key) fireControl(item.ctrl, "blur", item);
+    else tellVisitor("Your last change was not sent. The page shows something else now.");
+  }
+
+  function formEditedAfter(ctrl, at) {
+    var form = ctrl.closest("form");
+    return Array.prototype.some.call(form ? form.elements : [ctrl], function (el) { return editedAfter(el, at); });
+  }
+
+  // The next submit that waits, if its control still stands for the same thing.
+  function sendWaiting(holder) {
+    var item;
+    while ((item = holder.waiting.shift())) {
+      var ctrl = paintedAgain(item, holder.item);
+      if (ctrl) {
+        fireControl(ctrl, holder.signal, item, holder.waiting);
+        return true;
+      }
+      console.warn("[ux-channel] not sent: its control is gone or stands for something else:", item.key);
+      tellVisitor("Not sent. The page shows something else now. Check it, then try again.");
+    }
+    return false;
+  }
+
+  // The control with the action and args of `item`, which has the fresh Cap.
+  function paintedAgain(item, sent) {
+    var ctrl = item.ctrl;
+    var same = qsa("[data-channel-action]").filter(function (el) {
+      var now = belongsTo(el);
+      return capKey(el) === item.key && keepComponentId(el) === keepComponentId(ctrl) && sameControls(item.thing, now)
+        && (hasArgs(item.key) || (el.getAttribute("id") === ctrl.getAttribute("id") && sameRecord(item.thing, now, sent)));
+    });
+    return same.indexOf(ctrl) !== -1 ? ctrl : same[0];
   }
 
   // `passed`: a later call of the field goes out now, so an older text must not follow it.
@@ -2025,6 +2283,7 @@
       var holder = signalInFlight[key];
       if (holder.live) holder.run();
       sendNext(holder);
+      while (sendWaiting(holder));
     });
     leaving = false;
   }
@@ -2283,8 +2542,8 @@
     if (!acceptsSignal(ctrl, signal)) return;
     scheduleSignal(ctrl, signal);
   }
-  function onInput(ev) { onFieldSignal(ev, "input"); }
-  function onChange(ev) { onFieldSignal(ev, "change"); }
+  function onInput(ev) { noteEdit(ev); onFieldSignal(ev, "input"); }
+  function onChange(ev) { noteEdit(ev); onFieldSignal(ev, "change"); }
   function onBlur(ev) {
     onFieldSignal(ev, "blur");
     sendPending(ev);
@@ -2308,45 +2567,29 @@
     fireControl(el, "click");
   }
 
+  // Enter in a form without a submit button. The browser would load the page again
+  // with what was typed in its address, and no action would run.
+  function onEnterInForm(ev, form) {
+    if (ev.submitter || form.hasAttribute("action") || (form.getAttribute("method") || "get").toLowerCase() !== "get") return;
+    var controls = qsa("[data-channel-action]", form);
+    if (!controls.length) return;
+    ev.preventDefault();
+    var buttons = controls.filter(function (el) {
+      return !isTypingSurface(el) && !isControlDisabled(el) && acceptsSignal(el, "click");
+    });
+    if (buttons.length === 1) fireControl(buttons[0], "click");
+    else if (buttons.length) {
+      console.warn("[ux-channel] Enter did nothing: the form has " + buttons.length +
+        " actions. Put data-channel-action on the form, or give its main button type=submit.");
+    }
+  }
+
   function onSubmit(ev) {
     var form = ev.target;
     if (!form || form.tagName !== "FORM") return;
-    var action = form.getAttribute("data-channel-action");
-    if (!action) { sendPending(ev); return; }
+    if (!form.getAttribute("data-channel-action")) { sendPending(ev); onEnterInForm(ev, form); return; }
     ev.preventDefault();
-    dropPending(form); // a live form: this submit sends the same fields
-    var args = parseJSON(form.getAttribute("data-channel-args"), {});
-    var cap = form.getAttribute("data-channel-cap") || undefined;
-    var target = form.getAttribute("data-channel-target") || effectiveTarget(form) || undefined;
-    var fd = new FormData(form);
-    var formObj = {};
-    fd.forEach(function (v, k) {
-      if (k.slice(0, 4) === "_ux_") return; // for the browser's own post
-      if (Object.prototype.hasOwnProperty.call(formObj, k)) {
-        if (!Array.isArray(formObj[k])) formObj[k] = [formObj[k]];
-        formObj[k].push(v);
-      } else formObj[k] = v;
-    });
-    var intent = {
-      v: "1",
-      action: action,
-      args: args,
-      form: formObj,
-      cap: cap,
-      target: target,
-      request_id: requestId(),
-      idempotency_key: form.getAttribute("data-channel-idempotency") || undefined,
-    };
-    attachHello(intent);
-    form.setAttribute("aria-busy", "true");
-    afterLiveFields(form, function () {
-      return enqueue(function () { return postIntent(intent); });
-    })
-      .catch(function (err) {
-        console.error("[ux-channel]", err);
-        if (!err || !err.handled) safeToast(String(err.message || err), "error");
-      })
-      .finally(function () { form.removeAttribute("aria-busy"); });
+    fireControl(form, "submit");
   }
 
 
@@ -2368,7 +2611,114 @@
   var PUSH_URL_ATTR = "data-channel-push";
   var PUSH_TOKEN_ATTR = "data-channel-push-token";
   var PUSH_TICKET_ATTR = "data-channel-push-ticket";
-  var pushSubs = Object.create(null); // key → { es, topic, url }
+  var PUSH_REGIONS_ATTR = "data-channel-push-regions";
+  var pushSubs = Object.create(null); // key → { es, topic, url, open, close }
+
+  // --- A live connection that was lost ------------------------------------
+  // The page is loaded again before the connection: its ticket is too old after some
+  // minutes, and what was pushed meanwhile is not sent again. All lost connections
+  // share one load. A line is a push subscription or the WebSocket.
+  var ENDED_TEXT = "This page gets no live updates any more. Reload it to go on.";
+  var LINE_STEADY_MS = 30000; // open for longer: the next loss is a new one
+  var LINE_REFUSED_MAX = 6; // in a row, while the page itself can be loaded
+  var downLines = [];
+  var lineTries = 0;
+  var lineTimer = null;
+  var linesBusy = false;
+  var pushed = Object.create(null); // targets that pushes have changed
+
+  function notePushed(ops) {
+    (ops || []).forEach(function (op) {
+      if (op && op.target && /^(morph|swap|set_text|set_attr)$/.test(op.op)) pushed[op.target] = true;
+      if (op && op.op === "seq") notePushed(op.ops);
+    });
+  }
+
+  function lineOpened(line) {
+    line.openedAt = Date.now();
+    line.refused = 0;
+  }
+
+  function lineDown(line) {
+    if (line.openedAt && Date.now() - line.openedAt > LINE_STEADY_MS) lineTries = 0;
+    line.openedAt = 0;
+    if (line.refused >= LINE_REFUSED_MAX) { endLines([line]); return; }
+    if (downLines.indexOf(line) === -1) downLines.push(line);
+    waitForLines();
+  }
+
+  function forgetLine(line) {
+    downLines = downLines.filter(function (l) { return l !== line; });
+  }
+
+  function endLines(lines) {
+    lines.forEach(function (line) { line.close(); line.refused = 0; });
+    reportError("auth", { message: ENDED_TEXT, code: "push_ended", source: "push", durationMs: 2147483647 });
+  }
+
+  // Any moment up to the limit: after a restart all pages lose the server at once.
+  function waitForLines() {
+    if (lineTimer || linesBusy || document.hidden) return; // a hidden page: onVisible
+    lineTimer = setTimeout(function () {
+      lineTimer = null;
+      linesUp();
+    }, Math.random() * Math.min(30000, 4000 * Math.pow(2, lineTries++)));
+  }
+
+  function onVisible() {
+    if (document.hidden) return;
+    clearTimeout(lineTimer);
+    lineTimer = null;
+    linesUp();
+  }
+
+  function linesUp() {
+    if (linesBusy || document.hidden || !downLines.length) return;
+    linesBusy = true;
+    renewPage().then(function (page) {
+      if (page === null) {
+        endLines(Object.keys(pushSubs).map(function (key) { return pushSubs[key]; }).concat(wsLine));
+      }
+      if (!page) return;
+      return Promise.resolve(page).then(takeRegions).catch(function (err) {
+        console.warn("[ux-channel] live regions not painted again", err); // the line opens all the same
+      }).then(function () {
+        downLines.splice(0).forEach(function (line) {
+          line.refused = (line.refused || 0) + 1; // until it opens
+          line.open();
+        });
+      });
+    }).catch(function (err) {
+      console.warn("[ux-channel] live connection not opened again", err);
+    }).then(function () {
+      linesBusy = false;
+      if (downLines.length) waitForLines();
+    });
+  }
+
+  // The regions that pushes paint, from a page loaded just now.
+  function takeRegions(page) {
+    var targets = parseJSON(document.body.getAttribute(PUSH_REGIONS_ATTR), [])
+      .map(function (uid) { return '[data-channel-id="' + uid + '"]'; });
+    var ops = [], live = {};
+    targets.concat(Object.keys(pushed)).forEach(function (target, i, all) {
+      var now = qs(target), fresh = qs(target, page);
+      if (all.indexOf(target) !== i || !now || !fresh || now.contains(document.body)) return;
+      var newer = touched.some(function (t) {
+        t = qs(t);
+        return t && (t.contains(now) || now.contains(t));
+      });
+      if (newer) return;
+      ops.push({ op: "morph", target: target, html: fresh.outerHTML });
+      qsa("input, textarea, select", now).forEach(function (f) {
+        if (String(fieldState(f)) === String(paintedState(f))) edited.delete(f); // nothing to keep
+        live[fieldKey(f)] = String(fieldState(f)).trim();
+      });
+    });
+    if (!ops.length) return Promise.resolve();
+    // Nobody asked for this answer, so it overwrites no typed text, however old.
+    return applyResult({ ok: true, ops: ops }, { source: "page", sent: { taken: 0, live: live } });
+  }
 
   function channelBasePath() {
     // Derive /ux-channel from endpoint /ux-channel/action
@@ -2418,6 +2768,25 @@
       if (isDev()) console.warn("[ux-channel] subscribePush requires topic or url");
       return null;
     }
+    var key = topic || url;
+    if (pushSubs[key]) pushSubs[key].close();
+    var sub = {
+      topic: topic,
+      open: function () { openPush(sub, key, url, opts); },
+      close: function () {
+        forgetLine(sub);
+        if (pushSubs[key] === sub) delete pushSubs[key];
+        try { sub.es.close(); } catch (e) {}
+      },
+    };
+    pushSubs[key] = sub;
+    sub.open();
+    return sub;
+  }
+
+  // Reads the page's ticket each time: it may have a newer one now.
+  function openPush(sub, key, url, opts) {
+    var topic = sub.topic;
     var token = opts.token || (document.body && document.body.getAttribute(PUSH_TOKEN_ATTR)) || null;
     var ticket = opts.ticket || (document.body && document.body.getAttribute(PUSH_TICKET_ATTR)) || null;
     if (!url) url = pushUrlFor(topic, token, ticket);
@@ -2429,15 +2798,11 @@
         url += (url.indexOf("?") >= 0 ? "&" : "?") + "ticket=" + encodeURIComponent(ticket);
       }
     }
-    var key = topic || url;
-    // replace existing
-    if (pushSubs[key] && pushSubs[key].es) {
-      try { pushSubs[key].es.close(); } catch (e) {}
-    }
     var es = new EventSource(url);
-    var sub = { es: es, topic: topic, url: url };
-    pushSubs[key] = sub;
+    sub.es = es;
+    sub.url = url;
 
+    es.onopen = function () { lineOpened(sub); };
     es.onmessage = function (ev) {
       if (!ev.data) return;
       // ignore SSE comment keepalives (browser usually doesn't fire these)
@@ -2456,6 +2821,7 @@
       if (typeof opts.onEvent === "function") {
         try { opts.onEvent(result, ev); } catch (e2) { console.error(e2); }
       }
+      notePushed(result.ops);
       applyResult(result, { source: "sse" }).then(function () {
         if (typeof opts.onApplied === "function") {
           try { opts.onApplied(result); } catch (e3) { console.error(e3); }
@@ -2466,7 +2832,7 @@
       });
     };
     es.onerror = function () {
-      // EventSource auto-reconnects; surface for app health UIs
+      // The browser would try again with the old ticket; surface for app health UIs
       if (isDev()) console.warn("[ux-channel] push SSE error (will reconnect)", url, es.readyState);
       emitChannel("channel:pushError", {
         topic: topic,
@@ -2477,9 +2843,10 @@
       if (typeof opts.onError === "function") {
         try { opts.onError(es); } catch (e) {}
       }
+      es.close();
+      if (pushSubs[key] === sub) lineDown(sub);
     };
     if (isDev()) console.info("[ux-channel] push subscribed", url);
-    return sub;
   }
 
   function unsubscribePush(topicOrKey) {
@@ -2491,12 +2858,8 @@
         if (pushSubs[k] && pushSubs[k].topic === topicOrKey) { sub = pushSubs[k]; key = k; break; }
       }
     }
-    if (sub && sub.es) {
-      try { sub.es.close(); } catch (e) {}
-      delete pushSubs[key];
-      return true;
-    }
-    return false;
+    if (sub) sub.close();
+    return !!sub;
   }
 
 
@@ -2504,13 +2867,20 @@
   var WS_ATTR = "data-channel-ws";
   var wsHandle = null;
   var lastWsBaseUrl = null;       // URL without query (reconnect rebuild)
-  var lastWsCreds = { token: null, ticket: null };
+  var lastWsOpts = {};
   var wsTopics = {};              // topic -> true (dynamic + body topics)
   var wsMessageHooks = [];
-  var wsReconnectAttempt = 0;
-  var wsReconnectTimer = null;
-  var wsShouldReconnect = true;
-  var wsManualClose = false;
+  var wsLine = {
+    open: function () {
+      subscribeWs(Object.assign({}, lastWsOpts, { url: lastWsBaseUrl, topics: _wsTopicList().join(",") }));
+    },
+    close: function () {
+      var ws = wsHandle;
+      wsHandle = null; // onclose of a socket that is not this one opens no other
+      forgetLine(wsLine);
+      try { if (ws) ws.close(); } catch (e) {}
+    },
+  };
 
   function _wsTopicList() {
     var out = [];
@@ -2539,6 +2909,19 @@
     return url;
   }
 
+  function wsControl() {
+    var send = function (obj) { if (wsHandle && wsHandle.readyState === 1) wsHandle.send(JSON.stringify(obj)); };
+    return {
+      ws: wsHandle,
+      send: send,
+      subscribe: function (topic) {
+        _rememberTopics(topic);
+        send({ type: "subscribe", topic: topic });
+      },
+      close: wsLine.close,
+    };
+  }
+
   function subscribeWs(urlOrOpts, maybeOpts) {
     if (typeof WebSocket === "undefined") {
       if (isDev()) console.warn("[ux-channel] WebSocket missing");
@@ -2547,12 +2930,8 @@
     var opts = {};
     var url = null;
     if (typeof urlOrOpts === "string") {
-      // If full URL with query is passed (reconnect with query), strip query for base
       url = urlOrOpts;
       opts = maybeOpts || {};
-      if (url.indexOf("?") >= 0 && !opts._reconnect) {
-        // treat as base if no opts.topics — keep query as-is only when reconnecting
-      }
     } else if (urlOrOpts && typeof urlOrOpts === "object") {
       opts = urlOrOpts;
       url = opts.url;
@@ -2575,28 +2954,13 @@
     var ticket = opts.ticket != null ? opts.ticket : (document.body && document.body.getAttribute(PUSH_TICKET_ATTR)) || null;
     var topics = opts.topics || (document.body && document.body.getAttribute(PUSH_TOPIC_ATTR)) || null;
     _rememberTopics(topics);
-    // also remember any topics already tracked for reconnect
-    lastWsBaseUrl = baseUrl;
-    lastWsCreds = { token: token, ticket: ticket };
-    var topicsCsv = _wsTopicList().join(",");
-    var fullUrl = _buildWsUrl(baseUrl, lastWsCreds, topicsCsv || null);
-
     if (wsHandle && lastWsBaseUrl === baseUrl && (wsHandle.readyState === 0 || wsHandle.readyState === 1)) {
-      return {
-        ws: wsHandle,
-        send: function (obj) { if (wsHandle.readyState === 1) wsHandle.send(JSON.stringify(obj)); },
-        subscribe: function (topic) {
-          _rememberTopics(topic);
-          if (wsHandle.readyState === 1) wsHandle.send(JSON.stringify({ type: "subscribe", topic: topic }));
-        },
-        close: function () { wsManualClose = true; wsShouldReconnect = false; wsHandle.close(); },
-      };
+      return wsControl();
     }
-    if (wsHandle) {
-      try { wsManualClose = true; wsHandle.close(); } catch (e) {}
-      wsManualClose = false;
-    }
-    wsShouldReconnect = true;
+    wsLine.close();
+    lastWsBaseUrl = baseUrl;
+    lastWsOpts = opts;
+    var fullUrl = _buildWsUrl(baseUrl, { token: token, ticket: ticket }, _wsTopicList().join(",") || null);
     var ws = new WebSocket(fullUrl);
     wsHandle = ws;
     ws.onmessage = function (ev) {
@@ -2604,6 +2968,7 @@
       try { msg = JSON.parse(ev.data); } catch (e) { return; }
       if (!msg || !msg.type) return;
       if (msg.type === "result") {
+        notePushed(msg.ops);
         applyResult(msg, { source: "ws" }).catch(function (err) {
           emitChannel("channel:wsError", { reason: "apply", error: err });
         });
@@ -2635,39 +3000,19 @@
       emitChannel("channel:wsError", { reason: "transport" });
     };
     ws.onclose = function () {
+      if (wsHandle !== ws) return;
       wsHandle = null;
-      if (wsManualClose || !wsShouldReconnect || !lastWsBaseUrl) return;
-      var delay = Math.min(30000, 500 * Math.pow(2, wsReconnectAttempt++));
-      if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
-      wsReconnectTimer = setTimeout(function () {
-        try {
-          subscribeWs({
-            url: lastWsBaseUrl,
-            token: lastWsCreds.token,
-            ticket: lastWsCreds.ticket,
-            topics: _wsTopicList().join(","),
-            _reconnect: true,
-          });
-        } catch (e) {}
-      }, delay);
+      lineDown(wsLine);
     };
     ws.onopen = function () {
-      wsReconnectAttempt = 0;
+      lineOpened(wsLine);
       // Re-subscribe every tracked topic via protocol (covers dynamic subs after connect)
       var list = _wsTopicList();
       for (var i = 0; i < list.length; i++) {
         try { ws.send(JSON.stringify({ type: "subscribe", topic: list[i] })); } catch (e) {}
       }
     };
-    return {
-      ws: ws,
-      send: function (obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); },
-      subscribe: function (topic) {
-        _rememberTopics(topic);
-        if (ws.readyState === 1) ws.send(JSON.stringify({ type: "subscribe", topic: topic }));
-      },
-      close: function () { wsManualClose = true; wsShouldReconnect = false; ws.close(); },
-    };
+    return wsControl();
   }
 
   /** Register a listener without opening a second socket (autoSubscribeWs owns connect). */
@@ -2692,15 +3037,11 @@
     // multi: data-channel-push-topic="a,b" or single
     var topics = body.getAttribute(PUSH_TOPIC_ATTR);
     var explicitUrl = body.getAttribute(PUSH_URL_ATTR);
-    var token = body.getAttribute(PUSH_TOKEN_ATTR) || undefined;
-    var ticket = body.getAttribute(PUSH_TICKET_ATTR) || undefined;
-    if (explicitUrl) {
-      subscribePush(explicitUrl, { token: token, ticket: ticket });
-    }
+    if (explicitUrl) subscribePush(explicitUrl);
     if (topics) {
       topics.split(",").forEach(function (t) {
         t = t.replace(/^\s+|\s+$/g, "");
-        if (t) subscribePush(t, { token: token, ticket: ticket });
+        if (t) subscribePush(t);
       });
     }
   }
@@ -2723,6 +3064,7 @@
     document.addEventListener("blur", onBlur, true);
     document.addEventListener("keydown", onKeyDown, true);
     window.addEventListener("pagehide", onPageHide);
+    document.addEventListener("visibilitychange", onVisible);
     // Adapters (builtins.js / widgets.js) often load *after* this file (defer order).
     // Scan now + after microtasks/ticks so late register() still mounts hosts.
     scanBridges();

@@ -229,6 +229,38 @@ def test_a_form_that_was_refused_and_corrected_is_sent():
     assert out == {"cap": "order-2", "form": {"qty": "3"}, "value": "3"}
 
 
+_REFUSED = """const refused = (post, next) => post.result({ ok: false, error: { code: "validation", message: "no" }, meta: { once_cap: next } });"""
+
+
+def test_refused_values_bring_a_new_once_cap_and_the_text_stays():
+    out = _run(_REFUSED + """
+      el("qty").value = "x"; await submit(); await refused(posts[0], "new-1");
+      const kept = [cap("order"), el("qty").value, cap("add")];
+      el("qty").value = "y"; await submit(); await refused(posts[1], "new-2");
+      el("qty").value = "3"; await submit(); await posts[2].ok();
+      return { kept, sent: sent(), pages: gets.length };
+    """)
+    assert out == {"kept": ["new-1", "x", "add-1"], "sent": ["order-1", "new-1", "new-2"], "pages": 0}
+
+
+def test_a_double_submit_goes_out_once_and_a_corrected_one_with_the_new_cap():
+    out = _run(_REFUSED + """
+      el("qty").value = "x"; await submit(); await submit(); // the same click
+      el("qty").value = "3"; await submit(); // typed fast: waits for the answer
+      const running = posts.length;
+      await refused(posts[0], "new-1"); await settle(); await settle();
+      return { running, sent: sent(), forms: posts.map((p) => p.body.form.qty) };
+    """)
+    assert out == {"running": 1, "sent": ["order-1", "new-1"], "forms": ["x", "3"]}
+
+def test_a_new_once_cap_that_ended_is_renewed_from_the_page():
+    out = _run(_REFUSED + """
+      el("qty").value = "x"; await submit(); await refused(posts[0], "new-1");
+      el("qty").value = "3"; await submit(); await posts[1].expired(true); await gets[0].html(page(2));
+      return sent();
+    """)
+    assert out == ["order-1", "new-1", "order-2"]
+
 def test_live_text_is_renewed_before_the_action_that_follows_it():
     out = _run("""
       await type("a"); await click("add");

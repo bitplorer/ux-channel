@@ -1,0 +1,1 @@
+- A click on a page from before a sign-in or sign-out says `Your sign-in changed since this page was loaded. Load the page again.` It said `subject bind mismatch`; the security log still does.
