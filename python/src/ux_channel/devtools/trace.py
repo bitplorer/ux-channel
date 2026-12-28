@@ -334,7 +334,7 @@ def _redact(obj: Any, keys: Sequence[str]) -> Any:
             else:
                 out[k] = _redact(v, keys)
         return out
-    if isinstance(obj, list):
+    if isinstance(obj, (list, tuple)):
         return [_redact(x, keys) for x in obj[:100]]
     if isinstance(obj, str):
         return _SIGNED.sub("***", obj)

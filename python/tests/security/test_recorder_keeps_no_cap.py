@@ -69,3 +69,12 @@ def test_the_trace_keeps_no_cap_in_a_text(boot):
     [frame] = tracer.frames()
     assert cap not in json.dumps(frame.to_dict())
     assert frame.detail["args"]["html"].endswith('***">pay</b>')
+
+
+@pytest.mark.parametrize("row", [list, tuple])
+def test_no_secret_is_kept_in_a_list_or_a_tuple(boot, row):
+    cap = boot().registry.mint("pay", {"sku": 1})
+    tracer = ChannelTracer(TraceConfig(enabled=True))
+    tracer.emit("custom", "x", detail={"rows": row([{"cap": "short"}, f"<b>{cap}</b>", 3])})
+    [frame] = tracer.frames()
+    assert frame.detail["rows"] == [{"cap": "***"}, "<b>***</b>", 3]
