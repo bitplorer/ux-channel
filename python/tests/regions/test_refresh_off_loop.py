@@ -76,7 +76,8 @@ def test_render_runs_in_a_thread_and_sees_what_the_handler_set(box):
 
 
 def test_a_cancel_while_it_paints_keeps_the_result_of_the_action(box):
-    painting, go, paints = threading.Event(), threading.Event(), []
+    painting, go, paints, ended = threading.Event(), threading.Event(), [], []
+    box.ch.registry.hooks.after.append(lambda intent, result: ended.append(result.ok))
 
     def hold(box, ctx):
         paints.append(1)
@@ -95,6 +96,7 @@ def test_a_cancel_while_it_paints_keeps_the_result_of_the_action(box):
         go.set()
         with pytest.raises(asyncio.CancelledError):
             await first
+        assert ended == [True]
         return await call(box, "box.quiet", idempotency_key="k")
 
     again = asyncio.run(main())

@@ -152,6 +152,9 @@ _ONE, _TWO, _THREE = (_record(n, f'{{"i":{n}}}') for n in (1, 2, 3))
 _HIDDEN = [_record(n, fields=f"<input name=item><input type=hidden name=nr value={n}>") for n in (1, 2)]
 _TAB = '<button type=button data-channel-action=tab data-channel-args={"nr":7}>Tab</button></form>'
 _TABS = [_record(n).replace("</form>", _TAB) for n in (1, 2)]
+_DELETE = "<button type=button data-channel-action=del data-channel-args={'i':%d}>x</button></form>"
+_EMPTY = [_record(n, fields="<input name=item>").replace("</form>", _DELETE.replace("'", '"') % n) for n in (1, 2)]
+_LISTED = [html.replace("data-channel-args=''", """data-channel-args='{"list":5}'""") for html in _EMPTY]
 _STEP = [_record(1), _record(2, fields="<input name=mail>")]
 
 
@@ -166,10 +169,12 @@ _STEP = [_record(1), _record(2, fields="<input name=mail>")]
         (_record(1), _record(2), [], ["v2"]),
         (*_HIDDEN, [], [""]),
         (*_TABS, [], ["v2"]),
+        (*_EMPTY, [], [""]),
+        (*_LISTED, [], [""]),
         (*_STEP, [], None),
         (_ONE + _TWO, _TWO + _ONE, [["again", "cap-1"]], ["v2", "again"]),
     ],
-    ids=["row gone", "one row left", "next record", "form", "no args", "hidden number", "other args", "next step", "new order"],
+    ids=["row gone", "one row left", "next record", "form", "no args", "hidden number", "other args", "args of the button beside it", "both have args", "next step", "new order"],
 )
 def test_text_never_reaches_another_record(before, after, sent, values, idiomorph):
     """Saved, saved again with other text, and the first answer paints ``after``."""

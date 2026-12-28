@@ -45,13 +45,13 @@ def test_a_cancelled_sync_action_holds_its_slot_until_its_thread_ends(reg, monke
 
     async def main():
         cancelled = asyncio.Event()
-        finish = reg._finish_sync_worker_after_cancel
+        finish = reg._sync_result_after_cancel
 
         async def noticed(*args):
             cancelled.set()
-            await finish(*args)
+            return await finish(*args)
 
-        monkeypatch.setattr(reg, "_finish_sync_worker_after_cancel", noticed)
+        monkeypatch.setattr(reg, "_sync_result_after_cancel", noticed)
         task = asyncio.create_task(reg.async_dispatch(Intent(action="hold")))
         try:
             assert await asyncio.to_thread(inside.wait, WAIT_S)
