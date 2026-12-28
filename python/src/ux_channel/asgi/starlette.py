@@ -7,12 +7,14 @@ from __future__ import annotations
 import html
 
 from ux_channel.asgi.core import limited_body
-from ux_channel.asgi.pipeline import check_body, is_form, json_object, warn_without_forms
+from ux_channel.asgi.pipeline import (
+    check_body, csrf_refused, headers_from_starlette, is_form, json_object, warn_without_forms,
+)
 from ux_channel.wire.negotiate import encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
 from pathlib import Path
-from typing import Any, Optional
+from typing import Any, Callable, Optional
 
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
@@ -25,6 +27,7 @@ from ux_channel.protocol.types import Intent, Result
 
 try:
     from starlette.applications import Starlette
+    from starlette.exceptions import HTTPException
     from starlette.requests import Request
     from starlette.responses import (
         HTMLResponse,
@@ -107,6 +110,19 @@ class StarletteHostAdapter:
         return app
 
 
+def csrf_guard(registry: ActionRegistry) -> Callable[[Request], None]:
+    """``ch.csrf_guard``."""
+
+    # Not async: a Starlette route that forgot the ``await`` would have no guard.
+    def guard(request: Request) -> None:
+        refused = csrf_refused(headers_from_starlette(request.headers), registry.config)
+        if refused:
+            result, status, _ = refused
+            raise HTTPException(status, result.error.message)
+
+    return guard
+
+
 def channel_routes(
     registry: ActionRegistry,
     *,
@@ -128,7 +144,7 @@ def channel_routes(
     ip_limiter = address_limiter(config)
 
     async def uid_action(request: Request) -> Response:
-        from ux_channel.asgi.pipeline import headers_from_starlette, preflight_action
+        from ux_channel.asgi.pipeline import preflight_action
         from ux_channel.security.ratelimit import client_ip_from_scope
 
         ip = client_ip_from_scope(request.scope, trusted_proxy)

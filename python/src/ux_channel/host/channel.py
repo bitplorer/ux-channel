@@ -13,6 +13,7 @@ import logging
 import os
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
 from ux_channel.host.config import ChannelConfig
@@ -338,6 +339,17 @@ class Channel:
         from ux_channel.transport.push import registry_push_bus
 
         return registry_push_bus(self.registry)
+
+    @cached_property
+    def csrf_guard(self) -> Any:
+        """Refuses (403) a request that another site may have sent, on a route of your own.
+
+        FastAPI: ``dependencies=[Depends(ch.csrf_guard)]``. Starlette: ``ch.csrf_guard(request)``.
+        The Origin rule of the config, and always ``X-Channel: 1``. It is no login.
+        """
+        from ux_channel.asgi.starlette import csrf_guard
+
+        return csrf_guard(self.registry)
 
     def _apply_config(self) -> None:
         """Audit trail and region package: once per registry, on its first Channel."""

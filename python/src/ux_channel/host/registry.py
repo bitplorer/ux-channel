@@ -85,6 +85,7 @@ from ux_channel.security.limits import (
     enforce_result_limits,
 )
 from ux_channel.host.nonce import NonceStore
+from ux_channel.host.off_loop import join_through_cancel, may_wait, off_loop
 from ux_channel.security.security import filter_outbound_ops, validate_action_name
 
 
@@ -952,9 +953,10 @@ class ActionRegistry:
                 }
                 if not self._cek_require_owns_once():
                     verify_kw["nonce_store"] = self.nonce_store
-                elif intent.idempotency_key:
+                elif intent.idempotency_key or may_wait(self._once_store()):
                     # A retry brings back its spent once-Cap. It gets the stored
-                    # Result, or is refused when the Cap is consumed.
+                    # Result, or is refused when the Cap is consumed. And this may
+                    # run on an event loop, which must not wait for the store.
                     verify_kw["check_once"] = False
                 late: Optional[CapExpired] = None
                 try:
@@ -1109,7 +1111,12 @@ class ActionRegistry:
             result = self._after_hook_result(intent, hook, result, out, refusal)
         if not renewable:
             result = _not_renewable(result)
-        return self._seal(intent, result, tid, slot, handler_ran)
+        over = self._over_limits(intent, result)
+        if over is not None:
+            return over
+        if slot and handler_ran:
+            await off_loop([self.idempotency_store], self._idem_store, intent, result, slot, handler_ran)
+        return self._outbound(intent, result, tid)
 
     def _stamp_meta(self, intent: Intent, result: Result, t0: float) -> Any:
         result.meta.setdefault("action", intent.action)
@@ -1172,6 +1179,13 @@ class ActionRegistry:
         handler_ran: bool,
     ) -> Result:
         """Limits, idempotency store, outbound op filter and trace, after the hooks."""
+        refusal = self._over_limits(intent, result)
+        if refusal is not None:
+            return refusal
+        self._idem_store(intent, result, slot, handler_ran)
+        return self._outbound(intent, result, tid)
+
+    def _over_limits(self, intent: Intent, result: Result) -> Optional[Result]:
         try:
             enforce_result_limits(
                 result,
@@ -1198,7 +1212,11 @@ class ActionRegistry:
                     request_id=intent.request_id,
                 )
             )
+        return None
 
+    def _idem_store(
+        self, intent: Intent, result: Result, slot: Optional[_IdemSlot], handler_ran: bool
+    ) -> None:
         # Store only a Result the handler produced. A replay hit is already
         # stored; a refusal or before-hook short-circuit never ran it. The flag
         # is a dispatch local, so an after-hook cannot change it.
@@ -1215,6 +1233,7 @@ class ActionRegistry:
                 except Exception:
                     logger.exception("idempotency store failed after action=%s ran", intent.action)
 
+    def _outbound(self, intent: Intent, result: Result, tid: Any) -> Result:
         # Href check and strict morph/swap/toast strip. Same function as
         # PushBus.publish, including ops nested in seq / timer.set / invoke.
         hosts = ()
@@ -1536,6 +1555,10 @@ class ActionRegistry:
             return principal.id
         return None
 
+    def _once_store(self) -> Any:
+        """What ``_consume_presented_once`` writes to; None is the memory of the Host."""
+        return getattr(self._caps, "_once", None) if self._cek_require_owns_once() else self.nonce_store
+
     def _consume_presented_once(
         self,
         intent: Intent,
@@ -1794,11 +1817,10 @@ class ActionRegistry:
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
         try:
-            early = self._over_budget(intent, principal)
-            if early is None and self._bulkhead is not None:
+            if self._bulkhead is not None:
                 early = self._bulkhead.refuse(intent)
                 bulkhead = self._bulkhead if early is None else None
-            early = early or self._run_before_hooks_sync(
+            early = early or self._over_budget(intent, principal) or self._run_before_hooks_sync(
                 intent, args, principal, _cap
             )
             # Before its policy is checked: a new handler never runs on the old policy.
@@ -1900,19 +1922,6 @@ class ActionRegistry:
             if ran and audited:
                 self._audit(meta["action"], principal)
 
-    async def _join_through_cancel(self, work: "asyncio.Future[Any]") -> Any:
-        """Wait until ``work`` finishes, after this task was cancelled.
-
-        A further cancel is not passed on to ``work``, so it runs to
-        completion. The caller re-raises ``CancelledError``.
-        """
-        while not work.done():
-            try:
-                await asyncio.wait({work})
-            except asyncio.CancelledError:
-                pass  # keep the cancel count for timeout()/TaskGroup; caller re-raises
-        return work.result()
-
     async def _finish_sync_worker_after_cancel(
         self,
         work: "asyncio.Future[Any]",
@@ -1924,7 +1933,7 @@ class ActionRegistry:
     ) -> None:
         """Store the worker's result, or leave a failure for ``finally`` to release."""
         try:
-            value = await self._join_through_cancel(work)
+            value = await join_through_cancel(work)
             if inspect.isawaitable(value):
                 value = await value
                 ran.append(True)
@@ -1957,7 +1966,7 @@ class ActionRegistry:
             await asyncio.wait({fin})
         except asyncio.CancelledError:
             try:
-                await self._join_through_cancel(fin)
+                await join_through_cancel(fin)
             except Exception:
                 logger.exception("finalize after cancel action=%s", intent.action)
             raise
@@ -1983,21 +1992,35 @@ class ActionRegistry:
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
         try:
-            early = self._over_budget(intent, principal)
-            if early is None and self._bulkhead is not None:
+            # Before the budget: it bounds how many calls wait for a slow store.
+            if self._bulkhead is not None:
                 early = self._bulkhead.refuse(intent)
                 bulkhead = self._bulkhead if early is None else None
-            early = early or await self._run_before_hooks_async(
-                intent, args, principal, _cap
-            )
+            counted = early is not None or bool(self.hooks.before)
+            if early is None and counted:
+                early = await off_loop(
+                    [self.action_limiter], self._over_budget, intent, principal
+                ) or await self._run_before_hooks_async(intent, args, principal, _cap)
+            # What ``admit`` calls: a refusal none, and a hook's answer spends the Cap.
+            stores = [self._once_store()] if early is not None and early.ok else []
+            if early is None:
+                stores = [
+                    None if counted else self.action_limiter,
+                    self.idempotency_store if intent.idempotency_key else None,
+                ]
             # Before its policy is checked: a new handler never runs on the old policy.
             handler = self._actions.get(intent.action)
             audited = self._audited(intent.action)
             if handler is None and early is None:
                 return await self._finalize_async(intent, self._unknown_action(intent), t0)
-            stop, slot = self._admit_after_hooks(
-                intent, args, principal, _cap, early
-            )
+
+            def admit() -> Optional[Result]:
+                nonlocal slot  # known to the finally also when this task is cancelled
+                refused = early if counted else self._over_budget(intent, principal)
+                stop, slot = self._admit_after_hooks(intent, args, principal, _cap, refused)
+                return stop
+
+            stop = await off_loop(stores, admit)
             if stop is not None:
                 return await self._finalize_async(
                     intent, stop, t0, slot=slot
@@ -2024,7 +2047,8 @@ class ActionRegistry:
                 )
                 t_handler = time.perf_counter()
                 if inspect.iscoroutinefunction(handler):
-                    claim()
+                    if _cap and _cap.get("once"):
+                        await off_loop([self._once_store()], claim)
                     value = await self._run_with_timeout(handler, bound)
                     ran.append(True)
                 else:
@@ -2119,20 +2143,23 @@ class ActionRegistry:
                 intent, _with_client_ops(result), t0, slot
             )
         finally:
-            if bulkhead is not None:
-                bulkhead.release()
-            self._waiting.pop(waiting, None)
-            self._idem_release(slot)
-            if resolver_token is not None:
-                _principal_override.reset(resolver_token)
-            if verified_token is not None:
-                _verified.reset(verified_token)
-            if ran and audited:
-                # In a thread: a slow sink does not hold the event loop. Shielded:
-                # a cancel of the caller does not drop the record.
-                await asyncio.shield(
-                    asyncio.create_task(asyncio.to_thread(self._audit, meta["action"], principal))
-                )
+            try:
+                if slot is not None and not slot.done:
+                    await off_loop([self.idempotency_store], self._idem_release, slot)
+            finally:  # also when that was cancelled
+                if bulkhead is not None:
+                    bulkhead.release()
+                self._waiting.pop(waiting, None)
+                if resolver_token is not None:
+                    _principal_override.reset(resolver_token)
+                if verified_token is not None:
+                    _verified.reset(verified_token)
+                if ran and audited:
+                    # In a thread: a slow sink does not hold the event loop. Shielded:
+                    # a cancel of the caller does not drop the record.
+                    await asyncio.shield(
+                        asyncio.create_task(asyncio.to_thread(self._audit, meta["action"], principal))
+                    )
 
 
 __all__ = ["ActionRegistry", "Navigate", "ActionHandler"]
