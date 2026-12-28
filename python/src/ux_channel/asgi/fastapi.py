@@ -33,7 +33,7 @@ from ux_channel.asgi.pipeline import (
     rate_limited,
     warn_without_forms,
 )
-from ux_channel.asgi.starlette import form_body, html_response
+from ux_channel.asgi.starlette import form_body, form_response, html_response, refused_form
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
 from ux_channel.host.registry import ActionRegistry
@@ -174,7 +174,7 @@ def mount_channel(
         if fail is not None:
             result, status, extra = fail
             hdrs = {k.decode(): v.decode() for k, v in extra} if extra else None
-            return JSONResponse(
+            return refused_form(request, result, status, hdrs) or JSONResponse(
                 result.to_dict(),
                 status_code=status,
                 media_type=CHANNEL_JSON,
@@ -187,28 +187,25 @@ def mount_channel(
         try:
             raw = await limited_body(request, max_request)
         except ValueError:
-            return JSONResponse(
-                Result.failure("payload_too_large", "request too large").to_dict(),
-                status_code=413,
-                media_type=CHANNEL_JSON,
+            result = Result.failure("payload_too_large", "request too large")
+            return refused_form(request, result, 413) or JSONResponse(
+                result.to_dict(), status_code=413, media_type=CHANNEL_JSON
             )
         try:
             form = is_form(request.headers.get("content-type"))
             body = check_body(await form_body(request)) if form else json_object(raw)
         except Exception as exc:
-            return JSONResponse(
-                Result.failure("bad_request", f"invalid request body: {exc}").to_dict(),
-                status_code=400,
-                media_type=CHANNEL_JSON,
+            result = Result.failure("bad_request", f"invalid request body: {exc}")
+            return refused_form(request, result, 400) or JSONResponse(
+                result.to_dict(), status_code=400, media_type=CHANNEL_JSON
             )
 
         try:
             intent = Intent.from_dict(body)
         except Exception as exc:
-            return JSONResponse(
-                Result.failure("bad_request", f"invalid intent: {exc}").to_dict(),
-                status_code=400,
-                media_type=CHANNEL_JSON,
+            result = Result.failure("bad_request", f"invalid intent: {exc}")
+            return refused_form(request, result, 400) or JSONResponse(
+                result.to_dict(), status_code=400, media_type=CHANNEL_JSON
             )
 
         tr = get_tracer()
@@ -248,7 +245,7 @@ def mount_channel(
             return StreamingResponse(gen(), media_type="text/event-stream")
 
         if want_html:
-            return html_response(result)
+            return await form_response(request, registry, intent, result) if form else html_response(result)
 
         status = _status_for(result)
         headers: dict[str, str] = {}
