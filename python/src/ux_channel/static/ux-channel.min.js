@@ -270,7 +270,7 @@
   // <dialog open data-channel-modal="id-of-the-control-that-closes-it">: the server says
   // that it is open, the browser does the rest (Escape, focus, inert page).
   var MODAL_ATTR = "data-channel-modal";
-  var modals = []; // bottom to top: { el, opener, shown, closing, again }
+  var modals = []; // bottom to top: { el, opener, shown, closing, holder, again }
 
   function openerNow() {
     var el = answerTo && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
@@ -312,7 +312,7 @@
         m.shown = false;
       }
       if (m.closing) { // its answer decides, not a push
-        if (el.hasAttribute("open") && answerTo) m.again = true;
+        if (el.hasAttribute("open") && answerTo && m.holder && answerTo === m.holder.item) m.again = true;
         el.removeAttribute("open");
         return true;
       }
@@ -359,8 +359,8 @@
     focusOpener(m.opener); // the browser does it too, but not if a paint replaced the opener
     raiseToasts();
     var ctrl = document.getElementById(m.el.getAttribute(MODAL_ATTR));
-    if (!ctrl) {
-      console.warn("[ux-channel] the server does not know that the dialog is closed: no control with the id in " + MODAL_ATTR, m.el);
+    if (!ctrl || !m.el.contains(ctrl)) { // outside, HTML of a visitor could name any control
+      console.warn("[ux-channel] the server does not know that the dialog is closed: no control in it with the id in " + MODAL_ATTR, m.el);
       m.closing = false;
       return;
     }
@@ -369,6 +369,7 @@
       fireControl(ctrl, "click");
       holder = runningLike(ctrl);
     }
+    m.holder = holder;
     Promise.resolve(holder && holder.done).then(function () {
       m.closing = false;
       if (m.el.isConnected && (!holder || holder.refused || m.again)) m.el.setAttribute("open", "");

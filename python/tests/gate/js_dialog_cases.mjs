@@ -145,6 +145,21 @@ export const cases = {
     await t.push(paint(dialog("<i>new</i>")));
     return [await t.open(), await t.focus()];
   } },
+  "another answer while it closes": { html: region(), async run(t) {
+    const shut = dialog().replace("<dialog open", "<dialog");
+    await opened(t);
+    await t.click("ok");
+    await t.key("Escape");
+    await t.answer([paint(dialog())]); // of "save"
+    const between = await t.open();
+    await t.answer([paint(shut)]); // of "close"
+    return [between, await t.open()];
+  } },
+  "a control outside is not clicked": { html: region() + `<button id="wipe" data-channel-action="wipe">wipe</button>`, async run(t) {
+    await opened(t, `<dialog open id="d" data-channel-modal="wipe">hi</dialog>`);
+    await t.key("Escape");
+    return state(t);
+  } },
   "no control to tell the server": { html: region(), async run(t) {
     await opened(t, dialog().replace('data-channel-modal="x"', 'data-channel-modal="nothing"'));
     await t.key("Escape");

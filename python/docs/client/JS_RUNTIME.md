@@ -188,7 +188,7 @@ browser does the rest: Escape closes it, the page behind is inert, Tab stays ins
 `autofocus` works, and of two dialogs Escape closes the top one. Without the script it is
 a plain dialog in the page that can be read.
 
-- **`data-channel-modal` is the id of the control that closes the dialog.** When the visitor
+- **`data-channel-modal` is the id of a control inside the dialog that closes it.** When the visitor
   closes it with Escape, the backdrop or a `<form method="dialog">`, the client clicks that
   control once, so that the server knows. Name the harmless one, never the one that deletes.
 - **It is closed at once.** If the call fails or is refused, the dialog is open again with
