@@ -1,0 +1,1 @@
+- **Breaking:** `set_attr` with `True` / `False` writes `yes` / `no` on `translate`, `on` / `off` on `autocapitalize`, `autocomplete` and `autocorrect`, and `true` / `false` on `focusable`, `hx-boost`, `hx-history`, `hx-push-url`, `hx-replace-url` and `hx-validate`, as ux-dom does (#378). `False` removed them, which can mean "on". Pass `None` to remove one.

@@ -1251,8 +1251,17 @@
     );
   }
 
-  // On these the text "false" has a meaning. On any other attribute, being there is what counts.
-  var FALSE_IS_TEXT = /^(aria-.*|data-.*|contenteditable|draggable|spellcheck|writingsuggestions)$/i;
+  // On these a word for "off" has a meaning. On any other attribute, being there is what counts.
+  // true_false_words of ux-dom has the same list.
+  var TRUE_FALSE = /^(aria-.*|data-.*|contenteditable|draggable|focusable|spellcheck|writingsuggestions|hx-(boost|history|push-url|replace-url|validate))$/i;
+  var ON_OFF = /^auto(capitalize|complete|correct)$/i;
+
+  function booleanAttr(name, on) {
+    if (TRUE_FALSE.test(name)) return String(on);
+    if (ON_OFF.test(name)) return on ? "on" : "off";
+    if (/^translate$/i.test(name)) return on ? "yes" : "no";
+    return on ? "" : null;
+  }
 
   function applyOp(op) {
     if (!op || !op.op) return;
@@ -1274,7 +1283,7 @@
               console.warn("[ux-channel] blocked unsafe set_attr", k, v);
               return;
             }
-            if (typeof v === "boolean" && !FALSE_IS_TEXT.test(k)) v = v ? "" : null;
+            if (typeof v === "boolean") v = booleanAttr(k, v);
             if (v === null || v === undefined) {
               ae.removeAttribute(k);
               return;

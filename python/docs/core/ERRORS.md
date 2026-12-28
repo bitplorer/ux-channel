@@ -218,7 +218,7 @@ Uses `item_is_retryable(Result)`:
 ### Safety
 
 - **Default off** — actions may not be idempotent.
-- **Once-caps**: spent right before the action runs. A refused call (login, role, rate limit, arguments) keeps its cap, and so does one that did not get the action's lock in time; after the action has started, also when it fails, sign a fresh one.
+- **Once-caps**: spent right before the action runs. A refused call (login, role, rate limit, arguments) keeps its cap, and so does one that did not get the action's lock in time; after the action has started, also when it fails, sign a fresh one. Only refused values (`validation`) bring a new one, in `meta.once_cap`, and the client puts it on the control.
 - `stop_on_error` runs **after** that item’s retry budget.
 - Prefer retries for pure reads / refresh actions.
 

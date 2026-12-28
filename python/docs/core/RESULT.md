@@ -17,7 +17,7 @@ Wire protocol version field: **`"v": "1"`**.
 | `request_id` | Correlation |
 | `form` | Progressive enhancement fields (do not override sealed trust) |
 | `idempotency_key` | Optional dedupe |
-| `meta` | `hello` (what the client can do; `ux-channel.js` always sends it), `trace`, `flow_id`, and any key of your own. **Untrusted input from the browser:** never use it for identity or permission |
+| `meta` | `hello` (what the client can do; `ux-channel.js` always sends it), `trace`, `flow_id`, and any key of your own. **Untrusted input from the browser:** never use it for identity or permission. A `ch.before` / `ch.after` hook can read it, the action cannot |
 
 ## Result
 
@@ -27,7 +27,7 @@ Wire protocol version field: **`"v": "1"`**.
 | `ok` | Success flag |
 | `ops` | Ordered apply list |
 | `error` | `{code, message, fields?}` when not ok |
-| `meta` | `action`, `duration_ms`, `runtime`, … |
+| `meta` | `action`, `duration_ms`, `runtime`, `once_cap` (a new Cap after refused values), … |
 
 ## Common ops
 
