@@ -2068,6 +2068,7 @@
     var done = (replace ? run() : afterLiveFields(ctrl, run, holder.live))
       .then(function (body) { holder.refused = !!body && body.ok === false; })
       .catch(function (err) {
+        holder.refused = true;
         console.error("[ux-channel] signal", signal, err);
         if (!err || !err.handled) safeToast(String(err.message || err), "error");
       })
