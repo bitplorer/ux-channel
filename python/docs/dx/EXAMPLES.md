@@ -133,7 +133,7 @@ def ticker(ctx):
 
 # feeder:
 # ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
-# ch.push_bus.publish("live.board", ch.refresh(ticker))
+# ch.live.publish("live.board", ticker)
 
 @app.get("/")
 def index():

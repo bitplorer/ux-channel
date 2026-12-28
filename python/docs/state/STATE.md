@@ -81,6 +81,9 @@ def orders(ctx):
 ch.live.publish(f"user.{order.user_id}", "orders", scope={"user_id": order.user_id})
 ```
 
+The topic itself must be private: give its ticket, `ch.sign_push(topic, sub=user_id)`,
+only to that visitor's page, and do not allow the topic as a public one.
+
 If you render a push yourself (`result=`, or a bus), the painting has all of the
 visitor who acts. For many visitors use `contextvars.Context().run(ch.refresh, "note")`.
 Do not publish the Result of an action.
