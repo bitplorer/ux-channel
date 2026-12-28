@@ -5,12 +5,14 @@ from __future__ import annotations
 import asyncio
 import json
 from collections import UserDict
+from enum import Enum
 from types import MappingProxyType
 
 import pytest
 
 from ux_channel import ActionRegistry, Intent, Result
 from ux_channel.enhance.negotiation import SurfaceSet, negotiate_ops
+from ux_channel.host.idempotency import MemoryIdempotencyStore
 from ux_channel.security.limits import LimitExceeded, enforce_result_limits
 from ux_channel.security.security import filter_outbound_ops
 from ux_channel.transport.push import PushBus
@@ -169,7 +171,39 @@ def test_what_is_no_op_is_refused(op):
             filter_outbound_ops(ops)
 
 
-def test_a_result_takes_no_generator():
-    with pytest.raises(TypeError, match="got generator"):
-        Result(ops=(op for op in [TOAST]))
-    assert Result(ops=(TOAST,)).ops == [TOAST]
+class _Name(str, Enum):
+    OP = "op"
+    MORPH = "morph"
+    NAVIGATE = "navigate"
+
+
+class _Plain(Enum):
+    MORPH = "morph"
+    NAVIGATE = "navigate"
+
+
+@pytest.mark.parametrize("key", ["op", _Name.OP])
+@pytest.mark.parametrize("names", [_Name, _Plain])
+@pytest.mark.parametrize("way", WAYS)
+def test_an_op_named_by_an_enum_is_the_same_op(way, names, key):
+    link, html = ({key: names[op["op"].upper()], **{k: v for k, v in op.items() if k != "op"}} for op in (LINK, HTML))
+    sent = json.dumps(WAYS[way](Result(ops=[_timer(link, html, TOAST)])))
+    assert "toast" in sent and "javascript" not in sent and "onclick" not in sent
+
+
+@pytest.mark.parametrize("run_async", [False, True])
+def test_an_action_that_returns_a_generator_runs_once(run_async):
+    ran = []
+
+    def go():
+        ran.append(1)
+        return Result(ops=(op for op in [TOAST]))
+
+    reg = ActionRegistry(secret="s" * 40)
+    reg.idempotency_store = MemoryIdempotencyStore()
+    reg.register("go", go)
+    intent = Intent(action="go", cap=reg.mint("go", {}), idempotency_key="k1")
+    for _ in range(2):
+        answer = asyncio.run(reg.async_dispatch(intent)) if run_async else reg.dispatch(intent)
+        assert answer.ok and answer.to_dict()["ops"] == [TOAST]
+    assert ran == [1]

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass, field
+from enum import Enum
 from typing import Any, Callable, Mapping, MutableMapping, Optional, Sequence
 
 # Major protocol version embedded in every Intent/Result.
@@ -54,6 +55,13 @@ def _ops_list(ops: Any) -> list[Any]:
     return ops if isinstance(ops, list) else list(ops)
 
 
+def _sent(value: Any) -> Any:
+    """A name as it is sent: ``str()`` of an enum member gives another text than JSON does."""
+    if isinstance(value, Enum):
+        value = value.value
+    return str.__str__(value) if isinstance(value, str) else value
+
+
 def _own_op(op: Any) -> dict[str, Any]:
     """The op as a dict of our own. An object may have a ``to_dict``."""
     if not isinstance(op, Mapping) and callable(getattr(op, "to_dict", None)):
@@ -64,7 +72,10 @@ def _own_op(op: Any) -> dict[str, Any]:
             return {"op": "noop", "meta": {"dropped": "to_dict"}}
     if not isinstance(op, Mapping):
         raise TypeError(f"an op must be a mapping, got {type(op).__name__}")
-    return dict(op)
+    own = {_sent(key): value for key, value in op.items()}
+    if "op" in own:
+        own["op"] = _sent(own["op"])
+    return own
 
 
 def map_ops(
@@ -267,9 +278,6 @@ class Result:
             ops=[dict(o) for o in ops],
             meta=dict(meta) if meta else {},
         )
-
-    def __post_init__(self) -> None:
-        self.ops = _ops_list(self.ops)
 
     def to_dict(self) -> dict[str, Any]:
         body: MutableMapping[str, Any] = {
