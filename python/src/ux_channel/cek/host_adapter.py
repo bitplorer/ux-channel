@@ -89,6 +89,8 @@ class _NonceStoreOnce:
     says "used": the refusal comes when the Cap is consumed.
     """
 
+    _wraps = "_store"
+
     def __init__(self, store: Any) -> None:
         self._store = store
 

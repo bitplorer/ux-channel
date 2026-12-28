@@ -72,11 +72,7 @@ def _fresh_store(request, monkeypatch):
     rtc_metrics.reset()
     if request.param == "redis":
         redis = fakeredis.FakeRedis(decode_responses=True)
-        monkeypatch.setattr(
-            webrtc,
-            "rtc_store_from_config",
-            lambda config, **_kw: RedisRtcStore(redis, max_peers=config.webrtc_max_peers),
-        )
+        monkeypatch.setattr(webrtc, "MemoryRtcStore", lambda **kw: RedisRtcStore(redis, **kw))
     yield
 
 

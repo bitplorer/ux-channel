@@ -52,6 +52,8 @@ class MemoryRateLimiter(RateLimiter):
     held was used within the time a bucket takes to refill.
     """
 
+    _in_memory = True
+
     def __init__(
         self,
         *,
