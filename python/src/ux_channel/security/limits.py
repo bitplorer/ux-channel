@@ -8,9 +8,10 @@ def _serde():
 
 
 
-from typing import Any, Optional
+from typing import Any, Mapping, Optional
 
-from ux_channel.protocol.types import Result
+from ux_channel.protocol.types import Result, map_ops
+from ux_channel.security.security import _as_op_dict
 
 # Defaults: generous but prevent accidental multi‑MB HTML payloads
 DEFAULT_MAX_HTML_BYTES = 512_000
@@ -32,19 +33,25 @@ def enforce_result_limits(
     """
     Validate Result size. Raises LimitExceeded if over budget.
     Does not mutate ops content except refusing oversized HTML.
+    An op inside another one counts as one at the top level does.
     """
-    if len(result.ops) > max_ops:
-        raise LimitExceeded(f"too many ops: {len(result.ops)} > {max_ops}")
+    count = 0
 
-    total_html = 0
-    for i, op in enumerate(result.ops):
+    def check(op: Any) -> Any:
+        nonlocal count
+        count += 1
+        if count > max_ops:
+            raise LimitExceeded(f"too many ops: more than {max_ops}")
+        op = _as_op_dict(op)
+        if not isinstance(op, Mapping):
+            return op
+        name = op.get("op")
         html = op.get("html")
         if isinstance(html, str):
             n = len(html.encode("utf-8"))
-            total_html += n
             if n > max_html_bytes:
                 raise LimitExceeded(
-                    f"op[{i}] html exceeds max_html_bytes ({n} > {max_html_bytes})"
+                    f"{name} html exceeds max_html_bytes ({n} > {max_html_bytes})"
                 )
         # bridge props rough size
         props = op.get("props")
@@ -55,7 +62,10 @@ def enforce_result_limits(
             except (TypeError, ValueError):
                 pn = 0
             if pn > max_html_bytes:
-                raise LimitExceeded(f"op[{i}] props exceed size limit ({pn})")
+                raise LimitExceeded(f"{name} props exceed size limit ({pn})")
+        return op
+
+    map_ops(result.ops, check)
 
     raw = result.to_dict()
 

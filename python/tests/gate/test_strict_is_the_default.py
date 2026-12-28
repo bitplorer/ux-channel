@@ -28,7 +28,7 @@ KIT = json.loads((Path(__file__).with_name("kit_patches.json")).read_text(encodi
 
 def _tree(html):
     html_parser, _, builder, _ = morph_policy._import_html5lib()
-    return morph_policy._parse_fragment(html, html_parser, builder)
+    return morph_policy._parse_fragment(html, html_parser, builder, morph_policy._container(html))
 
 
 def _same(left, right):
@@ -144,6 +144,39 @@ def test_many_elements_without_an_end_tag_are_not_deep(strip, one):
 
 @BOTH
 @pytest.mark.parametrize("html", [
+    '<tr id="r1"><td>Ann</td><td>3</td></tr>',
+    "<tr><td>1</td></tr><tr><td>2</td></tr>",
+    '\n  <tr class="a:b"><th>1</th></tr>\n',
+    "<td>1</td><th>2</th>",
+    '<tbody id="b"><tr><td>1</td></tr></tbody>',
+    "<thead><tr><th>a</th></tr></thead><tbody><tr><td>1</td></tr></tbody><tfoot></tfoot>",
+    "<caption>c</caption>",
+    '<colgroup><col span="2"></colgroup>',
+    '<col span="2"><col>',
+    '<option value="a">A</option><option>B</option>',
+    '<optgroup label="g"><option>A</option></optgroup>',
+    "<li>1</li><li>2</li>",
+    "<dt>a</dt><dd>b</dd>",
+])
+def test_a_patch_may_be_a_part_of_a_table_or_a_list(strip, html):
+    assert strip(html) == html
+    assert strip(html.upper()) != "" and _same(strip(html.upper()), html.upper())
+
+
+def test_a_comment_before_a_row_does_not_cost_the_row():
+    assert strip_dangerous_html("<!-- row --> <tr><td>1</td></tr>").strip() == "<tr><td>1</td></tr>"
+    assert strip_off_html("<!-- row --><tr><td>1</td></tr>") == "<!-- row --><tr><td>1</td></tr>"
+    assert strip_dangerous_html("<!---->" * 20000 + "x") == "x"  # and many of them cost no time
+
+
+@BOTH
+def test_only_what_is_refused_goes_from_a_row(strip):
+    html = '<tr id="r" onclick="x()"><td><a href="javascript:x()">a</a></td></tr>'
+    assert strip(html) == '<tr id="r"><td><a>a</a></td></tr>'
+
+
+@BOTH
+@pytest.mark.parametrize("html", [
     "<ul>" + "<li>x" * 300 + "</ul>",
     "<p>x" * 300,
     "<dl>" + "<dt>a<dd>b" * 300 + "</dl>",
@@ -192,6 +225,7 @@ def test_two_trees_with_the_same_html_are_not_the_same():
 
 
 PARTS = [
+    "<tbody>", "<caption>", "<colgroup>", "<col>", "<th>", "</tr>", "</td>", "</tbody>", "<li>",
     "<svg>", "<math>", "<mtext>", "<mglyph>", "<annotation-xml encoding=text/html>", "<foreignObject>", "<title>", "<desc>",
     "<style>", "<table>", "<tr>", "<td>", "<select>", "<option>", "<form>", "<a>", "<p>", "<textarea>", "<noscript>",
     "<template>", "<!--", "-->", "--!>", "<![CDATA[", "]]>", "</style>", "</svg>", "</math>", "</p>", "</form>", "</table>",
@@ -203,6 +237,7 @@ PARTS = [
 def _mixed():
     """The payloads in every wrapper, then random orders of the parts that make parsers disagree."""
     wrappers = ["<svg>{}", "<math><mtext>{}", "<table>{}", "<select>{}", "<style>{}", "<svg><title>{}", "<form><p>{}"]
+    wrappers += ["<tr>{}", "<td>{}", "<tbody>{}", "<caption>{}", "<col>{}", "<tr><td>{}"]
     yield from (w.format(p) for w, p in itertools.product(wrappers, PAYLOADS))
     rng = random.Random(303)
     for _ in range(1500):
