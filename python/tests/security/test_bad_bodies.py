@@ -79,7 +79,7 @@ CALL = {"name": "run", "arguments": {}}
 # A body that works, per route: the bad ones are made from it.
 GOOD = {
     "/action": {"action": "run", "args": {}},
-    "/batch": {"batch": [{"action": "run"}], "max_retries": 1, "retry_backoff_ms": 1,
+    "/batch": {"intents": [{"action": "run"}], "max_retries": 1, "retry_backoff_ms": 1,
                "retry_backoff_max_ms": 1, "retry_backoff_factor": 1, "retry_backoff_strategy": "fixed",
                "retry_after_mode": "max", "retry_retryable": True},
     "/hello": {"peer_id": "p", "session_id": "s", "surfaces": ["dom.toast"], "features": ["continuations"]},
@@ -191,10 +191,11 @@ WRONG = [
         ("args", 0), ("args", ["ab"]), ("form", 0), ("form", ["ab"]), ("cap", []), ("idempotency_key", []),
         ("v", "marker"),
     ]),
-    *(("/batch", {"batch": [{"action": "run"}], key: value}) for key, value in [
-        ("batch", 0), ("batch", [{"action": "run", "args": []}]), ("max_retries", "marker"),
+    *(("/batch", {"intents": [{"action": "run"}], key: value}) for key, value in [
+        ("intents", 0), ("intents", None), ("intents", [{"action": "run", "args": []}]), ("max_retries", "marker"),
         ("retry_backoff_ms", "marker"), ("retry_require_idempotent", 0), ("retry_backoff_factor", True),
     ]),
+    ("/batch", {}), ("/batch", {"batch": [{"action": "run"}]}),
     *((route, {"name": "run", key: value}) for route, (key, value) in product(
         ["/mcp/tools/call", "/mcp/rpc"],
         [("arguments", []), ("arguments", 0), ("arguments", ""), ("dry_run", []), ("name", [])],
@@ -238,7 +239,7 @@ def test_a_huge_retry_factor_waits_no_longer_than_the_limit():
 
 
 def test_a_batch_with_one_bad_entry_does_not_run_the_others(full):
-    response = full.post(BASE + "/batch", {"batch": [{"action": "run"}, 5]})
+    response = full.post(BASE + "/batch", {"intents": [{"action": "run"}, 5]})
     assert response.status_code == 400
     assert full.ran == []
 
@@ -259,8 +260,8 @@ def test_only_action_takes_a_form(full, route, content_type):
 @pytest.mark.parametrize("content_type", [JSON, "text/plain", FORM, "multipart/form-data; boundary=x"])
 def test_json_never_runs_without_the_channel_header(host, path, content_type):
     site = Site(host, require_channel_header=True)
-    body = {"action": "run", "batch": [{"action": "run"}]}
-    status = site.post(path, body, content_type, headers={}).status_code
+    body = {"action": "run", "intents": [{"action": "run"}]}
+    status = site.post(path, body, content_type, headers={"origin": "http://127.0.0.1"}).status_code
     if content_type in (JSON, "text/plain"):
         assert status == 403
         assert site.post(path, body, content_type).status_code == 200 and site.ran

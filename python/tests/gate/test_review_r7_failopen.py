@@ -1,6 +1,6 @@
 """A to_dict failure and a nested SSE envelope fail closed.
 
-``_filter_one`` and ``_as_op_dict`` used to return the original op when
+The filters used to return the original op when
 ``to_dict`` raised. Nested ``format_sse`` shapes used to skip the filter
 that the top-level ``result`` gets.
 """
@@ -12,8 +12,8 @@ import logging
 
 import pytest
 
-from ux_channel.render.morph_policy import _filter_one, apply_morph_policy
-from ux_channel.security.security import _as_op_dict, filter_outbound_ops
+from ux_channel.render.morph_policy import apply_morph_policy
+from ux_channel.security.security import filter_outbound_ops
 from ux_channel.transport.stream import format_sse
 
 _HTML = '<img src="x" onerror="alert(1)"><b>KEEP-SSE</b>'
@@ -24,29 +24,10 @@ class _Boom:
         raise RuntimeError("to_dict")
 
 
-def test_filter_one_to_dict_failure_refuses_and_logs(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    with caplog.at_level(logging.ERROR, logger="ux_channel.render.morph_policy"):
-        out = _filter_one(_Boom(), lambda html: html)
-        ops = apply_morph_policy([_Boom()], policy="off")
-    assert out["op"] == "noop"
-    assert ops[0]["op"] == "noop"
-    assert "onerror" not in json.dumps(ops).lower()
-    assert any(
-        r.levelno >= logging.ERROR and "to_dict" in r.getMessage()
-        for r in caplog.records
-    )
-
-
-def test_as_op_dict_failure_refuses_and_logs(
-    caplog: pytest.LogCaptureFixture,
-) -> None:
-    with caplog.at_level(logging.ERROR, logger="ux_channel.security.security"):
-        out = _as_op_dict(_Boom())
-        ops = filter_outbound_ops([_Boom()], policy="strict")
-    assert isinstance(out, dict)
-    assert out["op"] == "noop"
+@pytest.mark.parametrize("filter_ops", [apply_morph_policy, filter_outbound_ops])
+def test_to_dict_failure_refuses_and_logs(filter_ops, caplog: pytest.LogCaptureFixture) -> None:
+    with caplog.at_level(logging.ERROR, logger="ux_channel"):
+        ops = filter_ops([_Boom()], policy="off")
     assert ops[0]["op"] == "noop"
     assert "onerror" not in json.dumps(ops).lower()
     assert any(

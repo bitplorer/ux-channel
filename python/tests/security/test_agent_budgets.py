@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 import time
 from types import SimpleNamespace
 
@@ -84,6 +85,38 @@ def test_requests_share_one_budget(url, bare, budget, code):
     assert len(ch.ran) == 2
 
 
+def read(ch, head, door):
+    uri = "uid://region/desk"
+    if door == "get":
+        r = ch.client.get("/ux-channel/mcp/resources/read", headers=head, params={"uri": uri})
+        return "ok" if r.status_code == 200 else (r.status_code, r.headers.get("retry-after"), r.json()["error"])
+    rpc = {"jsonrpc": "2.0", "id": 1, "method": "resources/read", "params": {"uri": uri}}
+    out = ch.client.post("/ux-channel/mcp/rpc", headers=head, json=rpc).json()
+    return "ok" if "result" in out else (out["error"]["code"], None, out["error"]["message"])
+
+
+@pytest.mark.parametrize("door", ["get", "rpc"])
+@pytest.mark.parametrize("url", [None, REDIS], ids=["memory", "redis"])
+@pytest.mark.parametrize(
+    "budget, code, status", [("per_session", SESSION, (403, None)), ("per_minute", RATE, (429, "60"))]
+)
+def test_reads_and_calls_share_one_budget_and_a_refused_read_paints_nothing(url, budget, code, status, door):
+    ch = boot(url, mcp_resource_regions=("desk",), **{budget: 2})
+    painted = []
+
+    @ch.region("desk")
+    def desk(ctx):
+        painted.append(threading.current_thread().name)
+        return "desk"
+
+    head = session(ch)
+    over = (*(status if door == "get" else (-32001, None)), f"{code}: agent budget exceeded")
+    assert [call(ch, head), read(ch, head, door), read(ch, head, door)] == ["ok", "ok", over]
+    assert call(ch, head) == code
+    # In threads of its own: neither actions nor visitors who connect wait for a slow one.
+    assert len(painted) == 1 and painted[0].startswith("ux-paint")
+
+
 def test_each_session_has_its_own_budget():
     ch = boot(per_session=3)
     one, two = session(ch), session(ch)
@@ -103,13 +136,19 @@ def test_workers_share_the_budget_over_redis(bare):
 
 
 @pytest.mark.parametrize("url", [None, REDIS], ids=["memory", "redis"])
-@pytest.mark.parametrize("budget, code", [("per_session", SESSION), ("per_minute", RATE)])
-def test_opening_sessions_uses_the_budget_of_the_token(url, budget, code):
+@pytest.mark.parametrize(
+    "budget, status, wait, body",
+    [
+        ("per_session", 403, None, {"error": "forbidden", "detail": f"{SESSION}: agent budget exceeded"}),
+        ("per_minute", 429, "60", {"error": f"{RATE}: agent budget exceeded"}),
+    ],
+)
+def test_opening_sessions_uses_the_budget_of_the_token(url, budget, status, wait, body):
     ch = boot(url, **{budget: 2})
     head = session(ch)
     assert call(ch, TOKEN) == "ok"
     r = ch.client.post("/ux-channel/mcp/session", headers=TOKEN)
-    assert (r.status_code, r.json()) == (429, {"error": code})
+    assert (r.status_code, r.headers.get("retry-after"), r.json()) == (status, wait, body)
     # The session that is open keeps its own budget.
     assert [call(ch, head), call(ch, head)] == ["ok", "ok"]
 

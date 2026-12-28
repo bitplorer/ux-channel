@@ -28,7 +28,7 @@ from ux_channel.security.ratelimit import MemoryRateLimiter, client_ip_from_scop
 from ux_channel.transport.batch import dispatch_batch
 from ux_channel.transport.concurrency import dispatch_parallel
 
-SECRET = "0123456789abcdef" * 3
+SECRET = "test-only-0123456789-abcdefghijklm"
 ANN, BOB = "192.0.2.1", "192.0.2.2"
 
 
@@ -85,7 +85,7 @@ def _by_action(app, address, action="save", **headers):
 def _by_batch(app, address, action="save", **headers):
     client = TestClient(app, client=(address, 1))
     response = client.post(
-        "/ux-channel/batch", json={"batch": [{"action": action}]}, headers={"x-channel": "1", **headers}
+        "/ux-channel/batch", json={"intents": [{"action": action}]}, headers={"x-channel": "1", **headers}
     )
     return response.json()["batch"][0]
 

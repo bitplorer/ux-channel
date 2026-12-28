@@ -224,7 +224,7 @@ ops = [
     morph("#cart", "<div id='cart'>1</div>"),
     swap("#panel", "<p>Hi</p>"),
     set_text("#count", "1"),
-    set_attr("#save", {"disabled": "true"}),
+    set_attr("#save", {"disabled": True}),
     toast("Saved"),
     focus("#q"),
     scroll(target="#top"),

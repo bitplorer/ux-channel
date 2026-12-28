@@ -4,7 +4,7 @@
  *
  * Closed core. Ops are minted in Python (or a driver). This file only applies
  * the payload. New behaviour uses a door — do not add applyOp cases.
- *   uxChannel.on(phase, fn)           beforeApply | beforeOp | afterOp | afterApply
+ *   uxChannel.on(event, fn)           "channel:beforeApply", "channel:afterApply", "channel:error", …
  *   uxChannel.registerOp(name, fn)    apply adapter for a non-core op name
  *   uxChannel.configure({…})          intended side effects, visible
  *   uxBridge.register(pkg, impl)      islands / fx (separate file)
@@ -193,6 +193,23 @@
     emitChannel("channel:fieldErrors", { fields: fields });
   }
 
+  // The form an answer belongs to. A paint may have replaced it since: then its id finds it.
+  function formThatSent(sent) {
+    var ctrl = sent.ctrl;
+    var form = ctrl.tagName === "FORM" ? ctrl : ctrl.form || ctrl.closest("form");
+    return !form || form.isConnected ? form : form.id && document.getElementById(form.id);
+  }
+
+  // The answer painted its own error, so a toast would say it twice.
+  function showsError(ops, text) {
+    return ops.some(function (op) {
+      var region = op && op.op === "morph" && op.target && qs(op.target);
+      return !!region && qsa("[role=\"alert\"]", region).some(function (n) {
+        return !n.hidden && n.textContent.indexOf(text) !== -1;
+      });
+    });
+  }
+
   function clearFieldErrors(root) {
     root = root || document;
     qsa("[data-channel-error]", root).forEach(function (n) {
@@ -273,7 +290,7 @@
   var modals = []; // bottom to top: { el, opener, shown, closing, holder, again }
 
   function openerNow() {
-    var el = answerTo && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
+    var el = answerTo && answerTo.ctrl && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
     if (!el || el === document.body) return null;
     var under = modals.filter(function (m) { return m.el.contains(el); }).pop();
     return {
@@ -364,6 +381,7 @@
   function closedByVisitor(m) {
     m.shown = false;
     m.closing = true;
+    hidePasswords(m.el);
     focusOpener(m.opener); // the browser does it too, but not if a paint replaced the opener
     raiseToasts();
     var ctrl = document.getElementById(m.el.getAttribute(MODAL_ATTR));
@@ -1317,8 +1335,12 @@
     );
   }
 
+  // On these the text "false" has a meaning. On any other attribute, being there is what counts.
+  var FALSE_IS_TEXT = /^(aria-.*|data-.*|contenteditable|draggable|spellcheck|writingsuggestions)$/i;
+
   function applyOp(op) {
     if (!op || !op.op) return;
+    if (renewal && op.target) touched.push(op.target);
     switch (op.op) {
       case "morph": applyMorph(op.target, op.html); break;
       case "swap": applySwap(op.target, op.html, op.swap); break;
@@ -1336,6 +1358,7 @@
               console.warn("[ux-channel] blocked unsafe set_attr", k, v);
               return;
             }
+            if (typeof v === "boolean" && !FALSE_IS_TEXT.test(k)) v = v ? "" : null;
             if (v === null || v === undefined) {
               ae.removeAttribute(k);
               return;
@@ -1556,6 +1579,7 @@
       }
     }
 
+    var toastLater = null;
     if (result.ok === false && result.error) {
       var err = result.error;
       var kind = (result.meta && result.meta.error_kind)
@@ -1574,10 +1598,12 @@
         error: err,
         result: result,
         source: applyOpts.source || "apply",
-        toast: !hasErrToast,
+        toast: !hasErrToast && err.code !== "validation",
         retryable: err.retryable,
       });
-      if (err.fields) applyFieldErrors(err.fields, document);
+      if (err.code === "validation" && !hasErrToast) toastLater = err.message || err.code;
+      var root = applyOpts.sent ? formThatSent(applyOpts.sent) : document;
+      if (err.fields && root) applyFieldErrors(err.fields, root);
     }
 
     if (result.ok === false && optimisticStack.length) {
@@ -1634,6 +1660,7 @@
       })(ops[i], i);
     }
     return chain.then(function () {
+      if (toastLater && !showsError(ops, toastLater)) safeToast(toastLater, "error");
       emitChannel("channel:afterApply", result);
       emitChannel("channel:applied", result);
       if (global.uxBridge && typeof global.uxBridge.scan === "function") {
@@ -1790,7 +1817,8 @@
   var sentCaps = Object.create(null); // Caps whose action may have run
   var renewedCaps = Object.create(null); // old Cap -> new one
   var renewals = 0;
-  var renewal = null; // the one that runs now: calls that expire together share it
+  var renewal = null; // the one that runs now: calls and connections share it
+  var touched = []; // targets of the ops since it began: newer than its page
 
   function capControls(root) {
     return qsa("[data-channel-action][data-channel-cap]", root);
@@ -1808,9 +1836,15 @@
     return cap;
   }
 
-  function takeCaps(html) {
+  function placeCap(old, next) {
+    capControls().forEach(function (el) {
+      if (el.getAttribute("data-channel-cap") === old) el.setAttribute("data-channel-cap", next);
+    });
+  }
+
+  function takeCaps(page) {
     var fresh = Object.create(null);
-    capControls(new DOMParser().parseFromString(html, "text/html")).forEach(function (el) {
+    capControls(page).forEach(function (el) {
       var key = capKey(el);
       (fresh[key] = fresh[key] || []).push(el.getAttribute("data-channel-cap"));
     });
@@ -1825,27 +1859,61 @@
     renewals++;
   }
 
-  function renewCaps() {
+  // Who a push ticket was signed for. Only compared: the server checks the signature.
+  function ticketSubject(ticket) {
+    var packed = ticket.charAt(0) === "."; // zlib
+    var bytes = atob(ticket.split(".")[packed ? 1 : 0].replace(/-/g, "+").replace(/_/g, "/"));
+    if (!packed) return JSON.stringify([JSON.parse(bytes).sub]);
+    var stream = new Blob([Uint8Array.from(bytes, function (c) { return c.charCodeAt(0); })]).stream();
+    return new Response(stream.pipeThrough(new DecompressionStream("deflate"))).json()
+      .then(function (claims) { return JSON.stringify([claims.sub]); });
+  }
+
+  // Resolves to the parsed page, or to null when it is painted for another sign-in.
+  function takePage(html) {
+    var page = new DOMParser().parseFromString(html, "text/html");
+    var old = document.body.getAttribute(PUSH_TICKET_ATTR);
+    var next = page.body.getAttribute(PUSH_TICKET_ATTR);
+    if (!old !== !next) return null;
+    return Promise.all(old ? [ticketSubject(old), ticketSubject(next)] : []).then(function (subs) {
+      if (subs[0] !== subs[1]) return null;
+      if (next) document.body.setAttribute(PUSH_TICKET_ATTR, next);
+      takeCaps(page);
+      return page;
+    });
+  }
+
+  // Resolves to the page as the server paints it now, to null if this visitor does not
+  // get it any more, and to undefined if the server gave no answer: try again later.
+  function renewPage() {
     if (renewal) return renewal;
     var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     var timer = setTimeout(function () { if (ctrl) ctrl.abort(); }, fetchTimeoutMs());
+    touched = [];
     renewal = fetch(location.href, {
       headers: { Accept: "text/html" },
       credentials: "same-origin",
       mode: "same-origin",
       cache: "no-store",
-      redirect: "manual", // to the login: no Caps for this visitor
+      redirect: "manual", // to the login: nothing for this visitor
       signal: ctrl ? ctrl.signal : undefined,
     })
       .then(function (res) {
-        if (res.ok) return res.text().then(takeCaps);
+        if (!res.ok) return res.status >= 500 || res.status === 408 || res.status === 429 ? undefined : null;
+        return res.text().then(function (html) {
+          return Promise.resolve(html).then(takePage).catch(function (err) {
+            console.warn("[ux-channel] page not renewed", err);
+            return null; // it cannot be read, and would not be next time
+          });
+        });
       })
       .catch(function (err) {
-        if (isDev()) console.warn("[ux-channel] caps not renewed", err);
+        if (isDev()) console.warn("[ux-channel] page not renewed", err);
       })
-      .then(function () {
+      .then(function (page) {
         clearTimeout(timer);
         renewal = null;
+        return page;
       });
     return renewal;
   }
@@ -1859,12 +1927,10 @@
     if (sentBefore && (once || intent.idempotency_key)) return Promise.resolve(false);
     var old = intent.cap;
     delete sentCaps[old];
-    return (renewals > seen ? Promise.resolve() : renewCaps()).then(function () {
+    return (renewals > seen ? Promise.resolve() : renewPage()).then(function () {
       var next = newestCap(old);
       if (renewals === seen || next === old) return false;
-      capControls().forEach(function (el) {
-        if (el.getAttribute("data-channel-cap") === old) el.setAttribute("data-channel-cap", next);
-      });
+      placeCap(old, next);
       intent.cap = next;
       return true;
     });
@@ -1902,7 +1968,12 @@
     // The second send after an expired Cap, else `show`. Null: nothing to renew.
     function renewed(body, show) {
       var error = (body && body.error) || {};
-      if (error.code === "validation" && !sentBefore) delete sentCaps[intent.cap]; // to be corrected
+      var next = body && body.meta && body.meta.once_cap;
+      if (next) { // the action refused the values and used up the old one
+        renewedCaps[intent.cap] = next;
+        placeCap(intent.cap, next);
+      }
+      if (error.code === "validation" && (next || !sentBefore)) delete sentCaps[intent.cap]; // to be corrected
       if (error.code !== "cap_expired" || holder.renewed || holder.replaced) return null;
       holder.renewed = true; // once per call
       return renewIntent(intent, error, sentBefore, seen).then(function (ok) {
@@ -2764,10 +2835,44 @@
     if (ev.key === "Enter" && !ev.isComposing && ev.target.tagName === "INPUT" && !ev.target.form) sendPending(ev);
   }
 
+  // The one thing a button does without the server: show a password that is typed, and hide it.
+  var shown = new WeakMap(); // password input that is text now -> its button
+
+  function togglePassword(button) {
+    var input = document.getElementById(button.getAttribute("data-channel-reveal"));
+    var ours = input && input.tagName === "INPUT" && keepComponentId(input) === keepComponentId(button);
+    if (ours && input.type === "password") {
+      input.type = "text";
+      input.spellcheck = false; // a browser may send text to its spelling service
+      shown.set(input, button);
+    } else if (ours && shown.has(input)) input.type = "password";
+    else {
+      console.warn("[ux-channel] data-channel-reveal: no password input with this id in the component");
+      return;
+    }
+    button.setAttribute("aria-pressed", String(input.type === "text"));
+  }
+
+  // Before the form goes out: the browser stores what a text input holds, for its suggestions.
+  // And when a dialog closes: it may open again.
+  function hidePasswords(root) {
+    Array.prototype.forEach.call(root ? root.elements || qsa("input", root) : [], function (input) {
+      if (!shown.has(input)) return;
+      input.type = "password";
+      shown.get(input).setAttribute("aria-pressed", "false");
+    });
+  }
+
   function onClick(ev) {
     if (signalSuppressClick) {
       ev.preventDefault();
       ev.stopPropagation();
+      return;
+    }
+    var reveal = ev.target.closest("[data-channel-reveal]");
+    if (reveal) {
+      ev.preventDefault();
+      if (!isControlDisabled(reveal)) togglePassword(reveal);
       return;
     }
     var el = ev.target.closest("[data-channel-action]");
@@ -2775,6 +2880,7 @@
     if (isControlDisabled(el)) return;
     if (!acceptsSignal(el, "click")) return;
     ev.preventDefault();
+    hidePasswords(el.form || el.closest("form")); // no submit event comes
     fireControl(el, "click");
   }
 
@@ -2798,6 +2904,7 @@
   function onSubmit(ev) {
     var form = ev.target;
     if (!form || form.tagName !== "FORM") return;
+    hidePasswords(form);
     if (!form.getAttribute("data-channel-action")) { sendPending(ev); onEnterInForm(ev, form); return; }
     ev.preventDefault();
     fireControl(form, "submit");
@@ -2822,7 +2929,114 @@
   var PUSH_URL_ATTR = "data-channel-push";
   var PUSH_TOKEN_ATTR = "data-channel-push-token";
   var PUSH_TICKET_ATTR = "data-channel-push-ticket";
-  var pushSubs = Object.create(null); // key → { es, topic, url }
+  var PUSH_REGIONS_ATTR = "data-channel-push-regions";
+  var pushSubs = Object.create(null); // key → { es, topic, url, open, close }
+
+  // --- A live connection that was lost ------------------------------------
+  // The page is loaded again before the connection: its ticket is too old after some
+  // minutes, and what was pushed meanwhile is not sent again. All lost connections
+  // share one load. A line is a push subscription or the WebSocket.
+  var ENDED_TEXT = "This page gets no live updates any more. Reload it to go on.";
+  var LINE_STEADY_MS = 30000; // open for longer: the next loss is a new one
+  var LINE_REFUSED_MAX = 6; // in a row, while the page itself can be loaded
+  var downLines = [];
+  var lineTries = 0;
+  var lineTimer = null;
+  var linesBusy = false;
+  var pushed = Object.create(null); // targets that pushes have changed
+
+  function notePushed(ops) {
+    (ops || []).forEach(function (op) {
+      if (op && op.target && /^(morph|swap|set_text|set_attr)$/.test(op.op)) pushed[op.target] = true;
+      if (op && op.op === "seq") notePushed(op.ops);
+    });
+  }
+
+  function lineOpened(line) {
+    line.openedAt = Date.now();
+    line.refused = 0;
+  }
+
+  function lineDown(line) {
+    if (line.openedAt && Date.now() - line.openedAt > LINE_STEADY_MS) lineTries = 0;
+    line.openedAt = 0;
+    if (line.refused >= LINE_REFUSED_MAX) { endLines([line]); return; }
+    if (downLines.indexOf(line) === -1) downLines.push(line);
+    waitForLines();
+  }
+
+  function forgetLine(line) {
+    downLines = downLines.filter(function (l) { return l !== line; });
+  }
+
+  function endLines(lines) {
+    lines.forEach(function (line) { line.close(); line.refused = 0; });
+    reportError("auth", { message: ENDED_TEXT, code: "push_ended", source: "push", durationMs: 2147483647 });
+  }
+
+  // Any moment up to the limit: after a restart all pages lose the server at once.
+  function waitForLines() {
+    if (lineTimer || linesBusy || document.hidden) return; // a hidden page: onVisible
+    lineTimer = setTimeout(function () {
+      lineTimer = null;
+      linesUp();
+    }, Math.random() * Math.min(30000, 4000 * Math.pow(2, lineTries++)));
+  }
+
+  function onVisible() {
+    if (document.hidden) return;
+    clearTimeout(lineTimer);
+    lineTimer = null;
+    linesUp();
+  }
+
+  function linesUp() {
+    if (linesBusy || document.hidden || !downLines.length) return;
+    linesBusy = true;
+    renewPage().then(function (page) {
+      if (page === null) {
+        endLines(Object.keys(pushSubs).map(function (key) { return pushSubs[key]; }).concat(wsLine));
+      }
+      if (!page) return;
+      return Promise.resolve(page).then(takeRegions).catch(function (err) {
+        console.warn("[ux-channel] live regions not painted again", err); // the line opens all the same
+      }).then(function () {
+        downLines.splice(0).forEach(function (line) {
+          line.refused = (line.refused || 0) + 1; // until it opens
+          line.open();
+        });
+      });
+    }).catch(function (err) {
+      console.warn("[ux-channel] live connection not opened again", err);
+    }).then(function () {
+      linesBusy = false;
+      if (downLines.length) waitForLines();
+    });
+  }
+
+  // The regions that pushes paint, from a page loaded just now.
+  function takeRegions(page) {
+    var targets = parseJSON(document.body.getAttribute(PUSH_REGIONS_ATTR), [])
+      .map(function (uid) { return '[data-channel-id="' + uid + '"]'; });
+    var ops = [], live = {};
+    targets.concat(Object.keys(pushed)).forEach(function (target, i, all) {
+      var now = qs(target), fresh = qs(target, page);
+      if (all.indexOf(target) !== i || !now || !fresh || now.contains(document.body)) return;
+      var newer = touched.some(function (t) {
+        t = qs(t);
+        return t && (t.contains(now) || now.contains(t));
+      });
+      if (newer) return;
+      ops.push({ op: "morph", target: target, html: fresh.outerHTML });
+      qsa("input, textarea, select", now).forEach(function (f) {
+        if (String(fieldState(f)) === String(paintedState(f))) edited.delete(f); // nothing to keep
+        live[fieldKey(f)] = String(fieldState(f)).trim();
+      });
+    });
+    if (!ops.length) return Promise.resolve();
+    // Nobody asked for this answer, so it overwrites no typed text, however old.
+    return applyResult({ ok: true, ops: ops }, { source: "page", sent: { taken: 0, live: live } });
+  }
 
   function channelBasePath() {
     // Derive /ux-channel from endpoint /ux-channel/action
@@ -2872,6 +3086,25 @@
       if (isDev()) console.warn("[ux-channel] subscribePush requires topic or url");
       return null;
     }
+    var key = topic || url;
+    if (pushSubs[key]) pushSubs[key].close();
+    var sub = {
+      topic: topic,
+      open: function () { openPush(sub, key, url, opts); },
+      close: function () {
+        forgetLine(sub);
+        if (pushSubs[key] === sub) delete pushSubs[key];
+        try { sub.es.close(); } catch (e) {}
+      },
+    };
+    pushSubs[key] = sub;
+    sub.open();
+    return sub;
+  }
+
+  // Reads the page's ticket each time: it may have a newer one now.
+  function openPush(sub, key, url, opts) {
+    var topic = sub.topic;
     var token = opts.token || (document.body && document.body.getAttribute(PUSH_TOKEN_ATTR)) || null;
     var ticket = opts.ticket || (document.body && document.body.getAttribute(PUSH_TICKET_ATTR)) || null;
     if (!url) url = pushUrlFor(topic, token, ticket);
@@ -2883,15 +3116,11 @@
         url += (url.indexOf("?") >= 0 ? "&" : "?") + "ticket=" + encodeURIComponent(ticket);
       }
     }
-    var key = topic || url;
-    // replace existing
-    if (pushSubs[key] && pushSubs[key].es) {
-      try { pushSubs[key].es.close(); } catch (e) {}
-    }
     var es = new EventSource(url);
-    var sub = { es: es, topic: topic, url: url };
-    pushSubs[key] = sub;
+    sub.es = es;
+    sub.url = url;
 
+    es.onopen = function () { lineOpened(sub); };
     es.onmessage = function (ev) {
       if (!ev.data) return;
       // ignore SSE comment keepalives (browser usually doesn't fire these)
@@ -2910,6 +3139,7 @@
       if (typeof opts.onEvent === "function") {
         try { opts.onEvent(result, ev); } catch (e2) { console.error(e2); }
       }
+      notePushed(result.ops);
       applyResult(result, { source: "sse" }).then(function () {
         if (typeof opts.onApplied === "function") {
           try { opts.onApplied(result); } catch (e3) { console.error(e3); }
@@ -2920,7 +3150,7 @@
       });
     };
     es.onerror = function () {
-      // EventSource auto-reconnects; surface for app health UIs
+      // The browser would try again with the old ticket; surface for app health UIs
       if (isDev()) console.warn("[ux-channel] push SSE error (will reconnect)", url, es.readyState);
       emitChannel("channel:pushError", {
         topic: topic,
@@ -2931,9 +3161,10 @@
       if (typeof opts.onError === "function") {
         try { opts.onError(es); } catch (e) {}
       }
+      es.close();
+      if (pushSubs[key] === sub) lineDown(sub);
     };
     if (isDev()) console.info("[ux-channel] push subscribed", url);
-    return sub;
   }
 
   function unsubscribePush(topicOrKey) {
@@ -2945,12 +3176,8 @@
         if (pushSubs[k] && pushSubs[k].topic === topicOrKey) { sub = pushSubs[k]; key = k; break; }
       }
     }
-    if (sub && sub.es) {
-      try { sub.es.close(); } catch (e) {}
-      delete pushSubs[key];
-      return true;
-    }
-    return false;
+    if (sub) sub.close();
+    return !!sub;
   }
 
 
@@ -2958,13 +3185,20 @@
   var WS_ATTR = "data-channel-ws";
   var wsHandle = null;
   var lastWsBaseUrl = null;       // URL without query (reconnect rebuild)
-  var lastWsCreds = { token: null, ticket: null };
+  var lastWsOpts = {};
   var wsTopics = {};              // topic -> true (dynamic + body topics)
   var wsMessageHooks = [];
-  var wsReconnectAttempt = 0;
-  var wsReconnectTimer = null;
-  var wsShouldReconnect = true;
-  var wsManualClose = false;
+  var wsLine = {
+    open: function () {
+      subscribeWs(Object.assign({}, lastWsOpts, { url: lastWsBaseUrl, topics: _wsTopicList().join(",") }));
+    },
+    close: function () {
+      var ws = wsHandle;
+      wsHandle = null; // onclose of a socket that is not this one opens no other
+      forgetLine(wsLine);
+      try { if (ws) ws.close(); } catch (e) {}
+    },
+  };
 
   function _wsTopicList() {
     var out = [];
@@ -2993,6 +3227,19 @@
     return url;
   }
 
+  function wsControl() {
+    var send = function (obj) { if (wsHandle && wsHandle.readyState === 1) wsHandle.send(JSON.stringify(obj)); };
+    return {
+      ws: wsHandle,
+      send: send,
+      subscribe: function (topic) {
+        _rememberTopics(topic);
+        send({ type: "subscribe", topic: topic });
+      },
+      close: wsLine.close,
+    };
+  }
+
   function subscribeWs(urlOrOpts, maybeOpts) {
     if (typeof WebSocket === "undefined") {
       if (isDev()) console.warn("[ux-channel] WebSocket missing");
@@ -3001,12 +3248,8 @@
     var opts = {};
     var url = null;
     if (typeof urlOrOpts === "string") {
-      // If full URL with query is passed (reconnect with query), strip query for base
       url = urlOrOpts;
       opts = maybeOpts || {};
-      if (url.indexOf("?") >= 0 && !opts._reconnect) {
-        // treat as base if no opts.topics — keep query as-is only when reconnecting
-      }
     } else if (urlOrOpts && typeof urlOrOpts === "object") {
       opts = urlOrOpts;
       url = opts.url;
@@ -3029,28 +3272,13 @@
     var ticket = opts.ticket != null ? opts.ticket : (document.body && document.body.getAttribute(PUSH_TICKET_ATTR)) || null;
     var topics = opts.topics || (document.body && document.body.getAttribute(PUSH_TOPIC_ATTR)) || null;
     _rememberTopics(topics);
-    // also remember any topics already tracked for reconnect
-    lastWsBaseUrl = baseUrl;
-    lastWsCreds = { token: token, ticket: ticket };
-    var topicsCsv = _wsTopicList().join(",");
-    var fullUrl = _buildWsUrl(baseUrl, lastWsCreds, topicsCsv || null);
-
     if (wsHandle && lastWsBaseUrl === baseUrl && (wsHandle.readyState === 0 || wsHandle.readyState === 1)) {
-      return {
-        ws: wsHandle,
-        send: function (obj) { if (wsHandle.readyState === 1) wsHandle.send(JSON.stringify(obj)); },
-        subscribe: function (topic) {
-          _rememberTopics(topic);
-          if (wsHandle.readyState === 1) wsHandle.send(JSON.stringify({ type: "subscribe", topic: topic }));
-        },
-        close: function () { wsManualClose = true; wsShouldReconnect = false; wsHandle.close(); },
-      };
+      return wsControl();
     }
-    if (wsHandle) {
-      try { wsManualClose = true; wsHandle.close(); } catch (e) {}
-      wsManualClose = false;
-    }
-    wsShouldReconnect = true;
+    wsLine.close();
+    lastWsBaseUrl = baseUrl;
+    lastWsOpts = opts;
+    var fullUrl = _buildWsUrl(baseUrl, { token: token, ticket: ticket }, _wsTopicList().join(",") || null);
     var ws = new WebSocket(fullUrl);
     wsHandle = ws;
     ws.onmessage = function (ev) {
@@ -3058,6 +3286,7 @@
       try { msg = JSON.parse(ev.data); } catch (e) { return; }
       if (!msg || !msg.type) return;
       if (msg.type === "result") {
+        notePushed(msg.ops);
         applyResult(msg, { source: "ws" }).catch(function (err) {
           emitChannel("channel:wsError", { reason: "apply", error: err });
         });
@@ -3089,39 +3318,19 @@
       emitChannel("channel:wsError", { reason: "transport" });
     };
     ws.onclose = function () {
+      if (wsHandle !== ws) return;
       wsHandle = null;
-      if (wsManualClose || !wsShouldReconnect || !lastWsBaseUrl) return;
-      var delay = Math.min(30000, 500 * Math.pow(2, wsReconnectAttempt++));
-      if (wsReconnectTimer) clearTimeout(wsReconnectTimer);
-      wsReconnectTimer = setTimeout(function () {
-        try {
-          subscribeWs({
-            url: lastWsBaseUrl,
-            token: lastWsCreds.token,
-            ticket: lastWsCreds.ticket,
-            topics: _wsTopicList().join(","),
-            _reconnect: true,
-          });
-        } catch (e) {}
-      }, delay);
+      lineDown(wsLine);
     };
     ws.onopen = function () {
-      wsReconnectAttempt = 0;
+      lineOpened(wsLine);
       // Re-subscribe every tracked topic via protocol (covers dynamic subs after connect)
       var list = _wsTopicList();
       for (var i = 0; i < list.length; i++) {
         try { ws.send(JSON.stringify({ type: "subscribe", topic: list[i] })); } catch (e) {}
       }
     };
-    return {
-      ws: ws,
-      send: function (obj) { if (ws.readyState === 1) ws.send(JSON.stringify(obj)); },
-      subscribe: function (topic) {
-        _rememberTopics(topic);
-        if (ws.readyState === 1) ws.send(JSON.stringify({ type: "subscribe", topic: topic }));
-      },
-      close: function () { wsManualClose = true; wsShouldReconnect = false; ws.close(); },
-    };
+    return wsControl();
   }
 
   /** Register a listener without opening a second socket (autoSubscribeWs owns connect). */
@@ -3146,15 +3355,11 @@
     // multi: data-channel-push-topic="a,b" or single
     var topics = body.getAttribute(PUSH_TOPIC_ATTR);
     var explicitUrl = body.getAttribute(PUSH_URL_ATTR);
-    var token = body.getAttribute(PUSH_TOKEN_ATTR) || undefined;
-    var ticket = body.getAttribute(PUSH_TICKET_ATTR) || undefined;
-    if (explicitUrl) {
-      subscribePush(explicitUrl, { token: token, ticket: ticket });
-    }
+    if (explicitUrl) subscribePush(explicitUrl);
     if (topics) {
       topics.split(",").forEach(function (t) {
         t = t.replace(/^\s+|\s+$/g, "");
-        if (t) subscribePush(t, { token: token, ticket: ticket });
+        if (t) subscribePush(t);
       });
     }
   }
@@ -3183,6 +3388,7 @@
     document.addEventListener("pointerup", onPopoverPress, true);
     closeOnBackdrop();
     syncModals();
+    document.addEventListener("visibilitychange", onVisible);
     // Adapters (builtins.js / widgets.js) often load *after* this file (defer order).
     // Scan now + after microtasks/ticks so late register() still mounts hosts.
     scanBridges();

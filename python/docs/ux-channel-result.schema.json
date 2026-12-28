@@ -5,7 +5,8 @@
   "description": "Server response for ux-channel actions (application/ux-channel+json).",
   "oneOf": [
     { "$ref": "#/$defs/Result" },
-    { "$ref": "#/$defs/ResultStreamEnvelope" }
+    { "$ref": "#/$defs/ResultStreamEnvelope" },
+    { "$ref": "#/$defs/BatchResult" }
   ],
   "$defs": {
     "SemVer": {
@@ -170,8 +171,8 @@
             "attrs": {
               "type": "object",
               "additionalProperties": {
-                "type": ["string", "null"],
-                "description": "null removes the attribute"
+                "type": ["string", "number", "boolean", "null"],
+                "description": "null removes the attribute; the browser writes a number or a boolean as text"
               }
             },
             "meta": { "type": "object", "additionalProperties": true }
@@ -208,7 +209,7 @@
             "op": { "const": "bridge.mount" },
             "id": {
               "type": "string",
-              "description": "Stable bridge instance id (matches data-ux-bridge-id)"
+              "description": "Stable bridge instance id (matches data-channel-bridge-id)"
             },
             "package": {
               "type": "string",
@@ -216,7 +217,7 @@
             },
             "target": {
               "$ref": "#/$defs/Selector",
-              "description": "Host element; default [data-ux-bridge-id=id]"
+              "description": "Host element; default [data-channel-bridge-id=id]"
             },
             "props": { "$ref": "#/$defs/JsonValue" },
             "meta": { "type": "object", "additionalProperties": true }
@@ -266,6 +267,7 @@
               "items": { "$ref": "#/$defs/JsonValue" },
               "default": []
             },
+            "package": { "type": "string" },
             "meta": { "type": "object", "additionalProperties": true }
           }
         }
@@ -450,6 +452,11 @@
               "description": "Dot path into client signal store, e.g. ui.sidebarOpen"
             },
             "value": { "$ref": "#/$defs/JsonValue" },
+            "persist": {
+              "type": "boolean",
+              "default": false,
+              "description": "Keep the value in localStorage"
+            },
             "meta": { "type": "object", "additionalProperties": true }
           }
         }
@@ -467,7 +474,7 @@
             "op": { "const": "clear_errors" },
             "target": {
               "$ref": "#/$defs/Selector",
-              "description": "Optional form root; default all [data-ux-error]"
+              "description": "Optional form root; default all [data-channel-error]"
             },
             "meta": { "type": "object", "additionalProperties": true }
           }
@@ -484,6 +491,75 @@
           "additionalProperties": false,
           "properties": {
             "op": { "const": "noop" },
+            "meta": { "type": "object", "additionalProperties": true }
+          }
+        }
+      ]
+    },
+
+    "OpSeq": {
+      "allOf": [
+        { "$ref": "#/$defs/OpBase" },
+        {
+          "type": "object",
+          "required": ["op", "ops"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "seq" },
+            "ops": { "type": "array", "items": { "$ref": "#/$defs/Op" } },
+            "meta": { "type": "object", "additionalProperties": true }
+          }
+        }
+      ]
+    },
+
+    "OpTimerSet": {
+      "allOf": [
+        { "$ref": "#/$defs/OpBase" },
+        {
+          "type": "object",
+          "required": ["op", "id", "ms"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "timer.set" },
+            "id": { "type": "string", "description": "A second timer with this id replaces the first" },
+            "ms": { "type": "integer", "minimum": 0 },
+            "ops": { "type": "array", "items": { "$ref": "#/$defs/Op" } },
+            "meta": { "type": "object", "additionalProperties": true }
+          }
+        }
+      ]
+    },
+
+    "OpTimerClear": {
+      "allOf": [
+        { "$ref": "#/$defs/OpBase" },
+        {
+          "type": "object",
+          "required": ["op", "id"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "timer.clear" },
+            "id": { "type": "string" },
+            "meta": { "type": "object", "additionalProperties": true }
+          }
+        }
+      ]
+    },
+
+    "OpInvoke": {
+      "allOf": [
+        { "$ref": "#/$defs/OpBase" },
+        {
+          "type": "object",
+          "required": ["op", "ref", "method", "args"],
+          "additionalProperties": false,
+          "properties": {
+            "op": { "const": "invoke" },
+            "ref": { "type": "string" },
+            "method": { "type": "string" },
+            "args": { "type": "object", "additionalProperties": { "$ref": "#/$defs/JsonValue" } },
+            "ops": { "type": "array", "items": { "$ref": "#/$defs/Op" } },
             "meta": { "type": "object", "additionalProperties": true }
           }
         }
@@ -510,7 +586,11 @@
         { "$ref": "#/$defs/OpDispatch" },
         { "$ref": "#/$defs/OpSignalSet" },
         { "$ref": "#/$defs/OpClearErrors" },
-        { "$ref": "#/$defs/OpNoop" }
+        { "$ref": "#/$defs/OpNoop" },
+        { "$ref": "#/$defs/OpSeq" },
+        { "$ref": "#/$defs/OpTimerSet" },
+        { "$ref": "#/$defs/OpTimerClear" },
+        { "$ref": "#/$defs/OpInvoke" }
       ]
     },
 
@@ -542,11 +622,26 @@
       }
     },
 
+    "SocketResult": {
+      "type": "object",
+      "required": ["type", "v", "ops"],
+      "additionalProperties": false,
+      "description": "A Result over the WebSocket: the client tells it from the other messages by type. WEBSOCKET.md lists those.",
+      "properties": {
+        "type": { "const": "result" },
+        "v": { "const": "1" },
+        "ok": { "type": "boolean", "default": true },
+        "ops": { "type": "array", "items": { "$ref": "#/$defs/Op" } },
+        "error": { "$ref": "#/$defs/ErrorObject" },
+        "meta": { "$ref": "#/$defs/Meta" }
+      }
+    },
+
     "ResultStreamEnvelope": {
       "type": "object",
       "required": ["v", "stream"],
       "additionalProperties": false,
-      "description": "SSE/WebSocket framing: each event data is a Result or a chunk.",
+      "description": "SSE framing: each event data is a Result or a chunk.",
       "properties": {
         "v": { "const": "1" },
         "stream": { "const": true },
@@ -572,11 +667,53 @@
       }
     },
 
+    "BatchRequest": {
+      "type": "object",
+      "required": ["intents"],
+      "additionalProperties": false,
+      "description": "Client → server body of POST /ux-channel/batch. The options are explained in ERRORS.md.",
+      "properties": {
+        "intents": { "type": "array", "items": { "$ref": "#/$defs/Intent" } },
+        "merge_ops": { "type": "boolean", "default": true },
+        "stop_on_error": { "type": "boolean", "default": false },
+        "retry_retryable": { "type": "boolean", "default": false },
+        "max_retries": { "type": "integer", "default": 1 },
+        "retry_backoff_ms": { "type": "number", "default": 50 },
+        "retry_backoff_max_ms": { "type": "number", "default": 5000 },
+        "retry_backoff_strategy": { "type": "string", "default": "fixed" },
+        "retry_backoff_factor": { "type": "number", "default": 2 },
+        "retry_after_mode": { "type": "string", "default": "max" },
+        "retry_require_idempotent": { "type": "boolean", "default": true }
+      }
+    },
+
+    "BatchResult": {
+      "type": "object",
+      "required": ["v", "ok", "batch", "meta"],
+      "additionalProperties": false,
+      "description": "Answer of POST /ux-channel/batch. A batch that did not run is answered with one Result.",
+      "properties": {
+        "v": { "const": "1" },
+        "ok": { "type": "boolean", "description": "true when every Result is ok" },
+        "batch": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Result" },
+          "description": "One Result per Intent, in the same order; shorter after stop_on_error"
+        },
+        "ops": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/Op" },
+          "description": "The ops of all Results in order; missing with merge_ops=false"
+        },
+        "meta": { "$ref": "#/$defs/Meta" }
+      }
+    },
+
     "Intent": {
       "type": "object",
       "required": ["v", "action"],
       "additionalProperties": false,
-      "description": "Client → server action invocation (application/ux-channel+json request body).",
+      "description": "Client → server action invocation (application/ux-channel+json request body). Over the WebSocket the same fields stand next to type: intent.",
       "properties": {
         "v": { "const": "1" },
         "action": {
@@ -608,6 +745,29 @@
         "accept_stream": {
           "type": "boolean",
           "default": false
+        },
+        "idempotency_key": {
+          "type": "string",
+          "description": "The same key for the same call runs it once"
+        },
+        "meta": {
+          "type": "object",
+          "additionalProperties": true,
+          "description": "Read by the host, never authority",
+          "properties": {
+            "hello": {
+              "type": "object",
+              "additionalProperties": true,
+              "description": "What the client can do; the browser client always sends it",
+              "properties": {
+                "profiles": { "type": "array", "items": { "type": "string" } },
+                "features": { "type": "array", "items": { "type": "string" } },
+                "ir": { "type": "string" }
+              }
+            },
+            "trace": { "type": "string", "description": "Correlation id" },
+            "flow_id": { "type": "string", "description": "Correlation id, used when trace is missing" }
+          }
         }
       }
     }

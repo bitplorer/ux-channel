@@ -1,0 +1,1 @@
+- The MCP routes read their session, ticket, call budget and used confirmations in a thread when the store is not in memory, and always paint a region of `resources/read` in one (#180). A Redis that does not answer, or a slow `render`, holds up only the agent that asks, no longer the whole worker. **Behaviour change:** as after an action, `render` has no running event loop there.

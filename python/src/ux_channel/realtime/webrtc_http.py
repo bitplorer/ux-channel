@@ -136,7 +136,7 @@ def gate_whip(
     if ticket:
         claims, _ = read_rtc_ticket(config, ticket, room, revocations=revocations)
     if claims is not None:  # a valid ticket owns its slot even where none is required
-        ticket_id = _token_id(ticket)
+        ticket_id = revocations.ref(ticket)
         peer = _own_peer_id(config, room, peer, ticket, str(claims.get("sub") or ""))
     err, peer = _gate(
         config, room=room, peer=peer, ticket=ticket, revocations=revocations, whip=True, **gate
@@ -155,7 +155,7 @@ def gate_whip(
 def whip_publisher(store: Any, room: str, revocations: Any) -> str | None:
     """Peer id of the room's publisher. Frees the slot when its ticket was revoked."""
     held = store.publisher(room)
-    if held and held[1] and revocations.store.is_revoked(held[1]):
+    if held and held[1] and revocations.ref_revoked(held[1]):
         if store.release_publisher(room, held):
             store.leave(room, held[0])
         held = store.publisher(room)  # someone else may have it by now

@@ -233,11 +233,11 @@ def test_a_hello_is_refused_when_all_sessions_are_in_use():
 
 @pytest.mark.parametrize("proxy, status", [(False, 429), (True, 200)])
 def test_an_address_has_its_own_budget_of_hellos(proxy, status):
-    app, registry = FastAPI(), ActionRegistry("s" * 40)
+    app, registry = FastAPI(), ActionRegistry("test-only-0123456789-abcdefghijklm")
     mount_enhance_routes(app, registry, trusted_proxy=proxy)
     friend = "https://good.example"  # the config counts, also one that comes after the mount
     ch = Channel(registry, config=ChannelConfig(
-        secret="s" * 40, allow_memory_stores=True, allowed_origins=(friend,)
+        secret="test-only-0123456789-abcdefghijklm", allow_memory_stores=True, allowed_origins=(friend,)
     ))
     client = TestClient(app)
 

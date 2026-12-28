@@ -17,8 +17,9 @@ import re
 import unicodedata
 import warnings
 from typing import Any, Optional, Sequence
-from urllib.parse import urlparse
+from urllib.parse import urlparse, urlsplit
 
+from ux_channel.protocol.types import map_ops
 from ux_channel.render.morph_policy import apply_morph_policy
 
 logger = logging.getLogger("ux_channel.security.security")
@@ -91,16 +92,8 @@ def origin_allowed(
     if allowed_origins:
         return origin in allowed_origins
     if enforce_same_origin and request_host:
-        try:
-            parsed = urlparse(origin)
-            ohost = parsed.hostname
-        except Exception:
-            return False
-        if not ohost:
-            return False
-        # Host header: hostname[:port]
-        rh = request_host.split(":")[0].strip().lower()
-        return ohost.lower() == rh
+        page = _hostname(origin.partition("://")[2])
+        return page != "" and page == _hostname(request_host)
     return True
 
 
@@ -119,24 +112,19 @@ def channel_header_ok(
     headers: dict | Any,
     *,
     required: bool,
-    content_type: str = "",
 ) -> bool:
     """
-    For JSON Channel posts, require X-Channel: 1 (CSRF mitigation).
+    Require X-Channel: 1 (CSRF mitigation).
 
     Browsers' cross-site form posts cannot set custom headers easily;
     fetch() from our client always sets the header.
-    Form-urlencoded progressive enhance is exempt.
+    A form that cannot send it is judged by its Origin, in ``asgi.pipeline``.
 
     Orthogonal to host/framework CSRF (any meta/header name). Presence of a
     framework token does **not** satisfy this check; both may be sent.
     See ``ux_channel.host_csrf``.
     """
     if not required:
-        return True
-    # The type itself, not a parameter that spells it: "text/plain; x=multipart/form-data" is JSON.
-    ct = (content_type or "").split(";")[0].strip().lower()
-    if ct in ("application/x-www-form-urlencoded", "multipart/form-data"):
         return True
     # headers may be Starlette Headers or dict
     def _get(name: str) -> str:
@@ -271,15 +259,20 @@ def _host_on_list(host: str, allowed_hosts: tuple[str, ...] | list[str] | None) 
     return False
 
 
-def _request_hostname(origin_host: str | None) -> str:
-    """Hostname from a ``Host`` header. The port is not part of the name."""
-    if not origin_host:
+def _hostname(authority: str | None) -> str:
+    """The name in ``host[:port]``, as in ``Host`` and after ``://`` in ``Origin``; ``""`` if it is broken.
+
+    A trailing dot stays: to a browser that is another host.
+    """
+    text = (authority or "").strip()
+    if re.search(r"[\s/?#@\\]", text):
         return ""
-    text = origin_host.strip().lower()
-    if text.startswith("["):
-        end = text.find("]")
-        return text[1:end] if end > 1 else ""
-    return text.split(":", 1)[0]
+    try:
+        parts = urlsplit(f"//{text}")
+        parts.port  # raises when it is no port number
+        return parts.hostname or ""
+    except ValueError:
+        return ""
 
 
 def _navigate_href(
@@ -307,7 +300,7 @@ def _navigate_href(
     if safe is None:
         return None
     path = safe.split("?", 1)[0].split("#", 1)[0]
-    origin = _request_hostname(origin_host)
+    origin = _hostname(origin_host)
     if ":" not in path:
         if not origin and not _single_slash_path(safe):
             return None
@@ -455,15 +448,16 @@ def _dom_attr_string(value: Any) -> str:
 def _sanitize_url_attr_value(name: object, value: Any) -> tuple[bool, Any]:
     """Return ``(keep, value)`` for one URL attribute.
 
-    ``None`` removes the attribute. A dict or a list is refused and is not
+    ``None`` and ``False`` remove the attribute and ``True`` sets it empty; the
+    client does that. A dict or a list is refused and is not
     stringified. Every other non-string is turned into a string the way
     ``setAttribute`` does, then checked. Script schemes and every other
     non-empty value ``safe_href`` rejects are dropped. Allowed strings are
     the ``safe_href``-normalized form. Empty and whitespace-only strings are
     kept as authored.
     """
-    if value is None:
-        return True, None
+    if value is None or isinstance(value, bool):
+        return True, value
     if isinstance(value, (list, tuple, dict)):
         return False, None
     text = value if isinstance(value, str) else _dom_attr_string(value)
@@ -510,66 +504,6 @@ def _sanitize_attr_map(attrs: dict) -> tuple[dict | None, str]:
     return cleaned, ""
 
 
-def _as_op_dict(op: Any) -> Any:
-    """Mapping form of an op. Objects with ``to_dict`` are converted."""
-    if isinstance(op, dict):
-        return op
-    to_dict = getattr(op, "to_dict", None)
-    if not callable(to_dict):
-        return op
-    try:
-        body = to_dict()
-    except Exception:
-        logger.error("outbound op to_dict failed")
-        return {"op": "noop", "meta": {"dropped": "to_dict"}}
-    return body if isinstance(body, dict) else op
-
-
-def _sanitize_one(
-    op: Any,
-    allowed_hosts: tuple[str, ...] | list[str] | None,
-    *,
-    policy: str = "strict",
-    origin_host: str | None = None,
-) -> Any:
-    """Href-check one op and every op nested under ``ops``."""
-    op = _as_op_dict(op)
-    if not isinstance(op, dict):
-        return op
-    name = op.get("op")
-    if name == "set_attr" and isinstance(op.get("attrs"), dict):
-        cleaned, reason = _sanitize_attr_map(op["attrs"])
-        if cleaned is None:
-            op = {
-                "op": "noop",
-                "meta": {"dropped": "set_attr", "reason": reason or "unsafe_href"},
-            }
-        else:
-            op = dict(op)
-            op["attrs"] = cleaned
-    elif name in ("navigate", "push_url", "redirect"):
-        href = op.get("href")
-        safe = _navigate_href(
-            href if isinstance(href, str) else None,
-            policy=policy,
-            allowed_hosts=allowed_hosts,
-            origin_host=origin_host,
-        )
-        if safe is None:
-            op = {"op": "noop", "meta": {"dropped": name, "reason": "unsafe_href"}}
-        else:
-            op = dict(op)
-            op["href"] = safe
-    nested = op.get("ops")
-    if isinstance(nested, (list, tuple)):
-        op = dict(op)
-        op["ops"] = [
-            _sanitize_one(child, allowed_hosts, policy=policy, origin_host=origin_host)
-            for child in nested
-        ]
-    return op
-
-
 def sanitize_op_hrefs(
     ops: list,
     *,
@@ -579,13 +513,34 @@ def sanitize_op_hrefs(
 ) -> list:
     """Drop unsafe navigate/push_url hrefs and set_attr URL attributes.
 
-    Walks ``seq``, ``timer.set``, ``invoke``, and any other op that carries
-    an ``ops`` list. ``policy="off"`` keeps the historical ``safe_href`` rule.
+    Also inside ``seq``, ``timer.set`` and any other op with ``ops``.
+    ``policy="off"`` keeps the historical ``safe_href`` rule.
     """
-    return [
-        _sanitize_one(op, allowed_hosts, policy=policy, origin_host=origin_host)
-        for op in ops
-    ]
+
+    def check(op: dict[str, Any]) -> dict[str, Any]:
+        name = op.get("op")
+        if name == "set_attr" and isinstance(op.get("attrs"), dict):
+            cleaned, reason = _sanitize_attr_map(op["attrs"])
+            if cleaned is None:
+                return {
+                    "op": "noop",
+                    "meta": {"dropped": "set_attr", "reason": reason or "unsafe_href"},
+                }
+            op["attrs"] = cleaned
+        elif name in ("navigate", "push_url", "redirect"):
+            href = op.get("href")
+            safe = _navigate_href(
+                href if isinstance(href, str) else None,
+                policy=policy,
+                allowed_hosts=allowed_hosts,
+                origin_host=origin_host,
+            )
+            if safe is None:
+                return {"op": "noop", "meta": {"dropped": name, "reason": "unsafe_href"}}
+            op["href"] = safe
+        return op
+
+    return map_ops(ops, check)
 
 
 def filter_outbound_ops(
@@ -601,7 +556,7 @@ def filter_outbound_ops(
     Strict navigate is same-origin (``origin_host``) or ``allowed_hosts``.
     """
     cleaned = sanitize_op_hrefs(
-        list(ops),
+        ops,
         allowed_hosts=allowed_hosts,
         policy=policy,
         origin_host=origin_host,

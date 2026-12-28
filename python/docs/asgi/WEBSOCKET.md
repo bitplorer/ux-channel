@@ -158,7 +158,8 @@ Demo: `examples/ws_live_board/`
 ## Live refresh reliability
 
 - Push bus fan-out uses drop-oldest on full queues (same as SSE).
-- Client resubscribes tracked topics on reconnect/open.
+- After a lost connection the client loads the page again for a new ticket and what was missed, then connects:
+  [Lost live connections](../client/JS_RUNTIME.md#lost-live-connections). It resubscribes tracked topics.
 - `type:"result"` envelopes are applied via `applyResult` (same as HTTP/SSE).
-- `type:"error"` and transport failures emit `uid:error` / `uid:wsError`.
+- `type:"error"` and transport failures emit `channel:error` / `channel:wsError`.
 - Failed `render_error` Results still deliver to subscribers (clients toast error).

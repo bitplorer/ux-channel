@@ -14,12 +14,11 @@ from typing import Any, Mapping, Optional, Tuple
 
 from itsdangerous import BadSignature, SignatureExpired, URLSafeTimedSerializer
 
-from ux_channel.devtools.ticket_revoke import ticket_revoked
+from ux_channel.devtools.ticket_revoke import PUSH_TICKET_SALT, ticket_revoked
 from ux_channel.protocol.errors import ChannelError
 
 # Topics: start alphanumeric; then alnum, dot, underscore, colon, hyphen
 _TOPIC_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._:|-]{0,127}$")
-_PUSH_SALT = "ux-channel-push-ticket"
 
 
 class PushAuthError(ChannelError):
@@ -96,7 +95,7 @@ def topic_is_public(topic: str, config: Any = None) -> bool:
 
 
 def _serializer(secret: str) -> URLSafeTimedSerializer:
-    return URLSafeTimedSerializer(secret_key=secret, salt=_PUSH_SALT)
+    return URLSafeTimedSerializer(secret_key=secret, salt=PUSH_TICKET_SALT)
 
 
 def sign_push_ticket(

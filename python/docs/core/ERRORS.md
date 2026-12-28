@@ -45,14 +45,14 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | Layer | Typical codes |
 |-------|----------------|
 | Preflight (origin, header, rate, size) | `forbidden`, `payload_too_large`, `rate_limited`, `upgrade_required` |
-| Cap / auth | `unauthorized`; `cap_expired` when the lifetime is the only reason |
+| Cap / auth | `unauthorized`; `cap_expired` when the lifetime is the only reason. A page from before a sign-in or sign-out gets a message for the visitor; the `ux_channel.security` log has the reason |
 | Registry (unknown action, bad args) | `not_found`, `bad_request` |
 | Action `raise ActionError` / `ch.fail.*` | `validation`, `forbidden`, … |
 | Region paint total failure | `render_error` |
 | Handler crash | `internal` |
 | Encode / limits | `encode_error`, `payload_too_large` |
 | Timeout | `timeout` |
-| Action cancelled, by a timeout of the app or a shutdown | `cancelled`, for the after-hooks; the caller gets the cancel |
+| Action cancelled, by a timeout of the app or a shutdown | `cancelled`, for the after-hooks; the caller gets the cancel at once, see [below](#a-cancelled-request) |
 
 ## Product API (`ch.fail`)
 
@@ -96,7 +96,7 @@ Browser maps `error.code` → toast/kind in [CLIENT_ERRORS.md](CLIENT_ERRORS.md)
 Prefer `meta.error_kind` when present (server-authoritative).
 
 ```js
-uxChannel.on("uid:error", ({ error, entry, result }) => {
+uxChannel.on("channel:error", ({ error, entry, result }) => {
   const kind = (result.meta && result.meta.error_kind) || entry.kind;
   ...
 });
@@ -175,10 +175,11 @@ summary = map_batch_error_codes(envelope)
 
 Opt-in per-item retry for **retryable** failures only.
 
-### Request flags (`POST /ux-channel/batch`)
+### Request body (`POST /ux-channel/batch`)
 
 | Field | Default | Meaning |
 |-------|---------|---------|
+| `intents` | required | The list of Intents; the answer has their Results in `batch`, in the same order |
 | `retry_retryable` | `false` | Enable retries |
 | `max_retries` | `1` | Extra attempts after the first (capped at 5) |
 | `retry_backoff_ms` | `50` | Sleep between attempts |
@@ -329,4 +330,19 @@ dispatch_batch(..., retry_retryable=True, retry_after_mode="max")
 
 ### Client
 
-`ux-channel.js` merges the header into `result.meta.retry_after` and emits `uid:retryAfter`.
+`ux-channel.js` merges the header into `result.meta.retry_after` and emits `channel:retryAfter`.
+
+## A cancelled request
+
+An action runs in a task of its own. When its request is cancelled, for example by a time limit in a middleware,
+the request ends at once. An async handler gets the cancel; a sync handler runs on in its thread. The rest, such as
+the after-hooks, the idempotency key and the audit entry, is finished in the background.
+
+- **What belongs to the request may be closed by then.** A database session from a FastAPI dependency ends with the
+  request, while a sync action still uses it. Open it in the action instead.
+- **A repeat with the same idempotency key right after the cancel** can be told that the first call is still in
+  progress. Its slot in `max_in_flight` is also taken until the action has ended.
+- **A ContextVar that a handler sets** is not seen by the code that called `async_dispatch`. What the caller has set
+  is there in the handler.
+- **At shutdown** such actions get 3 seconds, before your own shutdown code runs. After that a warning in the log
+  says how many still run.

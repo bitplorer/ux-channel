@@ -136,11 +136,11 @@ class PushBus:
         if not isinstance(body, dict):
             return body
         ops = body.get("ops")
-        if not isinstance(ops, (list, tuple)):
+        if ops is None:
             return body
         cleaned = dict(body)
         cleaned["ops"] = filter_outbound_ops(
-            list(ops),
+            ops,
             policy=self.outbound_policy(),
             allowed_hosts=tuple(getattr(self, "navigate_allowed_hosts", ()) or ()),
         )
@@ -230,6 +230,9 @@ def close_channel_at_shutdown(app: Any, registry: Any) -> None:
                     yield state
                 finally:
                     registry.running_apps -= 1
+                    if not registry.running_apps:
+                        # Before the app closes what they use; with the bus below 5 seconds in all.
+                        await registry.join_actions(3)
         finally:
             if not registry.running_apps:
                 # Looked up now: boot may replace the bus, and the store is built on first use.

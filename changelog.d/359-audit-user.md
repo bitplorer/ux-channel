@@ -1,0 +1,1 @@
+- An audit record names the user: its `actor` is the principal's `user_id` claim, and the principal's id only without one. A host can then use the id of one sign-in as the principal.

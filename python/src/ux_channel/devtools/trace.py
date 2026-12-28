@@ -336,7 +336,13 @@ def _redact(obj: Any, keys: Sequence[str]) -> Any:
         return out
     if isinstance(obj, list):
         return [_redact(x, keys) for x in obj[:100]]
+    if isinstance(obj, str):
+        return _SIGNED.sub("***", obj)
     return obj
+
+
+# A signed token, such as a Cap in the HTML of a morph: a long part, an optional timestamp, a signature.
+_SIGNED = re.compile(r"(?<![\w-])[\w-]{20,}(?:\.[\w-]{6})?\.[\w-]{27,}", re.ASCII)
 
 
 def new_trace_id() -> str:

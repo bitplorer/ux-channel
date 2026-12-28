@@ -82,7 +82,7 @@ and changes only what a variable sets; an empty one counts as not set. Switches 
 |----------|---------|
 | `UX_CHANNEL_SECRET` | **Required** HMAC secret (≥32) |
 | `REDIS_URL` | **Required** unless you pass shared stores or set `allow_memory_stores=True` (one worker) |
-| `UX_CHANNEL_ENV` | `production` (default) / `development`. Development is open, also with a secret: no `X-Channel` header needed, error texts go to the client, no limit per address. Not for a server that strangers can reach |
+| `UX_CHANNEL_ENV` | `production` / `development`. Counts wherever the code names no environment. Not set: `from_env()` takes `production`, `Channel.boot(secret=…)` takes `development` and logs a warning. Development is open, also with a secret: no `X-Channel` header needed, error texts go to the client, no limit per address. Not for a server that strangers can reach |
 | `UX_CHANNEL_PATH` | Control-plane mount (default **`/ux-channel`**; not `/_uid`) |
 | `UX_CHANNEL_MAX_REQUEST_BYTES` | Largest body of any POST route, forms and MCP calls included (default 256000). Counted while it arrives; more is a 413. It does not cover a form or stream that your own middleware or dependency reads first, nor how long a slow body may take: limit those in your proxy |
 | `UX_CHANNEL_ACTION_TIMEOUT_S` | Handler timeout |

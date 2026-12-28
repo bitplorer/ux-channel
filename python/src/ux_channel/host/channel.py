@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
-from ux_channel.host.config import ChannelConfig
+from ux_channel.host.config import ChannelConfig, environment_or_development
 from ux_channel.protocol.navigate_markers import Go
 from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
 from ux_channel.render.html_safe import esc
@@ -50,6 +50,20 @@ def sel(uid_id: str) -> str:
 def uid_attr(uid_id: str) -> str:
     """``data-channel-id="…"`` attribute fragment."""
     return f'data-channel-id="{esc(uid_id)}"'
+
+
+def _attr_name(name: str) -> str:
+    """The attribute for a Python keyword, by the rule of ux-dom (``clean_attribute``)."""
+    name = {
+        **dict.fromkeys(("cls", "className", "classname", "classes", "class_name"), "class"),
+        **dict.fromkeys(("fr", "html_for", "htmlFor"), "for"),
+    }.get(name, name)
+    name = name.removeprefix("_").removesuffix("_")
+    if name.startswith(("aria_", "data_", "hx_")) or name == "http_equiv":
+        return name.replace("_", "-")
+    if name.startswith(("xlink_", "xml_", "xmlns_")):
+        return name.replace("_", ":", 1)
+    return name
 
 
 @dataclass
@@ -108,7 +122,9 @@ class UiBuilder:
         return self
 
     def set_attr(self, uid_id: str, **attrs: Any) -> "UiBuilder":
-        self._ops.append(set_attr(target=sel(uid_id), attrs=attrs))
+        """Set attributes. ``class_=``, ``for_=`` and ``aria_label=`` are named as in ux-dom."""
+        named = {_attr_name(name): value for name, value in attrs.items()}
+        self._ops.append(set_attr(target=sel(uid_id), attrs=named))
         return self
 
     def clear_errors(self, uid_id: Optional[str] = None) -> "UiBuilder":
@@ -345,7 +361,8 @@ class Channel:
         """Refuses (403) a request that another site may have sent, on a route of your own.
 
         FastAPI: ``dependencies=[Depends(ch.csrf_guard)]``. Starlette: ``ch.csrf_guard(request)``.
-        The Origin rule of the config, and always ``X-Channel: 1``. It is no login.
+        The Origin rule of the config, and ``X-Channel: 1`` or a form from a page of this
+        origin. It is no login.
         """
         from ux_channel.asgi.starlette import csrf_guard
 
@@ -443,8 +460,12 @@ class Channel:
         The other keywords are those of ``create_channel``, such as
         ``trusted_proxy=True`` behind a proxy that rewrites ``X-Forwarded-For``.
         One that cannot be used, or that contradicts ``config=``, raises.
+        Without ``config=`` and ``environment=``, ``UX_CHANNEL_ENV`` decides;
+        without that too it is ``development``.
         """
-        if config is None and environment in (None, "development"):
+        if config is None:
+            environment = environment_or_development(environment)
+        if config is None and environment == "development":
             fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
             given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
             given.update(secret=secret, path=path, require_cap=require_cap)
@@ -831,6 +852,15 @@ class Channel:
         """
         self.registry.revocations.revoke(ticket, ttl_s=ttl_s or 0)
 
+    def revoke_subject(self, sub: str, *, for_good: bool = False) -> None:
+        """Sign ``sub`` out: end its streams, sockets, rooms and MCP sessions, and refuse its tickets.
+
+        Tickets signed later work again, from 5 seconds after the call on. For a ``sub`` that is
+        never used again pass ``for_good=True``, which refuses those too. Kept as long, and as
+        far, as ``revoke_ticket``. Waits for the store: in an ``async def`` call it in a thread.
+        """
+        self.registry.revocations.revoke_subject(sub, for_good=for_good)
+
     def security_events(self, n: int = 50, *, kind: str | None = None) -> list:
         """Recent security events (cap fail, origin, rate, ticket…)."""
         from ux_channel.security.security_events import get_security_bus
@@ -844,12 +874,14 @@ class Channel:
     def after(self, fn: Handler) -> Handler:
         """Register ``fn(intent, result)``, which may return a new Result.
 
-        An async hook needs ``async_dispatch``. A cancel or timeout of the
-        dispatch waits for the hooks to finish, so the audit log gets its entry
-        and the idempotency store keeps a success. If the action itself was
+        An async hook needs ``async_dispatch``. After a cancel or timeout of the
+        dispatch the hooks still run, in the background, so the audit log gets its
+        entry and the idempotency store keeps a success. If the action itself was
         cancelled, the hooks get a Result with the error code ``cancelled``.
-        A hook that never returns blocks shutdown: give a slow async hook its
-        own ``asyncio.timeout``.
+        A hook that gives a failure the code ``validation`` also gives the visitor
+        a new once-Cap for the corrected call.
+        A shutdown waits 3 seconds for them: give a slow async hook its own
+        ``asyncio.timeout``.
         """
         self.registry.after(fn)
         return fn

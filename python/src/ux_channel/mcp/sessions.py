@@ -94,6 +94,8 @@ class McpSession:
 class MemoryMcpSessionStore:
     """Process-local session store (dev / single worker)."""
 
+    _in_memory = True
+
     def __init__(self, *, max_sessions: int = 20_000, max_revoked: int = 50_000) -> None:
         self._by_ticket: dict[str, McpSession] = {}
         self._by_id: dict[str, McpSession] = {}

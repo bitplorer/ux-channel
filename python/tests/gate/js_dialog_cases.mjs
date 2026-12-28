@@ -204,6 +204,14 @@ export const cases = {
     await t.painted();
     return [closed, await t.open(), await t.ev("note.value"), await t.ev("d.contains(document.getElementById('ux-channel-toasts')) && document.getElementById('ux-channel-toasts').matches(':popover-open')")];
   } },
+  "a page loaded after a lost connection": { html: region(), async run(t) {
+    await t.click("other");
+    await t.ev(`uxChannel.applyResult({ ok: true, ops: ${JSON.stringify([paint(dialog())])} }, { source: "page", sent: { taken: 0, live: {} } }).then(() => 1)`);
+    await t.painted();
+    const shown = await t.open();
+    await t.key("Escape");
+    return [shown, await t.focus()];
+  } },
   "refused": { html: region(), async run(t) {
     await opened(t);
     await t.key("Escape");

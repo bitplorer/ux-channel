@@ -1,0 +1,1 @@
+- **Breaking:** `set_attr` with `False` removes the attribute, and `True` sets it empty (#311). The browser wrote `disabled="false"`, which leaves a button disabled. On `aria-*`, `data-*`, `contenteditable`, `draggable`, `spellcheck` and `writingsuggestions` the texts `true` and `false` stay. Pass a string to write a text on another attribute.
