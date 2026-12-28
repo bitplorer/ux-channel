@@ -91,6 +91,7 @@
         update: function (p) {
           props = p || props;
           if (!map) return handle.ready;
+          if (!p) return;
           if (p.center) map.setView(p.center, p.zoom != null ? p.zoom : map.getZoom());
           handle._applyMarkers(p.markers || [], p.fitMarkers);
         },
@@ -174,7 +175,7 @@
         }),
         update: function (p) {
           props = p || props;
-          if (!ts) return;
+          if (!ts || !p) return;
           if (p.options) {
             ts.clearOptions();
             p.options.forEach(function (o) { ts.addOption({ value: o.value, text: o.label }); });
