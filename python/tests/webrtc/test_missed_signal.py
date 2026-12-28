@@ -24,7 +24,7 @@ SDP = {"type": "offer", "sdp": "v=0"}
 
 def use(monkeypatch, store):
     # The next Channel builds its store with this on first use.
-    monkeypatch.setattr(webrtc, "MemoryRtcStore", lambda **_kw: store)
+    monkeypatch.setattr(webrtc, "rtc_store_from_config", lambda *_a, **_kw: store)
     return store
 
 

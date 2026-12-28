@@ -45,6 +45,7 @@ def _ours() -> tuple[dict[type, str], tuple[type, ...]]:
     from ux_channel.host.idempotency import MemoryIdempotencyStore
     from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
     from ux_channel.host.stores import MemoryStateStore
+    from ux_channel.realtime.webrtc import MemoryRtcStore
     from ux_channel.security.ratelimit import MemoryRateLimiter
     from ux_channel.transport.intent_sync import MemoryIntentSyncBus
     from ux_channel.transport.ws_limits import WsRateLimiter
@@ -63,6 +64,7 @@ def _ours() -> tuple[dict[type, str], tuple[type, ...]]:
         MemoryNonceStore,
         MemoryRateLimiter,
         MemoryRevocationStore,
+        MemoryRtcStore,
         MemoryStateStore,
     )
 
@@ -96,6 +98,7 @@ async def off_loop(
     *args: Any,
     refused: bool = False,
     lane: str = "",
+    to_end: bool = False,
 ) -> Any:
     """``fn(*args)``, in a thread if one of the ``stores`` it calls may wait.
 
@@ -103,7 +106,8 @@ async def off_loop(
     what it took from a store is known then, and can be given back.
 
     A route gives its ``lane``: "connect" for a request, "stream" for what is open already.
-    It only asks and has nothing to give back, so its cancel does not wait for the call.
+    It only asks and has nothing to give back, so its cancel does not wait for the call,
+    unless it goes ``to_end``.
     """
     if not any(map(may_wait, stores)):
         return fn(*args)
@@ -111,7 +115,7 @@ async def off_loop(
     work = asyncio.get_running_loop().run_in_executor(
         _refused_pool if refused else _lanes[lane] if lane else _pool, ctx.run, fn, *args
     )
-    if lane:  # Starlette repeats the cancel of a stream at every turn of the loop until it ends
+    if lane and not to_end:  # Starlette repeats the cancel of a stream at every turn of the loop until it ends
         return await work
     try:
         await asyncio.wait({work})  # a cancel of this task does not reach the work

@@ -22,7 +22,8 @@ from ux_channel.devtools.ticket_revoke import (
 )
 from ux_channel.host import off_loop
 from ux_channel.host.stores import FileStateStore, MemoryStateStore
-from ux_channel.realtime.webrtc import sign_rtc_ticket
+from ux_channel.realtime import webrtc
+from ux_channel.realtime.webrtc import MemoryRtcStore, sign_rtc_ticket
 from ux_channel.security.push_security import sign_push_ticket
 from ux_channel.security.ratelimit import MemoryRateLimiter
 from ux_channel.transport.ws_limits import WsRateLimiter
@@ -82,6 +83,18 @@ class SlowRooms(MemoryRateLimiter):
     def allow(self, key, *, cost=1.0):
         self.gate("allow", key)
         return super().allow(key, cost=cost)
+
+
+class SlowStore(MemoryRtcStore):
+    def _gated(name):
+        def call(self, *args, **options):
+            self.gate(name, args[0])
+            return getattr(MemoryRtcStore, name)(self, *args, **options)
+
+        return call
+
+    poll, signal, leave = _gated("poll"), _gated("signal"), _gated("leave")
+    claim_publisher, publisher = _gated("claim_publisher"), _gated("publisher")
 
 
 class SlowActions(MemoryRateLimiter):
@@ -146,6 +159,7 @@ def site():
         "routes-off-loop-secret-32-bytes!",
         push_require_auth=True,
         webrtc_require_ticket=True,
+        whip_enabled=True,
         sfu_provider="livekit",
         sfu_url="wss://sfu",
         sfu_api_key="key",
@@ -157,7 +171,8 @@ def site():
     tickets, reg = SlowTickets(), ch.registry
     reg.revocations.store, reg.ws_limiter = tickets, SlowSockets()
     reg.rtc_limiter = SlowRooms(rate_per_minute=600, burst=60)
-    for store in (tickets, reg.ws_limiter, reg.rtc_limiter):
+    reg.rtc_store = SlowStore()
+    for store in (tickets, reg.ws_limiter, reg.rtc_limiter, reg.rtc_store):
         store.gate = gate
     yield SimpleNamespace(
         ch=ch,
@@ -166,17 +181,31 @@ def site():
         tickets=tickets,
         push=sign_push_ticket(config, "news"),
         push2=sign_push_ticket(config, "news"),
-        room=sign_rtc_ticket(config, "r"),
+        room=sign_rtc_ticket(config, "r", publish=True),
+        room2=sign_rtc_ticket(config, "r2"),
     )
     gate.answers.set()
 
 
+ROOM = "/rtc?room=r&peer=a&ticket={0.room}"
+SIGNAL = {"room": "r", "from": "a", "to": "b", "op": "signal", "kind": "ice", "payload": {"candidate": ""}}
+OFFER = {"method": "POST", "body": {"sdp": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n", "type": "offer"}}
 REQUESTS = {
     "push": ("is_revoked", "/push/news?ticket={0.push}", {}),
     "ws connect": ("allow_connect", "/ws?ticket={0.push}", {"kind": "websocket"}),
     "ws ticket": ("is_revoked", "/ws?ticket={0.push}", {"kind": "websocket"}),
     "ice ticket": ("is_revoked", "/rtc/ice?room=r&ticket={0.room}", {}),
     "ice limit": ("allow", "/rtc/ice?room=r&ticket={0.room}", {}),
+    "room poll ticket": ("is_revoked", ROOM, {}),
+    "room poll limit": ("allow", ROOM, {}),
+    "room poll": ("poll", ROOM, {}),
+    "room signal": ("signal", ROOM, {"method": "POST", "body": SIGNAL}),
+    "room leave": ("leave", ROOM, {"method": "POST", "body": {**SIGNAL, "op": "leave"}}),
+    "room ws ticket": ("is_revoked", "/rtc/ws?room=r&peer=a&ticket={0.room}", {"kind": "websocket"}),
+    "whip ticket": ("is_revoked", "/whip/r?ticket={0.room}", OFFER),
+    "whip": ("claim_publisher", "/whip/r?ticket={0.room}", OFFER),
+    "whep ticket": ("is_revoked", "/whep/r?ticket={0.room}", OFFER),
+    "whep": ("publisher", "/whep/r?ticket={0.room}", OFFER),
     "sfu ticket": ("is_revoked", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
     "sfu limit": ("allow", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
 }
@@ -194,7 +223,8 @@ def test_another_request_ends_while_a_store_waits(site, name):
         assert first.got.empty()
         site.gate.answers.set()
         event = await first.hear()
-        assert event["type"] == "websocket.accept" or event["status"] == 200
+        # 202: published. 404: nothing to play yet.
+        assert event["type"] == "websocket.accept" or event["status"] in (200, 202, 404)
         await first.end()
 
     asyncio.run(main())
@@ -298,6 +328,92 @@ def test_a_revoke_during_the_check_of_a_message_stops_its_action(site, held):
     asyncio.run(main())
 
 
+async def in_room(site, room="r", ticket=None):
+    """A socket that has joined, with the first checks behind it."""
+    socket = Conn(site.app, f"/rtc/ws?room={room}&peer=a&ticket={ticket or site.room}", kind="websocket")
+    await socket.hear()
+    socket.say(op="ping")
+    assert [(await socket.json())["type"] for _ in range(2)] == ["hello", "pong"]
+    return socket
+
+
+@pytest.mark.parametrize("held", ["is_revoked", "allow_message", "signal"])
+def test_a_slow_signal_holds_up_only_its_own_socket_and_keeps_the_order(site, held):
+    async def main():
+        slow, other = await in_room(site), await in_room(site, "r2", site.room2)
+        site.gate.armed = held
+        slow.say(op="signal", to="b", kind="ice", payload={"candidate": ""})
+        slow.say(op="ping")
+        await site.gate.reached()
+        other.say(op="ping")
+        assert (await other.json())["type"] == "pong"
+        assert slow.got.empty()
+        site.gate.answers.set()
+        assert [(await slow.json())["type"] for _ in range(2)] == ["ack", "pong"]
+        for socket in (slow, other):
+            await socket.end()
+
+    asyncio.run(main())
+
+
+async def in_room_during_its_poll(site, monkeypatch):
+    """The socket was quiet, so it tells the room that it is still there. The store holds that poll."""
+    idle = asyncio.Event()
+
+    async def quiet(inbox, *, idle_s):
+        await idle.wait()
+        idle.clear()
+
+    monkeypatch.setattr(webrtc, "await_rtc_inbox", quiet)
+    socket = await in_room(site)
+    site.gate.armed = "poll"
+    idle.set()
+    await site.gate.reached()
+    assert (await socket.json())["type"] == "pong"
+    return socket
+
+
+async def answer_and_end(site, socket):
+    for _ in range(100):  # time for what should wait for the poll and does not
+        await asyncio.sleep(0.001)
+    site.gate.answers.set()
+    await asyncio.wait({socket.task}, timeout=HANG)
+    assert socket.task.done()
+
+
+def test_a_poll_that_still_runs_does_not_put_back_who_left(site, monkeypatch):
+    lanes = {name: ThreadPoolExecutor(4) for name in off_loop._lanes}
+    monkeypatch.setattr(off_loop, "_lanes", lanes)
+
+    async def main():
+        socket = await in_room_during_its_poll(site, monkeypatch)
+        socket.sent.put_nowait({"type": "websocket.disconnect", "code": 1000})
+        await answer_and_end(site, socket)
+
+    asyncio.run(main())
+    for pool in lanes.values():
+        pool.shutdown()  # the poll has ended too
+    assert "r" not in site.ch.registry.rtc_store._peers
+
+
+def test_a_revoke_during_the_check_of_a_signal_stops_it(site, monkeypatch):
+    site.ch.registry.revocations.store = tickets = LateTickets()
+    tickets.gate = Gate()
+
+    async def main():
+        socket = await in_room_during_its_poll(site, monkeypatch)
+        tickets.gate.armed = "is_revoked"
+        socket.say(op="signal", to="b", kind="ice", payload={"candidate": ""})
+        await tickets.gate.reached()
+        site.ch.registry.revocations.revoke(site.room)
+        tickets.gate.answers.set()
+        await answer_and_end(site, socket)
+        assert (await socket.hear())["code"] == 1008
+
+    asyncio.run(main())
+    assert not site.ch.registry.rtc_store._signals
+
+
 def test_a_reader_that_leaves_does_not_wait_for_its_ticket_check(site):
     async def main():
         stream = Conn(site.app, f"/push/news?ticket={site.push}")
@@ -344,6 +460,7 @@ def test_open_streams_do_not_hold_up_who_connects_nor_do_routes_an_action(site, 
 def test_what_may_wait(tmp_path):
     redis, sockets = fakeredis.FakeRedis(decode_responses=True), WsRateLimiter()
     in_memory = [
+        MemoryRtcStore(),
         TicketRevocationList(),
         TicketRevocationList(StateRevocationStore(MemoryStateStore())),
         sockets,

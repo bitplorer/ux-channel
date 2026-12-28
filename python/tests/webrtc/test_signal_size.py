@@ -16,7 +16,7 @@ from ux_channel.redis_extra import RedisRtcStore
 def client(request, monkeypatch):
     if request.param == "redis":
         store = RedisRtcStore(fakeredis.FakeRedis(decode_responses=True))
-        monkeypatch.setattr(webrtc, "MemoryRtcStore", lambda **_kw: store)
+        monkeypatch.setattr(webrtc, "rtc_store_from_config", lambda *_a, **_kw: store)
     app = FastAPI()
     Channel.boot(app, config=ChannelConfig.development("s" * 40, rate_limit_per_minute=0))
     return TestClient(app)
