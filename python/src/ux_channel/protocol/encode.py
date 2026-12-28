@@ -13,7 +13,7 @@ Wire-shape dicts ``{"ok": false, "error": {...}}`` are accepted (footgun fix).
 Arbitrary mappings without ``ok``/``op`` are not silently treated as success
 (except toast/revalidate config via RegionBook.command coerce).
 
-See: docs/RESULT.md.
+See: python/docs/core/RESULT.md.
 """
 from __future__ import annotations
 

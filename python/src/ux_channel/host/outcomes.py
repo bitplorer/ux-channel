@@ -21,7 +21,7 @@ valid, auth, forbidden, rate, plus ``code(name, …)`` for not_found / conflict 
 
 No aliases — use the short intent names (``valid`` not ``validation``).
 
-See: docs/HOW_TO.md, docs/ERRORS.md.
+See: python/docs/start/HOW_TO.md, python/docs/core/ERRORS.md.
 """
 
 

@@ -174,6 +174,44 @@ def rate_limited(ip_limiter: Any, client_ip: str, *, cost: int = 1) -> Optional[
     )
 
 
+def _origin_refused(h: Mapping[str, str], config: Any) -> Optional[PreflightFail]:
+    origin = h.get("origin")
+    if origin_allowed(
+        origin,
+        allowed_origins=tuple(getattr(config, "allowed_origins", ()) or ()),
+        enforce_same_origin=bool(getattr(config, "enforce_same_origin", True)),
+        request_host=h.get("host"),
+    ):
+        return None
+    try:
+        from ux_channel.security.security_events import emit_security
+        emit_security("http_origin_deny", reason="origin not allowed", client=str(origin or ""))
+    except Exception:
+        pass
+    return Result.failure("forbidden", "origin not allowed"), 403, []
+
+
+def _header_refused(
+    h: Mapping[str, str], *, required: bool = True, content_type: str = ""
+) -> Optional[PreflightFail]:
+    if channel_header_ok(h, required=required, content_type=content_type):
+        return None
+    try:
+        from ux_channel.security.security_events import emit_security
+        emit_security("http_csrf_deny", reason="missing X-Channel header")
+    except Exception:
+        pass
+    return Result.failure("forbidden", "missing X-Channel header"), 403, []
+
+
+def csrf_refused(headers: Mapping[str, str], config: Any) -> Optional[PreflightFail]:
+    """Why another site may have sent this request: a foreign origin, or no ``X-Channel``.
+
+    Unlike ``/action`` it always asks for the header, also of a form.
+    """
+    return _origin_refused(headers, config) or _header_refused(headers)
+
+
 def preflight_action(
     headers: Mapping[str, str],
     *,
@@ -194,8 +232,6 @@ def preflight_action(
     h = {str(k).lower(): str(v) for k, v in headers.items()}
 
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
-    allowed_origins = tuple(getattr(config, "allowed_origins", ()) or ())
-    enforce_same = bool(getattr(config, "enforce_same_origin", True))
     require_ch = bool(getattr(config, "require_channel_header", True))
 
     cl = h.get("content-length")
@@ -206,36 +242,17 @@ def preflight_action(
             [],
         )
 
-    origin = h.get("origin")
-    host = h.get("host")
-    if not origin_allowed(
-        origin,
-        allowed_origins=allowed_origins,
-        enforce_same_origin=enforce_same,
-        request_host=host,
-    ):
-        try:
-            from ux_channel.security.security_events import emit_security
-            emit_security("http_origin_deny", reason="origin not allowed", client=str(origin or ""))
-        except Exception:
-            pass
-        return Result.failure("forbidden", "origin not allowed"), 403, []
+    refused = _origin_refused(h, config)
+    if refused:
+        return refused
 
     ctype = (h.get("content-type") or "").lower()
     wrong_type = content_type_error(ctype, route, forms=forms)
     if wrong_type:
         return Result.failure("bad_request", wrong_type), 400, []
-    if not channel_header_ok(h, required=require_ch, content_type=ctype):
-        try:
-            from ux_channel.security.security_events import emit_security
-            emit_security("http_csrf_deny", reason="missing X-Channel header")
-        except Exception:
-            pass
-        return (
-            Result.failure("forbidden", "missing X-Channel header"),
-            403,
-            [],
-        )
+    refused = _header_refused(h, required=require_ch, content_type=ctype)
+    if refused:
+        return refused
 
     if is_form(ctype) and not forms_available():
         return Result.failure("unavailable", "this server cannot read form posts"), 503, []

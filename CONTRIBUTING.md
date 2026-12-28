@@ -84,3 +84,12 @@ Do not cite [docs/archive/](docs/archive/) as current teaching.
 - Feature branches. Never commit directly to `main`. Never force-push `main`.
 - IR / cap / CXB changes require conformance vectors.
 - Do not grow root `__all__` for every idea — power APIs stay in packages.
+
+### Changelog
+
+Do not edit the `Unreleased` part of `CHANGELOG.md` in a pull request: every merge would then
+conflict with every other open one. Add a file `changelog.d/<issue>-<topic>.md`, such as
+`changelog.d/301-stream-version.md`. It holds the lines as they will stand in `CHANGELOG.md`:
+list items, no heading, starting with `**Security:**` or `**Breaking:**` where that applies, and
+links relative to the repo root. A change that no user notices needs no file. At a release, copy
+the files into `CHANGELOG.md` and delete them.

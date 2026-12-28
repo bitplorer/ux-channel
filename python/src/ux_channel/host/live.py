@@ -15,7 +15,7 @@ It is **not**:
 Multi-worker live updates: publish a Result on this channel's push bus
 with a Redis backend; each worker applies or forwards as configured.
 
-See: docs/SSE.md, docs/WEBSOCKET.md, docs/COURSE.md.
+See: python/docs/asgi/SSE.md, python/docs/asgi/WEBSOCKET.md, python/docs/start/COURSE.md.
 """
 from __future__ import annotations
 

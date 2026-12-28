@@ -15,7 +15,7 @@ Import explicitly (leftover, extra-install)::
 
     from ux_channel.components import Badge, Modal
 
-Prefer ux-dom + ``ch.control``. See docs/COMPONENTS.md and docs/COURSE.md.
+Prefer ux-dom + ``ch.control``. See python/docs/regions/COMPONENTS.md and python/docs/start/COURSE.md.
 """
 from ux_channel.components.badge import Badge
 from ux_channel.components.base import ChannelComponent, ChannelKit

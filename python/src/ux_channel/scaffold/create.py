@@ -310,7 +310,8 @@ PORT={port}
 # Optional multi-worker (production):
 # REDIS_URL=redis://localhost:6379/0
 
-# Optional WebRTC TURN (mesh NATs) — see docs/WEBRTC_DX.md / ice.live
+# Optional WebRTC TURN (mesh NATs) — see ch.webrtc.ice.live and, in the
+# ux-channel repository, python/docs/webrtc/WEBRTC_DX.md
 # UX_CHANNEL_TURN_URLS=turn:turn.example.com:3478
 # UX_CHANNEL_TURN_SECRET=coturn-static-auth-secret
 

@@ -4,7 +4,7 @@
 * Does **not** own HTML trees (ux-dom / templates do).
 * Owns registration, capabilities, ephemeral draft, Results, live plane.
 
-See ``Channel.describe()`` and docs/API_SURFACE.md."""
+See ``Channel.describe()`` and python/docs/start/API_SURFACE.md."""
 
 
 from __future__ import annotations
@@ -13,6 +13,7 @@ import logging
 import os
 
 from dataclasses import dataclass, field
+from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
 from ux_channel.host.config import ChannelConfig
@@ -287,7 +288,7 @@ class Channel:
     ------
     L2 core attaches at boot (regions, outcomes, live, document, mint policy).
     L4 planes (``ch.webrtc``, ``ch.media``, ``ch.bridge``) attach on first
-    use — same public names. Map: ``ux_channel/LAYERS.md``.
+    use — same public names. Map: ``python/src/ux_channel/LAYERS.md``.
     FastAPI is an L3 adapter (``asgi/``), not the protocol.
     """
 
@@ -338,6 +339,17 @@ class Channel:
         from ux_channel.transport.push import registry_push_bus
 
         return registry_push_bus(self.registry)
+
+    @cached_property
+    def csrf_guard(self) -> Any:
+        """Refuses (403) a request that another site may have sent, on a route of your own.
+
+        FastAPI: ``dependencies=[Depends(ch.csrf_guard)]``. Starlette: ``ch.csrf_guard(request)``.
+        The Origin rule of the config, and always ``X-Channel: 1``. It is no login.
+        """
+        from ux_channel.asgi.starlette import csrf_guard
+
+        return csrf_guard(self.registry)
 
     def _apply_config(self) -> None:
         """Audit trail and region package: once per registry, on its first Channel."""

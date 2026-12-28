@@ -166,7 +166,7 @@ def test_checker_sees(src, message, names):
 
 
 HEADER = r"x-(?:channel|uid|ux)(?:-[a-z]+)*"
-HISTORY = ("CHANGELOG.md", "docs/archive/")  # names what is gone
+HISTORY = ("CHANGELOG.md", "changelog.d/", "docs/archive/")  # names what is gone
 
 
 def test_documented_headers_exist_in_the_code():
