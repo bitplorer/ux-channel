@@ -2024,7 +2024,9 @@
     // Not per row: the answer may have moved the next row under the second click.
     var coolKey = groupKey(ctrl) + "|" + action + "|" + signal;
     var cooling = signalCooling[coolKey];
-    if (!replace && !item && cooling && !formEditedAfter(ctrl, cooling.taken)) {
+    // A refused answer painted nothing, so other values are a correction.
+    if (!replace && !item && cooling && !formEditedAfter(ctrl, cooling.taken)
+        && !(cooling.refused && !sameForm(takeForm(ctrl), cooling))) {
       if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
       return Promise.resolve();
     }
@@ -2064,6 +2066,7 @@
     holder.run = run;
     var answered = new Promise(function (resolve) { holder.answered = resolve; });
     var done = (replace ? run() : afterLiveFields(ctrl, run, holder.live))
+      .then(function (body) { holder.refused = !!body && body.ok === false; })
       .catch(function (err) {
         console.error("[ux-channel] signal", signal, err);
         if (!err || !err.handled) safeToast(String(err.message || err), "error");

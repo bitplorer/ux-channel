@@ -117,8 +117,7 @@ Implements: `static/ux-channel.js`
 `input` / `change` on the same control are latest-wins: a later signal
 aborts the in-flight fetch (the `AbortController` already on
 `postIntent`). The replaced Result does not morph and does not toast.
-Click, swipe, and longpress still drop while in-flight (no double submit),
-and for 280 ms after the answer (`SIGNAL_COOLDOWN_MS`). A `blur` that
+A `blur` that
 comes while the call of the field runs waits for its answer, also for an error, and then
 sends the newest text, unless that call already had it.
 `delay:` is still the debounce before the first fire.
@@ -135,6 +134,34 @@ Give live fields an `id`. Without one the client tells them apart by region,
 wait and only the last text is sent.
 
 
+
+### Two submits of one control
+
+A click, swipe, longpress or form submit that comes while an earlier one of the same
+control still runs:
+
+- **with the same form values** is a double click and is dropped;
+- **with other values** is kept as it was at that moment. It goes out after the answer,
+  in order, with the Cap that the answer painted. Up to five wait. A sixth is not sent:
+  the visitor gets a toast, the console a warning, and the text stays in the field.
+
+For 280 ms after the answer (`SIGNAL_COOLDOWN_MS`) a second click is dropped too, unless
+the visitor changed a field of the form after the request left, or the answer was a
+refusal and the form has other values now.
+
+**An answer does not overwrite a field that the visitor changed after its request left.**
+This needs no mark and holds for text, checkbox, radio and select, on `morph` and `swap`.
+The field is found again by component, form, `id`, `name` and kind; two rows are told
+apart by the action and args of their controls. A field that cannot be told apart is
+painted as the server sent it, and the console names it: give it an `id`. A push, from
+another visitor or your own `broadcast=`, still paints the field. Use
+`data-ux-keep-value` there.
+
+**Enter in a form without a submit button:** if the form has no `action`, its method is
+`get` and it holds a control with `data-channel-action`, the browser does not load the
+page with the values in its address. With one control to click, Enter runs that one. With
+several nothing runs and the console says so: put `data-channel-action` on the form, or
+give the main button `type="submit"`.
 
 ### Expired Caps
 

@@ -80,6 +80,17 @@ def test_the_text_stays_when_a_request_fails(end):
     assert (first, second, sent) == ("two", "two", ["one", "two"])
 
 
+def test_a_second_click_right_after_the_answer():
+    """The answer emptied the field: sent again it would be an empty entry."""
+    double, changed = run("""
+        await send("one"); await answer(0, 2); await send();
+        const double = out().map((call) => call[0]);
+        await send("two");
+        return [double, out().map((call) => call[0])];
+    """)
+    assert (double, changed) == (["one"], ["one", "two"])
+
+
 def test_too_many_submits_say_so_and_keep_the_text():
     sent, value, toast, log = run("""
         for (const text of "1234567") await send(text);
@@ -107,16 +118,17 @@ def test_every_kind_of_field_goes_back_to_its_own_row(op):
     """The answer puts a new row on top. No field has an id."""
     rows = run(f"""
         const row = (i) => `{_ROW}`.replace("N", i), form = () => doc.querySelectorAll("form")[1];
+        const item = (f) => f.querySelector("[name=item]"); // elements.item is a method
         const wrap = (html) => `{op}`.includes("swap") ? html : `<div id="rows">${{html}}</div>`;
         doc.body.innerHTML = `<div data-channel-id="todo"><div id="rows">${{row(1)}}${{row(2)}}</div></div>`;
         await send("one");
         const change = (node) => {{ t.signal(node, "input"); t.signal(node, "change"); }};
-        t.type(form().elements.item, "mine");
+        t.type(item(form()), "mine");
         form().elements.done.checked = true; change(form().elements.done);
         form().elements.size.value = "M"; change(form().elements.size);
         t.calls[0].answer({{ ops: [{op}, html: wrap(row(3) + row(1) + row(2)) }}] }});
         await t.settle(); await t.settle();
-        return [...doc.querySelectorAll("form")].map((f) => [f.elements.item.value, f.elements.done.checked, f.elements.size.value]);
+        return [...doc.querySelectorAll("form")].map((f) => [item(f).value, f.elements.done.checked, f.elements.size.value]);
     """)
     assert rows == [["", False, "S"], ["", False, "S"], ["mine", True, "M"]]
 
