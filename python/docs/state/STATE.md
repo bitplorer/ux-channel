@@ -53,12 +53,40 @@ stays open for a streamed body or a background task can reach the next request
 of the same connection, because uvicorn may start that one from inside the task
 of the first. Run uvicorn with `reset_contextvars=True` to rule that out.
 
-A topic push paints for no visitor when the framework renders it:
-`ch.live.publish(topic, *uids)`, `@Region.action(broadcast=...)`,
-`broadcast_on`. If your action renders a push itself (`ch.refresh(...)`
-passed as `result=` or to a bus), wrap that render in
-`ux_channel.host.ssr_state.no_visitor()`, or it carries the acting
-visitor's session values to everyone on the topic.
+## What a push shows
+
+Everyone on a topic gets the same HTML. So `ch.live.publish(topic, *uids)`,
+`@Region.action(broadcast=...)` and `broadcast_on` paint for nobody, with
+nothing of the visitor whose action sent the push:
+
+- `ctx.principal`, `ctx.user_id` and `ctx.verified` are `None`, and session
+  values are the defaults.
+- A `ContextVar` is unset, also one of your own that a middleware or the action
+  set, such as a locale, a tenant or a database session. Pass what the painting
+  needs in `scope=`, or open it in `render`. A region whose `render` raises is
+  left out of the push and logged; the visitor who acted still gets the Result.
+- A control gets a Cap without a visitor: everyone who gets the push can use it.
+  Its action must check who may do it (`auth=`, `roles=`).
+
+`render` must not read "no principal" as "may see everything".
+
+For the private topic of one visitor, name that visitor in `scope`. One `render`
+serves the visitor's own refresh and the push:
+
+```python
+@ch.region("orders")
+def orders(ctx):
+    return orders_html(ctx.user_id or ctx.scope["user_id"])
+
+ch.live.publish(f"user.{order.user_id}", "orders", scope={"user_id": order.user_id})
+```
+
+The topic itself must be private: give its ticket, `ch.sign_push(topic, sub=user_id)`,
+only to that visitor's page, and do not allow the topic as a public one.
+
+If you render a push yourself (`result=`, or a bus), the painting has all of the
+visitor who acts. For many visitors use `contextvars.Context().run(ch.refresh, "note")`.
+Do not publish the Result of an action.
 
 `st.shared` is the explicit app-wide cell: every visitor reads and writes
 the same value. Use it only for state that really is global.

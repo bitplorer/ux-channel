@@ -96,10 +96,10 @@ def reading_as(subject: str) -> Iterator[None]:
 
 @contextmanager
 def no_visitor() -> Iterator[None]:
-    """Paint with no session subject: for HTML that goes to many visitors.
+    """Paint with no session subject: session reads give defaults.
 
-    A push rendered inside an action would otherwise show the actor's
-    session values to everyone on the topic. Session reads give defaults.
+    Only that. For HTML that goes to many visitors use ``ch.live.publish(topic, *uids)``,
+    which paints with nothing of the visitor who acted.
     """
     from ux_channel.host.context import _verified
 
