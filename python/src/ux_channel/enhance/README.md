@@ -17,7 +17,8 @@ result_dict = ch.enhance.with_continuations(result.to_dict(), [cont])
 ```
 
 Enable recorder: `attach_enhance(ch, record=True)`,
-for development only: it keeps every hello, intent and result in memory.
+for development only: it keeps every hello, intent and result in memory. Caps and other secrets are
+replaced by `***`. With `trace_capture_payloads=False` it keeps only names, such as those of the action and the ops.
 
 `POST /hello` (`mount_enhance_routes`) answers with a `session_id`. The client sends it as
 `X-Channel-Session` from then on; a request without it gets the classic surfaces. The id is a
