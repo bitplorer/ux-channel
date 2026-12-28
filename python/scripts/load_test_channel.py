@@ -67,7 +67,7 @@ def main() -> int:
         r = client.post(
             "/ux-channel/action",
             json={
-                "uid": "1",
+                "v": "1",
                 "action": "Load.ping",
                 "args": {"x": i % 10},
                 "cap": cap,
