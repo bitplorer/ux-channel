@@ -12,7 +12,7 @@ maps each surface to external standards and states **what we implement**,
 
 | Layer | Owner | Standard role |
 |-------|--------|----------------|
-| Intent / Result / ops | uxchannel | App protocol (`uid: "1"`) — not an IETF RFC |
+| Intent / Result / ops | uxchannel | App protocol (`v: "1"`) — not an IETF RFC |
 | Capabilities (HMAC caps) | uxchannel | AuthZ tokens (itsdangerous-shaped), not OAuth/JWT by default |
 | HTML morph / regions | **Host UI** | DOM — out of library scope |
 | WebRTC media & DTLS | **Browser** | W3C WebRTC, DTLS-SRTP |
@@ -78,7 +78,7 @@ Not claimed: SIP (RFC 3261), Jingle, full WHIP media ingestion.
 
 ---
 
-## App protocol (`uid: "1"`)
+## App protocol (`v: "1"`)
 
 Intent/Result is a **versioned application schema**, not an RFC. Stability rules:
 

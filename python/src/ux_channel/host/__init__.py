@@ -9,7 +9,7 @@ Architecture
     L2 host core sits on L1 protocol (caps/IR). Adapters (asgi/wire) hang off
     this package. L4 planes (webrtc / media / bridge) attach on first use
     via Channel.__getattr__ — they must not redefine CapService/Channel.
-    Map: ``ux_channel/LAYERS.md``.
+    Map: ``python/src/ux_channel/LAYERS.md``.
 
 Implementation
     ``channel``, ``regions`` / ``region_component``, ``registry``, ``state_api``,
