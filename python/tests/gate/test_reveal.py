@@ -17,6 +17,7 @@ WANT = {
     "never a request": ["text", []],
     "a paint hides it": [HIDDEN, SHOWN],
     "hidden when the form goes": ["password", HIDDEN],
+    "hidden when the button sends": [HIDDEN, 1],
     "only a password": ["text", "false"],
     "only in its component": "password",
 }

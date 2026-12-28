@@ -26,6 +26,11 @@ export const cases = {
     await t.ev("window.addEventListener('submit', (ev) => { ev.preventDefault(); window.went = pw.type; }); f.requestSubmit()");
     return [await t.ev("went"), await state(t)];
   } },
+  "hidden when the button sends": { html: region(field().replace("</form>", `<button id="go" type="submit" data-channel-action="login">Go</button></form>`)), async run(t) {
+    await typed(t);
+    await t.click("go");
+    return [await state(t), (await t.sent()).length];
+  } },
   "only a password": { html: region(field().replace('reveal="pw"', 'reveal="mail"')), async run(t) {
     await t.click("show");
     return t.ev("[mail.type, show.getAttribute('aria-pressed')]");

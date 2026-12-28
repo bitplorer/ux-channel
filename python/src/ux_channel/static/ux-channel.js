@@ -2699,7 +2699,7 @@
 
   // Before the form goes out: the browser stores what a text input holds, for its suggestions.
   function hidePasswords(form) {
-    Array.prototype.forEach.call(form.elements, function (input) {
+    Array.prototype.forEach.call(form ? form.elements : [], function (input) {
       if (!shown.has(input)) return;
       input.type = "password";
       shown.get(input).setAttribute("aria-pressed", "false");
@@ -2723,6 +2723,7 @@
     if (isControlDisabled(el)) return;
     if (!acceptsSignal(el, "click")) return;
     ev.preventDefault();
+    hidePasswords(el.form || el.closest("form")); // no submit event comes
     fireControl(el, "click");
   }
 
