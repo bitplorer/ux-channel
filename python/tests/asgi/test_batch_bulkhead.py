@@ -53,7 +53,7 @@ def test_batch_http_endpoint():
     c = TestClient(app)
     body = {
         "v": "1",
-        "batch": [
+        "intents": [
             {"v": "1", "action": "Ping.a", "args": {}, "cap": reg.mint("Ping.a", {})},
             {"v": "1", "action": "Ping.b", "args": {}, "cap": reg.mint("Ping.b", {})},
         ],

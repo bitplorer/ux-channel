@@ -601,7 +601,7 @@ def _alice_then_nobody(ch, app, path, intent, accept="application/json"):
             following.append(asyncio.create_task(ch.registry.async_dispatch(_unnamed(ch, "see"))))
 
         body = _unnamed(ch, intent).to_dict()
-        body = json.dumps({"batch": [body, body]} if path.endswith("batch") else body).encode()
+        body = json.dumps({"intents": [body, body]} if path.endswith("batch") else body).encode()
 
         messages = [{"type": "http.request", "body": body, "more_body": False}]
 
