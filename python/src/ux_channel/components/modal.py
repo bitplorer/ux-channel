@@ -41,34 +41,29 @@ class Modal(ChannelComponent):
         title = str(state.get("title", self.title) or "")
         if not open_:
             return self.wrap("", class_="ux-modal ux-modal-closed", hidden="hidden")
-        close_btn = self.btn("×", "close", trust={}, class_name="ux-modal-x")
+        uid = esc(self.uid)
+        close_btn = self.btn(
+            "×", "close", trust={}, class_name="ux-modal-x", id=f"{self.uid}-close", **{"aria-label": "Close"}
+        )
+        backdrop = ' closedby="any"' if self.close_on_backdrop else ""
         return self.wrap(
-            f'<div class="ux-modal-backdrop" style="position:fixed;inset:0;background:rgba(15,23,42,.45);'
-            f'display:flex;align-items:center;justify-content:center;z-index:50">'
-            f'<div class="ux-modal-panel" role="dialog" aria-modal="true" '
-            f'style="background:#fff;border-radius:12px;padding:1.25rem;min-width:16rem;max-width:28rem;'
+            f'<dialog open id="{uid}-dialog" data-channel-modal="{uid}-close"{backdrop} class="ux-modal-panel" '
+            f'aria-labelledby="{uid}-title" '
+            f'style="background:#fff;border:0;border-radius:12px;padding:1.25rem;min-width:16rem;max-width:28rem;'
             f'box-shadow:0 20px 40px rgba(0,0,0,.15)">'
             f'<div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:.75rem">'
-            f'<strong id="modal-title">{esc(title)}</strong>{close_btn}</div>'
+            f'<strong id="{uid}-title">{esc(title)}</strong>{close_btn}</div>'
             f'<div class="ux-modal-body">{body}</div>'
-            f"</div></div>",
+            f"</dialog>",
             class_="ux-modal ux-modal-open",
         )
 
     def open(self, body: str = "", *, title: str | None = None, notice: str | None = None) -> Result:
-        r = self.refresh(
-            open=True,
-            body=body,
-            title=title if title is not None else self.title,
-            notice=notice,
-        )
-        # also focus title for a11y
-        return (
-            self.ch.ui.region(self.uid, self.render(open=True, body=body, title=title or self.title))
-            .focus("#modal-title")
-            .dispatch_event("modal:opened", detail={"uid": self.uid})
-            .ok()
-        )
+        html = self.render(open=True, body=body, title=title or self.title)
+        b = self.ch.ui.region(self.uid, html).dispatch_event("modal:opened", detail={"uid": self.uid})
+        if notice:
+            b.toast(notice)
+        return b.ok()
 
     def close(self, *, notice: str | None = None) -> Result:
         html = self.render(open=False)
