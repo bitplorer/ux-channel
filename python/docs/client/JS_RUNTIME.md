@@ -320,6 +320,9 @@ textarea. `hidden`, `checkbox`, `radio`, `file`, `select`, and any other
 control ignore the mark, log one console warning, and stay as the server
 painted them. `.checked` is not copied.
 
+Being there is what counts, not the value: `set_attr` with `False` writes `false`, which
+still keeps the text. Pass `None` to take the mark off.
+
 The key is `JSON.stringify` of four strings: the closest ancestor
 `data-channel-id` (or `""`), the form identity, the field `name`, and the
 kind class. The walk starts at the parent, so an element's own
