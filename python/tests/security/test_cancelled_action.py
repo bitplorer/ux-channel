@@ -50,6 +50,7 @@ async def _cancel(ch, started, **intent):
     call.cancel()
     with pytest.raises(asyncio.CancelledError):
         await call
+    await ch.registry.join_actions(30)
 
 
 def test_an_async_action_leaves_one_entry(ch):
@@ -97,11 +98,11 @@ def test_a_sync_action_runs_on_and_leaves_one_entry(ch, ends):
         call = asyncio.create_task(ch.registry.async_dispatch(Intent(action="act")))
         await started.wait()
         call.cancel()
-        await asyncio.sleep(0)  # the task takes the cancel
-        assert _logged(ch) == []
-        release.set()
         with pytest.raises(asyncio.CancelledError):
             await call
+        assert _logged(ch) == []
+        release.set()
+        await ch.registry.join_actions(30)
 
     asyncio.run(main())
     assert _logged(ch) == [CANCELLED if ends == "raises" else (True, None)]
@@ -138,14 +139,14 @@ def test_a_second_cancel_waits_for_the_hooks(ch):
         started = _waits(ch)
         call = asyncio.create_task(ch.registry.async_dispatch(Intent(action="act")))
         await started.wait()
+        [run] = ch.registry._running
         call.cancel()
-        hook = asyncio.create_task(in_hook.wait())
-        await asyncio.wait({call, hook}, return_when=asyncio.FIRST_COMPLETED)
-        assert not call.done()
-        call.cancel()
-        gate.set()
         with pytest.raises(asyncio.CancelledError):
             await call
+        await in_hook.wait()
+        run.cancel()  # the server ends its loop
+        gate.set()
+        await ch.registry.join_actions(30)
 
     asyncio.run(main())
     assert _logged(ch) == [CANCELLED]
@@ -159,6 +160,7 @@ def test_a_timeout_of_the_app_stays_a_timeout(ch):
                 call = asyncio.create_task(started.wait())
                 call.add_done_callback(lambda _: scope.reschedule(asyncio.get_running_loop().time()))
                 await ch.registry.async_dispatch(Intent(action="act"))
+        await ch.registry.join_actions(30)
 
     asyncio.run(main())
     assert _logged(ch) == [CANCELLED]
