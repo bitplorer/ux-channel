@@ -273,7 +273,7 @@ def mount_channel(
 
     @router.post("/batch")
     async def batch_action(request: Request):
-        """Dispatch multiple Intents in one round-trip (max 16 by default).
+        """Dispatch the ``intents`` of the body in one round-trip (max 16 by default).
 
         Each entry, and each retry of one, counts as a call of its address: it is as much
         work as an ``/action``.
@@ -311,7 +311,9 @@ def mount_channel(
             )
         try:
             body = json_object(raw)
-            items = typed(body, list, "batch", "intents", default=[])
+            items = typed(body, list, "intents")
+            if items is None:
+                raise ValueError("intents is missing: the list of Intents to run")
             # All of them before the first one runs: no half-done batch.
             intents = [Intent.from_dict(item) for item in items]
             options = {

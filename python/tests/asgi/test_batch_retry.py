@@ -196,7 +196,7 @@ def test_fastapi_batch_retry_body_flags():
     res = client.post(
         "/ux-channel/batch",
         json={
-            "batch": [{"v": "1", "action": "R.http", "args": {}, "cap": cap}],
+            "intents": [{"v": "1", "action": "R.http", "args": {}, "cap": cap}],
             "retry_retryable": True,
             "max_retries": 2,
             "retry_backoff_ms": 0,

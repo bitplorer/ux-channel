@@ -56,7 +56,7 @@ def test_mixed_is_207():
     res = client.post(
         "/ux-channel/batch",
         json={
-            "batch": [
+            "intents": [
                 {"v": "1", "action": "T.ok", "args": {}, "cap": cap_ok},
                 {"v": "1", "action": "T.bad", "args": {}, "cap": cap_bad},
             ]

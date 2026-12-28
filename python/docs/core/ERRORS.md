@@ -173,10 +173,11 @@ summary = map_batch_error_codes(envelope)
 
 Opt-in per-item retry for **retryable** failures only.
 
-### Request flags (`POST /ux-channel/batch`)
+### Request body (`POST /ux-channel/batch`)
 
 | Field | Default | Meaning |
 |-------|---------|---------|
+| `intents` | required | The list of Intents; the answer has their Results in `batch`, in the same order |
 | `retry_retryable` | `false` | Enable retries |
 | `max_retries` | `1` | Extra attempts after the first (capped at 5) |
 | `retry_backoff_ms` | `50` | Sleep between attempts |

@@ -44,7 +44,7 @@ class Site:
         return self.client.post(f"/ux-channel{route}", json=body, headers={"x-channel": "1", **headers})
 
     def batch(self, *entries, headers=None, **options):
-        return self.post("/batch", {"batch": list(entries), **options}, **(headers or {}))
+        return self.post("/batch", {"intents": list(entries), **options}, **(headers or {}))
 
 
 def test_each_entry_counts_and_the_budget_is_the_one_of_action():
@@ -74,7 +74,7 @@ def test_a_batch_that_can_never_fit_is_too_large_instead():
     assert site.runs == 0
 
 
-@pytest.mark.parametrize("body", [b"{", b"[]", b'{"batch": []}'])
+@pytest.mark.parametrize("body", [b"{", b"[]", b'{"intents": []}'])
 def test_a_batch_without_entries_counts_as_one_call(body):
     site = Site(burst=1)
     headers = {"x-channel": "1", "content-type": "application/json"}
@@ -157,9 +157,9 @@ def test_a_refused_batch_does_not_run_later(clock):
 
 @pytest.mark.parametrize("route, body, waits", [
     ("/action", RUN, [20]),
-    ("/batch", {"batch": [RUN]}, [20]),
+    ("/batch", {"intents": [RUN]}, [20]),
     # The first refusal comes before the body is read, so it cannot know the size yet.
-    ("/batch", {"batch": [RUN] * 4}, [20, 40]),
+    ("/batch", {"intents": [RUN] * 4}, [20, 40]),
 ])
 def test_waiting_as_long_as_retry_after_says_is_enough(clock, route, body, waits):
     site = Site(burst=4, per_minute=6)  # one call per 10 s
@@ -170,4 +170,4 @@ def test_waiting_as_long_as_retry_after_says_is_enough(clock, route, body, waits
         assert site.runs == 4
         clock.now += wait
     assert site.post(route, body).status_code == 200
-    assert site.runs == 4 + len(body.get("batch", [RUN]))
+    assert site.runs == 4 + len(body.get("intents", [RUN]))
