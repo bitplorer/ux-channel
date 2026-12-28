@@ -12,6 +12,7 @@ Also exposes a simple JSON-RPC 2.0 handler for embedding.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from typing import Any, Mapping, Optional, Sequence
@@ -273,7 +274,7 @@ class McpToolAdapter:
             if not uri:
                 return err(-32602, "uri required")
             try:
-                return ok(self.read_resource(str(uri)))
+                return ok(await asyncio.to_thread(self.read_resource, str(uri)))  # it paints
             except PermissionError as exc:
                 return err(-32001, str(exc))
             except ValueError as exc:
