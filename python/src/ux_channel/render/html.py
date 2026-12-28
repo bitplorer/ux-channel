@@ -11,7 +11,7 @@ Product UI is rendered by ux-dom (or templates). This module provides:
 
 ``ch.control(...).as_dict()`` / ``.as_ux_dom()`` is the product API.
 
-See: docs/HOW_TO.md, docs/DESIGN.md.
+See: python/docs/start/HOW_TO.md, python/docs/start/DESIGN.md.
 """
 from __future__ import annotations
 
@@ -182,7 +182,7 @@ def form_open(
     """Open form tag with protocol attrs — still not a full form widget.
 
     ux-channel.js posts it. To also work without JavaScript, a form needs ``action=`` and
-    hidden fields: docs/asgi/FASTAPI.md, "Forms without JavaScript".
+    hidden fields: python/docs/asgi/FASTAPI.md, "Forms without JavaScript".
     """
     parts = [f'<form method="{attr_escape(method)}"']
     if class_name:
