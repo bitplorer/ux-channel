@@ -37,7 +37,7 @@ from ux_channel.asgi.pipeline import (
 from ux_channel.asgi.starlette import form_body, html_response
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
-from ux_channel.host.off_loop import off_loop
+from ux_channel.host.off_loop import join_through_cancel, off_loop
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.transport.push import (
     close_channel_at_shutdown,
@@ -1423,26 +1423,42 @@ def mount_channel(
                 call = functools.partial(call, *args, **options)
                 return await off_loop([store], call, lane="stream", to_end=True)
 
-            try:
-                snap = await in_room(store.poll, room, peer, name=name, since=0, conn_id=conn_id)
-            except Exception as exc:
-                why = _rtc_store_error(exc)
-                await websocket.send_json({"type": "error", "error": why})
-                if why == "store unavailable":
-                    await websocket.close(code=1011, reason=why)
-                else:  # room full / bad input: the peer's problem, normal close as before
-                    await websocket.close()
-                return
+            async def leave() -> None:
+                try:
+                    await in_room(store.leave, room, peer, conn_id)
+                except Exception:
+                    pass
 
-            await websocket.send_json(
-                {
-                    "type": "hello",
-                    "room": room,
-                    "peer": peer,
-                    "peers": snap.get("peers") or [],
-                    "signals": snap.get("signals") or [],
-                }
-            )
+            # Only a required ticket keeps this socket open, so only that one can end it.
+            door = ticket if getattr(config, "webrtc_require_ticket", False) else ""
+            greeted = False
+            try:
+                try:
+                    snap = await in_room(store.poll, room, peer, name=name, since=0, conn_id=conn_id)
+                except Exception as exc:
+                    why = _rtc_store_error(exc)
+                    await websocket.send_json({"type": "error", "error": why})
+                    if why == "store unavailable":
+                        await websocket.close(code=1011, reason=why)
+                    else:  # room full / bad input: the peer's problem, normal close as before
+                        await websocket.close()
+                    return
+                if await is_revoked(door):  # since it was let in
+                    await websocket.close(code=1008, reason="ticket revoked")
+                    return
+                await websocket.send_json(
+                    {
+                        "type": "hello",
+                        "room": room,
+                        "peer": peer,
+                        "peers": snap.get("peers") or [],
+                        "signals": snap.get("signals") or [],
+                    }
+                )
+                greeted = True
+            finally:
+                if not greeted:  # the poll may have joined the room
+                    await leave()
 
             inbox: queue_mod.Queue = queue_mod.Queue(maxsize=256)
             store.subscribe(room, peer, inbox)
@@ -1473,8 +1489,6 @@ def mount_channel(
                     return {}
 
             revocations = registry.revocations
-            # Only a required ticket keeps this socket open, so only that one can end it.
-            door = ticket if getattr(config, "webrtc_require_ticket", False) else ""
             lim = registry.ws_limiter
             budget = rtc_budget_key(door, client_key)  # one for all sockets of a ticket
 
@@ -1604,11 +1618,9 @@ def mount_channel(
                 store.unsubscribe(room, peer, inbox)
                 t_in.cancel()
                 t_out.cancel()
-                await asyncio.wait({t_in, t_out})  # a poll they still wait for ends before the leave
-                try:
-                    await in_room(store.leave, room, peer, conn_id)
-                except Exception:
-                    pass
+                # A poll they still wait for ends before the leave, also when this is cancelled again.
+                await join_through_cancel(asyncio.ensure_future(asyncio.wait({t_in, t_out})))
+                await leave()
 
 
 # WebRTC metrics + WHIP/WHEP (optional)

@@ -126,7 +126,13 @@ class Conn:
         else:
             raw = json.dumps(body).encode() if body is not None else b""
             self.sent.put_nowait({"type": "http.request", "body": raw, "more_body": False})
-        self.task = asyncio.create_task(app(scope, self.sent.get, self.got.put))
+        self.gone = False
+        self.task = asyncio.create_task(app(scope, self.sent.get, self._send))
+
+    async def _send(self, event):
+        if self.gone:
+            raise OSError("the client is gone")
+        self.got.put_nowait(event)
 
     def say(self, **message):
         self.sent.put_nowait({"type": "websocket.receive", "text": json.dumps(message)})
@@ -328,6 +334,14 @@ def test_a_revoke_during_the_check_of_a_message_stops_its_action(site, held):
     asyncio.run(main())
 
 
+@pytest.fixture
+def end_calls(monkeypatch):
+    """Call it after the loop has ended: then the calls in the threads have ended too."""
+    lanes = {name: ThreadPoolExecutor(4) for name in off_loop._lanes}
+    monkeypatch.setattr(off_loop, "_lanes", lanes)
+    return lambda: [pool.shutdown() for pool in lanes.values()]
+
+
 async def in_room(site, room="r", ticket=None):
     """A socket that has joined, with the first checks behind it."""
     socket = Conn(site.app, f"/rtc/ws?room={room}&peer=a&ticket={ticket or site.room}", kind="websocket")
@@ -381,18 +395,42 @@ async def answer_and_end(site, socket):
     assert socket.task.done()
 
 
-def test_a_poll_that_still_runs_does_not_put_back_who_left(site, monkeypatch):
-    lanes = {name: ThreadPoolExecutor(4) for name in off_loop._lanes}
-    monkeypatch.setattr(off_loop, "_lanes", lanes)
-
+@pytest.mark.parametrize("cancels", [0, 2])
+def test_a_poll_that_still_runs_does_not_put_back_who_left(site, monkeypatch, end_calls, cancels):
     async def main():
         socket = await in_room_during_its_poll(site, monkeypatch)
         socket.sent.put_nowait({"type": "websocket.disconnect", "code": 1000})
+        for _ in range(cancels):
+            await asyncio.sleep(0.01)
+            socket.task.cancel()
         await answer_and_end(site, socket)
 
     asyncio.run(main())
-    for pool in lanes.values():
-        pool.shutdown()  # the poll has ended too
+    end_calls()
+    assert "r" not in site.ch.registry.rtc_store._peers
+
+
+@pytest.mark.parametrize("end", ["cancelled", "gone", "revoked"])
+def test_who_goes_during_the_first_poll_does_not_stay_in_the_room(site, end_calls, end):
+    async def main():
+        site.gate.armed = "poll"
+        socket = Conn(site.app, f"/rtc/ws?room=r&peer=a&ticket={site.room}", kind="websocket")
+        assert (await socket.hear())["type"] == "websocket.accept"
+        await site.gate.reached()
+        if end == "cancelled":
+            socket.task.cancel()
+        elif end == "gone":
+            socket.gone = True
+        else:
+            site.ch.registry.revocations.revoke(site.room)
+        await answer_and_end(site, socket)
+        if end == "revoked":  # and no word about who is in the room
+            assert (await socket.hear())["code"] == 1008
+        else:
+            assert socket.task.cancelled() or socket.task.exception()
+
+    asyncio.run(main())
+    end_calls()
     assert "r" not in site.ch.registry.rtc_store._peers
 
 
