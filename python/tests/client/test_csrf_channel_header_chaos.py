@@ -7,7 +7,7 @@ Design under test
   They do **not** embed a CSRF token in HTML (by design).
 * Browser client (``ux-channel.js``) always sends ``X-Channel: 1`` on
   JSON Intents; cross-site classic form posts cannot set that header easily.
-* Server: ``require_channel_header`` gates JSON posts; form-urlencoded exempt
+* Server: ``require_channel_header`` gates JSON posts; a form may show an allowed Origin instead
   for progressive enhance.
 """
 
@@ -61,15 +61,6 @@ def test_channel_header_ok_values():
     assert channel_header_ok({"X-Channel": "0"}, required=True) is False
     assert channel_header_ok({}, required=True) is False
     assert channel_header_ok({}, required=False) is True
-    # progressive enhance forms exempt
-    assert (
-        channel_header_ok(
-            {},
-            required=True,
-            content_type="application/x-www-form-urlencoded",
-        )
-        is True
-    )
 
 
 # ── ux_dom attrs never carry CSRF ──────────────────────────────────────────
