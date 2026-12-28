@@ -39,6 +39,8 @@ _DROP_CONTENT = frozenset(_DROP_NAMES["content"])
 # Void elements that should not swallow the rest of the fragment.
 _DROP_TAG = frozenset(_DROP_NAMES["void"])
 _MAX_NESTING = 256
+# Elements without an end tag, which therefore nest nothing.
+_VOID_TAG = re.compile(r"<(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)[\s/>]", re.I)
 _SVG = "http://www.w3.org/2000/svg"
 _MATH = "http://www.w3.org/1998/Math/MathML"
 _SKIPS_NEWLINE = tuple("{http://www.w3.org/1999/xhtml}" + name for name in ("pre", "textarea", "listing"))
@@ -200,18 +202,12 @@ def _scrub(node: Any) -> bool:
 
 
 def _style_refused(style: Any) -> bool:
-    """A style in svg or math, or one whose text is markup that would be scrubbed.
+    """A style in svg or math, or one with the start of a tag, a comment or CDATA in it.
 
     The text of an HTML style is CSS here. Swapped into an svg the browser parses it
-    as elements, and the server does not know the target.
+    as elements, by the rules of svg, and the server does not know the target.
     """
-    text = style.text or ""
-    if _namespace(style.tag) in (_SVG, _MATH) or "<style" in text.lower():
-        return True
-    if "<" not in text:
-        return False
-    html_parser, _, get_tree_builder, _ = _import_html5lib()
-    return _scrub(_parse_fragment(text, html_parser, get_tree_builder))
+    return _namespace(style.tag) in (_SVG, _MATH) or bool(re.search(r"<[a-z/!?]", style.text or "", re.I))
 
 
 def _serialize(
@@ -366,7 +362,7 @@ def _nesting_depth(html: str) -> int:
             if end < 0:
                 break
             token = html[index : end + 1]
-            if not token.endswith("/>"):
+            if not token.endswith("/>") and not _VOID_TAG.match(token):
                 depth += 1
                 if depth > deepest:
                     deepest = depth

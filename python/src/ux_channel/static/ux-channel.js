@@ -860,7 +860,7 @@
 
   function rawHasRefused(raw) {
     return /srcdoc/i.test(raw)
-      || /(?:^|[\s/])on[a-z]{2,}\s*=/i.test(raw)
+      || /(?:^|[^a-z0-9_-])on[a-z]{2,}\s*=/i.test(raw)
       || /javascript\s*:|vbscript\s*:|data\s*:\s*text\/html/i.test(raw);
   }
 

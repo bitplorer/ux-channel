@@ -180,7 +180,10 @@ _HIDDEN = [
     ["svg", "<style><img src=x onerror=window.PWN(1)></style>"],
     ["svg", "<title><img src=x onerror=window.PWN(2)></title>"],
     ["html", '<noscript><p title="</noscript><img src=x onerror=window.PWN(3)>"></noscript>'],
+    ["html", """<noscript><p title='</noscript><img src="x"onerror=window.PWN(8)>'></noscript>"""],
     ["html", "<template><img src=x onerror=window.PWN(4)></template>"],
+    ["svg", '<style><title><img src="x"onerror=window.PWN(9)></title></style>'],
+    ["svg", '<style><![CDATA[ > <!-- ]]><img src="x"onerror=window.PWN(10)> --></style>'],
     ["html", "<col><img src=x onerror=window.PWN(5)>"],
     ["rows", "<tr onclick=window.PWN(6)><td onclick=window.PWN(7)>x</td></tr>"],
 ]

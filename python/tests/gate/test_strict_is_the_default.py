@@ -123,10 +123,21 @@ def test_the_parser_finds_what_the_regular_expressions_looked_for(html):
     assert {name for node in out.iter() for name in node.attrib} <= {"a"}
 
 
-@pytest.mark.parametrize("inside", ["<img src=x onerror=x>", "<iframe src=//x>", "<script>x</script>", "<style><b onclick=x>"])
+@pytest.mark.parametrize("inside", ["<img src=x onerror=x>", "<title>x</title>", "<![CDATA[x]]>", "<!--x-->", "</b>", "<?x"])
 def test_a_style_that_hides_markup_goes(inside):
+    """In an svg its text is elements, and by other rules than in HTML."""
     assert strip_dangerous_html(f"<style>{inside}</style><b>ok</b>") == "<b>ok</b>"
-    assert strip_dangerous_html('<style>@property --x{syntax:"<length>"}</style>') != ""
+
+
+def test_a_style_with_a_comparison_stays():
+    html = "<style>@media (width < 600px) { p > b { color: red } }</style>"
+    assert strip_dangerous_html(html) == html
+
+
+@BOTH
+@pytest.mark.parametrize("one", ["<br>", '<input class="a:b">', "<hr/>", "<IMG src=/a.png>"])
+def test_many_elements_without_an_end_tag_are_not_deep(strip, one):
+    assert strip(one * 300).lower().count(one[:3].lower()) == 300
 
 
 def test_two_trees_with_the_same_html_are_not_the_same():
