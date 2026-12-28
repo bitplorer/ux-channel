@@ -31,7 +31,8 @@ WANT = {
     "the server keeps it open": ["d"],
     "button, escape and backdrop together": [[ASK], [[], "open", [ASK]]],
     "backdrop": [[], "open", [ASK]],
-    "no closedby: only escape": [[["d"], "x", []], [[], "open", [ASK]]],
+    "no closedby: only escape": [[["d"], "d", []], [[], "open", [ASK]]],
+    "backdrop without closedBy": [["d"], [[], "open", [ASK]]],
     "server closes": [[], "open", ["save {}"]],
     "server takes only the attribute": [[], "other", ["save {}"]],
     "two, one escape each": [

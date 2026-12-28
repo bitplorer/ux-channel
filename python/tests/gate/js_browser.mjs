@@ -82,6 +82,12 @@ async function page(html, { idio, script = true }) {
       for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
       await t.painted();
     },
+    async drag(x, y, toX, toY) {
+      await call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+      await call("Input.dispatchMouseEvent", { type: "mouseMoved", x: toX, y: toY, button: "left" });
+      await call("Input.dispatchMouseEvent", { type: "mouseReleased", x: toX, y: toY, button: "left", clickCount: 1 });
+      await t.painted();
+    },
     async click(id) {
       const [x, y] = await t.ev(`(() => { const b = document.getElementById("${id}").getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
       await t.at(x, y);

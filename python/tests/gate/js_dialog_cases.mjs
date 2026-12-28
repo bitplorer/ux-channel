@@ -69,22 +69,34 @@ export const cases = {
     await opened(t);
     await t.click("x");
     await t.key("Escape");
-    await t.at(3, 500);
+    await t.at(3, 300);
     const now = (await t.sent()).slice(1);
     await t.answer([paint()]);
     return [now, await state(t)];
   } },
   "backdrop": { html: region(), async run(t) {
     await opened(t);
-    await t.at(3, 500);
+    await t.at(3, 300);
     return state(t);
   } },
   "no closedby: only escape": { html: region(), async run(t) {
     await opened(t, dialog("", ""));
-    await t.at(3, 500);
+    await t.at(3, 300);
     const clicked = await state(t);
     await t.key("Escape");
     return [clicked, await state(t)];
+  } },
+  // Safari before 27.3: no closedBy. The browser's own closing is held back here.
+  "backdrop without closedBy": { html: region() + `<script>
+    delete HTMLDialogElement.prototype.closedBy;
+    document.addEventListener("cancel", (ev) => ev.preventDefault(), true);
+  </script>`, async run(t) {
+    await opened(t);
+    const [x, y] = await t.ev("[note.getBoundingClientRect().x + 5, note.getBoundingClientRect().y + 5]");
+    await t.drag(x, y, 3, 300);
+    const dragged = await t.open();
+    await t.at(3, 300);
+    return [dragged, await state(t)];
   } },
   "server closes": { html: region(), async run(t) {
     await opened(t);

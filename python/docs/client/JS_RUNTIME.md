@@ -173,6 +173,38 @@ when it deletes something: give such a form a `type="submit"` button for the mai
 With several nothing runs and the console says so: put `data-channel-action` on the form,
 or give the main button `type="submit"`.
 
+### Dialogs
+
+```html
+<dialog open id="ask" data-channel-modal="ask-no" aria-labelledby="ask-title">
+  <h2 id="ask-title">Delete the board?</h2>
+  <button id="ask-no" data-channel-action="ask.cancel" …>Keep it</button>
+  <button data-channel-action="ask.confirm" …>Delete</button>
+</dialog>
+```
+
+The server paints `open`. The client then shows the element with `showModal()`, and the
+browser does the rest: Escape closes it, the page behind is inert, Tab stays inside,
+`autofocus` works, and of two dialogs Escape closes the top one. Without the script it is
+a plain dialog in the page that can be read.
+
+- **`data-channel-modal` is the id of the control that closes the dialog.** When the visitor
+  closes it with Escape, the backdrop or a `<form method="dialog">`, the client clicks that
+  control once, so that the server knows. Name the harmless one, never the one that deletes.
+- **It is closed at once.** If the call fails or is refused, the dialog is open again with
+  the text that was in it.
+- **Give the dialog an `id`.** A paint that replaces it then keeps it modal, in its place
+  above or below the others.
+- **The backdrop closes it only with `closedby="any"`,** also in browsers that do not know
+  the attribute. Leave it out for a question that needs an answer.
+- **Focus goes back to the control that opened it.** If a paint replaced that control, it is
+  found by its `id`, or by its action and args.
+- **Toasts** are inside the top dialog while one is open: a screen reader does not read what
+  is outside.
+- **Style** the backdrop with `dialog::backdrop`. An animation of the way out needs
+  `transition-behavior: allow-discrete` in your CSS, inside
+  `@media (prefers-reduced-motion: no-preference)`. The client waits for none.
+
 ### Expired Caps
 
 A Cap ends after `max_cap_age`, 15 minutes in production. A page that is open for
