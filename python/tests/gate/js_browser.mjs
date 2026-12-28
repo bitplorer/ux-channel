@@ -20,7 +20,7 @@ browser.stdio[4].setEncoding("utf8").on("data", (chunk) => {
   rest = parts.pop();
   for (const part of parts) {
     const msg = JSON.parse(part);
-    if (msg.method === "Inspector.targetCrashed") { console.error("the page crashed"); browser.kill(); } // it answers no more
+    if (msg.method === "Inspector.targetCrashed") console.error("the page crashed"); // the limit in test_dialog.py ends it
     if (!msg.id) { onEvent(msg); continue; }
     const { resolve, reject, slow } = pending.get(msg.id);
     pending.delete(msg.id);
