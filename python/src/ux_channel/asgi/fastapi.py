@@ -970,7 +970,7 @@ def mount_channel(
 
         from ux_channel.agent_runtime.policy import AgentPolicy
         from ux_channel.agent_runtime.session import CallBudget
-        from ux_channel.mcp.adapter import tool_call
+        from ux_channel.mcp.adapter import CallRateExceeded, count_call, tool_call
         from ux_channel.mcp.asgi_routes import create_mcp_adapter, open_session, resolve_mcp_auth
         from ux_channel.mcp.sessions import build_session_store
         from ux_channel.mcp.verticals import register_builtin_verticals
@@ -996,6 +996,10 @@ def mount_channel(
                 resolve_mcp_auth, request, config=config, sessions=sessions, revocations=revocations
             )
             return await off_loop([sessions, revocations], check, lane="connect")
+
+        def _too_many(exc: CallRateExceeded) -> JSONResponse:
+            # The budget is a minute from its first call, so this wait is always enough.
+            return JSONResponse({"error": str(exc)}, status_code=429, headers={"Retry-After": "60"})
 
         def _agent_policy() -> AgentPolicy:
             p = getattr(app.state, "uid_agent_policy", None)
@@ -1088,7 +1092,9 @@ def mount_channel(
             if not uri:
                 return JSONResponse({"error": "uri required"}, status_code=400)
             try:
-                return await asyncio.to_thread(_adapter_for(sess).read_resource, uri)  # it paints
+                return await _adapter_for(sess).read_resource_async(uri)
+            except CallRateExceeded as exc:
+                return _too_many(exc)
             except PermissionError as exc:
                 return JSONResponse({"error": str(exc)}, status_code=403)
             except ValueError as exc:
@@ -1110,15 +1116,13 @@ def mount_channel(
 
             def mint() -> Any:
                 # Each session has a budget of its own, so opening them must have an end too.
-                return caller.take_call() or open_session(
-                    body, config=config, sessions=sessions, revocations=registry.revocations
-                )
+                count_call(caller)
+                return open_session(body, config=config, sessions=sessions, revocations=registry.revocations)
 
             try:
-                made = await off_loop([sessions], mint, lane="connect")
-                if isinstance(made, str):
-                    return JSONResponse({"error": made}, status_code=429)
-                return made.to_public()
+                return (await off_loop([sessions], mint, lane="connect")).to_public()
+            except CallRateExceeded as exc:
+                return _too_many(exc)
             except PermissionError as exc:
                 return JSONResponse({"error": "forbidden", "detail": str(exc)}, status_code=403)
             except ValueError as exc:
