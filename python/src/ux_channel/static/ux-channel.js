@@ -572,8 +572,12 @@
     });
   }
 
+  function sameControls(was, now) {
+    return was.actions.every(function (key) { return now.actions.indexOf(key) !== -1; });
+  }
+
   function sameThing(was, now, sent) {
-    return was.actions.every(function (key) { return now.actions.indexOf(key) !== -1; })
+    return sameControls(was, now)
       && ((was.actions.length && was.actions.every(hasArgs)) || sameRecord(was, now, sent));
   }
 
@@ -2193,8 +2197,9 @@
   function paintedAgain(item, sent) {
     var ctrl = item.ctrl;
     var same = qsa("[data-channel-action]").filter(function (el) {
-      return capKey(el) === item.key && keepComponentId(el) === keepComponentId(ctrl) && (hasArgs(item.key)
-        || (el.getAttribute("id") === ctrl.getAttribute("id") && sameRecord(item.thing, belongsTo(el), sent)));
+      var now = belongsTo(el);
+      return capKey(el) === item.key && keepComponentId(el) === keepComponentId(ctrl) && sameControls(item.thing, now)
+        && (hasArgs(item.key) || (el.getAttribute("id") === ctrl.getAttribute("id") && sameRecord(item.thing, now, sent)));
     });
     return same.indexOf(ctrl) !== -1 ? ctrl : same[0];
   }
