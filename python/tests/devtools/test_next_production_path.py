@@ -76,7 +76,5 @@ def test_client_js_ws_resubscribe_contract():
     assert "wsTopics" in js
     assert "lastWsBaseUrl" in js
     assert "_rememberTopics" in js
-    assert "_reconnect" in js
     # on open resubscribes
     assert 'type: "subscribe"' in js or "type: \"subscribe\"" in js
-    assert "wsReconnectAttempt" in js

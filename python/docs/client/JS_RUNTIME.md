@@ -181,8 +181,9 @@ longer goes on without a reload:
 1. The server refuses the call with `cap_expired`. The action has not run.
 2. The client loads the current address again (`GET`, no cache, same origin). Your app
    checks visitor, login and roles as on a first load.
-3. It takes only the Caps from that HTML, for every control with the same action and
-   args. Typed text, focus and scroll stay, and no script of the fetched page runs.
+3. It takes only the Caps and the push ticket from that HTML, the Caps for every control
+   with the same action and args. Typed text, focus and scroll stay, and no script of
+   the fetched page runs.
 4. It sends the call once more, with the same idempotency key.
 
 The visitor is told to reload when there is no new Cap: the page redirects (the login
@@ -203,6 +204,31 @@ expired too. `channel:error` then has the code `cap_expired`.
   Cap goes to one of them. If such Caps differ in their signed `extra`, give the
   controls different args, so that each finds its own.
 - Actions that you send over `/ws` yourself are not repeated. They get `cap_expired`.
+
+### Lost live connections
+
+The push ticket of a page ends after 5 minutes, and a stream or WebSocket is not refused
+before it connects again. So after a lost connection the client first loads the current
+address again, in the same way as for an expired Cap (one load for both, and for all
+connections of the page):
+
+1. It takes the new ticket and the new Caps, and paints the live regions: those that were
+   bound with `ch.live.bind(topic, …)` before `ch.body_attrs(push_topic=…)` ran, and those
+   that a push has changed on this page. So the page shows what it missed. Typed text stays, as
+   after an answer, and a region that something else painted meanwhile is left alone.
+2. It connects with the new ticket.
+
+- **While the server is down** it tries again after up to 4, 8, 16 and then 30 seconds, at a
+  random moment in that time, so that not all pages come back in the same second.
+- **A hidden tab** waits until it is seen.
+- **It ends** when the page redirects or is refused, has no ticket any more, or has one for
+  another `sub`, and when the connection is refused 6 times in a row although the page loads.
+  A message in the page then asks the visitor to reload. It stays, and `channel:error` has the
+  code `push_ended`. Sign tickets with `sub=`: without it a page cannot notice another sign-in.
+- **A ticket that you pass to `subscribePush` or `subscribeWs` yourself** is not renewed. Leave
+  it out to use the one of the page.
+- A region that only a push would show for the first time, and that is not bound, stays old.
+- An answer that comes over `/ws` counts as a push here: its regions are painted as the page has them.
 
 ## Client persist vs morph restore-focus
 
