@@ -153,12 +153,17 @@ def test_a_push_that_cannot_be_painted_is_not_sent_and_the_actor_gets_her_result
     assert "region_render_failed uid=box" in caplog.text and "name='tenant'" in caplog.text
 
 
-def test_a_region_that_fails_does_not_hold_back_the_others_of_a_push(ch):
+@pytest.mark.parametrize("way", ["publish", "fallback"])
+def test_a_region_that_fails_does_not_hold_back_the_others_of_a_push(ch, way):
     bodies = []
-    ch.push_bus.publish = lambda topic, body: bodies.append(body) or 1
+    ch.push_bus.publish = lambda topic, body: bodies.append(body if way == "publish" else body.to_dict()) or 1
     ch.region("broken")(lambda ctx: 1 / 0)
-    ch.live.publish("room", "broken", "box")
+    if way == "publish":
+        ch.live.publish("room", "broken", "box")
+    else:
+        _publish_refresh(ch, "room", ["broken", "box"])
     assert [op["target"] for op in bodies[0]["ops"]] == ['[data-channel-id="box"]']
+    assert "broken" not in str(bodies)  # that is for the log, not for the readers
 
 
 def test_an_op_queued_while_a_push_paints_does_not_reach_the_actor(ch):
