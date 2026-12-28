@@ -186,7 +186,7 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
 
         answer.status_code = 429
         wait = extract_retry_after_s(result) or 5
-        answer.headers["retry-after"] = str(math.ceil(wait) if wait < 86400 else 86400)
+        answer.headers["retry-after"] = str(math.ceil(wait))
     answer.headers["cache-control"] = "private, no-store"
     return answer
 
@@ -307,7 +307,7 @@ def channel_routes(
         headers = {}
         ra = extract_retry_after_s(result)
         if ra is not None:
-            headers["Retry-After"] = str(int(max(0, round(ra))))
+            headers["Retry-After"] = str(math.ceil(ra))
         elif status == 429:
             headers["Retry-After"] = "5"
         # HTTP /action is JSON only (CXB stays a library codec).

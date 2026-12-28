@@ -11,6 +11,7 @@ STRATEGIES
 
 from __future__ import annotations
 
+import math
 import random
 from dataclasses import dataclass
 from typing import Any, Literal, Mapping, Optional
@@ -176,15 +177,18 @@ def parse_retry_after(value: Any) -> Optional[float]:
     if value is None or value is False:
         return None
     if isinstance(value, (int, float)):
-        sec = float(value)
-        return max(0.0, sec) if sec == sec else None  # NaN guard
+        try:
+            sec = float(value)
+        except OverflowError:
+            return None
+        return max(0.0, sec) if math.isfinite(sec) else None
     s = str(value).strip()
     if not s:
         return None
     # delta-seconds
     if s.isdigit() or (s.replace(".", "", 1).isdigit() and s.count(".") < 2):
         try:
-            return max(0.0, float(s))
+            return parse_retry_after(float(s))
         except ValueError:
             pass
     # HTTP-date
