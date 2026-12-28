@@ -1,0 +1,304 @@
+"""A route does not hold the event loop while the store of its ticket or limit waits (#180)."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import threading
+from concurrent.futures import ThreadPoolExecutor
+from types import SimpleNamespace
+
+import fakeredis
+import pytest
+from fastapi import FastAPI
+
+from ux_channel import Channel, ChannelConfig, Intent
+from ux_channel.devtools.ticket_revoke import (
+    MemoryRevocationStore,
+    RedisRevocationStore,
+    StateRevocationStore,
+    TicketRevocationList,
+    _token_id,
+)
+from ux_channel.host import off_loop
+from ux_channel.host.stores import FileStateStore, MemoryStateStore
+from ux_channel.realtime.webrtc import sign_rtc_ticket
+from ux_channel.security.push_security import sign_push_ticket
+from ux_channel.security.ratelimit import MemoryRateLimiter
+from ux_channel.transport.ws_limits import WsRateLimiter
+
+HANG = 30  # only decides when a hang fails
+
+
+class Gate:
+    """Once armed with a name, the next such call of a store waits for ``answers``."""
+
+    def __init__(self) -> None:
+        self.armed, self.key = "", ""
+        self.asked, self.answers = threading.Event(), threading.Event()
+
+    def __call__(self, name: str, key: str) -> None:
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            pass
+        else:
+            pytest.fail(f"{name} runs on the event loop")
+        if name == self.armed:
+            self.armed, self.key = "", key
+            self.asked.set()
+            assert self.answers.wait(HANG)
+
+    async def reached(self) -> None:
+        assert await asyncio.to_thread(self.asked.wait, HANG)
+
+
+class SlowTickets(MemoryRevocationStore):
+    def is_revoked(self, token_id):
+        self.gate("is_revoked", token_id)
+        return super().is_revoked(token_id)
+
+
+class SlowSockets(WsRateLimiter):
+    def allow_connect(self, key):
+        self.gate("allow_connect", key)
+        return super().allow_connect(key)
+
+    def allow_message(self, key):
+        self.gate("allow_message", key)
+        return super().allow_message(key)
+
+
+class SlowRooms(MemoryRateLimiter):
+    def allow(self, key, *, cost=1.0):
+        self.gate("allow", key)
+        return super().allow(key, cost=cost)
+
+
+class SlowActions(MemoryRateLimiter):
+    """The app's own: its calls take a thread."""
+
+
+class Conn:
+    """One request or socket, straight on the ASGI app and all on one loop."""
+
+    def __init__(self, app, path, kind="http", method="GET", body=None):
+        path, _, query = path.partition("?")
+        self.sent, self.got = asyncio.Queue(), asyncio.Queue()
+        scope = {
+            "type": kind,
+            "path": f"/ux-channel{path}",
+            "raw_path": f"/ux-channel{path}".encode(),
+            "root_path": "",
+            "query_string": query.encode(),
+            "headers": [(b"host", b"app"), (b"content-type", b"application/json")],
+            "client": ("10.0.0.1", 1),
+            "server": ("app", 80),
+            "scheme": "ws" if kind == "websocket" else "http",
+            "http_version": "1.1",
+            "subprotocols": [],
+            "method": method,
+        }
+        if kind == "websocket":
+            self.sent.put_nowait({"type": "websocket.connect"})
+        else:
+            raw = json.dumps(body).encode() if body is not None else b""
+            self.sent.put_nowait({"type": "http.request", "body": raw, "more_body": False})
+        self.task = asyncio.create_task(app(scope, self.sent.get, self.got.put))
+
+    def say(self, **message):
+        self.sent.put_nowait({"type": "websocket.receive", "text": json.dumps(message)})
+
+    async def hear(self):
+        """The next event of the app; its error at once if it ended before."""
+        event = asyncio.ensure_future(self.got.get())
+        await asyncio.wait({event, self.task}, return_when=asyncio.FIRST_COMPLETED, timeout=HANG)
+        if not event.done():
+            event.cancel()
+            pytest.fail(f"nothing came: {self.task}")
+        return event.result()
+
+    async def json(self):
+        return json.loads((await self.hear())["text"])
+
+    async def item(self):
+        """The next item of a ``/push`` stream, None at its end."""
+        body = (await self.hear())["body"].decode()
+        return json.loads(body.removeprefix("data: "))["n"] if body else None
+
+    async def end(self):
+        self.task.cancel()
+        await asyncio.wait({self.task}, timeout=HANG)
+
+
+@pytest.fixture
+def site():
+    config = ChannelConfig.development(
+        "routes-off-loop-secret-32-bytes!",
+        push_require_auth=True,
+        webrtc_require_ticket=True,
+        sfu_provider="livekit",
+        sfu_url="wss://sfu",
+        sfu_api_key="key",
+        sfu_api_secret="sfu-secret-of-the-tests-32-bytes!",
+    )
+    app, gate = FastAPI(), Gate()
+    ch = Channel.boot(app, config=config)
+    ch.on("act")(lambda: None)
+    tickets, reg = SlowTickets(), ch.registry
+    reg.revocations.store, reg.ws_limiter = tickets, SlowSockets()
+    reg.rtc_limiter = SlowRooms(rate_per_minute=600, burst=60)
+    for store in (tickets, reg.ws_limiter, reg.rtc_limiter):
+        store.gate = gate
+    yield SimpleNamespace(
+        ch=ch,
+        app=app,
+        gate=gate,
+        tickets=tickets,
+        push=sign_push_ticket(config, "news"),
+        push2=sign_push_ticket(config, "news"),
+        room=sign_rtc_ticket(config, "r"),
+    )
+    gate.answers.set()
+
+
+REQUESTS = {
+    "push": ("is_revoked", "/push/news?ticket={0.push}", {}),
+    "ws connect": ("allow_connect", "/ws?ticket={0.push}", {"kind": "websocket"}),
+    "ws ticket": ("is_revoked", "/ws?ticket={0.push}", {"kind": "websocket"}),
+    "ice ticket": ("is_revoked", "/rtc/ice?room=r&ticket={0.room}", {}),
+    "ice limit": ("allow", "/rtc/ice?room=r&ticket={0.room}", {}),
+    "sfu ticket": ("is_revoked", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
+    "sfu limit": ("allow", "/sfu/token?ticket={0.room}", {"method": "POST", "body": {"room": "r"}}),
+}
+
+
+@pytest.mark.parametrize("name", REQUESTS)
+def test_another_request_ends_while_a_store_waits(site, name):
+    held, path, options = REQUESTS[name]
+
+    async def main():
+        site.gate.armed = held
+        first = Conn(site.app, path.format(site), **options)
+        await site.gate.reached()
+        assert (await Conn(site.app, "/version").hear())["status"] == 200
+        assert first.got.empty()
+        site.gate.answers.set()
+        event = await first.hear()
+        assert event["type"] == "websocket.accept" or event["status"] == 200
+        await first.end()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("held", ["is_revoked", "allow_message"])
+def test_a_slow_message_holds_up_only_its_own_socket_and_keeps_the_order(site, held):
+    async def main():
+        slow = Conn(site.app, f"/ws?ticket={site.push}", kind="websocket")
+        other = Conn(site.app, f"/ws?ticket={site.push2}", kind="websocket")
+        for socket in (slow, other):
+            await socket.hear()
+            socket.say(type="ping")
+            assert [(await socket.json())["type"] for _ in range(2)] == ["hello", "pong"]
+        site.gate.armed = held
+        slow.say(type="subscribe", topic="news")
+        slow.say(type="ping")
+        await site.gate.reached()
+        other.say(type="ping")
+        assert (await other.json())["type"] == "pong"
+        assert slow.got.empty()
+        site.gate.answers.set()
+        assert [(await slow.json())["type"] for _ in range(2)] == ["subscribed", "pong"]
+        for socket in (slow, other):
+            await socket.end()
+
+    asyncio.run(main())
+
+
+@pytest.mark.parametrize("revoked", [False, True])
+def test_the_items_of_a_stream_keep_their_order_and_stop_with_the_ticket(site, revoked):
+    site.ch.push_bus.filter_payload = lambda body: body
+
+    async def main():
+        streams = {_token_id(t): Conn(site.app, f"/push/news?ticket={t}") for t in (site.push, site.push2)}
+        for stream in streams.values():
+            assert (await stream.hear())["status"] == 200
+        site.ch.push_bus.publish("news", {"n": 0})
+        assert [await stream.item() for stream in streams.values()] == [0, 0]
+        site.gate.armed = "is_revoked"
+        site.ch.push_bus.publish("news", {"n": 1})
+        await site.gate.reached()
+        site.ch.push_bus.publish("news", {"n": 2})
+        slow = streams.pop(site.gate.key)
+        (other,) = streams.values()
+        assert [await other.item(), await other.item()] == [1, 2]
+        assert slow.got.empty()
+        if revoked:  # by another worker: no hook of this process runs
+            site.tickets.revoke(site.gate.key)
+        site.gate.answers.set()
+        expected = [None] if revoked else [1, 2]
+        assert [await slow.item() for _ in expected] == expected
+        for stream in (slow, other):
+            await stream.end()
+
+    asyncio.run(main())
+
+
+def test_a_reader_that_leaves_does_not_wait_for_its_ticket_check(site):
+    async def main():
+        stream = Conn(site.app, f"/push/news?ticket={site.push}")
+        assert (await stream.hear())["status"] == 200
+        site.ch.push_bus.publish("news", {"n": 0})
+        await stream.hear()
+        site.gate.armed = "is_revoked"
+        site.ch.push_bus.publish("news", {"n": 1})
+        await site.gate.reached()
+        stream.sent.put_nowait({"type": "http.disconnect"})
+        await asyncio.wait({stream.task}, timeout=HANG)
+        ended = stream.task.done()
+        site.gate.answers.set()
+        assert ended
+
+    asyncio.run(main())
+
+
+def test_open_streams_do_not_hold_up_who_connects_nor_do_routes_an_action(site, monkeypatch):
+    lanes = {name: ThreadPoolExecutor(1) for name in off_loop._lanes}
+    monkeypatch.setattr(off_loop, "_lanes", lanes)
+    site.ch.registry.action_limiter = SlowActions(rate_per_minute=600, burst=60)
+    free = threading.Event()
+
+    async def main():
+        lanes["stream"].submit(free.wait, HANG)
+        socket = Conn(site.app, f"/ws?ticket={site.push}", kind="websocket")
+        assert (await socket.hear())["type"] == "websocket.accept"
+        lanes["connect"].submit(free.wait, HANG)
+        intent = Intent(action="act", args={}, cap=site.ch.registry.mint("act", {}))
+        assert (await asyncio.wait_for(site.ch.registry.async_dispatch(intent), HANG)).ok
+        assert not free.is_set()
+        free.set()
+        await socket.end()
+
+    try:
+        asyncio.run(main())
+    finally:
+        free.set()
+        for pool in lanes.values():
+            pool.shutdown()
+
+
+def test_what_may_wait(tmp_path):
+    redis, sockets = fakeredis.FakeRedis(decode_responses=True), WsRateLimiter()
+    in_memory = [
+        TicketRevocationList(),
+        TicketRevocationList(StateRevocationStore(MemoryStateStore())),
+        sockets,
+    ]
+    assert not any(map(off_loop.may_wait, in_memory))
+    sockets._redis = redis
+    shared = [
+        TicketRevocationList(RedisRevocationStore(redis)),
+        TicketRevocationList(StateRevocationStore(FileStateStore(tmp_path / "state.db"))),
+        sockets,
+    ]
+    assert all(map(off_loop.may_wait, shared))
