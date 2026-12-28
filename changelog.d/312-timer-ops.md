@@ -1,0 +1,1 @@
+- The ops inside `Op.timer_set(...)` run in the browser (#312). `to_classic` left them in the internal form, which the client skips.

@@ -29,7 +29,7 @@ atomically **before** the caller runs side effects. No nonce store → refuse
 (fail closed). Replay of the same jti → ``CapError``. Pass
 ``consume_once=False`` only for inspection (attenuation, tests).
 
-See: docs/SECURITY_AUDIT.md, docs/DESIGN.md.
+See: python/docs/security/SECURITY_AUDIT.md, python/docs/start/DESIGN.md.
 """
 from __future__ import annotations
 
