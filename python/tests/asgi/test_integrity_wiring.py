@@ -95,7 +95,7 @@ def test_ws_subscribe_bumps_presence():
 
 
 def test_with_redis_stores_url_on_config():
-    cfg = ChannelConfig.production("x" * 32, allow_memory_stores=True).with_redis(
+    cfg = ChannelConfig.production("test-only-0123456789-abcdefghijklm", allow_memory_stores=True).with_redis(
         "redis://localhost:6379/0"
     )
     assert cfg.redis_url == "redis://localhost:6379/0"

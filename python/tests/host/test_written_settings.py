@@ -13,7 +13,7 @@ from ux_channel.devtools.trace import ChannelTracer, get_tracer, set_tracer
 from ux_channel.host.config import ChannelConfig
 from ux_channel.protocol.types import Result
 
-SECRET = "s" * 40
+SECRET = "test-only-0123456789-abcdefghijklm"
 FACTORIES = {"production": ChannelConfig.production, "development": ChannelConfig.development}
 
 # What a factory takes by itself, or what is refused on its own.

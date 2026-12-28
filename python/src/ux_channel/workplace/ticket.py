@@ -16,6 +16,7 @@ import secrets
 import time
 from typing import Any, Mapping, Optional, Sequence
 
+from ux_channel.devtools.ticket_revoke import WORKPLACE_TICKET_SALT
 from ux_channel.foundations.io_channel import IoChannelError, IoRoomClaim, claim_from_mapping  # noqa: I001
 
 __all__ = [
@@ -26,8 +27,6 @@ __all__ = [
     "claim_from_rtc_ticket",
     "WORKPLACE_TICKET_SALT",
 ]
-
-WORKPLACE_TICKET_SALT = "ux-channel-workplace-v1"
 
 
 class WorkplaceTicketError(IoChannelError):

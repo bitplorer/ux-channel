@@ -12,7 +12,7 @@ from ux_channel.asgi.core import status_for
 from ux_channel.protocol.capability import CapError, CapExpired, CapService
 from ux_channel.protocol.errors import ActionError
 
-SECRET = "k" * 48
+SECRET = "kkkk-only-0123456789-abcdefghijklm"
 
 
 @pytest.fixture(params=["require", "off"])
@@ -63,7 +63,7 @@ def test_an_expired_cap_of_the_right_subject(desk):
     [
         lambda ch: _send(ch, _expired(ch)[:-10] + "0" * 10),
         lambda ch: _send(ch, _expired(Channel.boot(
-            config=ChannelConfig.production("z" * 48, allow_memory_stores=True, cek=ch.config.cek)
+            config=ChannelConfig.production("zzzz-only-0123456789-abcdefghijklm", allow_memory_stores=True, cek=ch.config.cek)
         ))),
         lambda ch: _send(ch, _expired(ch), n=2),
         lambda ch: _send(ch, _expired(ch), action="other"),
