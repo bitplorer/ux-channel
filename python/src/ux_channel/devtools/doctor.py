@@ -57,7 +57,7 @@ def _one_process(kept: list[str]) -> str:
     if "revoked tickets" not in kept:
         return text + ". With more than one worker, set REDIS_URL"
     return (
-        text + ", so a ticket revoked on one worker still works on the others. "
+        text + ", so a ticket or subject revoked on one worker still works on the others. "
         "With more than one worker, set REDIS_URL; a shared state= covers state and revoked tickets"
     )
 

@@ -831,6 +831,15 @@ class Channel:
         """
         self.registry.revocations.revoke(ticket, ttl_s=ttl_s or 0)
 
+    def revoke_subject(self, sub: str, *, for_good: bool = False) -> None:
+        """Sign ``sub`` out: end its streams, sockets, rooms and MCP sessions, and refuse its tickets.
+
+        Tickets signed later work again, from 5 seconds after the call on. For a ``sub`` that is
+        never used again pass ``for_good=True``, which refuses those too. Kept as long, and as
+        far, as ``revoke_ticket``. Waits for the store: in an ``async def`` call it in a thread.
+        """
+        self.registry.revocations.revoke_subject(sub, for_good=for_good)
+
     def security_events(self, n: int = 50, *, kind: str | None = None) -> list:
         """Recent security events (cap fail, origin, rate, ticket…)."""
         from ux_channel.security.security_events import get_security_bus
