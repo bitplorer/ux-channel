@@ -332,9 +332,9 @@ class ChannelConfig:
     # adapt = extra live, Channel CapService stays authority.
     # off = classic CapService (explicit escape; imports nothing).
     cek: str = "require"
-    # Morph / swap / toast HTML policy: off (default) | strict (strip script/on*).
-    # Production factory leaves this off so ux-dom is not broken; doctor warns.
-    morph_html_policy: str = "off"
+    # HTML in morph, swap and toast: strict drops script, iframe, base and so on, off keeps
+    # them. Strict also refuses to navigate to a host not in navigate_allowed_hosts.
+    morph_html_policy: str = "strict"
 
     def __post_init__(self) -> None:
         check_environment(self.environment)
@@ -344,7 +344,7 @@ class ChannelConfig:
         object.__setattr__(self, "cek", parse_cek(self.cek))
         object.__setattr__(self, "observe", _observe(self.observe))
         if self.morph_html_policy is None:
-            object.__setattr__(self, "morph_html_policy", "off")
+            object.__setattr__(self, "morph_html_policy", "strict")
 
     def validate(self) -> "ChannelConfig":
         """Raise ValueError if config is unsafe for declared environment."""
