@@ -858,12 +858,12 @@ class Channel:
     def after(self, fn: Handler) -> Handler:
         """Register ``fn(intent, result)``, which may return a new Result.
 
-        An async hook needs ``async_dispatch``. A cancel or timeout of the
-        dispatch waits for the hooks to finish, so the audit log gets its entry
-        and the idempotency store keeps a success. If the action itself was
+        An async hook needs ``async_dispatch``. After a cancel or timeout of the
+        dispatch the hooks still run, in the background, so the audit log gets its
+        entry and the idempotency store keeps a success. If the action itself was
         cancelled, the hooks get a Result with the error code ``cancelled``.
-        A hook that never returns blocks shutdown: give a slow async hook its
-        own ``asyncio.timeout``.
+        A shutdown waits 3 seconds for them: give a slow async hook its own
+        ``asyncio.timeout``.
         """
         self.registry.after(fn)
         return fn
