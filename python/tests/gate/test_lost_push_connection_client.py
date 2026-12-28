@@ -28,9 +28,19 @@ const page = (n, ticket) => `<!doctype html><body ${attrs} ${kind === "ws" ? 'da
   <button data-channel-action="add" data-channel-cap="add-${n}">x</button></body>`;
 const win = new JSDOM(page(1, tickets.ann1), {
   url: "https://app.test/shop?q=1", runScripts: "dangerously", pretendToBeVisual: true }).window;
-Object.assign(win, { Blob, Response, DecompressionStream, Uint8Array });
 const turns = async (n) => { for (let i = 0; i < n; i++) await new Promise((r) => setImmediate(r)); };
-const settle = () => turns(5);
+// A compressed ticket is unpacked in a thread, which takes any number of turns.
+let unpacking = 0;
+class Unpacked extends Response {
+  json() {
+    const claims = super.json(), done = () => turns(5).then(() => { unpacking--; });
+    unpacking++;
+    claims.then(done, done);
+    return claims;
+  }
+}
+Object.assign(win, { Blob, Response: Unpacked, DecompressionStream, Uint8Array });
+const settle = async () => { do await turns(5); while (unpacking); };
 
 let timers = [], gets = [], posts = [], told = [], now = 1e12, random = 0.5, hidden = false;
 win.Date.now = () => now;
@@ -91,18 +101,13 @@ def ch():
     return channel
 
 
-def _plain_ticket(ch, sub: str) -> str:
-    # The random id makes about one in ten compressed; the client unpacks those in a thread.
-    return next(t for t in iter(lambda: ch.sign_push("board", sub=sub), None) if t[0] != ".")
-
-
 @pytest.fixture(params=["sse", "ws"])
 def run(request, ch):
     def _run(steps: str, topic: str = "board"):
         tickets = {
-            "ann1": _plain_ticket(ch, "ann"),
-            "ann2": _plain_ticket(ch, "ann"),
-            "eve": _plain_ticket(ch, "eve"),
+            "ann1": ch.sign_push("board", sub="ann"),
+            "ann2": ch.sign_push("board", sub="ann"),
+            "eve": ch.sign_push("board", sub="eve"),
             "packed": ch.sign_push("board", sub="ann", extra={"x": "y" * 400}),
         }
         assert tickets["packed"].startswith(".")  # compressed
@@ -132,7 +137,6 @@ def test_the_page_goes_on_with_a_fresh_ticket_and_what_it_missed(run, ticket):
       await lines[0].lost(); await back();
       const early = lines.length;
       await gets[0].html(page(7, tickets.{ticket}));
-      for (let i = 0; i < 1000 && lines.length < 2; i++) await turns(1); // unpacks in a thread
       await lines[1].opened();
       const missed = $("b").textContent;
       await lines[1].push(morph("board", board(8)));
