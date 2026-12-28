@@ -164,7 +164,7 @@ kept, only if the page still shows the same thing:
 Otherwise the server's page wins, and the visitor reads that the entry was not sent or the
 change not kept (`channel:error` with the code `stale`). So put the id of the record into
 the args of its control. Two records without args, whose forms show the same values,
-cannot be told apart.
+cannot be told apart. If the args hold a revision number, a second quick save is not sent.
 
 **Enter in a form without a submit button:** if the form has no `action`, its method is
 `get` and it holds a control with `data-channel-action`, the browser does not load the
