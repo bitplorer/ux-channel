@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import html as stdlib_html
 import itertools
 import json
@@ -232,8 +233,16 @@ def test_ops_in_a_tuple_are_filtered_too(policy, wrap):
     """JSON sends a tuple as a list."""
     link = {"op": "navigate", "href": "javascript:x"}
     morph = {"op": "morph", "target": "#a", "html": "<b onclick=x>b</b>"}
+    queue = asyncio.Queue()
+    bus = PushBus()
+    bus.morph_html_policy = policy
+    bus.subscribe("public.x", queue)
     for op in (link, morph):
+        bus.publish("public.x", {"ok": True, "ops": (wrap(op),)})
+        bus.publish("public.x", Result(ok=True, ops=(op,)))
         sent = [
+            json.dumps(queue.get_nowait()),
+            json.dumps(queue.get_nowait()),
             json.dumps(filter_outbound_ops([wrap(op)], policy=policy)),
             json.dumps(apply_morph_policy([wrap(op)], policy=policy)) if op is morph else "",
             str(format_sse({"ok": True, "ops": (wrap(op),)}, policy=policy)),
