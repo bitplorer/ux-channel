@@ -136,11 +136,11 @@ class PushBus:
         if not isinstance(body, dict):
             return body
         ops = body.get("ops")
-        if not isinstance(ops, (list, tuple)):
+        if ops is None:
             return body
         cleaned = dict(body)
         cleaned["ops"] = filter_outbound_ops(
-            list(ops),
+            ops,
             policy=self.outbound_policy(),
             allowed_hosts=tuple(getattr(self, "navigate_allowed_hosts", ()) or ()),
         )

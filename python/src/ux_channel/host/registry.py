@@ -1238,6 +1238,13 @@ class ActionRegistry:
                     request_id=intent.request_id,
                 )
             )
+        except TypeError as exc:  # its ops are not ops: nobody could check them
+            logger.error("bad_ops action=%s err=%s", intent.action, exc)
+            from ux_channel.protocol.error_map import ensure_error_meta
+
+            return ensure_error_meta(
+                Result.failure("internal", self._internal_message(exc), action=intent.action, request_id=intent.request_id)
+            )
         return None
 
     def _idem_store(
@@ -1276,7 +1283,7 @@ class ActionRegistry:
             else:
                 policy = str(raw_policy)
         result.ops = filter_outbound_ops(
-            list(result.ops),
+            result.ops,
             policy=policy,
             allowed_hosts=hosts,
             origin_host=_bound_origin_host(_identity(_request_var)),
