@@ -20,7 +20,7 @@ except ImportError as exc:  # pragma: no cover
 class IntentModel(BaseModel):
     model_config = ConfigDict(extra="ignore")
 
-    uid: str = "1"
+    v: str = "1"
     action: str = Field(..., min_length=1, max_length=128)
     args: dict[str, Any] = Field(default_factory=dict)
     form: Optional[dict[str, Any]] = None
@@ -40,7 +40,7 @@ class ErrorModel(BaseModel):
 
 
 class ResultModel(BaseModel):
-    uid: str = "1"
+    v: str = "1"
     ok: bool = True
     ops: list[dict[str, Any]] = Field(default_factory=list)
     error: Optional[ErrorModel] = None

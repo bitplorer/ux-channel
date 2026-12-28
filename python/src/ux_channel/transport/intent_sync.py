@@ -297,6 +297,7 @@ def attach_intent_sync(
             logger.exception("intent sync publish failed")
         return result
 
+    _after._ux_store = bus  # type: ignore[attr-defined]
     reg.after(_after)
     channel.intent_sync = bus
     return bus

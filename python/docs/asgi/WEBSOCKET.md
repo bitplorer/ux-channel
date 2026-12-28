@@ -71,9 +71,9 @@ Same doors as SSE where applicable:
 ### Server → client
 
 ```json
-{"type":"hello","uid":"1","runtime": "0.1.2"}
+{"type":"hello","v":"1","runtime": "0.1.2"}
 {"type":"subscribed","topic":"public.rates"}
-{"type":"result","ok":true,"ops":[…],"uid":"1"}
+{"type":"result","ok":true,"ops":[…],"v":"1"}
 {"type":"error","code":"unauthorized","message":"…"}
 {"type":"pong"}
 {"type":"ping"}
@@ -89,7 +89,7 @@ Same doors as SSE where applicable:
 from ux_channel.render.kit import attr_string
 
 # Feeder (same as SSE)
-ch.push_bus.publish("public.rates", ch.refresh(ticker))
+ch.live.publish("public.rates", ticker)
 
 # Private page
 ticket = ch.sign_ws("shop.lobby", sub=user_id)
