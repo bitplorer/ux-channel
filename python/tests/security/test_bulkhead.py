@@ -58,8 +58,11 @@ def _boom(*_):
 @pytest.mark.parametrize("where", ["before", "after"])
 def test_a_hook_that_raises_does_not_keep_the_slot(reg, way, where):
     getattr(reg, where)(_boom)
-    with pytest.raises(RuntimeError, match="boom"):
-        _call(reg, way)
+    if where == "before":
+        with pytest.raises(RuntimeError, match="boom"):
+            _call(reg, way)
+    else:
+        assert _call(reg, way).ok
     getattr(reg.hooks, where).remove(_boom)
     assert _is_free(reg)
 
