@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 from ux_channel import Principal
 from ux_channel.devtools import otel
 from ux_channel.devtools.trace import TraceConfig, get_tracer
+from ux_channel.render import morph_policy
 
 REPO = Path(__file__).resolve().parents[3]
 EXAMPLES = REPO / "python" / "examples"
@@ -47,6 +48,22 @@ def _no_global_telemetry(monkeypatch):
     yield
     otel.detach_otel()
     get_tracer().configure(TraceConfig(enabled=False))
+
+
+@pytest.fixture(autouse=True)
+def _strict_changes_no_patch(monkeypatch):
+    """No patch of an example has anything that only the strict policy removes."""
+    strict, changed = morph_policy.strip_dangerous_html, []
+
+    def compare(html):
+        out = strict(html)
+        if out != morph_policy.strip_off_html(html):
+            changed.append((html, out))
+        return out
+
+    monkeypatch.setattr(morph_policy, "strip_dangerous_html", compare)
+    yield
+    assert changed == []
 
 
 def _load(name):
