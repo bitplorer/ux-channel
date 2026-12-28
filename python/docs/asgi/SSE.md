@@ -50,7 +50,9 @@ attr_string(ch.body_attrs(push_topic="live.board"))
 
 Comma-separated topics: `data-channel-push-topic="a,b"`.
 
-On load, `ux-channel.js` calls `subscribePush` (EventSource) automatically.
+On load, `ux-channel.js` calls `subscribePush` (EventSource) automatically. Bind the regions of
+the topic first (`ch.live.bind("live.board", …)`): `body_attrs` names them in
+`data-channel-push-regions`, and the client paints them again after a lost connection.
 
 ---
 
@@ -423,6 +425,7 @@ Tests: `tests/webrtc/test_push_security.py`.
 ## Refresh reliability
 
 - Server queues are bounded; on overflow the **oldest** event is dropped so clients prefer fresh morphs.
-- EventSource **auto-reconnects**; apps should listen to `uid:pushError` for health UI (not only console).
+- After a lost connection the client loads the page again for a new ticket and what was missed, then connects:
+  [Lost live connections](../client/JS_RUNTIME.md#lost-live-connections). `channel:pushError` is there for health UI.
 - Keepalive comments (`: keepalive`) are ignored by browsers; they reset idle timeouts.
 - Prefer `public.*` or tickets; failed auth is HTTP 401 (not a hung stream).
