@@ -19,6 +19,7 @@ from pathlib import Path
 import pytest
 
 from gate.test_strict_html_payloads import PAYLOADS
+from ux_channel.render.morph_policy import apply_morph_policy
 
 _STATIC = (
     Path(__file__).resolve().parents[2] / "src" / "ux_channel" / "static"
@@ -196,3 +197,47 @@ def test_the_guard_judges_markup_and_not_what_a_text_says(script: str) -> None:
     assert score["out"][: len(_KEPT)] == _KEPT
     assert not any("PWN" in out for out in score["out"][len(_KEPT) :]), score["out"]
     assert score["out"][-1] == "<tr><td>x</td></tr>"
+
+
+_TABLE_PAGE = """<!doctype html>
+<html><body>
+<table id="t"><tbody id="b"><tr id="r1"><td>Ann</td><td id="c">1</td></tr></tbody></table>
+<select id="s"><option id="o" value="a">A</option></select>
+<pre id="score">PENDING</pre>
+<script src="{js}"></script>
+<script>
+window.uxChannel.applyResult({{ ok: true, ops: {cases} }}).then(function () {{
+  const table = document.getElementById("t"), select = document.getElementById("s");
+  document.getElementById("score").textContent = JSON.stringify({{
+    rows: Array.from(table.rows, function (row) {{
+      return [row.id, row.parentNode.localName].concat(Array.from(row.cells, function (c) {{ return c.textContent; }}));
+    }}),
+    text: Array.from(table.querySelectorAll("tbody, tr")).some(function (e) {{
+      return Array.from(e.childNodes).some(function (n) {{ return n.nodeType === 3 && n.data.trim(); }});
+    }}),
+    options: Array.from(select.options, function (o) {{ return o.text; }})
+  }});
+}}).catch(function (err) {{
+  document.getElementById("score").textContent = JSON.stringify({{ error: String(err) }});
+}});
+</script>
+</body></html>
+"""
+
+
+@pytest.mark.parametrize("policy", ("strict", "off"))
+@pytest.mark.parametrize("script", ("ux-channel.js", "ux-channel.min.js"))
+def test_a_table_is_updated_row_by_row_and_cell_by_cell(script: str, policy: str) -> None:
+    """From the server filter to the table in the browser."""
+    ops = [
+        {"op": "morph", "target": "#r1", "html": '<tr id="r1"><td>Ann</td><td id="c">2</td></tr>'},
+        {"op": "morph", "target": "#c", "html": '<td id="c">3</td>'},
+        {"op": "swap", "target": "#r1", "swap": "afterend", "html": '<tr id="r2"><td>Bob</td></tr>'},
+        {"op": "swap", "target": "#b", "swap": "beforeend", "html": '<tr id="r3"></tr>'},
+        {"op": "swap", "target": "#r3", "swap": "innerHTML", "html": "<td>Cy</td><td>4</td>"},
+        {"op": "morph", "target": "#o", "html": '<option id="o" value="a">New</option>'},
+    ]
+    score = _score(_TABLE_PAGE, script, apply_morph_policy(ops, policy=policy))
+    assert score["rows"] == [["r1", "tbody", "Ann", "3"], ["r2", "tbody", "Bob"], ["r3", "tbody", "Cy", "4"]]
+    assert score["text"] is False
+    assert score["options"] == ["New"]
