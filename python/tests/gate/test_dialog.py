@@ -6,16 +6,22 @@ browser. UX_KEEP_VALUE_REQUIRE_BROWSER=1 (the browser job in CI) fails when ther
 
 from __future__ import annotations
 
+import contextlib
 import json
 import os
 import shutil
+import signal
+import socket
 import subprocess
+import sys
+import tempfile
 from pathlib import Path
 
 import pytest
 
 HERE = Path(__file__).resolve().parent
 CLIENT = HERE.parents[1] / "src" / "ux_channel" / "static" / "ux-channel.js"
+LIMIT_S = 300  # a run takes up to a minute on a laptop
 IDIOMORPH = HERE / "js_keep_value" / "node_modules" / "idiomorph" / "dist" / "idiomorph.js"
 
 ASK = 'close {}'
@@ -62,15 +68,54 @@ def run_cases(cases: str) -> dict:
     if not (browser and node and idiomorph.is_file()):
         assert os.environ.get("UX_KEEP_VALUE_REQUIRE_BROWSER") != "1", "a browser, node and idiomorph are needed"
         pytest.skip("no browser, node or idiomorph")
-    proc = subprocess.run(
-        [node, str(HERE / "js_browser.mjs"), browser, str(CLIENT), str(idiomorph), str(HERE / cases)],
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        check=False,
-    )
-    assert proc.returncode == 0, proc.stderr
-    return json.loads(proc.stdout)
+    return json.loads(run_limited([node, str(HERE / "js_browser.mjs"), browser, str(CLIENT), str(idiomorph), str(HERE / cases)]))
+
+
+def run_limited(command: list[str]) -> str:
+    # Files, not pipes: a child process that is left over would hold a pipe open.
+    with tempfile.TemporaryFile("w+", encoding="utf-8") as out, tempfile.TemporaryFile("w+", encoding="utf-8") as err:
+        proc = subprocess.Popen(command, stdout=out, stderr=err, start_new_session=True)
+        ended = "with an error"
+        try:
+            proc.wait(LIMIT_S)
+        except subprocess.TimeoutExpired:
+            ended = f"by the limit of {LIMIT_S} s"
+        finally:
+            if proc.poll() is None:
+                _end_with_children(proc)
+        out.seek(0)
+        err.seek(0)
+        said = out.read()
+        assert proc.returncode == 0, f"ended {ended}\n{said}\n{err.read()}"
+        return said
+
+
+def _end_with_children(proc: subprocess.Popen) -> None:
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, check=False)
+    else:
+        os.killpg(proc.pid, signal.SIGKILL)
+    proc.wait()
+
+
+def test_a_run_that_stands_still_ends_with_its_children(monkeypatch):
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        child = f"import socket; s = socket.create_connection(('127.0.0.1', {server.getsockname()[1]})); s.send(b'x'); s.recv(1)"
+        parent = f"import subprocess, sys; print('case one', file=sys.stderr, flush=True); subprocess.run([sys.executable, '-c', {child!r}])"
+        lines, wait = [], subprocess.Popen.wait
+
+        def limit_reached(proc, timeout=None):
+            if timeout != LIMIT_S:
+                return wait(proc, timeout)
+            lines.append(server.accept()[0])
+            assert lines[0].recv(1) == b"x"  # the child runs
+            raise subprocess.TimeoutExpired(proc.args, timeout)
+
+        monkeypatch.setattr(subprocess.Popen, "wait", limit_reached)
+        with pytest.raises(AssertionError, match="by the limit(.|\n)*case one"):
+            run_limited([sys.executable, "-c", parent])
+        with lines[0], contextlib.suppress(ConnectionResetError):
+            assert lines[0].recv(1) == b""
 
 
 @pytest.fixture(scope="module")
