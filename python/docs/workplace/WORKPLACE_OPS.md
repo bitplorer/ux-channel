@@ -91,8 +91,8 @@ await asyncio.to_thread(ch.revoke_subject, sub) # in an async def: it waits for 
 
 - **Tickets signed later** work again, because the revoke is a mark in time. Workers' clocks
   may differ, so tickets signed up to 5 seconds after the call are refused too. With fixed
-  ids, a page opened by a new sign-in within those 5 seconds has a stream that stays closed
-  until the page is loaded again.
+  ids, a page opened by a new sign-in within those 5 seconds gets its live updates only after
+  them: the client gets a new ticket and connects again.
 - **`for_good=True`** refuses those too, for example the ticket of a page that was still
   rendering during the sign-out. Use it when each sign-in has a random `sub` of its own. A
   plain revoke never weakens it. Like every revoke it is kept for at least 30 days, so your
