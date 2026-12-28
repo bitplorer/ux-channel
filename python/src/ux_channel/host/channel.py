@@ -862,6 +862,8 @@ class Channel:
         dispatch the hooks still run, in the background, so the audit log gets its
         entry and the idempotency store keeps a success. If the action itself was
         cancelled, the hooks get a Result with the error code ``cancelled``.
+        A hook that gives a failure the code ``validation`` also gives the visitor
+        a new once-Cap for the corrected call.
         A shutdown waits 3 seconds for them: give a slow async hook its own
         ``asyncio.timeout``.
         """
