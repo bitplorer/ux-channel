@@ -82,7 +82,7 @@ def _filter_result_body(
 ) -> dict[str, Any]:
     """Href-check and strict-strip ``result.ops``. No channel policy is strict."""
     ops = body.get("ops")
-    if not isinstance(ops, list):
+    if not isinstance(ops, (list, tuple)):
         return body
     cleaned = dict(body)
     cleaned["ops"] = filter_outbound_ops(
@@ -120,7 +120,7 @@ def _filter_sse_tree(
             for key, value in node.items()
         }
         ops = out.get("ops")
-        if isinstance(ops, list):
+        if isinstance(ops, (list, tuple)):
             out["ops"] = filter_outbound_ops(
                 list(ops),
                 policy=resolve_stream_policy(policy),
@@ -128,7 +128,7 @@ def _filter_sse_tree(
                 origin_host=origin_host,
             )
         return out
-    if isinstance(node, list):
+    if isinstance(node, (list, tuple)):
         return [
             _filter_sse_tree(
                 item,

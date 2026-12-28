@@ -15,8 +15,9 @@ from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.protocol.types import Intent
 from ux_channel.render import morph_policy
 from ux_channel.render.morph_policy import apply_morph_policy, strip_dangerous_html, strip_off_html
-from ux_channel.security.security import _URL_ATTRS
+from ux_channel.security.security import _URL_ATTRS, filter_outbound_ops
 from ux_channel.transport.push import PushBus, stream_filter_args
+from ux_channel.transport.stream import format_sse
 
 BOTH = pytest.mark.parametrize("strip", [strip_dangerous_html, strip_off_html], ids=["strict", "off"])
 # From the 265 patches that the kit of ux-compose sent in its tests: every element, and every
@@ -220,6 +221,25 @@ def test_the_output_parses_to_a_clean_tree_that_stays_the_same():
             assert strip(out) == out, (html, out)
         assert live_vectors(strip_dangerous_html(html)) == [], html
     assert kept > 1000
+
+
+@pytest.mark.parametrize("wrap", [
+    lambda op: {"op": "seq", "ops": (op,)},
+    lambda op: {"op": "timer.set", "ops": [{"op": "seq", "ops": (op,)}]},
+])
+@pytest.mark.parametrize("policy", ["strict", "off"])
+def test_ops_in_a_tuple_are_filtered_too(policy, wrap):
+    """JSON sends a tuple as a list."""
+    link = {"op": "navigate", "href": "javascript:x"}
+    morph = {"op": "morph", "target": "#a", "html": "<b onclick=x>b</b>"}
+    for op in (link, morph):
+        sent = [
+            json.dumps(filter_outbound_ops([wrap(op)], policy=policy)),
+            json.dumps(apply_morph_policy([wrap(op)], policy=policy)) if op is morph else "",
+            str(format_sse({"ok": True, "ops": (wrap(op),)}, policy=policy)),
+            str(format_sse({"events": ({"ops": (op,)},)}, policy=policy)),
+        ]
+        assert not [s for s in sent if "javascript" in s or "onclick" in s]
 
 
 def test_a_bus_and_a_channel_without_a_config_are_strict():

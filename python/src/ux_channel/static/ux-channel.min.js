@@ -620,9 +620,9 @@
     if (mode === "outerHTML") { applyMorph(targetSel, html); return; }
     if (mode === "delete") { target.remove(); reaperBridges(); return; }
     if (mode === "none") return;
-    var into = mode === "beforebegin" || mode === "afterend" ? target.parentElement : target;
+    var into = mode === "beforebegin" || mode === "afterend" ? nativeRead(global.Node, "parentElement", target) : target;
     // insertAdjacentHTML parses for a body when it inserts into <html>.
-    if (into === document.documentElement) into = document.createElement("body");
+    if (into && nativeRead(global.Element, "localName", into) === "html") into = document.createElement("body");
     target.insertAdjacentHTML(mode, guardedHtml(html, into));
     reaperBridges();
   }
@@ -778,7 +778,7 @@
       var stripped = stripRefusedAttrs(root);
       if (treeHasRefused(root)) return "";
       if (!stripped) return raw;
-      var cleaned = root.innerHTML;
+      var cleaned = nativeRead(context ? global.Element : global.HTMLTemplateElement, "innerHTML", root);
       var again = guardRoot(cleaned, context);
       if (!again || treeHasRefused(again)) return "";
       return cleaned;
@@ -795,16 +795,28 @@
     return root;
   }
 
+  // For what the guard reads of an element: the getter of the class. A form
+  // answers with a field of its own first, if one has the name of the property.
+  function nativeRead(type, name, node) {
+    return Object.getOwnPropertyDescriptor(type.prototype, name).get.call(node);
+  }
+
+  function attributesOf(el) {
+    return nativeRead(global.Element, "attributes", el);
+  }
+
   // What the HTML made, also inside a template, which keeps its elements
   // apart. The root is a stand-in and is not judged.
   function elementList(root) {
     var list = [];
     (function add(node) {
-      node.querySelectorAll("*").forEach(function (el) {
+      if (node instanceof global.HTMLTemplateElement) node = node.content;
+      var type = node instanceof global.DocumentFragment ? global.DocumentFragment : global.Element;
+      type.prototype.querySelectorAll.call(node, "*").forEach(function (el) {
         list.push(el);
-        if (el.content && el.content.querySelectorAll) add(el.content);
+        if (el instanceof global.HTMLTemplateElement) add(el);
       });
-    })(root.content && root.content.querySelectorAll ? root.content : root);
+    })(root);
     return list;
   }
 
@@ -813,28 +825,29 @@
     var all = elementList(root);
     var i;
     var el;
+    var attrs;
     var names;
     var n;
     var name;
     for (i = 0; i < all.length; i++) {
       el = all[i];
-      if (!el.attributes) continue;
+      attrs = attributesOf(el);
       names = [];
-      for (n = 0; n < el.attributes.length; n++) names.push(el.attributes[n].name);
+      for (n = 0; n < attrs.length; n++) names.push(attrs[n].name);
       for (n = 0; n < names.length; n++) {
         name = names[n];
         // The attribute node, not getAttribute. A throwing getter is how a
         // keep-value field is skipped, and it must not blank the fragment.
         var attrValue = null;
         var ai;
-        for (ai = 0; ai < el.attributes.length; ai++) {
-          if (el.attributes[ai].name === name) {
-            attrValue = el.attributes[ai].value;
+        for (ai = 0; ai < attrs.length; ai++) {
+          if (attrs[ai].name === name) {
+            attrValue = attrs[ai].value;
             break;
           }
         }
-        if (isEventOrSrcdoc(name) || dangerousUrlValue(name, attrValue, el.tagName)) {
-          el.removeAttribute(name);
+        if (isEventOrSrcdoc(name) || dangerousUrlValue(name, attrValue, nativeRead(global.Element, "tagName", el))) {
+          global.Element.prototype.removeAttribute.call(el, name);
           changed = true;
         }
       }
@@ -846,14 +859,15 @@
     var all = elementList(root);
     var i;
     var el;
+    var attrs;
     var a;
     var attr;
     for (i = 0; i < all.length; i++) {
       el = all[i];
-      if (!el.attributes) continue;
-      for (a = 0; a < el.attributes.length; a++) {
-        attr = el.attributes[a];
-        if (isEventOrSrcdoc(attr.name) || dangerousUrlValue(attr.name, attr.value, el.tagName)) {
+      attrs = attributesOf(el);
+      for (a = 0; a < attrs.length; a++) {
+        attr = attrs[a];
+        if (isEventOrSrcdoc(attr.name) || dangerousUrlValue(attr.name, attr.value, nativeRead(global.Element, "tagName", el))) {
           return true;
         }
       }

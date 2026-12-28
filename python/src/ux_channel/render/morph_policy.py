@@ -416,7 +416,7 @@ def _filter_one(op: Any, scrub: Callable[[str], str]) -> Any:
             if key in cloned and cloned[key] is not None:
                 cloned[key] = scrub(str(cloned[key]))
     nested = cloned.get("ops")
-    if isinstance(nested, list):
+    if isinstance(nested, (list, tuple)):
         cloned["ops"] = [_filter_one(child, scrub) for child in nested]
     return cloned
 
