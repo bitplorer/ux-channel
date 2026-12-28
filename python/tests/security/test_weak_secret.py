@@ -30,6 +30,18 @@ def test_development_takes_it(secret):
     assert ChannelConfig.development(secret).secret == secret
 
 
+@pytest.mark.parametrize("cek", ["off", "adapt"])
+def test_production_does_not_keep_a_guessable_one_valid(cek):
+    new, old, weak = secrets.token_urlsafe(48), secrets.token_urlsafe(48), "a" * 48
+    make = lambda *previous: ChannelConfig.production(  # noqa: E731
+        new, cek=cek, allow_memory_stores=True, previous_secrets=previous
+    )
+    assert make(old).previous_secrets == (old,)
+    with pytest.raises(ValueError, match="previous_secrets.*take it out") as refused:
+        make(old, weak)
+    assert weak not in str(refused.value) and old not in str(refused.value)
+
+
 def test_random_secrets_pass():
     for _ in range(2000):
         for secret in (secrets.token_urlsafe(24), secrets.token_urlsafe(48), secrets.token_hex(16), secrets.token_hex(48)):

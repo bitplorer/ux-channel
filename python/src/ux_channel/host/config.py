@@ -360,6 +360,11 @@ class ChannelConfig:
                     "The secret can be guessed. Production needs 32 or more random characters: "
                     'python -c "import secrets; print(secrets.token_urlsafe(48))"'
                 )
+            if any(s and weak_secret(str(s)) for s in self.previous_secrets or ()):
+                raise ValueError(
+                    "previous_secrets has a secret that can be guessed. Production does not keep one "
+                    "valid: take it out. Sign-ins and open pages made with it then end"
+                )
             if self.observe == "dev":
                 raise ValueError(
                     'observe="dev" does nothing in production: set trace_enabled=True '

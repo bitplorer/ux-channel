@@ -117,7 +117,7 @@ def test_many_processes_open_a_file_from_before_expiry(tmp_path):
 
 
 def test_session_ttl_from_env(monkeypatch):
-    monkeypatch.setenv("UX_CHANNEL_SECRET", "s" * 40)
+    monkeypatch.setenv("UX_CHANNEL_SECRET", "test-only-0123456789-abcdefghijklm")
     monkeypatch.setenv("UX_CHANNEL_SESSION_TTL_S", "120")
     assert ChannelConfig.from_env().session_ttl_s == 120
 
