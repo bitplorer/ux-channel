@@ -32,10 +32,6 @@ not the product Cap door. Product create-app is `uxcompose create-app`
 (Clock A). Cap HTTP door is `mount_channel` (KEEP). Do not gut
 `asgi/fastapi.py`.
 
-**Soft 3 leftover:** `ChannelComponent` / `components/` kit teaching is
-not Cap product, not a sixth product. Product UI is ux-dom + `ch.control`.
-Do not port into compose `kit/`.
-
 **Soft 4 leftover:** `render/response.py` HTMLResponse helpers. Live:
 `ux_dom.response` when present; leftover clone if absent. Channel
 does not own response HTML helpers that belong to ux-dom.

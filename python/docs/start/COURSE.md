@@ -29,7 +29,6 @@ Browser --Intent+cap--> Host --> Registry --> Action
 | **Live** | `ux_channel.live`, `.push` | topic→region map, SSE/WS bus |
 | **Security** | `ux_channel.*_security`, `.policy` | tickets, origin, rate, events |
 | **Bridge** | `ux_channel.bridge_api` | npm host elements + mount/update ops |
-| **Components** | `ux_channel.components` | *optional* channel-side blocks (not ux-dom) |
 | **Agents** | `ux_channel.agent_runtime`, `.mcp` | optional agent/tool plane |
 | **Redis** | `ux_channel.redis_extra` | multi-worker stores |
 | **Demo** | `ux_channel.render.kit` | raw HTML page/button (examples only) |
@@ -41,7 +40,7 @@ Browser --Intent+cap--> Host --> Registry --> Action
 3. **Fail closed** — caps, CSRF (prod), unsafe navigate, push tickets.
 4. **Retries only when safe** — `idempotent=True` on actions for automatic batch retry; once-caps never magically re-run.
 5. **Live.bind is in-process** — Redis is the multi-worker transport; do not conflate them.
-6. **Extras never pollute core imports** — agents/MCP/components stay optional.
+6. **Extras never pollute core imports** — agents/MCP stay optional.
 
 ## Product vocabulary (closed)
 
@@ -50,7 +49,7 @@ Channel · Region · Action · Control · Trust · Draft · Op · Bridge · Live
 ## Anti-goals (do not grow into)
 
 - Second React / SPA runtime
-- Mandatory component library
+- Component library: that is `ux-components` ([what ux-channel is for](../../../README.md#ownership))
 - ORM or business domain layer
 - Replacing ux-dom for markup
 

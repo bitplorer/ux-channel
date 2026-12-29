@@ -13,10 +13,10 @@ from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig, Principal, state
 from ux_channel.agent_runtime import agent_tool
-from ux_channel.components.primitive import region_button
 from ux_channel.host.ssr_state import reading_as
 from ux_channel.mcp.adapter import McpToolAdapter
 from ux_channel.protocol.errors import ActionError
+from ux_channel.render.html import action_attrs
 from ux_channel.render.kit import demo_button, demo_form
 from ux_channel.security.attenuate import attenuate
 
@@ -84,7 +84,8 @@ def ch():
     @ch.region("buttons")
     def buttons(ctx):
         rows = [ch.control(refund), ch.control(refund, sub="ann"), ch.control(refund, sub=ctx.subject)]
-        extra = demo_button(ch, "x", refund) + demo_form(ch, refund) + region_button(ch.registry, "x", "refund")
+        own = action_attrs("refund", trust={}, cap=ch.registry.mint("refund", {}))
+        extra = demo_button(ch, "x", refund) + demo_form(ch, refund) + f"<button {own}>x</button>"
         return "".join(f"<button {row}>x</button>" for row in rows) + extra
 
     @ch.region("write")

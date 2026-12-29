@@ -91,6 +91,9 @@ Do **not** ship `development(secret=…)` in production. Five-minute path: [STAR
 
 ## Ownership
 
+ux-channel is the input and output between a page and its server, with the security of both.
+Buttons, forms, dialogs and other components live in a library of their own, `ux-components`.
+
 | Owns | Does **not** own |
 |------|------------------|
 | Intent / Result / Cap / args_hash | HTML trees, CSS, Document (`ux-dom`) |

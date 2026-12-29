@@ -1,4 +1,4 @@
-"""H1 set_attr script-scheme URLs, H2 strict swap, and the H3 to_html pin.
+"""H1 set_attr script-scheme URLs and H2 strict swap.
 
 Kept behavior at 83a580a is asserted and passes. The live H1 and H2 checks
 are asserted as they must behave once closed, so they fail while the holes
@@ -23,13 +23,11 @@ from ux_channel import (
     ChannelConfig,
     Intent,
     Result,
-    esc,
     morph,
     set_attr,
     swap,
     toast,
 )
-from ux_channel.components.primitive import to_html
 from ux_channel.protocol import invoke, seq, timer_set
 from ux_channel.render.morph_policy import apply_morph_policy, strip_dangerous_html
 from ux_channel.security.security import sanitize_op_hrefs
@@ -761,16 +759,6 @@ def test_push_publish_filters_nested_swap_and_href() -> None:
     body = queue.get_nowait()
     assert "onerror" not in body["ops"][0]["ops"][0]["html"].lower()
     assert "javascript:" not in json.dumps(body["ops"][1]).lower()
-
-
-def test_to_html_str_and_bytes_return_markup_unchanged() -> None:
-    raw = '<img src="x" onerror="window.PWN=1">'
-    assert to_html(raw) == raw
-    assert to_html(raw.encode()) == raw
-    assert to_html(None) == ""
-    escaped = esc(raw)
-    assert escaped != raw
-    assert "<img" not in escaped
 
 
 def test_client_set_attr_case_checks_href_with_safe_href() -> None:
