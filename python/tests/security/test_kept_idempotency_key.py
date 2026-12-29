@@ -11,14 +11,21 @@ import pytest
 from ux_channel import ActionRegistry, Channel
 from ux_channel.host.config import ChannelConfig
 from ux_channel.protocol.types import Result
+from ux_channel.redis_extra import RedisIdempotencyStore
+
+NO = {"ok": False, "error": {"code": "validation", "message": "no"}}
 
 
-@pytest.fixture
-def ch():
+@pytest.fixture(params=["memory", "redis"])
+def ch(request):
     config = ChannelConfig.development(
         secret="kept-idempotency-key-secret-32-chars", allow_memory_stores=True, require_cap=False, cek="off"
     )
-    return Channel(ActionRegistry.from_config(config))
+    registry = ActionRegistry.from_config(config)
+    if request.param == "redis":
+        fakeredis = pytest.importorskip("fakeredis")
+        registry.idempotency_store = RedisIdempotencyStore(fakeredis.FakeRedis())
+    return Channel(registry)
 
 
 def call(ch, how, action="pay"):
@@ -102,7 +109,7 @@ def test_a_handler_that_returns_a_failure_can_run_again(ch, how):
     @ch.on("pay", refresh=["total"])
     def pay():
         runs.append(1)
-        return {"ok": False, "error": {"code": "validation", "message": "no"}}
+        return NO
 
     assert [call(ch, how).error.code for _ in range(2)] == ["validation"] * 2
     assert len(runs) == 2
@@ -134,3 +141,24 @@ def test_a_cancel_while_a_refresh_fails_does_not_free_the_key(ch):
 
     assert asyncio.run(main()).error.code == "unavailable"
     assert len(runs) == 1
+
+
+@pytest.mark.parametrize("how, kind", [("sync", "def"), ("sync late", "def"), ("async", "def"), ("async", "async def")])
+@pytest.mark.parametrize(
+    "answer, status",
+    [(NO, "failed"), ({"result": Result.failure("validation", "no")}, "failed"), ({"toast": "paid"}, "ok"), (None, "ok")],
+)
+def test_the_audit_says_what_the_handler_answered(ch, how, kind, answer, status):
+    def pay():
+        if how == "sync late":
+            time.sleep(0.2)
+        return answer
+
+    async def pay_async():
+        return answer
+
+    if how == "sync late":
+        ch.registry.action_timeout_s = 0.05
+    ch.on("pay", audit=True)(pay if kind == "def" else pay_async)
+    call(ch, how.split()[0])
+    assert [e.detail["status"] for e in ch.audit_log.list()] == [status]

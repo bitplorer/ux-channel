@@ -1458,7 +1458,7 @@ class ActionRegistry:
         return ensure_error_meta(result)
 
     def _encode(
-        self, value: Any, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot]
+        self, value: Any, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot], ran: list[str]
     ) -> Result:
         """Encode what the handler returned, and keep the claim unless it says that it failed.
 
@@ -1472,9 +1472,12 @@ class ActionRegistry:
             default_target=intent.target,
             meta={k: v for k, v in meta.items() if v is not None},
         )
+        # ``render_error``: only the refresh after the work failed.
+        done = result.ok or getattr(result.error, "code", "") == "render_error"
         if slot:
-            # ``render_error``: only the refresh after the work failed.
-            slot.done = result.ok or getattr(result.error, "code", "") == "render_error"
+            slot.done = done
+        if not done and ran[:1] == ["ok"]:
+            ran[0] = "failed"  # a mapping can say so too, which ``_status`` does not read
         return result
 
     def _internal_message(self, exc: BaseException) -> str:
@@ -2072,7 +2075,7 @@ class ActionRegistry:
                     retryable=True,
                     **{k: v for k, v in meta.items() if v is not None},
                 )
-                late = self._late_result(exc, intent, meta, slot)
+                late = self._late_result(exc, intent, meta, slot, ran)
                 if late is None:
                     return self._finalize(intent, timed_out, t0)
                 # As after a cancel: the hooks and a repeat of the key get what really happened.
@@ -2094,7 +2097,7 @@ class ActionRegistry:
                 )
 
             try:
-                result = self._encode(value, intent, meta, slot)
+                result = self._encode(value, intent, meta, slot, ran)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("encode_error action=%s", intent.action)
                 return self._finalize(
@@ -2127,14 +2130,19 @@ class ActionRegistry:
                 self._audit(meta["action"], principal, ran[0])
 
     def _late_result(
-        self, exc: BaseException, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot]
+        self,
+        exc: BaseException,
+        intent: Intent,
+        meta: dict[str, Any],
+        slot: Optional[_IdemSlot],
+        ran: list[str],
     ) -> Optional[Result]:
         """The Result of a sync handler that ended after its timeout; None if it has none."""
         if not isinstance(exc, _EndedLate):
             return None
         try:
             value = exc.ended.result()
-            return None if inspect.isawaitable(value) else self._encode(value, intent, meta, slot)
+            return None if inspect.isawaitable(value) else self._encode(value, intent, meta, slot, ran)
         except (Exception, asyncio.CancelledError):
             logger.exception("worker after timeout action=%s", intent.action)
             return None
@@ -2152,7 +2160,7 @@ class ActionRegistry:
             value = await join_through_cancel(work)
             if inspect.isawaitable(value):
                 value = await _recorded(value, ran)
-            return self._encode(value, intent, meta, slot)
+            return self._encode(value, intent, meta, slot, ran)
         except asyncio.CancelledError:
             return None
         except Exception:
@@ -2347,7 +2355,7 @@ class ActionRegistry:
                 )
 
             try:
-                result = self._encode(value, intent, meta, slot)
+                result = self._encode(value, intent, meta, slot, ran)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("encode_error action=%s", intent.action)
                 return await self._finalize_async(
