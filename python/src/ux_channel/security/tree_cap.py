@@ -68,12 +68,19 @@ def nest_envelope(
     once: Optional[bool] = None,
     path: str = "",
 ) -> TreeEnvelope:
-    """Child envelope ⊆ parent (never wider)."""
+    """Child envelope ⊆ parent (never wider).
+
+    An envelope without scopes or trust limits nothing, so an empty one is refused.
+    """
+    if scopes is not None and not scopes:
+        raise TreeCapError("child scopes are empty; leave them out to inherit")
+    if parent.trust and trust is not None and not trust:
+        raise TreeCapError("child trust is empty; leave it out to inherit")
     child_scopes = frozenset(scopes) if scopes is not None else parent.scopes
     if parent.scopes and "*" not in parent.scopes:
-        if child_scopes and "*" in child_scopes:
+        if "*" in child_scopes:
             raise TreeCapError("child cannot introduce * under limited parent")
-        if child_scopes and not child_scopes.issubset(parent.scopes):
+        if not child_scopes.issubset(parent.scopes):
             # allow nested scope pay.execute under parent pay
             for s in child_scopes:
                 if s not in parent.scopes and not any(
@@ -95,7 +102,7 @@ def nest_envelope(
         raise TreeCapError("max_money cannot exceed parent")
 
     return TreeEnvelope(
-        scopes=child_scopes if child_scopes else parent.scopes,
+        scopes=child_scopes,
         trust=child_trust,
         max_money=money,
         once=parent.once if once is None else bool(once) or parent.once,

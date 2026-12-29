@@ -81,7 +81,7 @@ def attenuate_control(
     ``parent_cap`` is bound to a subject, as every ``Workplace.control`` Cap is.
     """
     base = channel.control(action, sub=sub, **trust).as_ux_dom()
-    if parent_cap is None and not caveats:
+    if parent_cap is None and caveats is None:
         return base
 
     reg = channel.registry

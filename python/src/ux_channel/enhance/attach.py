@@ -118,7 +118,7 @@ class EnhanceFacade:
             sealed,
             sub=sub,
             once=once,
-            scopes=list(scopes) if scopes else None,
+            scopes=scopes,
         )
         if use_cek:
             from ux_channel.cek.surface_adapter import continuation_namespace

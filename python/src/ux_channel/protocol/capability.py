@@ -173,6 +173,8 @@ class CapService:
         once: bool = False,
         not_after: Optional[float] = None,
     ) -> str:
+        if scopes is not None and not scopes:
+            raise CapError("scopes are empty; leave them out for a Cap without scopes")
         iat = int(time.time())
         payload = {
             "action": action,
