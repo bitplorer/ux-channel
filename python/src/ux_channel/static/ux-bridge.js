@@ -127,7 +127,7 @@
         delete loading[id];
         if (instances[id] !== mount) delete hosts[id];
         // A new host with this id may be waiting.
-        if (gone()) setTimeout(scan, 0);
+        if (gone()) scan();
       };
       loading[id] = mounting.then(settled, settled);
       // A new promise, so a failure that no caller handles is still reported.
@@ -217,8 +217,8 @@
       var value = now.getAttribute(name);
       if (names.indexOf(name) !== i || value === was.getAttribute(name)) return;
       if (name === "class") {
-        was.classList.forEach(function (c) { el.classList.remove(c); });
-        now.classList.forEach(function (c) { el.classList.add(c); });
+        was.classList.forEach(function (c) { if (!now.classList.contains(c)) el.classList.remove(c); });
+        now.classList.forEach(function (c) { if (!was.classList.contains(c)) el.classList.add(c); });
       } else if (name === "style") {
         Array.from(was.style).forEach(function (p) { el.style.removeProperty(p); });
         el.style.cssText += now.style.cssText;
@@ -284,8 +284,11 @@
   function keep(root) {
     var found = mountsIn(root);
     var mounts = found.filter(fills);
-    found.forEach(function (m) { if (!fills(m)) end(m); });
-    if (!mounts.length) return { root: root, focused: false, back: function () {} };
+    var others = found.filter(function (m) { return !fills(m); });
+    if (!mounts.length) {
+      others.forEach(end);
+      return { root: root, focused: false, back: function () {} };
+    }
     var active = document.activeElement;
     var focused = mounts.some(function (m) { return m.el.contains(active); });
     var text = document.getSelection();
@@ -305,6 +308,8 @@
       // A form of its own: the radios of two widgets must not become one group.
       place(aside.appendChild(document.createElement("form")), m.el, null);
     });
+    // Now: a destroy may empty its host, and a widget that stays was in it.
+    others.forEach(end);
     // A host with the same id elsewhere in the page is not the one that this paint brings back.
     var elsewhere = allHosts().filter(function (el) { return !root.contains(el); });
     function back() {

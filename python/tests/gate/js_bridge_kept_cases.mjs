@@ -198,7 +198,6 @@ export const cases = {
     await start(t);
     await t.push(morph("1" + host("s", { slow: 1 }, { pkg: "layer", inner: "two" })));
     await loaded(t);
-    await t.ev("new Promise((r) => setTimeout(r))"); // the bridge looks again in a task of its own
     await loaded(t);
     return [await log(t), await t.ev("[host('s').textContent, host('s').querySelectorAll('i').length, live]")];
   } },
@@ -221,6 +220,14 @@ export const cases = {
     await t.push(morph("x" + host("a", { items: [{ id: "1" }, { id: "2" }] }, { pkg: "sortablejs" })));
     return t.ev("host('a').textContent");
   } },
+  "a destroy that empties the host around a kept widget": { html: box(host("s", {}, { pkg: "clears", inner: host("a", { n: 1 }) }) + host("b", { n: 1 })), async run(t) {
+    await start(t);
+    await t.ev(`uxBridge.register("clears", { mount(el) { return { destroy() { el.replaceChildren(); } }; } }); uxBridge.scan(document); 0`);
+    await use(t, "a");
+    await log(t);
+    await t.push(morph("1" + host("s", {}, { pkg: "clears", inner: host("a", { n: 1 }) }) + host("b", { n: 1 })));
+    return [await log(t), await used(t, "a"), await t.ev("[live, Object.keys(uxBridge.instances).sort(), document.documentElement.children.length]")];
+  } },
   "radios of two widgets": { html: box(`<form>${host("a", {}, { pkg: "sizes" })}</form><form>${host("b", {}, { pkg: "sizes" })}</form>`), async run(t) {
     await start(t);
     await t.push(morph(`1<form>${host("a", {}, { pkg: "sizes" })}</form><form>${host("b", {}, { pkg: "sizes" })}</form>`));
@@ -230,6 +237,19 @@ export const cases = {
     await start(t);
     await t.push(morph(host("a", {}, { more: ' style="--p:9px;padding:var(--p)"' })));
     return t.ev("[getComputedStyle(host('a')).paddingTop, host('a').style.minHeight]");
+  } },
+  "the library and the server change class and style": { html: box(host("a", {}, { more: ' class="one two" style="height:100px;color:red;margin:1px"' })), async run(t) {
+    await start(t);
+    await t.ev("host('a').style.height = '400px'; host('a').classList.remove('two'); 0"); // the library's
+    await t.push(morph(host("a", {}, { more: ' class="two three" style="height:100px;color:blue"' })));
+    return t.ev("[host('a').style.height, host('a').style.color, host('a').style.marginTop, [...host('a').classList].sort()]");
+  } },
+  "an update right after a paint while it loads": { html: box(host("s", { slow: 1 }, { pkg: "layer" })), async run(t) {
+    await start(t);
+    await t.push(morph("1" + host("s", {}, { pkg: "layer" })), { op: "bridge.update", id: "s", props: { n: 2 } });
+    await loaded(t);
+    await loaded(t);
+    return [await log(t), await t.ev("live")];
   } },
   "a field of the page with the same name goes": { html: box('<input name="q" id="page">' + host("a", {})), async run(t) {
     await start(t);

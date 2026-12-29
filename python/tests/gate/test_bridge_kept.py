@@ -35,8 +35,11 @@ WANT = {
     ],
     "spotlight and confetti": ["two", 1, 1, False],
     "a preset keeps what the visitor did": "21",
+    "a destroy that empties the host around a kept widget": [[], USED, [2, ["a", "b", "s"], 2]],
     "radios of two widgets": ["m", "m"],
     "a style with a variable": ["9px", "20px"],
+    "the library and the server change class and style": ["100px", "blue", "", ["lib", "three"]],
+    "an update right after a paint while it loads": [['mount s {"slow":1}', "destroy s", "mount s {}", "update s"], 1],
     "a field of the page with the same name goes": True,
     "the region keeps its scroll": 1500,
     "destroy that takes time": [
