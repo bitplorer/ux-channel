@@ -19,6 +19,12 @@ WANT = {
         "streams": [[MARKUP, f"FAIL 1 {MARKUP}{MARKUP[:18]}"]],
         "frames": [[MARKUP, f"{MARKUP} {MARKUP} {MARKUP}ms"]],
     },
+    "local and server frames": [
+        ["1", "server one", "one"],
+        ["1", "server after a restart", "after a restart"],
+        ["c1", "local two", "two"],
+        ["c2", "local three", "three"],
+    ],
     "a request": [
         [["__proto__", "… 1 ?__proto__"], ["r1", "OK 2 Cart.addr1"]],
         [["1", "intent.in intent Cart.add"], ["2", "result.out result ok=True 3ms"], ["3", "custom other"]],

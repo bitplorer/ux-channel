@@ -23,7 +23,11 @@ from collections import deque
 from dataclasses import asdict, dataclass, field
 from typing import Any, Callable, Deque, List, Optional
 
+from ux_channel.security.limits import log_text
+
 logger = logging.getLogger("ux_channel.security.security")
+
+MAX_TEXT = 500  # of one field: a caller writes some of them, and the bus keeps ``retain`` events
 
 
 @dataclass
@@ -70,11 +74,11 @@ class SecurityEventBus:
     ) -> SecurityEvent:
         ev = SecurityEvent(
             kind=str(kind),
-            reason=str(reason or ""),
-            action=str(action or ""),
-            topic=str(topic or ""),
-            principal=str(principal or ""),
-            client=str(client or ""),
+            reason=str(reason or "")[:MAX_TEXT],
+            action=str(action or "")[:MAX_TEXT],
+            topic=str(topic or "")[:MAX_TEXT],
+            principal=str(principal or "")[:MAX_TEXT],
+            client=str(client or "")[:MAX_TEXT],
             meta=dict(meta) if meta else {},
         )
         with self._lock:
@@ -82,10 +86,10 @@ class SecurityEventBus:
             sinks = list(self._sinks)
         logger.info(
             "security kind=%s reason=%s action=%s topic=%s",
-            ev.kind,
-            ev.reason,
-            ev.action,
-            ev.topic,
+            log_text(ev.kind),
+            log_text(ev.reason, MAX_TEXT),
+            log_text(ev.action),
+            log_text(ev.topic),
         )
         for s in sinks:
             try:

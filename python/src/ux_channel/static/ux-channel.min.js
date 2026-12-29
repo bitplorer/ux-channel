@@ -3498,6 +3498,7 @@
     signals: signals,
     version: VERSION,
     reaperBridges: reaperBridges,
+    guardedHtml: guardedHtml,
     optimisticMorph: function (uid, html) {
       var sel = '[data-channel-id="' + uid + '"]';
       var el = document.querySelector(sel);

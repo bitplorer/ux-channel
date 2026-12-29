@@ -19,6 +19,15 @@ async function shows(t, frames) {
 }
 
 export const cases = {
+  "local and server frames": { html: "", async run(t) {
+    await shows(t, [{ seq: 1, ts: 1, kind: "server", summary: "one" }, { seq: 1, ts: 2, kind: "server", summary: "after a restart" }]);
+    await t.ev(`uidInspector.push({ kind: "local", summary: "two" }); uidInspector.push({ kind: "local", summary: "three" })`);
+    return t.ev(`[...document.querySelectorAll(".ux-insp-frames .row")].map((_, i) => {
+      const row = document.querySelectorAll(".ux-insp-frames .row")[i];
+      row.click();
+      return [row.dataset.seq, row.textContent, JSON.parse(document.querySelector(".ux-insp-detail pre").textContent).summary];
+    })`);
+  } },
   "markup is text": { html: "", run: (t) => shows(t, [
     { seq: MARKUP, ts: 1, kind: MARKUP, summary: MARKUP, request_id: MARKUP, action: MARKUP, duration_ms: MARKUP, ok: false },
   ]) },

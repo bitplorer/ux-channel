@@ -36,6 +36,10 @@ ux-channel.js → ux-bridge.js → ux-inspector? → ux-webrtc?
 | Remove host | `reaperBridges()` destroys orphans | Does **not** wipe unrelated DOM |
 | Static siblings next to morph targets | Untouched | Only `data-channel-id` / bridge hosts change |
 
+## HTML from your own script
+
+`uxChannel.guardedHtml(html, element)` returns the HTML as the client would insert it, or an empty text if it refuses it. Pass the element whose `innerHTML` you set, because the same HTML gives other elements in a `div`, a `tbody` and an `svg`. Without an element it is checked as the content of a `template`.
+
 ## Side effects that are **not** bugs
 
 * Inspector wraps `postIntent` / bridge apply for the dock.

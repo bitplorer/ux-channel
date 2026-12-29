@@ -33,6 +33,7 @@ ux-peer-dom-drivers.js     \u2192 optional real DOM bindings   (SEPARATE file)
 ## Client load order
 
 ```html
+<script src="/ux-channel/static/ux-channel.js"></script>
 <script src="/ux-channel/static/ux-peer-kernel.js"></script>
 <script src="/ux-channel/static/ux-peer-perception.js"></script>
 <script src="/ux-channel/static/ux-peer-continuations.js"></script>

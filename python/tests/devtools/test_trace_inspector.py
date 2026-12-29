@@ -82,6 +82,14 @@ def test_a_frame_of_an_unverified_request_has_a_limit(tracer):
     assert len({f.request_id for f in frames}) == 1  # still one conversation
 
 
+def test_the_log_line_of_a_limit_is_short_and_one_line(caplog):
+    reg = ActionRegistry(secret="test-secret-key-32chars-minimum!!", require_cap=False)
+    reg.max_result_bytes = 10
+    assert reg.dispatch(Intent(action="a\nb\x1b" + "x" * 50_000)).error.code == "payload_too_large"
+    line = next(r.getMessage() for r in caplog.records if "payload_too_large" in r.getMessage())
+    assert line.startswith("payload_too_large action=a\\nb\\x1bxxx") and line.isprintable() and len(line) < 300
+
+
 def test_export_json(tracer):
     tracer.emit("custom", "hello", request_id="r", detail={"password": "secret"})
     raw = tracer.export_json()
