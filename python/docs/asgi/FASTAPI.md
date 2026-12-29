@@ -379,7 +379,7 @@ dispatches, name the caller: pass the request, or the principal if you know it.
 
 ```python
 from ux_channel import Principal
-from ux_channel.security.ratelimit import client_ip_from_scope
+from ux_channel.security import client_ip_from_scope
 
 @app.post("/import")
 async def import_file(request: Request):

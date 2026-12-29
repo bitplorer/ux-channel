@@ -428,6 +428,8 @@ class ActionRegistry:
         # The calls that may run at once; None without max_in_flight.
         self._bulkhead: Any = None
         self._running: set[asyncio.Task[Result]] = set()  # each async dispatch, also when its request is gone
+        self._dispatches = 0  # sync ones too, from any thread
+        self._dispatches_lock = threading.Lock()
         # /ws connect and message limits; mount_channel builds it from the config.
         self.ws_limiter: Optional["WsRateLimiter"] = None
         # Room routes (/rtc, /whip, /whep, /sfu/token); mounting sets it, so a headless
@@ -521,7 +523,7 @@ class ActionRegistry:
             from ux_channel.cek.host_adapter import apply_host_adapter
 
             apply_host_adapter(self, config)
-        if not self._cek_require_owns_once():
+        if not self.uses_cap_host():
             self._caps = caps
         self._config = config
         settings = vars(config)
@@ -539,8 +541,8 @@ class ActionRegistry:
                 )
             )
 
-    def _cek_require_owns_once(self) -> bool:
-        """True when registry._caps is the cek-runtime Host façade (cut #5A)."""
+    def uses_cap_host(self) -> bool:
+        """True if the Cap Host mints and checks the Caps (``cek="require"``), False for ``CapService``."""
         return type(self._caps).__name__ == "CekHostCapService"
 
     @property
@@ -550,7 +552,7 @@ class ActionRegistry:
     @nonce_store.setter
     def nonce_store(self, store: Optional[NonceStore]) -> None:
         self._nonce_store = store
-        if self._cek_require_owns_once():
+        if self.uses_cap_host():
             self._caps.use_nonce_store(store)
         else:
             self._caps.nonce_store = store
@@ -558,7 +560,7 @@ class ActionRegistry:
     @property
     def once_jti_enforced(self) -> bool:
         """Host consumes once on require; Channel nonce_store on classic off."""
-        if self._cek_require_owns_once():
+        if self.uses_cap_host():
             return True
         return self._nonce_store is not None
 
@@ -764,6 +766,8 @@ class ActionRegistry:
             client = _identity(_client_var) or "unknown"
         # None: the app's own call, which has no limit.
         bound.append((_client_var, _bind_identity(_client_var, client)))
+        with self._dispatches_lock:
+            self._dispatches += 1
         try:
             yield ops
         finally:
@@ -773,6 +777,8 @@ class ActionRegistry:
             except Exception:  # the action may have run: its Result still stands
                 logger.exception("on_end of a dispatch failed")
             finally:
+                with self._dispatches_lock:
+                    self._dispatches -= 1
                 # A task the action spawned keeps this list; closed, it drops.
                 ops.close()
                 for var, token in bound:
@@ -839,6 +845,13 @@ class ActionRegistry:
         with self._dispatching(principal, request, client) as ops:
             ops.result = self._with_new_cap(await self._async_dispatch(intent), ops)
             return ops.result
+
+    def actions_running(self) -> int:
+        """How many calls run in this process now, also those whose request has ended.
+
+        A call counts until its handler and its after-hooks have ended.
+        """
+        return self._dispatches
 
     async def join_actions(self, timeout: float) -> None:
         """Wait for the actions of this loop that still run, at most ``timeout`` seconds."""
@@ -1059,7 +1072,7 @@ class ActionRegistry:
                     # makes the retry of a refused call look like a replay.
                     "consume_once": False,
                 }
-                if not self._cek_require_owns_once():
+                if not self.uses_cap_host():
                     verify_kw["nonce_store"] = self.nonce_store
                 elif intent.idempotency_key or may_wait(self._once_store()):
                     # A retry brings back its spent once-Cap. It gets the stored
@@ -1122,7 +1135,7 @@ class ActionRegistry:
         if (
             cap_data
             and cap_data.get("once")
-            and not self._cek_require_owns_once()
+            and not self.uses_cap_host()
         ):
             jti = str(cap_data.get("jti") or "").strip()
             nonce = self.nonce_store
@@ -1686,7 +1699,7 @@ class ActionRegistry:
         """
         if principal is None:
             return None
-        if self._cek_require_owns_once() or getattr(
+        if self.uses_cap_host() or getattr(
             self.config, "bind_cap_to_principal", False
         ):
             return principal.id
@@ -1694,7 +1707,7 @@ class ActionRegistry:
 
     def _once_store(self) -> Any:
         """What ``_consume_presented_once`` writes to; None is the memory of the Host."""
-        return getattr(self._caps, "_once", None) if self._cek_require_owns_once() else self.nonce_store
+        return getattr(self._caps, "_once", None) if self.uses_cap_host() else self.nonce_store
 
     def _consume_presented_once(
         self,
@@ -1712,7 +1725,7 @@ class ActionRegistry:
                 "expected_sub": self._cap_expected_sub(principal),
                 "consume_once": True,
             }
-            if not self._cek_require_owns_once():
+            if not self.uses_cap_host():
                 verify_kw["nonce_store"] = self.nonce_store
             claims = self._caps.verify(intent.cap, intent.action, verify_args, **verify_kw)
         except CapError as exc:

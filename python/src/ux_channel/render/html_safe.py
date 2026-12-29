@@ -126,10 +126,10 @@ def _html_escape(data: Any, *, quote: bool = True) -> str:
     global _UX_ESCAPE
     if _UX_ESCAPE is _UNSET:
         try:
-            from ux_dom.dom.src.utils import escape as ux_escape
+            from ux_dom.dom import escape as ux_escape
 
             _UX_ESCAPE = ux_escape
-        except Exception:
+        except ImportError:
             _UX_ESCAPE = None
     if _UX_ESCAPE is not None:
         if data is None:
