@@ -213,7 +213,6 @@ class ChannelConfig:
     # Wire JSON codec, for the whole process too: auto|orjson|ujson|stdlib.
     # None = UX_CHANNEL_WIRE_ENGINE, else auto (best available)
     wire_engine: str | None = None
-    # Never leak exception strings to clients in production
     # HTTP
     path: str = "/ux-channel"  # public HTTP mount (never dunder-private)
     allowed_origins: tuple[str, ...] = ()
