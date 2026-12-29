@@ -133,7 +133,7 @@ See [STACK.md](../start/STACK.md). CSRF: host meta optional; **`X-Channel: 1` al
 | Path | Role |
 |------|------|
 | `GET /ux-channel/health` | Liveness |
-| `GET /ux-channel/ready` | Readiness (stores) |
+| `GET /ux-channel/ready` | Ready or not, by status code |
 | `ch.doctor()` | Go/no-go for this Channel's config and stores: [the rows](../security/SECURITY_AUDIT.md#the-doctor-checks) |
 | `uxchannel doctor` | The same for a sample Channel, not your app |
 | `uxchannel dashboard` | Operator model (observe-only) |

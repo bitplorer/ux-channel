@@ -92,7 +92,7 @@ def diagram_system_context():
          "npm islands\nbridge.* ops\nsparkline / Chart.js",
          fc="#E0E7FF", ec="#3730A3", bold=True, fs=8)
     _box(ax, 8.0, 0.5, 2.7, 1.2,
-         "Probes\n/health /ready /version",
+         "Probes\n/health /ready",
          fc="#F1F5F9", ec="#475569", fs=8)
 
     _arrow(ax, 2.25, 4.5, 3.25, 4.3)
@@ -333,7 +333,7 @@ def diagram_deploy():
             "create_channel auto-wires REDIS_URL when redis package installed · Memory* stores are process-local only",
             ha="center", fontsize=7.5, style="italic", color="#64748B")
     ax.text(5.5, 0.15,
-            "Probes: GET /ux-channel/health · /ux-channel/ready · /ux-channel/version",
+            "Probes: GET /ux-channel/health · /ux-channel/ready",
             ha="center", fontsize=7.5, color="#475569")
     _save(fig, "06_deploy.png")
 
@@ -377,9 +377,9 @@ def diagram_http_surface():
 
     groups = [
         (0.3, 3.4, 3.4, 2.7, "#DBEAFE", "#1D4ED8", "Core channel",
-         "POST /action\nGET  /health\nGET  /ready\nGET  /version\nGET  /metrics\nGET  /catalog\nGET  /static/*"),
-        (3.9, 3.4, 3.4, 2.7, "#FEF3C7", "#B45309", "Debug (gated)",
-         "GET  /trace\nGET  /trace/conversations\nPOST /trace/client\nDELETE /trace\nGET  /docs/howto"),
+         "POST /action\nGET  /health\nGET  /ready\nGET  /catalog\nGET  /static/*"),
+        (3.9, 3.4, 3.4, 2.7, "#FEF3C7", "#B45309", "Operator (gated)",
+         "GET  /version\nGET  /metrics\nGET  /trace\nGET  /trace/conversations\nPOST /trace/client\nDELETE /trace\nGET  /docs/howto"),
         (7.5, 3.4, 3.2, 2.7, "#FCE7F3", "#9D174D", "Agents / push",
          "GET  /mcp/tools\nPOST /mcp/tools/call\nPOST /mcp/rpc\nGET  /push/{topic}"),
     ]

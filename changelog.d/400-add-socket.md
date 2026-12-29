@@ -1,0 +1,1 @@
+- `add_socket` of `ux_channel.asgi` adds a WebSocket route to a FastAPI or Starlette app with its checks: the Origin, a limit for new sockets, who may open it, a limit and a size for messages, and a revoked ticket closes it (#400). `/rtc/ws` comes from it; what its clients send and get is the same.

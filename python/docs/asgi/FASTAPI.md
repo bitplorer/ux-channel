@@ -84,8 +84,8 @@ per worker only.
 | **POST** | `/ux-channel/action` | Intent → Result (`application/ux-channel+json` or JSON) |
 | **POST** | `/ux-channel/batch` | `{"intents": [...]}` → their Results |
 | **GET** | `/ux-channel/health` | Liveness |
-| **GET** | `/ux-channel/ready` | Readiness |
-| **GET** | `/ux-channel/version` | Library / protocol info |
+| **GET** | `/ux-channel/ready` | Ready or not; details [with the token](OBSERVABILITY.md#operator-routes) |
+| **GET** | `/ux-channel/version` | Library / protocol info ([token in production](OBSERVABILITY.md#operator-routes)) |
 | **GET** | `/ux-channel/static/*` | Client JS (`ux-channel.js`, bridge, inspector) |
 | **GET** | `/ux-channel/catalog` | Action catalog: only in development, or with `health_list_actions=True` |
 | **GET** | `/ux-channel/metrics` | Prometheus, if configured ([token in production](OBSERVABILITY.md#operator-routes)) |
@@ -303,6 +303,36 @@ add_route(app, ch.registry, "/join", join, per_minute=60, access=has_ticket)
 A route that names no limit or no `access`, and does not turn it off, is a `ValueError` at the start.
 What is turned off is logged with its reason. A GET must not change anything: a link or an image on
 another site can call it. Give `trusted_proxy` the same value as for the mount.
+
+`add_socket` does the same for a WebSocket, also on both hosts:
+
+```python
+from ux_channel.asgi import add_socket
+
+async def my_ticket(request):               # returns the ticket, "" if none is needed
+    ticket = request.query_params.get("ticket", "")
+    if not ticket_ok(ticket):
+        raise PermissionError("no ticket")  # the reason that the client gets
+    return ticket
+
+async def chat(socket, address):
+    async for message in socket:            # each a JSON object
+        await socket.send({"echo": message})
+
+add_socket(app, ch.registry, "/chat", chat, per_minute=60, access=my_ticket)
+```
+
+| Check | Turned off by |
+|-------|---------------|
+| The Origin, by the rule of the config | nothing |
+| `per_minute` new sockets of one address, per worker | `without={"limit": "why"}`, or the app's `address_limit_per_minute=0` |
+| `access`: who may open it | `without={"access": "why"}` |
+| Each message: `ws_messages_per_minute` per ticket, or per address without one | the config |
+| Each message: `ws_max_message_bytes` and a JSON object | nothing |
+| `ch.revoke_ticket` of the ticket that `access` returned closes the socket | nothing |
+
+A refused socket and a revoked one close with 1008. A message over a limit or not JSON gets
+`{"type": "error", "error": "why"}`, and the socket stays open. When `chat` returns, the socket closes.
 
 ## Auth with FastAPI
 
