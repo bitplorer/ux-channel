@@ -33,6 +33,7 @@ const BOLD = { html: "<b class=added>bold</b>" };
 const POINT = { lat: 1, lng: 1 };
 export const cases = {
   "sortable label": shows("sortablejs", { items: [{ id: "a", label: MARKUP }] }),
+  "sortable label object": shows("sortablejs", { items: [{ id: "a", label: { html: MARKUP } }] }),
   "sortable id": shows("sortablejs", { items: [{ id: MARKUP }] }),
   "sortable update": shows("sortablejs", { items: [] }, { items: [{ id: "a", label: MARKUP }] }),
   "sortable html": shows("sortablejs", { items: [{ id: "a", label: "no", ...BOLD }] }),

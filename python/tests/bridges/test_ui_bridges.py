@@ -88,6 +88,8 @@ def test_select_datepicker_sortable_swiper_mermaid():
         "queue",
         items=[{"id": "a", "label": "A"}, {"id": "b", "label": "B"}],
     )
+    odd = SortableBridge(ch)("odd", items=[{"id": "a", "label": {"html": "<b>A</b>"}}, {"id": "b", "label": None}])
+    assert [i["label"] for i in odd.props()["items"]] == ["{'html': '<b>A</b>'}", "b"]
     r = sort.set_order(["b", "a"])
     assert any(o.get("method") == "setOrder" for o in r.ops)
     assert [i["id"] if isinstance(i, dict) else i for i in sort._state.items][0] in ("b", "a")

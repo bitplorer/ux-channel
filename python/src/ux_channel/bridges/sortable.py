@@ -40,9 +40,10 @@ class SortableBridge(BridgeFactoryMixin):
         items = []
         for it in st.items:
             if isinstance(it, dict):
+                label = it.get("label", it.get("text"))
                 items.append({
                     "id": str(it.get("id", it.get("value", ""))),
-                    "label": it.get("label", it.get("text", str(it.get("id", "")))),
+                    "label": str(it.get("id", "") if label is None else label),
                     "html": it.get("html"),
                 })
             else:

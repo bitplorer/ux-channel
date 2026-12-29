@@ -278,7 +278,8 @@
           var li = document.createElement("div");
           li.dataset.id = it.id;
           li.style.cssText = "padding:.75rem 1rem;margin:.35rem 0;border-radius:.75rem;background:rgba(30,41,59,.9);border:1px solid rgba(148,163,184,.2);cursor:grab";
-          li.innerHTML = markup(it.html ? it : it.label || it.id);
+          if (it.html) li.innerHTML = it.html;
+          else li.textContent = it.label || it.id;
           el.appendChild(li);
         });
       }

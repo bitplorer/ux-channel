@@ -15,6 +15,7 @@ TEXT, BOLD = [[MARKUP], 0, 0], [["bold"], 1, 0]
 QUILL = [[f"read by Quill: {MARKUP}"], 0, 0]
 WANT = {
     "sortable label": TEXT,
+    "sortable label object": [["[object Object]"], 0, 0],
     "sortable id": TEXT,
     "sortable update": TEXT,
     "sortable html": BOLD,
