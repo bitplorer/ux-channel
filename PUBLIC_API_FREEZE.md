@@ -89,12 +89,12 @@ What ux-compose and ux-behavior need beyond the application imports. What each o
 
 | Name | What it promises |
 |------|------------------|
-| `ux_channel.host.reading_as(subject)` | In this block, outside an action, session values are read as this visitor. No writes |
-| `ux_channel.host.no_visitor()` | In this block session values are read as nobody: the defaults |
-| `ux_channel.host.current_verified()` | The `VerifiedContext` of the action that runs now, else `None` |
+| `ux_channel.host.reading_as(subject)` | In this block session values are read as this visitor; outside an action, writing one raises. The name is not checked: the caller must know who the visitor is. In an action the subject of its Cap wins. `shared` values belong to the app and are read and written as anywhere |
+| `ux_channel.host.no_visitor()` | In this block session values give their defaults and `current_verified()` is `None`. `ctx.principal` of a running action stays, so HTML for many visitors goes through `ch.live.publish` |
+| `ux_channel.host.current_verified()` | The `VerifiedContext` of the action that runs now; `None` outside of one, and in one that was called without a Cap |
 | `ux_channel.ActionPolicy` | `registry.register(name, fn, policy=ActionPolicy(once=True))`, `ch.policies.set(name, policy)` |
 | `ux_channel.security.client_ip_from_scope(scope, trusted_proxy=False)` | The `client=` for a dispatch of your own |
-| `registry.actions_running()` | How many calls run in this process, also those whose request has ended |
+| `registry.actions_running()` | How many calls of this registry run in this process, also those whose request has ended. A call that an action makes counts too |
 | `registry.uses_cap_host()` | True if the Cap Host mints and checks the Caps, False for `CapService` |
 
 The ops themselves are wire format ([SPEC](SPEC/intent-result-ops.md)): a framework may write

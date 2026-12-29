@@ -42,6 +42,23 @@ def test_a_page_is_read_as_its_visitor_and_as_nobody():
     assert note.get() == "none yet"
 
 
+def test_the_cap_of_an_action_wins_and_shared_values_are_of_the_app():
+    ch, seen = boot(), []
+    note, news = state(ch).session("note", "none yet"), state(ch).shared("news", "none")
+
+    @ch.on("write")
+    def write():
+        with reading_as("bob"):
+            note.set("of ann")
+            seen.append(current_verified().subject)
+
+    assert call(ch, "write").ok and seen == ["ann"]
+    with reading_as("bob"):
+        assert note.get() == "none yet"
+        news.set("for all")
+    assert news.get() == "for all"
+
+
 def test_no_visitor_also_hides_the_visitor_of_an_action():
     ch, seen = boot(), []
     note = state(ch).session("note", "none yet")
@@ -143,6 +160,20 @@ def test_a_call_counts_until_it_has_ended(limit, way):
     else:
         asyncio.run(run())
     assert count() == 0
+
+
+def test_a_call_inside_a_call_counts_too():
+    ch, seen = boot(), []
+    ch.on("inner")(lambda: seen.append(ch.registry.actions_running()))
+
+    @ch.on("outer")
+    async def outer():
+        seen.append(ch.registry.actions_running())
+        await ch.registry.async_dispatch(Intent(action="inner", cap=ch.mint("inner", {}, sub="ann")))
+
+    intent = Intent(action="outer", cap=ch.mint("outer", {}, sub="ann"))
+    assert asyncio.run(ch.registry.async_dispatch(intent, principal=ANN)).ok
+    assert seen == [1, 2] and ch.registry.actions_running() == 0
 
 
 def test_a_call_that_fails_or_is_refused_is_not_counted_on():

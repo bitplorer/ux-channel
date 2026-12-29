@@ -847,9 +847,9 @@ class ActionRegistry:
             return ops.result
 
     def actions_running(self) -> int:
-        """How many calls run in this process now, also those whose request has ended.
+        """How many calls of this registry run in this process now, also those whose request has ended.
 
-        A call counts until its handler and its after-hooks have ended.
+        A call counts until its handler and its after-hooks have ended. One that an action makes counts too.
         """
         return self._dispatches
 

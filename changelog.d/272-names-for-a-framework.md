@@ -1,3 +1,3 @@
 - Public names for a framework on top of ux-channel, so ux-compose and ux-behavior need no inner ones: `reading_as`, `no_visitor` and `current_verified` in `ux_channel.host`, `client_ip_from_scope` in `ux_channel.security`, `ActionPolicy` in `ux_channel`, and `registry.uses_cap_host()`. `PUBLIC_API_FREEZE.md` says what each one promises (bitplorer/ux-compose#272).
-- `registry.actions_running()`: how many calls run in this process now, also those whose request has ended. It needs no `max_in_flight` (bitplorer/ux-compose#272).
+- `registry.actions_running()`: how many calls of this registry run in this process now, also those whose request has ended. It needs no `max_in_flight` (bitplorer/ux-compose#272).
 - HTML is escaped with the public `ux_dom.dom.escape`, when ux-dom is installed. An error inside ux-dom is no longer hidden (bitplorer/ux-compose#272).
