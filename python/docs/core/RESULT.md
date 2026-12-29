@@ -14,7 +14,7 @@ Wire protocol version field: **`"v": "1"`**.
 | `args` | JSON object |
 | `cap` | Capability token (required when `require_cap`) |
 | `target` | Optional morph hint |
-| `request_id` | Correlation |
+| `request_id` | Correlation. Letters, digits and `-_.:`, up to 128; any other is replaced by a new one |
 | `form` | Progressive enhancement fields (do not override sealed trust) |
 | `idempotency_key` | Optional dedupe |
 | `meta` | `hello` (what the client can do; `ux-channel.js` always sends it), `trace`, `flow_id`, and any key of your own. **Untrusted input from the browser:** never use it for identity or permission. A `ch.before` / `ch.after` hook can read it, the action cannot |

@@ -735,7 +735,7 @@
         },
         "request_id": {
           "type": "string",
-          "description": "Client-generated correlation id"
+          "description": "Client-generated correlation id: letters, digits and -_.: up to 128, else the server makes a new one"
         },
         "form": {
           "type": "object",

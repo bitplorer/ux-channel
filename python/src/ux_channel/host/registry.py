@@ -168,7 +168,7 @@ def _refusal_snapshot(result: Result) -> Optional[Result]:
     )
 
 from ux_channel.protocol.json_codec import JsonLimitError, check_json_limits
-from ux_channel.protocol.types import ErrorObject, Intent, Result
+from ux_channel.protocol.types import ErrorObject, Intent, Result, plain_id
 
 if TYPE_CHECKING:
     from ux_channel.devtools.enterprise import ActionPolicy
@@ -951,7 +951,7 @@ class ActionRegistry:
 
         # The caller writes both, and every after-hook gets them: logs, stores, Redis.
         cut, most = _trace_api()._cut, _trace_api().MAX_NAME
-        intent.request_id = cut(intent.request_id or "req_" + _trace_api().new_trace_id()[3:], most)
+        intent.request_id = plain_id(intent.request_id) or "req_" + _trace_api().new_trace_id()[3:]
 
         try:
             validate_action_name(intent.action)

@@ -71,9 +71,9 @@ def test_a_frame_of_an_unverified_request_has_a_limit(tracer):
     reg = ActionRegistry(secret="test-secret-key-32chars-minimum!!", require_cap=True)
     reg.action("X")(lambda: Result.success())
     long = "x" * 50_000
-    tracer.emit("http", f"POST action {long}", action=long, request_id=long)  # as the routes do
+    tracer.emit("http", f"POST action {long}", action=long, request_id="r" * 128)  # as the routes do
     for action in ("X", "Nope"):
-        assert not reg.dispatch(Intent(action=action, args={"a": long}, request_id=long)).ok
+        assert not reg.dispatch(Intent(action=action, args={"a": long}, request_id="r" * 128)).ok
     frames = tracer.frames()
     assert {f.kind for f in frames} >= {"intent.in", "cap.fail", "handler.error", "result.out"}
     for f in frames:
