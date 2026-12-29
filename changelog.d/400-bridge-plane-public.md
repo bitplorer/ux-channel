@@ -1,0 +1,1 @@
+- `BridgePlane` is public in `ux_channel.bridge`, for packages that bring bridges of their own. It takes no Channel any more: `BridgePlane()`. (#400)
