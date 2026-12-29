@@ -304,14 +304,14 @@ _WITHOUT_CONFIG: dict[str, Any] = {
 }
 
 
-def _policy_before(intent: Intent, args: Any = None, principal: Any = None, **kw: Any) -> Optional[Result]:
+def _policy_before(intent: Intent, args: Any = None) -> Optional[Result]:
     """The process-wide policy engine, once rules are registered."""
     from ux_channel.security.policy import get_policy
 
     eng = get_policy()
     if eng is None:
         return None
-    ok, reason = eng.check_action(intent, principal)
+    ok, reason = eng.check_action(intent, _identity(_principal_override))  # bound by the dispatch
     if ok:
         return None
     _sec("policy_deny", action=getattr(intent, "action", ""), reason=reason)

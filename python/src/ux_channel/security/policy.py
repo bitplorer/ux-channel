@@ -9,8 +9,11 @@ USAGE
 
     eng = PolicyEngine()
     eng.allow_action(lambda intent, principal: principal is not None)
-    eng.allow_topic(lambda topic, principal: topic.startswith("public.") or principal)
+    eng.allow_topic(lambda topic, sub: topic.startswith("public.") or sub is not None)
     set_policy(eng)
+
+An action rule gets the ``Principal`` of the call, a topic rule the ``sub`` of the push
+ticket that was verified for that topic. Without one, both get ``None``.
 """
 
 from __future__ import annotations
@@ -42,10 +45,10 @@ class PolicyEngine:
                 return False, f"policy error: {type(exc).__name__}"
         return True, "ok"
 
-    def check_topic(self, topic: str, principal: Any = None) -> Tuple[bool, str]:
+    def check_topic(self, topic: str, sub: Any = None) -> Tuple[bool, str]:
         for rule in self._topic_rules:
             try:
-                if not rule(topic, principal):
+                if not rule(topic, sub):
                     return False, "policy denied topic"
             except Exception as exc:  # noqa: BLE001
                 return False, f"policy error: {type(exc).__name__}"
