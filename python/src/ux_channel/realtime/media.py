@@ -146,6 +146,10 @@ class MediaPlugin:
         }
 
 
+# Version and the hash that jsDelivr publishes for its dist/livekit-client.umd.js.
+LIVEKIT_CLIENT = ("2.9.1", "sha256-umbOJ04tzWzeLIrfxe545PHdAcvjrPzcMrtKS733wo4=")
+
+
 @dataclass
 class SfuBridge:
     """
@@ -201,11 +205,15 @@ class SfuBridge:
         can_subscribe: bool = True,
         ttl_s: int = 3600,
         cdn: bool = True,
-        livekit_client_version: str = "2.9.1",
+        livekit_client_version: str = LIVEKIT_CLIENT[0],
+        livekit_client_integrity: str = "",
         inspector: bool = False,
     ) -> MediaPlugin:
         """
         LiveKit (or configured SFU) placement bag.
+
+        The default client version is loaded with its hash. With another one, give
+        its hash as ``livekit_client_integrity``; without it the browser checks nothing.
 
         ``client`` keys for host / livekit-client::
 
@@ -253,6 +261,7 @@ class SfuBridge:
         script_refs, scripts_html = self._script_refs(
             cdn=cdn,
             livekit_client_version=livekit_client_version,
+            livekit_client_integrity=livekit_client_integrity,
             client=client,
             inspector=inspector,
         )
@@ -274,6 +283,7 @@ class SfuBridge:
         *,
         cdn: bool,
         livekit_client_version: str,
+        livekit_client_integrity: str,
         client: dict[str, Any],
         inspector: bool,
     ) -> tuple[list, str]:
@@ -296,6 +306,7 @@ class SfuBridge:
                     src=f"https://cdn.jsdelivr.net/npm/livekit-client@{ver}/dist/livekit-client.umd.js",
                     defer=True,
                     id="livekit-client",
+                    integrity=livekit_client_integrity or (LIVEKIT_CLIENT[1] if ver == LIVEKIT_CLIENT[0] else ""),
                 )
             )
             refs.append(
@@ -410,6 +421,7 @@ class MediaPlane:
         for k in (
             "cdn",
             "livekit_client_version",
+            "livekit_client_integrity",
             "can_publish",
             "can_subscribe",
             "ttl_s",

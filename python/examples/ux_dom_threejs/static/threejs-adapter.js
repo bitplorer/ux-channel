@@ -23,6 +23,7 @@
   // r160 UMD build exposes global THREE
   var THREE_CDN =
     "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.min.js";
+  var THREE_HASH = "sha256-FwxnifQyF8lrMXD0tC+v4TXef3zUhJekIY+XV+4dSfo=";
   var loading = null;
 
   function loadThree() {
@@ -30,6 +31,8 @@
     if (loading) return loading;
     loading = new Promise(function (resolve, reject) {
       var s = document.createElement("script");
+      s.integrity = THREE_HASH;
+      s.crossOrigin = "anonymous";
       s.src = THREE_CDN;
       s.async = true;
       s.onload = function () {

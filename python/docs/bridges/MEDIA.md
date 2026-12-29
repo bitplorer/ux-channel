@@ -48,6 +48,11 @@ await room.connect(url, token);
 
 `cdn=False` on `plugin()` skips jsDelivr tags.
 
+The default client version loads with its hash, so the browser refuses any other content.
+For another version give both: `livekit_client_version="2.x.y"` and
+`livekit_client_integrity="sha256-..."`, which jsDelivr shows for each file. Without the hash
+the script still loads, and nothing checks what it holds.
+
 ## Mesh (1:1 / tiny groups)
 
 ```python
