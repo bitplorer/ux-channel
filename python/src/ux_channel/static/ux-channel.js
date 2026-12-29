@@ -2153,7 +2153,8 @@
   // Values: closest form → Intent.form; named control value → form too.
   // Cap hashes data-channel-args only. Live field values must not join args.
   var signalState = null;
-  var signalSuppressClick = false;
+  var pressId = null; // the last press, for a browser whose click has no pointerId (Safari before 18.2)
+  var spentPress = null; // the press that was a long press or a swipe: the click it ends with does not count
   var signalInFlight = Object.create(null);
   var signalCooling = Object.create(null);
   var signalPending = Object.create(null); // control key + signal -> { ctrl, signal, timer }
@@ -2730,6 +2731,8 @@
 
   function onPointerDown(ev) {
     if (ev.isPrimary === false) return;
+    pressId = ev.pointerId;
+    if (spentPress === pressId) spentPress = null; // a mouse has the same id each time
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
     if (isTypingSurface(ev.target)) return;
     var found = findSwipeHost(ev.target);
@@ -2757,8 +2760,7 @@
       signalState.longTimer = setTimeout(function () {
         if (!signalState || signalState.id !== ev.pointerId || signalState.dead) return;
         signalState.dead = true;
-        signalSuppressClick = true;
-        setTimeout(function () { signalSuppressClick = false; }, 360);
+        spentPress = ev.pointerId;
         var el = signalState.longEl;
         signalState = null;
         fireControl(el, "longpress");
@@ -2813,8 +2815,7 @@
     var t1 = typeof performance !== "undefined" ? performance.now() : Date.now();
     var signal = commitSwipeSignal(st, dx, dy, Math.max(1, t1 - st.t0));
     if (!signal) return;
-    signalSuppressClick = true;
-    setTimeout(function () { signalSuppressClick = false; }, 360);
+    spentPress = ev.pointerId;
     emitSignal(st.host, signal, ev.clientX, ev.clientY);
   }
 
@@ -2874,7 +2875,9 @@
   }
 
   function onClick(ev) {
-    if (signalSuppressClick) {
+    // A key or click() has detail 0, and no press.
+    if (spentPress !== null && ev.detail && spentPress === (ev.pointerId === undefined ? pressId : ev.pointerId)) {
+      spentPress = null;
       ev.preventDefault();
       ev.stopPropagation();
       return;

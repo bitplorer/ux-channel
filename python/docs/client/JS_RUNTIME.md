@@ -102,6 +102,9 @@ Modifiers bind to the **preceding** signal:
 Defaults when a modifier is omitted: `input` → `delay:300`; `change` → `delay:180`;
 `longpress` → `delay:520`; swipe synthesizer → `threshold:48`.
 
+A long press runs while the finger is still down. The click that the same press or a swipe
+sends at its end does nothing, however late it comes. Every other click and key counts.
+
 ### Value path
 
 1. Typing lives in the DOM.
