@@ -39,7 +39,7 @@ ch = Channel.boot(app, config=cfg)
 
 @app.get("/health")
 def health():
-    return ch.media.diagnose()
+    return {"ok": True}
 
 
 @app.get("/", response_class=HTMLResponse)

@@ -50,7 +50,7 @@ def _plugin(request: Request, **kw):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "webrtc": ch.webrtc.diagnose()}
+    return {"ok": True}
 
 
 @app.get("/plugin.json")

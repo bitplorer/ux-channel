@@ -129,6 +129,18 @@ def test_example_opens_and_its_buttons_work(name):
     assert bool(page.controls) != (name in NO_CONTROLS)
 
 
+@pytest.mark.parametrize("name", APPS)
+def test_the_health_route_of_an_example_answers_only_ok(name):
+    """It is open to everyone, and people copy examples."""
+    res = TestClient(_load(name).app).get("/health")
+    assert res.status_code == 404 or res.json() == {"ok": True}
+
+
+def test_no_example_calls_the_doctor_in_a_route_of_its_own():
+    """The Channel serves it under /ux-channel/dx, which asks for the trace token."""
+    assert [n for n in APPS if ".doctor()" in (EXAMPLES / n / "app.py").read_text(encoding="utf-8")] == []
+
+
 @pytest.mark.parametrize("name", [n for n in FOLDERS if n not in APPS])
 def test_example_script_runs(name):
     script = next(p for p in (EXAMPLES / name / "run.py", EXAMPLES / name / "demo.py") if p.exists())

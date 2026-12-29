@@ -16,4 +16,4 @@ p = ch.webrtc.plugin("lobby", sub=user_id)
 |-------|------|
 | `/` | example-local UI + plugin |
 | `/plugin.json` | placement bag only |
-| `/health` | diagnose |
+| `/health` | only `ok`: it is open to everyone |

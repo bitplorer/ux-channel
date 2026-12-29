@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 from fastapi import FastAPI
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.render.kit import demo_button, demo_page
-from ux_channel.devtools.dashboard import build_dashboard_model, render_dashboard_html
-from ux_channel.devtools.otel import attach_otel, dashboard_snapshot, setup_otel, status as otel_status
+from ux_channel.devtools.otel import attach_otel, setup_otel
 from ux_channel.devtools.trace import TraceConfig, get_tracer
 
 app = FastAPI(title="ux-channel live full harness")
@@ -79,24 +78,4 @@ def index():
 
 @app.get("/health")
 def health():
-    return {
-        "ok": True,
-        "doctor": ch.doctor(),
-        "diagnose": ch.diagnose(),
-        "otel": otel_status(),
-        "trace": dashboard_snapshot(frame_limit=8),
-    }
-
-
-@app.get("/dx", response_class=HTMLResponse)
-def dx():
-    model = build_dashboard_model(doctor=ch.doctor(), latencies=[])
-    return HTMLResponse(render_dashboard_html(model))
-
-
-@app.get("/dx.json")
-def dx_json():
-    from ux_channel.protocol import serde as _serde
-    from fastapi.responses import Response
-    model = build_dashboard_model(doctor=ch.doctor(), latencies=[])
-    return Response(_serde.dumps(model), media_type="application/json")
+    return {"ok": True}

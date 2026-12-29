@@ -593,4 +593,4 @@ def index():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "demo": "ws_live_board"}
+    return {"ok": True}

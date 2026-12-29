@@ -1,0 +1,1 @@
+- **Security:** `/health` of every example answers only `ok`, and `live_full_harness` has no open page of the doctor any more: use `/ux-channel/dx`, which asks for the `trace_token`. In an app that you made from an example, change it by hand.

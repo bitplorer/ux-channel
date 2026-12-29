@@ -429,11 +429,4 @@ def index():
 
 @app.get("/health")
 def health():
-    s = _state()
-    return {
-        "ok": True,
-        "topic": TOPIC,
-        "running": s["running"],
-        "ticks": s["ticks"],
-        "subscribers": len(getattr(ch.push_bus.backend, "_subs", {}).get(TOPIC, ())),
-    }
+    return {"ok": True}
