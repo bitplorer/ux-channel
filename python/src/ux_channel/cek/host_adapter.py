@@ -57,6 +57,16 @@ ORACLE_HASH = "96e4f83e3793b646323a67f314b51044"
 MIN_CEK = (0, 2, 0)
 
 
+def _refusal(exc: Exception) -> CapError:
+    """*exc* for the caller: a refusal keeps its text, that of any other error goes to the log."""
+    from cek_host import CapError as HostCapError
+
+    if isinstance(exc, (CapError, HostCapError)):
+        return CapError(str(exc))
+    log.error("a Cap could not be checked", exc_info=exc)
+    return CapError("capability could not be checked")
+
+
 def _cek_version_tuple() -> tuple[int, int, int]:
     import cek_host
 
@@ -243,6 +253,8 @@ class CekHostCapService:
         """``check_once=False`` also accepts a spent once-Cap: never authorize on it."""
         if not token:
             raise CapError("missing capability")
+        if not token.isascii():  # the Host fails on it: anyone could fill the log
+            raise CapError("malformed cap")
         from cek_host import OnceUsed, StoreDown
 
         once = self._once
@@ -273,10 +285,10 @@ class CekHostCapService:
             except StoreDown:
                 raise CapError("once store down") from exc
             except Exception as why:  # the Host looks at the lifetime first: this is the reason besides it
-                raise CapError(str(why)) from exc
+                raise _refusal(why) from exc
             if claims is None:
-                raise CapError(str(exc)) from exc
-            late = CapExpired(str(exc), claims)
+                raise _refusal(exc) from exc
+            late = CapExpired(str(_refusal(exc)), claims)
         claims.setdefault("sub", claims.get("subject"))  # CapService's claim name
         prefix = f"{claims.get('args_hash')}:"
         carriers = [s for s in map(str, claims.get("scopes") or ()) if s.startswith(prefix)]

@@ -1,0 +1,1 @@
+- A client no longer sees the text of an error of the SFU provider, of the MCP session store, or of a Cap check that fails for another reason than a refusal (#460). It gets a fixed text, and the log gets the details.
