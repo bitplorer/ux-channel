@@ -105,7 +105,7 @@ def test_bytes_are_not_kept(boot, raw):
     tracer.emit("custom", "x", detail=detail)
     recorder.record("note", detail)
     for kept in (tracer.frames()[0].detail, recorder.events[0].payload):
-        assert kept == {"body": "***", "rows": ["***"]}
+        assert kept == {"body": raw.__name__, "rows": [raw.__name__]}
 
 
 @pytest.mark.parametrize("group", [list, tuple, deque, set, frozenset])
