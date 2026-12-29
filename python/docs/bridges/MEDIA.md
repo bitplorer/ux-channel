@@ -17,6 +17,8 @@ p = ch.media.plugin("lobby", sub=user_id)  # auto: sfu if configured else mesh
 | **sfu** | LiveKit (default adapter) | **`livekit-client`** (npm/CDN) |
 | **auto** | sfu if `sfu_provider` set else mesh | — |
 
+Every mode takes the same room names: letters, digits and `. _ -`, 1 to 64. Any other is a `ValueError`: use an id, not a display name.
+
 ## LiveKit production
 
 ```python

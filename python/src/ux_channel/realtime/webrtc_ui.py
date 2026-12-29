@@ -30,7 +30,7 @@ custom ``iceServers`` in ``extra_client`` if you mint elsewhere.
 
 from __future__ import annotations
 
-from ux_channel.protocol import serde as _serde
+from ux_channel.render.html import json_script
 
 from dataclasses import dataclass, field
 from html import escape
@@ -81,7 +81,7 @@ class RtcPlugin:
     def client_json(self) -> str:
         """Compact JSON for host-owned <script> embeds (not a UI widget)."""
 
-        return _serde.dumps(self.client)
+        return json_script(self.client)
 
     def as_dict(self) -> dict[str, Any]:
         return {

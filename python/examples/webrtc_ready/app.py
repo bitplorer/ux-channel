@@ -6,7 +6,6 @@ WebRTC ready demo — **app owns UI**, channel owns plugin/signaling.
 
 from __future__ import annotations
 
-import json
 import os
 
 from fastapi import FastAPI, HTTPException, Request
@@ -61,7 +60,6 @@ def plugin_json(request: Request):
 
 def _host_page(p, *, title: str) -> str:
     """Example-local markup only — not part of ux-channel."""
-    client = json.dumps(p.client)
     return f"""<!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"/>
@@ -99,7 +97,7 @@ def _host_page(p, *, title: str) -> str:
 </main>
 <script>
 (function(){{
-  var OPTS = {client};
+  var OPTS = {p.client_json};
   var logEl = document.getElementById("log");
   var log = function(t){{ logEl.textContent += t + "\\n"; }};
   var room = null;

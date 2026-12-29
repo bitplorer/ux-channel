@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel, ChannelConfig
+from ux_channel.render.html import json_script
 from ux_channel.render.kit import (
     attr_string,
     demo_button,
@@ -401,9 +402,9 @@ def call():
       const log = (t) => {{ logEl.textContent += t + "\\n"; logEl.scrollTop = logEl.scrollHeight; }};
       let room = null;
       let muted = false;
-      const rtcPath = {rtc!r};
-      const roomName = {ROOM!r};
-      const ticket = {ticket!r};
+      const rtcPath = {json_script(rtc)};
+      const roomName = {json_script(ROOM)};
+      const ticket = {json_script(ticket)};
 
       function tile(peerId, stream) {{
         let el = document.getElementById("v-" + peerId);
