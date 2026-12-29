@@ -32,12 +32,13 @@ ux-channel.js → ux-bridge.js → ux-inspector? → ux-webrtc?
 | Re-include `builtins` / `widgets` | Re-register packages + `scan` | Safe overwrite by name |
 | Pack **before** `ux-bridge` | Warn + return; page stays up | Load bridge first, then the pack again |
 | Multiple bridge hosts | Independent `instances[id]` | Different `data-channel-bridge-id` |
-| Morph / remove host | `reaperBridges()` destroys orphans | Does **not** wipe unrelated DOM |
+| Morph / swap around a mounted host | Same id, package and tag: the widget stays | [What stays](../bridges/BRIDGE_CONTRACT.md); a browser without `moveBefore` takes the element out for a moment, so its field says `blur` and an iframe in it loads again |
+| Remove host | `reaperBridges()` destroys orphans | Does **not** wipe unrelated DOM |
 | Static siblings next to morph targets | Untouched | Only `data-channel-id` / bridge hosts change |
 
 ## HTML from your own script
 
-`uxChannel.guardedHtml(html, element)` returns the HTML as the client would insert it, or an empty text if it refuses it. Pass the element whose `innerHTML` you set, because the same HTML gives other elements in a `div`, a `tbody` and an `svg`. Without an element it is checked as the content of a `template`.
+`uxChannel.guardedHtml(html, element)` returns the HTML as the client would insert it, without the attributes that it refuses. It returns `null` if it refuses all of it: test for that, and leave the page as it is, because `innerHTML = null` empties the element. The console says what was refused. Pass the element whose `innerHTML` you set, because the same HTML gives other elements in a `div`, a `tbody` and an `svg`. Without an element it is checked as the content of a `template`.
 
 ## Side effects that are **not** bugs
 

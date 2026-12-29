@@ -155,6 +155,7 @@ def index():
     // Plug-and-play bridge adapter (would live in a package in real apps)
     document.addEventListener("DOMContentLoaded", function () {{
       uxBridge.register("sparkline", {{
+        fills: true,
         mount: function (el, props) {{
           var canvas = el.querySelector("canvas") || el.appendChild(document.createElement("canvas"));
           canvas.width = 320; canvas.height = 80;

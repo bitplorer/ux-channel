@@ -1,4 +1,4 @@
-"""The client refuses swap HTML when it cannot check it.
+"""The client refuses swap HTML when it cannot check it. The page keeps what it has.
 
 These locks are the client half of the fail-closed branches. The server
 removes the same vectors before the body is sent. The client is the
@@ -103,8 +103,8 @@ def _run(mode: str) -> str:
 
 
 def test_client_refuses_html_when_the_check_cannot_run() -> None:
-    assert _run("missing") == ""
+    assert _run("missing") == "UNSET"
 
 
 def test_client_refuses_html_when_the_second_parse_still_looks_refused() -> None:
-    assert _run("again") == ""
+    assert _run("again") == "UNSET"

@@ -42,7 +42,8 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 | `GET /rtc/metrics` | no | no: public, totals only, never a room name | no |
 
 The ticket check runs only with `webrtc_require_ticket`, which `production()` turns on. The origin
-check always runs: to let in a page of another site, name that site in `allowed_origins`. A request without an `Origin`
+check always runs: to let in a page of another site, name that site in `allowed_origins`. It may then also call the
+actions: the list is one for all routes. A request without an `Origin`
 header (a client outside a browser) passes the origin check and still needs its
 ticket: `?ticket=`, `X-Channel-Rtc-Ticket`, or `Authorization: Bearer <ticket>`, which
 is what WHIP clients such as OBS send.

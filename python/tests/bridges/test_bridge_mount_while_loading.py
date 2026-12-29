@@ -22,7 +22,7 @@ const vm = require("node:vm");
 const load = (path) => vm.runInThisContext(readFileSync(path, "utf8"), path);
 let hosts = [];
 const host = (name, pkg) => ({
-  name, style: {}, classList: { add() {} }, appendChild() {},
+  name, style: {}, classList: { add() {} }, appendChild() {}, setAttribute() {}, cloneNode() { return this; },
   get isConnected() { return hosts.includes(this); },
   getAttribute(a) { return { "data-channel-bridge-id": "w", "data-channel-bridge-package": pkg }[a]; },
 });

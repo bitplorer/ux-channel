@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence, Union
 
 from ux_channel.protocol.ops import morph as morph_op
-from ux_channel.render.html_safe import _html_escape, attr_names
+from ux_channel.render.html_safe import _html_escape, attr_names, attr_value
 
 __all__ = [
     "MorphNode",
@@ -134,13 +134,14 @@ def list_node(
 def _attr_string(attrs: dict[str, Any]) -> str:
     parts: list[str] = []
     for k, v in attrs.items():
-        if v is None or v is False:
+        v = attr_value(k, v)
+        if v is None:
             continue
         if v is True:
             parts.append(f" {_html_escape(str(k))}")
             continue
         parts.append(
-            f' {_html_escape(str(k))}="{_html_escape(str(v), quote=True)}"'
+            f' {_html_escape(str(k))}="{_html_escape(v, quote=True)}"'
         )
     return "".join(parts)
 

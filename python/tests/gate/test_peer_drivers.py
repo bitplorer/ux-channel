@@ -13,7 +13,10 @@ pytestmark = pytest.mark.browser
 
 # The text of the region, the handlers in the page, and if one ran.
 CHECKED, REFUSED = ["new", 0, 0], ["old", 0, 0]
-WANT = {"shadow": CHECKED, "morph": CHECKED, "swap": CHECKED, "shadow alone": REFUSED, "morph alone": REFUSED}
+WANT = {
+    "shadow": CHECKED, "morph": CHECKED, "swap": CHECKED,
+    "shadow refused": REFUSED, "morph refused": REFUSED, "shadow alone": REFUSED, "morph alone": REFUSED,
+}
 
 
 @pytest.fixture(scope="module")
