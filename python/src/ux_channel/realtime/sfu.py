@@ -22,10 +22,13 @@ from __future__ import annotations
 
 from ux_channel.protocol import serde as _serde
 
+import logging
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from ux_channel.protocol.types import typed
+
+_log = logging.getLogger(__name__)
 
 
 @dataclass
@@ -246,5 +249,6 @@ def handle_sfu_token(
         }
     except RuntimeError as exc:
         return 501, {"ok": False, "error": str(exc)}
-    except Exception as exc:
+    except Exception:
+        _log.exception("sfu token mint failed")
         return 500, {"ok": False, "error": "sfu token mint failed"}

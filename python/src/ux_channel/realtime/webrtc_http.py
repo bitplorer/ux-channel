@@ -23,6 +23,8 @@ from ux_channel.devtools.ticket_revoke import _token_id
 from ux_channel.protocol.types import typed
 from ux_channel.realtime.webrtc import (
     GUEST,
+    RoomFull,
+    RtcInputError,
     _peer_id_ok,
     _sanitize_id,
     allow_rtc_traffic,
@@ -195,9 +197,9 @@ def handle_rtc_poll(
     try:
         out = store.poll(room, peer, name=name, since=since)
         return 200, out
-    except OverflowError as exc:
+    except RoomFull as exc:
         return 409, {"ok": False, "error": str(exc)}
-    except ValueError as exc:
+    except RtcInputError as exc:
         return 400, {"ok": False, "error": str(exc)}
 
 
@@ -256,9 +258,9 @@ def handle_rtc_post(
             )
             return 200, out
         return 400, {"ok": False, "error": "op must be signal|leave"}
-    except ValueError as exc:
+    except RtcInputError as exc:
         return 400, {"ok": False, "error": str(exc)}
-    except OverflowError as exc:
+    except RoomFull as exc:
         return 409, {"ok": False, "error": str(exc)}
 
 
