@@ -9,6 +9,8 @@ import pytest
 
 from gate.test_dialog import run_cases
 
+pytestmark = pytest.mark.browser
+
 TOAST = ["Check the form"]
 WANT = {
     "the form that sent it": [["login-email"], TOAST],

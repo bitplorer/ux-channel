@@ -22,6 +22,8 @@ import pytest
 from gate.test_chrome_navigate_style import _dump_dom
 from ux_channel.bridge.bridge_preset_gen import create_bridge_preset
 
+pytestmark = pytest.mark.browser
+
 _STATIC = Path(__file__).resolve().parents[2] / "src" / "ux_channel" / "static"
 
 

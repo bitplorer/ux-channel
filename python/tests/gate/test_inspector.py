@@ -9,6 +9,8 @@ import pytest
 
 from gate.test_dialog import run_cases
 
+pytestmark = pytest.mark.browser
+
 MARKUP = '"><img src=x onerror="window.ran = 1"><i class=added>'
 WANT = {
     "markup is text": {

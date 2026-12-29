@@ -203,6 +203,7 @@ document.getElementById("score").textContent = JSON.stringify({{
 """
 
 
+@pytest.mark.browser
 def test_chrome_animate_payloads_do_not_run_with_the_client_guard_off() -> None:
     """Server HTML is inserted with innerHTML. The client guard is not loaded."""
     binary = _chrome_bin()
