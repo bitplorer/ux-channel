@@ -1228,13 +1228,21 @@
   }
 
   function checkedHtml(raw, context, refused) {
-    if (/<noscript[\s\/>]/i.test(raw)) { refused.push("noscript"); return null; }
+    if (hasNoscript(raw, refused)) return null;
     var root = guardRoot(raw, context);
     stripRefusedAttrs(root, refused);
     if (treeHasRefused(root)) return null;
     if (!refused.length) return raw;
     var cleaned = nativeRead(global.Element, "innerHTML", root);
+    // The page parses this text, not raw.
+    if (hasNoscript(cleaned, refused)) return null;
     return treeHasRefused(guardRoot(cleaned, context)) ? null : cleaned;
+  }
+
+  function hasNoscript(html, refused) {
+    var found = /<noscript[\s\/>]/i.test(html);
+    if (found) refused.push("noscript");
+    return found;
   }
 
   function guardRoot(raw, context) {

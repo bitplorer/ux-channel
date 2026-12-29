@@ -10,7 +10,8 @@ pytestmark = pytest.mark.browser
 
 OLD = '<p id="old">old</p>'
 CLEAN = '<p>new <a>link</a><img src="x"><img src="y"></p>'
-SOME = ["[ux-channel] blocked unsafe attributes in html", "#box", "p onclick, a href, img onerror"]
+NAMES = "p onclick, a href, img onerror"
+SOME = ["[ux-channel] blocked unsafe attributes in html", "#box", NAMES]
 ALL = ["[ux-channel] blocked unsafe html, nothing painted", "#box"]
 
 
@@ -28,6 +29,8 @@ def test_refused_html(seen, way, morph):
         "attributes": [old + CLEAN, 0, [SOME], [], "ran"],
         "all of it": [OLD, 0, [[*ALL, "noscript"]], failed, "ran"],
         "the check cannot run": [OLD, 0, [[*ALL, "the check cannot run"]], failed, "ran"],
+        "a noscript after the cleaning": [OLD, 0, [[*ALL, NAMES + ", noscript"]], failed, "ran"],
+        "a handler after the cleaning": [OLD, 0, [[*ALL, NAMES]], failed, "ran"],
         "nothing refused": [old + "<p>new</p>", 0, [], [], "ran"],
         "empty": [old, 0, [], [], "ran"],
     }
