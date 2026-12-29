@@ -337,13 +337,14 @@ def _cut(value: Any, most: int) -> Any:
     return text if text is None or len(text) <= most else text[: most - 1] + "…"
 
 
-def _hide(text: str) -> str:
+def hide_tokens(text: str) -> str:
+    """``text`` with ``***`` in place of each signed token, such as a Cap. For a log or a page of your own."""
     return _SIGNED.sub("***", text)
 
 
 def _shown(value: Any, most: int) -> Any:
     """Hidden first: of a token that is cut nobody can tell any more that it is one."""
-    return None if value is None else _cut(_hide(str(value)), most)
+    return None if value is None else _cut(hide_tokens(str(value)), most)
 
 
 def _name(value: Any) -> Optional[str]:
@@ -363,14 +364,14 @@ def _redact(obj: Any, keys: Sequence[str]) -> Any:
 
     def key(k: Any) -> str:
         if isinstance(k, str):
-            return _hide(k)
+            return hide_tokens(k)
         return str(k) if k is None or isinstance(k, (int, float)) else type(k).__name__
 
     def copy(value: Any) -> Any:
         if value is None or isinstance(value, (int, float)):
             return value
         if isinstance(value, str):
-            return _hide(value)
+            return hide_tokens(value)
         rows = type(value) in _ROWS  # not a namedtuple: its names would be lost
         if not rows and not isinstance(value, Mapping):
             return type(value).__name__
