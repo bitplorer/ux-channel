@@ -55,12 +55,16 @@ def _kept(registry: Any, channel: Any) -> list[str]:
 
 def _one_process(kept: list[str]) -> str:
     text = f"kept in this process only: {', '.join(kept)}. A restart forgets them and other workers do not see them"
-    if "revoked tickets" not in kept:
-        return text + ". With more than one worker, set REDIS_URL"
-    return (
-        text + ", so a ticket or subject revoked on one worker still works on the others. "
-        "With more than one worker, set REDIS_URL; a shared state= covers state and revoked tickets"
-    )
+    own = [name for name in kept if name in _SHARED_BY_REDIS]
+    if "revoked tickets" in own:
+        text += ", so a ticket or subject revoked on one worker still works on the others"
+    if own:
+        text += ". With more than one worker, set REDIS_URL"
+    if "revoked tickets" in own:
+        text += "; a shared state= covers state and revoked tickets"
+    if add_ons := [name for name in kept if name not in own]:
+        text += f". For {', '.join(add_ons)}, see the add-on that keeps it"
+    return text
 
 
 _started: weakref.WeakSet[Any] = weakref.WeakSet()

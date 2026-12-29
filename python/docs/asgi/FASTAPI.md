@@ -373,7 +373,8 @@ rooms = ch.registry.keep("rooms", MyRooms(ch.registry.redis_url), shared=True)
 ```
 
 `rooms.close()`, if there is one, runs in a thread when the app stops, after the Channel's own stores.
-It runs again after each further start of the app. One that raises is logged, and the others still
+It runs again after each further start of the app. It has to end by itself:
+there is no time limit, and the app stops only after it. One that raises is logged, and the others still
 close. `shared` says if all workers see the same data. With `shared=False`, `ch.doctor()` names it in
 its `one_process` row.
 

@@ -567,7 +567,7 @@ def reset():
 @app.get("/health")
 def health():
     """Liveness for orchestrators + scaffold smoke tests."""
-    return {{"ok": True, "app": "{title}", "n": ch.draft.get("n", 0)}}
+    return {{"ok": True}}
 
 
 @app.get("/", response_class=HTMLResponse)
@@ -642,7 +642,7 @@ def ping(msg: str = "ping"):
 
 @app.get("/health")
 def health():
-    return {{"ok": True, "template": "live"}}
+    return {{"ok": True}}
 
 
 @app.get("/", response_class=HTMLResponse)

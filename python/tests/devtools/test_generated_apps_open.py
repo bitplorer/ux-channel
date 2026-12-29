@@ -62,7 +62,9 @@ def test_the_single_file_app_opens(generated, tmp_path):
 @pytest.mark.parametrize("template", available_templates())
 def test_every_page_of_a_template_opens(template, generated, tmp_path):
     assert cli(["create-app", "demo", "--dir", str(tmp_path), "-t", template, "--force"]) == 0
-    shown = _open_every_page(generated("app.main"))
+    main = generated("app.main")
+    shown = _open_every_page(main)
+    assert TestClient(main.app).get("/health").json() == {"ok": True}  # open to everyone
     assert (esc(_TAG) in shown) == (template == "live")  # the one template that shows a client's text
 
 
