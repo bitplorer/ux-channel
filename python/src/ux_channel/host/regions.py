@@ -157,13 +157,18 @@ class RegionContext:
         return self.scope.get(name, default)
 
     def flash(self, message: str, *, level: str = "info", key: str = "app.flash") -> None:
-        """Write app flash payload; pair with @ch.region(\"app.flash\")."""
+        """Write app flash payload; pair with @ch.region(\"app.flash\").
+
+        Kept per visitor. Without a principal nothing is kept: every such visitor would see it.
+        """
+        actor = self.subject
+        if not actor or isinstance(actor, Principal):  # an empty id gives the Principal itself
+            return
         store = self.state
         if store is None and self.channel is not None:
             store = getattr(self.channel, "state", None)
         if store is None:
             return
-        actor = self.subject or self.actor or "anon"
         store.set(f"flash:{actor}/{key}", {"message": message, "level": level})
 
 

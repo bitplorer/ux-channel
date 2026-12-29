@@ -49,10 +49,8 @@ class TreeEnvelope:
     def allows_scope(self, scope: str) -> bool:
         if "*" in self.scopes:
             return True
-        if scope in self.scopes:
-            return True
-        # prefix: pay allows pay.execute
-        return any(scope.startswith(s + ".") or s.startswith(scope + ".") for s in self.scopes)
+        # prefix: pay allows pay.execute, never the other way round
+        return any(scope == s or scope.startswith(s + ".") for s in self.scopes)
 
     def allows_trust(self, key: str, value: Any) -> bool:
         if self.trust is None:
