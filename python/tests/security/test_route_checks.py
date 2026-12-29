@@ -30,8 +30,7 @@ OTHERS = {
     "GET /metrics": OPEN, "GET /catalog": OPEN, "GET /docs/howto": OPEN, "GET /rtc/metrics": OPEN,
     "GET /push/{topic}": f"{PUSH}; see test_push_security.py",
     "WS /ws": f"{PUSH}; the Origin and a limit; see test_websocket_security.py",
-    "GET /rtc": ROOM, "POST /rtc": ROOM, "WS /rtc/ws": ROOM, "GET /rtc/ice": ROOM,
-    "POST /sfu/token": ROOM, "POST /whip/{room}": ROOM, "POST /whep/{room}": ROOM,
+    "GET /rtc": ROOM, "WS /rtc/ws": ROOM, "GET /rtc/ice": ROOM,
     "GET /dx": "nothing: only there in development or with inspect_enabled",
     "GET /trace": TRACE, "DELETE /trace": TRACE, "GET /trace/conversations": TRACE, "POST /trace/client": TRACE,
     "GET /mcp/tools": AGENT, "POST /mcp/tools/call": AGENT, "POST /mcp/rpc": AGENT,
@@ -76,7 +75,11 @@ def test_every_route_comes_from_add_route_or_is_listed(host):
     found = routes(everything(host))
     seam = {name: endpoint.without for name, endpoint in found.items() if hasattr(endpoint, "without")}
     # What each one turned off. More here needs a reason that a reviewer can read.
-    assert {name: set(without) for name, without in seam.items()} == {"POST /hello": {"access"}}
+    room = {"POST /rtc": {"header", "limit"}, "POST /sfu/token": {"header", "limit"}}
+    room |= {f"POST /{name}/{{room}}": {"header", "limit", "json"} for name in ("whip", "whep")}
+    assert {name: set(without) for name, without in seam.items()} == {
+        "POST /hello": {"access"}, **(room if host == "fastapi" else {}),
+    }
     assert found.keys() - seam.keys() == (OTHERS.keys() if host == "fastapi" else STARLETTE)
 
 

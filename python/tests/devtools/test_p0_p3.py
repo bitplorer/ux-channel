@@ -20,7 +20,6 @@ class TestP0ProductionTickets(unittest.TestCase):
             allow_memory_stores=True,
         )
         self.assertTrue(cfg.webrtc_require_ticket)
-        self.assertTrue(cfg.webrtc_require_origin)
 
     def test_ticket_flow_end_to_end(self):
         rtc_metrics.reset()

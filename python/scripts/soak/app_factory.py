@@ -40,7 +40,6 @@ def build_soak_app(
         "require_channel_header": False,
         "webrtc_enabled": True,
         "webrtc_require_ticket": webrtc_require_ticket,
-        "webrtc_require_origin": False,
         "webrtc_max_peers": webrtc_max_peers,
         "webrtc_use_redis": bool(redis_url) or None,
         "whip_enabled": whip_enabled,

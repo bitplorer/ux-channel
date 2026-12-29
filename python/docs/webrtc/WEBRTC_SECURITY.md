@@ -11,7 +11,7 @@ Practical checklist + answers to **DTLS certificate pinning**, **simulcast**, an
 | Practice | uxchannel |
 |----------|-------------|
 | Authenticate room join | `webrtc_require_ticket` + `ch.webrtc.sign_ticket(room, sub=…)` |
-| CSRF / cross-site | `webrtc_require_origin=True` (`production()` default) |
+| CSRF / cross-site | an Origin that is sent must be allowed, on every room route: your own site, or `allowed_origins` |
 | Rate-limit signaling | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP 429. One budget per ticket for all routes below, per Channel (with Redis, shared by its workers). Without required tickets, one per client address; behind a proxy, set `mount_channel(..., trusted_proxy=True)` or your server's own option (uvicorn `--proxy-headers`), or all clients share the proxy's. With `trusted_proxy=True` the proxy must **overwrite** `X-Forwarded-For`: the first address in it is believed, so a proxy that only appends lets every client pick its own |
 | Cap room size / payload | `webrtc_max_peers`, 32 KiB signal cap |
 | Room and peer ids | 1 to 64 letters, digits, `.` `_` `-`. Any other id is refused, not cleaned: `sign_ticket("team:42")` raises `ValueError`. Cleaning would let `org1:23` and `org12:3` share a room. Combining marks are refused too: accents written as a separate character, and the vowel signs of Hindi, Thai, Tamil or Bengali. Use an id, not a display name |
@@ -41,8 +41,8 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 | `POST /sfu/token` | yes | yes; media and data only with `publish=True` | yes |
 | `GET /rtc/metrics` | no | no: public, totals only, never a room name | no |
 
-The ticket check runs only with `webrtc_require_ticket`. The origin check runs with
-`webrtc_require_origin`, and always when no ticket is required. `production()` turns both on. A request without an `Origin`
+The ticket check runs only with `webrtc_require_ticket`, which `production()` turns on. The origin
+check always runs: to let in a page of another site, name that site in `allowed_origins`. A request without an `Origin`
 header (a client outside a browser) passes the origin check and still needs its
 ticket: `?ticket=`, `X-Channel-Rtc-Ticket`, or `Authorization: Bearer <ticket>`, which
 is what WHIP clients such as OBS send.

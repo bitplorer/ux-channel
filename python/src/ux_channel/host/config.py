@@ -299,7 +299,6 @@ class ChannelConfig:
     webrtc_max_peers: int = 8
     webrtc_peer_ttl_s: int = 30
     webrtc_signal_ttl_s: int = 60
-    webrtc_require_origin: bool = True
     webrtc_require_ticket: bool = True
     webrtc_ticket_max_age: int = 300
     webrtc_ice_servers: tuple = ()  # optional override list of {urls, username?, credential?}
@@ -440,11 +439,6 @@ class ChannelConfig:
                     "by anyone who knows the room id — prefer sign_ticket()",
                     stacklevel=2,
                 )
-            if self.webrtc_enabled and not self.webrtc_require_origin:
-                warnings.warn(
-                    "webrtc_require_origin=False weakens RTC CSRF protection",
-                    stacklevel=2,
-                )
             if self.session_ttl_s == 0:
                 warnings.warn(
                     "session_ttl_s=0 keeps every visitor's session values forever; "
@@ -504,7 +498,6 @@ class ChannelConfig:
         """
         kwargs.setdefault("audit", True)
         kwargs.setdefault("webrtc_require_ticket", True)
-        kwargs.setdefault("webrtc_require_origin", True)
         kwargs.setdefault("ws_require_origin", True)
         # Derive navigate host allowlist from browser origins when not explicit.
         if (
@@ -556,7 +549,6 @@ class ChannelConfig:
             "observe": "dev",
             "push_require_auth": False,
             "webrtc_require_ticket": False,
-            "webrtc_require_origin": False,
             **kwargs,
         }
         return cls(secret=sec, **kw).validate()

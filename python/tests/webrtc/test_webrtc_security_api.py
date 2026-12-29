@@ -17,7 +17,6 @@ def test_diagnose_security_posture():
         secret="dev-secret-key-32chars-minimum!!!!",
         allow_memory_stores=True,
         webrtc_require_ticket=True,
-        webrtc_require_origin=True,
     )
 
     d = Channel.boot(config=cfg).webrtc.diagnose()
