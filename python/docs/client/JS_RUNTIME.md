@@ -38,7 +38,7 @@ ux-channel.js → ux-bridge.js → ux-inspector? → ux-webrtc?
 
 ## HTML from your own script
 
-`uxChannel.guardedHtml(html, element)` returns the HTML as the client would insert it, or an empty text if it refuses it. Pass the element whose `innerHTML` you set, because the same HTML gives other elements in a `div`, a `tbody` and an `svg`. Without an element it is checked as the content of a `template`.
+`uxChannel.guardedHtml(html, element)` returns the HTML as the client would insert it, without the attributes that it refuses. It returns `null` if it refuses all of it: test for that, and leave the page as it is, because `innerHTML = null` empties the element. The console says what was refused. Pass the element whose `innerHTML` you set, because the same HTML gives other elements in a `div`, a `tbody` and an `svg`. Without an element it is checked as the content of a `template`.
 
 ## Side effects that are **not** bugs
 
