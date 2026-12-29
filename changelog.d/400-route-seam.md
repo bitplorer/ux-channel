@@ -1,2 +1,2 @@
 - `ux_channel.asgi.add_route` adds a route of an add-on behind the Channel's checks: Origin, `X-Channel`, a limit per address, who may call it, the body limit and the JSON rules (#400). Turning one off takes a reason; the Origin and the body limit always hold.
-- `POST /hello` uses it, so `mount_enhance_routes` works on Starlette too (#400). It takes the path of the Channel's config, returns nothing, and a `path=` that differs from the config is a `ValueError`, as for `mount_channel`.
+- `POST /hello` uses it, so `mount_enhance_routes` works on Starlette too (#400). It takes the path of the Channel's config and a `max_request_bytes` below its own limit, returns nothing, and a `path=` that differs from the config is a `ValueError`, as for `mount_channel`.

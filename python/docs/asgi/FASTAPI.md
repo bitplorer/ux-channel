@@ -301,7 +301,8 @@ add_route(app, ch.registry, "/join", join, per_minute=60, access=has_ticket)
 | A JSON body | `without={"json": "why"}`; `body` is then bytes |
 
 A route that names no limit or no `access`, and does not turn it off, is a `ValueError` at the start.
-What is turned off is logged with its reason. Give `trusted_proxy` the same value as for the mount.
+What is turned off is logged with its reason. A GET must not change anything: a link or an image on
+another site can call it. Give `trusted_proxy` the same value as for the mount.
 
 ## Auth with FastAPI
 

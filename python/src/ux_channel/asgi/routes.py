@@ -47,6 +47,7 @@ def add_route(
 
     The checks, in this order: the Origin; ``X-Channel``, as for ``ch.csrf_guard`` (not for a GET);
     ``per_minute`` calls of one address; ``access``; the size of the body; its JSON type; its JSON.
+    A GET must not change anything: a link or an image on another site can call it.
 
     ``handler(request, body, address)``: *body* is the JSON object, ``{}`` without one. *address* is
     None if the app turned the limits per address off.
@@ -72,7 +73,7 @@ def add_route(
         # Read here: the Channel may get its config after this mount.
         cfg = getattr(registry, "config", None) or config
         address = None
-        if getattr(cfg, "address_limit_per_minute", 0):  # 0 turns the limits per address off
+        if cfg is None or cfg.address_limit_per_minute:  # 0 turns the limits per address off
             address = client_ip_from_scope(request.scope, trusted_proxy)
         refused = (csrf_refused if asks_header else origin_refused)(headers_from_starlette(request.headers), cfg)
         if not refused and limiter and address:

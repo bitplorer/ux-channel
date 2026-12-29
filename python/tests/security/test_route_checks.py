@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import pytest
 from fastapi import FastAPI
 from starlette.applications import Starlette
@@ -17,23 +19,24 @@ JSON = {"x-channel": "1", "content-type": "application/json"}
 
 # Routes that do not come from add_route, and what checks them. Do not add one here: use add_route.
 OPEN = "says nothing about a visitor"
-TICKET = "a room ticket, the Origin and a limit; see test_room_gate.py"
+ROOM = "authorize_rtc: a room ticket, or the Origin if none is required, and a limit; see test_room_gate.py"
 TRACE = "_trace_authorized: the trace token, or no production and the Origin"
 AGENT = "resolve_mcp_auth: the agent token or a session ticket"
+PUSH = "a push ticket or token, a public topic, or push_require_auth is off"
 OTHERS = {
     "POST /action": "preflight_action",
     "POST /batch": "preflight_action",
     "GET /health": OPEN, "GET /ready": OPEN, "GET /version": OPEN, "GET /static": OPEN,
     "GET /metrics": OPEN, "GET /catalog": OPEN, "GET /docs/howto": OPEN, "GET /rtc/metrics": OPEN,
-    "GET /push/{topic}": "a push ticket; see test_push_security.py",
-    "WS /ws": "a push ticket; see test_websocket_security.py",
-    "GET /rtc": TICKET, "POST /rtc": TICKET, "WS /rtc/ws": TICKET, "GET /rtc/ice": TICKET,
-    "POST /sfu/token": TICKET, "POST /whip/{room}": TICKET, "POST /whep/{room}": TICKET,
-    "GET /dx": "development only",
+    "GET /push/{topic}": f"{PUSH}; see test_push_security.py",
+    "WS /ws": f"{PUSH}; the Origin and a limit; see test_websocket_security.py",
+    "GET /rtc": ROOM, "POST /rtc": ROOM, "WS /rtc/ws": ROOM, "GET /rtc/ice": ROOM,
+    "POST /sfu/token": ROOM, "POST /whip/{room}": ROOM, "POST /whep/{room}": ROOM,
+    "GET /dx": "nothing: only there in development or with inspect_enabled",
     "GET /trace": TRACE, "DELETE /trace": TRACE, "GET /trace/conversations": TRACE, "POST /trace/client": TRACE,
     "GET /mcp/tools": AGENT, "POST /mcp/tools/call": AGENT, "POST /mcp/rpc": AGENT,
     "GET /mcp/resources": AGENT, "GET /mcp/resources/read": AGENT, "GET /mcp/resources/subscribe": AGENT,
-    "POST /mcp/session": AGENT, "POST /mcp/session/revoke": AGENT,
+    "POST /mcp/session": "the agent token", "POST /mcp/session/revoke": AGENT,
 }
 STARLETTE = {"POST /action", "GET /health", "GET /ready", "GET /version", "GET /static"}
 HOSTS = {"fastapi": FastAPI, "starlette": Starlette}
@@ -142,6 +145,13 @@ def test_the_limit_counts_an_address_and_comes_before_access(site):
     assert [r.status_code for r in got] == [401, 401, 429] and "retry-after" in got[2].headers
     http = site({**ALL, "per_minute": 2}, address_limit_per_minute=0)  # the app's own word
     assert [http.post(f"{BASE}/x", headers=ANN).status_code for _ in range(3)] == [200] * 3
+
+
+def test_without_a_config_the_limit_holds():
+    app = Starlette()
+    add_route(app, SimpleNamespace(config=None), "/x", answer, per_minute=2, access=named)
+    http = TestClient(app, base_url="http://127.0.0.1")
+    assert [http.post(f"{BASE}/x", headers=ANN).status_code for _ in range(3)] == [200, 200, 429]
 
 
 def test_a_get_needs_no_header_but_the_rest(site):
