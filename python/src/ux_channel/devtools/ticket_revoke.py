@@ -33,7 +33,8 @@ import math
 import secrets
 import threading
 import time
-from typing import Any, Callable, Iterable, Optional, Protocol
+from concurrent.futures import ThreadPoolExecutor
+from typing import Any, Callable, Iterable, NamedTuple, Optional, Protocol
 
 from itsdangerous import URLSafeTimedSerializer
 from itsdangerous.encoding import base64_decode, base64_encode
@@ -182,6 +183,28 @@ def signed_ticket(config: Any, ticket: str) -> bool:
     return _signer(config, ticket) is not None
 
 
+class _Told(NamedTuple):
+    """An add-on that hears of a revoke, in threads of its own: a slow one holds up no other."""
+
+    name: str
+    salt: str
+    call: Callable[[dict[str, Any]], Any]
+    threads: ThreadPoolExecutor
+
+    def tell(self, claims: dict[str, Any]) -> None:
+        def run() -> None:
+            try:
+                if inspect.isawaitable(self.call(claims)):  # a lambda around an async function, for example
+                    raise TypeError("on_revoke returned something to await, and nobody does")
+            except BaseException:  # else a SystemExit would go unseen here
+                logger.exception("on_revoke of %r failed", self.name)
+
+        try:
+            self.threads.submit(run)
+        except RuntimeError:  # no new threads, because the process ends
+            logger.exception("on_revoke of %r did not run", self.name)
+
+
 class TicketRevocationList:
     """One Channel's revoked tickets; ``min_ttl_s`` must cover the life of any ticket."""
 
@@ -194,6 +217,7 @@ class TicketRevocationList:
         self.min_ttl_s = min_ttl_s
         self._config: Any = None  # reads the subject of a ticket
         self._salts = _SALTS
+        self._told: list[_Told] = []
         # Kept: an open stream asks before each item, and a signature costs 0.2 ms.
         self._signed_ref = functools.lru_cache(4096)(self._read_ref)
         self._hook_lock = threading.Lock()
@@ -213,12 +237,22 @@ class TicketRevocationList:
         )
         self.min_ttl_s = max(self.min_ttl_s, max(ages) + _SKEW_S)
 
-    def add_kind(self, name: str, *, max_age: float) -> TicketKind:
+    def add_kind(
+        self, name: str, *, max_age: float, on_revoke: Optional[Callable[[dict[str, Any]], Any]] = None
+    ) -> TicketKind:
         """Tickets of an add-on, accepted for ``max_age`` seconds.
 
         Call it in every process that signs, reads or revokes: one that does not know the kind may
         forget a revoke too early. ``ValueError`` if another add-on here has that ``name``.
+
+        ``on_revoke(claims)`` is for what runs outside this app and has to be told. It gets the
+        claims of a revoked ticket of this kind, also an expired one, or only ``{"sub": ...}`` for
+        ``revoke_subject``, whether or not that person has a ticket. It runs once for each call, only
+        in the process and for the Channel where that call was made, in a thread, after the revoke
+        is stored or has failed. The revoke does not wait for it, and its errors are only logged.
         """
+        if on_revoke is not None and (not callable(on_revoke) or inspect.iscoroutinefunction(on_revoke)):
+            raise TypeError("on_revoke must be a plain function: it runs in a thread")
         salt = f"ux-channel-kind:{name}"  # never what signs something of the Channel
         if not name or salt in self._salts:
             raise ValueError(f"a kind of tickets needs a name of its own, not {name!r}")
@@ -226,6 +260,9 @@ class TicketRevocationList:
             raise ValueError("max_age must be a positive number of seconds")
         self._salts += (salt,)
         self.min_ttl_s = max(self.min_ttl_s, max_age + _SKEW_S)
+        if on_revoke is not None:
+            threads = ThreadPoolExecutor(4, thread_name_prefix=f"ux-channel-revoke-{name}")
+            self._told.append(_Told(name, salt, on_revoke, threads))
         return TicketKind(self, salt, max_age)
 
     def ref(self, ticket: str) -> str:
@@ -283,7 +320,12 @@ class TicketRevocationList:
         A store error is raised after this process's sockets are closed.
         """
         if ticket:
-            self._revoke(_token_id(ticket), _ALWAYS, ttl_s)
+            try:
+                self._revoke(_token_id(ticket), _ALWAYS, ttl_s)
+            finally:
+                for told in self._told:
+                    if signer := _signer(self._config, ticket, (told.salt,)):
+                        told.tell(signer.loads(ticket))
 
     def revoke_subject(self, sub: str, *, for_good: bool = False) -> None:
         """Refuse every ticket signed for ``sub`` so far; ``for_good`` also later ones.
@@ -294,7 +336,11 @@ class TicketRevocationList:
             raise ValueError("sub must be a text that is not empty: tickets without one belong to nobody")
         if self._config is None:  # else nothing here could read whose a ticket is
             raise RuntimeError("revoke_subject needs the config of its Channel: mount it first")
-        self._revoke(_subject_id(sub), _ALWAYS if for_good else time.time() + _ISSUE_SKEW_S)
+        try:
+            self._revoke(_subject_id(sub), _ALWAYS if for_good else time.time() + _ISSUE_SKEW_S)
+        finally:
+            for told in self._told:
+                told.tell({"sub": sub})
 
     def _revoke(self, key_id: str, before: float, ttl_s: float = 0) -> None:
         try:
