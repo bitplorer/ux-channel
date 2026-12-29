@@ -206,7 +206,7 @@ export const cases = {
   } },
   "a page loaded after a lost connection": { html: region(), async run(t) {
     await t.click("other");
-    await t.ev(`uxChannel.applyResult({ ok: true, ops: ${JSON.stringify([paint(dialog())])} }, { source: "page", sent: { taken: 0, live: {} } }).then(() => 1)`);
+    await t.ev(`uxChannel.applyResult({ ok: true, ops: ${JSON.stringify([paint(dialog())])} }, { source: "page", keepTyped: true }).then(() => 1)`);
     await t.painted();
     const shown = await t.open();
     await t.key("Escape");

@@ -802,7 +802,8 @@
       var name = f.getAttribute("name");
       if (!name || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)
           || /^(file|submit|button|reset|image)$/.test(f.type)
-          || /^_ux_|csrf|xsrf|authenticity/i.test(name)) return; // new with every answer
+          || /^_ux_|csrf|xsrf|authenticity/i.test(name) // new with every answer
+          || (f.type === "hidden" && edited.has(f))) return; // its value is its attribute: what was painted is gone
       thing.painted[fieldKey(f)] = String(paintedState(f)).trim();
       thing.live[fieldKey(f)] = String(fieldState(f)).trim();
     });
@@ -829,6 +830,19 @@
   function sameThing(was, now, sent) {
     return sameControls(was, now)
       && ((was.actions.length && was.actions.every(hasArgs)) || sameRecord(was, now, sent));
+  }
+
+  // For ops that no field was sent for: they overwrite no typed text, however old.
+  function unasked(ops) {
+    var live = {};
+    ops.forEach(function (op) {
+      var root = op && op.op === "morph" && qs(op.target);
+      if (root) qsa("input, textarea, select", root).forEach(function (f) {
+        if (f.type !== "hidden" && String(fieldState(f)) === String(paintedState(f))) edited.delete(f); // nothing to keep
+        live[fieldKey(f)] = String(fieldState(f)).trim();
+      });
+    });
+    return { taken: 0, live: live };
   }
 
   function snapshotEdits(root) {
@@ -862,7 +876,8 @@
         edited.set(found[0], item.last);
         return;
       }
-      console.warn("[ux-channel] changed field not kept: it is gone or may belong to something else", item.key);
+      // The name only: the key of a checkbox holds its value.
+      console.warn("[ux-channel] changed field not kept: it is gone or may belong to something else", item.el.getAttribute("name"));
       if (named.length) tellVisitor("Your last change was not kept. The page shows something else now.");
     });
   }
@@ -1688,6 +1703,7 @@
     if (result.ok && optimisticStack.length) optimisticStack.pop();
 
     var ops = result.ops || [];
+    var sent = applyOpts.keepTyped ? unasked(ops) : applyOpts.sent || null;
     var chain = Promise.resolve();
     for (var i = 0; i < ops.length; i++) {
       (function (op, idx) {
@@ -1698,7 +1714,7 @@
               return;
             }
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
-            answerTo = applyOpts.sent || null;
+            answerTo = sent;
             var r;
             var event = answerTo && answerTo.event;
             painting++;
@@ -3125,7 +3141,7 @@
   function takeRegions(page) {
     var targets = parseJSON(document.body.getAttribute(PUSH_REGIONS_ATTR), [])
       .map(function (uid) { return '[data-channel-id="' + uid + '"]'; });
-    var ops = [], live = {};
+    var ops = [];
     targets.concat(Object.keys(pushed)).forEach(function (target, i, all) {
       var now = qs(target), fresh = qs(target, page);
       if (all.indexOf(target) !== i || !now || !fresh || now.contains(document.body)) return;
@@ -3135,14 +3151,9 @@
       });
       if (newer) return;
       ops.push({ op: "morph", target: target, html: fresh.outerHTML });
-      qsa("input, textarea, select", now).forEach(function (f) {
-        if (String(fieldState(f)) === String(paintedState(f))) edited.delete(f); // nothing to keep
-        live[fieldKey(f)] = String(fieldState(f)).trim();
-      });
     });
     if (!ops.length) return Promise.resolve();
-    // Nobody asked for this answer, so it overwrites no typed text, however old.
-    return applyResult({ ok: true, ops: ops }, { source: "page", sent: { taken: 0, live: live } });
+    return applyResult({ ok: true, ops: ops }, { source: "page", keepTyped: true });
   }
 
   function channelBasePath() {
