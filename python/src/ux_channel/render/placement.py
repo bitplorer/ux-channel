@@ -69,7 +69,10 @@ class Placement:
 
     @property
     def client_json(self) -> str:
-        return _serde().dumps(dict(self.client), default=str)
+        """``client`` for a ``<script>`` element; escape it as usual for an attribute."""
+        from ux_channel.render.html import json_script
+
+        return json_script(dict(self.client))
 
     @property
     def attrs_py(self) -> dict[str, str]:

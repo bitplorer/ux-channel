@@ -190,8 +190,11 @@ def handle_sfu_token(
     if provider in ("", "none", "mesh"):
         return 501, {"ok": False, "error": "sfu not configured"}
 
+    from ux_channel.realtime.webrtc import DEFAULT_ROOM, allow_rtc_traffic, authorize_rtc, read_rtc_ticket, rtc_name
+    from ux_channel.realtime.webrtc_http import ticket_identity
+
     try:
-        room = typed(body, str, "room") or "default"
+        room = rtc_name(typed(body, str, "room") or DEFAULT_ROOM)
     except ValueError as exc:
         return 400, {"ok": False, "error": str(exc)}
     ttl = body.get("ttl_s")
@@ -203,9 +206,6 @@ def handle_sfu_token(
     ttl_s = max(1, min(ttl_s, int(getattr(config, "webrtc_ticket_max_age", 300) or 300)))
 
     # Reuse RTC origin/ticket gate (media join is as sensitive as mesh)
-    from ux_channel.realtime.webrtc import allow_rtc_traffic, authorize_rtc, read_rtc_ticket
-    from ux_channel.realtime.webrtc_http import ticket_identity
-
     tok = ticket or (str(body.get("ticket")) if body.get("ticket") else None)
     ok, reason = authorize_rtc(
         config, room, ticket=tok, origin=origin, host=host, revocations=revocations

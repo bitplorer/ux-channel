@@ -22,6 +22,7 @@ def _serde():
 
 
 import html
+import re
 from typing import Any, Mapping, Optional
 
 
@@ -29,6 +30,15 @@ def json_attr(value: Any) -> str:
     """JSON for embedding in a double-quoted HTML attribute."""
     raw = _serde().dumps(value, default=str)
     return html.escape(raw, quote=True)
+
+
+def json_script(value: Any) -> str:
+    """JSON for embedding in a ``<script>`` element, as data or as a JavaScript value.
+
+    The same JSON value, written without the characters that could end the element.
+    """
+    raw = _serde().dumps(value, default=str)
+    return re.sub("[<>&\u2028\u2029]", lambda m: f"\\u{ord(m[0]):04x}", raw)
 
 
 def attr_escape(value: str) -> str:
