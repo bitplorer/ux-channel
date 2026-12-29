@@ -163,3 +163,16 @@ def test_a_value_that_cannot_be_read_does_not_stop_the_trace():
             raise RuntimeError("changed during iteration")
 
     assert traced({"form": Broken()})[0] == {"_error": "detail_not_serializable"}
+
+
+@pytest.mark.parametrize("cek", ["require", "off"])
+def test_hide_tokens_takes_every_token_and_leaves_the_text(cek):
+    from ux_channel import Channel
+    from ux_channel.devtools.trace import hide_tokens
+
+    cap = Channel.boot(secret="hide-tokens-secret-32-characters-min", cek=cek).registry.mint("cart.add", {"n": 1})
+    text = "cart.add of routes/shop.py failed: {}"
+    hidden = hide_tokens(f"{text} {cap}, {cap}")
+    assert hidden.startswith(text) and hidden.count("***") == 2
+    assert not any(part in hidden for part in cap.split(".") if part)
+    assert hide_tokens(text) == text

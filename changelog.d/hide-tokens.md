@@ -1,0 +1,1 @@
+- `ux_channel.devtools.trace.hide_tokens(text)` is public: it takes signed tokens, such as a Cap, out of a text, as the inspector does.
