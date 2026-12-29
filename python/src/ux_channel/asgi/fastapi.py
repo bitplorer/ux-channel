@@ -398,8 +398,8 @@ def mount_channel(
 
     @router.get("/catalog")
     async def action_catalog_endpoint(request: Request):
-        """List registered actions (disabled in production unless health_list_actions)."""
-        if not health_list and getattr(config, "environment", "") == "production":
+        """List registered actions (only in development, or with health_list_actions)."""
+        if not health_list and getattr(config, "environment", None) != "development":
             return JSONResponse({"ok": False, "error": "catalog disabled"}, status_code=404)
         from ux_channel.host.action_catalog import action_catalog
         return {"ok": True, "actions": action_catalog(registry)}
