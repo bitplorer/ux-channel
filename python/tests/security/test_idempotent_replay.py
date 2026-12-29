@@ -258,28 +258,10 @@ def test_a_failure_is_not_stored(ch):
     assert send(ch, ANN, action="Order.buy", args={}).ok and not outcomes
 
 
-def _too_large(ch):
-    ch.registry.max_result_bytes = 10
-    return Result.success()
-
-
-def _not_encodable(ch):
-    return object()
-
-
-def _hook_refuses(ch):
-    ch.after(lambda intent, result: Result.failure("conflict", "hook"))
-    return Result.success()
-
-
 @pytest.mark.parametrize("use_async", [False, True])
-@pytest.mark.parametrize("answer", [_too_large, _not_encodable, _hook_refuses])
-def test_work_that_succeeded_never_runs_again(ch, answer, use_async):
-    def buy():
-        ch.ran.append(1)
-        return answer(ch)
-
-    ch.registry.register("Order.buy", buy)
+def test_work_that_succeeded_never_runs_again_after_a_hook_refused_it(ch, use_async):
+    ch.after(lambda intent, result: Result.failure("conflict", "hook"))
+    ch.registry.register("Order.buy", lambda: ch.ran.append(1))
     intent = Intent(action="Order.buy", args={}, cap=ch.mint("Order.buy"), idempotency_key="k1")
 
     def call():
@@ -291,7 +273,6 @@ def test_work_that_succeeded_never_runs_again(ch, answer, use_async):
     call()
     assert ch.ran == [1]
     ch.registry.hooks.after.clear()
-    ch.registry.max_result_bytes = 10**6
     assert refusal(call()) == ("unavailable", IN_PROGRESS)
 
 

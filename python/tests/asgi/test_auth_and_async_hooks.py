@@ -107,5 +107,5 @@ def test_async_after_hook_result_still_limited():
     r = asyncio.run(
         ch.registry.async_dispatch(Intent(action="H.ok", args={}, cap=ch.mint("H.ok", {})))
     )
-    assert not r.ok
-    assert r.error and r.error.code == "payload_too_large"
+    assert r.ok and len(r.ops) == 1  # the action has run
+    assert r.meta["not_shown"] == "payload_too_large"

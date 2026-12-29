@@ -247,7 +247,7 @@ def test_a_wrapper_of_the_app_around_an_action_still_runs(box):
 
 def test_a_render_that_needs_the_event_loop_says_why_it_fails(box, caplog):
     box.in_render = lambda box, ctx: asyncio.get_running_loop()
-    assert asyncio.run(call(box, "box.quiet")).error.code == "render_error"
+    assert asyncio.run(call(box, "box.quiet")).meta["not_shown"] == "render_error"
     assert "render runs in a thread, without an event loop" in caplog.text
 
 
@@ -262,7 +262,7 @@ def test_an_async_render_is_refused(box):
         return None
 
     result = asyncio.run(call(box, "go"))
-    assert result.error.code == "render_error" and "coroutine" not in str(result.to_dict())
+    assert result.meta["not_shown"] == "render_error" and "coroutine" not in str(result.to_dict())
 
 
 def test_an_action_does_not_wait_until_redis_has_its_push(box, monkeypatch):

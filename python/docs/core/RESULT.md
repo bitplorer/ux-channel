@@ -27,7 +27,7 @@ Wire protocol version field: **`"v": "1"`**.
 | `ok` | Success flag |
 | `ops` | Ordered apply list |
 | `error` | `{code, message, fields?}` when not ok |
-| `meta` | `action`, `duration_ms`, `runtime`, `once_cap` (a new Cap after refused values), … |
+| `meta` | `action`, `duration_ms`, `runtime`, `once_cap` (a new Cap after refused values), `not_shown` ([below](#done-but-not-shown)), … |
 
 ## Common ops
 
@@ -45,14 +45,32 @@ Wire protocol version field: **`"v": "1"`**.
 Schema file: [`ux-channel-result.schema.json`](../ux-channel-result.schema.json).
 
 
+## Done, but not shown
+
+An action that has run and succeeded never answers with a failure, as the visitor would do the work a second
+time. When its page cannot be updated, the Result is `ok=true` with one notice, "Done, but this page could not be
+updated. Reload it.", and `meta.not_shown` says why, for callers that show no notice:
+
+| `meta.not_shown` | Why |
+|------------------|-----|
+| `payload_too_large` | Over `max_html_bytes`, `max_ops` or `max_result_bytes`. The log has the size and the limit |
+| `render_error` | No region could be painted, or the painting raised |
+| `encode_error` | What the action returned is no Result, op or HTML with a target |
+
+If it is too large, all paints are left out (ops with `html` or `props`) and the others are sent. If that is still
+too large, only `navigate`, `reload` and `push_url` are. A repeat with the same `idempotency_key` gets the same answer.
+A Result that is a failure itself stays one, also when it is too large.
+
 ## Refresh errors (0.1)
+
+What `ch.done` and `ch.refresh` return. An action that returns the first two answers as [above](#done-but-not-shown).
 
 | Case | Result |
 |------|--------|
 | All uids missing/crash, no notice | `ok=false`, `error.code=render_error`, `meta.refresh_errors` |
 | All fail **with** notice | `ok=false`, same error, ops include **warning** toast (not a false success) |
 | Partial fail | `ok=true`, morph survivors, `meta.refresh_errors` |
-| `go=` after failed refresh | Failure **preserved** (navigate op may still be present; client skips navigate on `ok=false`) |
+| `go=` after failed refresh | As above, with the `navigate` op. From an action the browser follows it |
 
 ### Client hooks (`ux-channel.js`)
 
