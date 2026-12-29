@@ -96,7 +96,8 @@ def test_dispatch_error_text_never_reaches_the_client(make_client):
     assert "hunter2" not in str(msg)
 
 
-def test_rtc_store_error_text_never_reaches_the_client(monkeypatch):
+@pytest.mark.parametrize("error", [_LimiterDown, ValueError, OverflowError])
+def test_rtc_store_error_text_never_reaches_the_client(monkeypatch, error):
     from ux_channel.realtime.webrtc import get_rtc_store
 
     cfg = ChannelConfig.development(
@@ -110,7 +111,7 @@ def test_rtc_store_error_text_never_reaches_the_client(monkeypatch):
     store = get_rtc_store(registry)
 
     def down(*a, **kw):
-        raise _LimiterDown(f"Error connecting to {LEAK}")
+        raise error(f"Error connecting to {LEAK}")
 
     with client.websocket_connect("/ux-channel/rtc/ws?room=r&peer=p1") as ws:
         assert ws.receive_json()["type"] == "hello"
@@ -124,6 +125,28 @@ def test_rtc_store_error_text_never_reaches_the_client(monkeypatch):
         signalled = ws.receive_json()
     assert polled == {"type": "error", "error": "store unavailable"}
     assert signalled == {"type": "error", "error": "store unavailable"}
+    http = TestClient(app, raise_server_exceptions=False)  # what a client of the real server sees
+    for answer in (
+        http.get("/ux-channel/rtc?room=r&peer=p1"),
+        http.post("/ux-channel/rtc", json={"op": "signal", "room": "r", "from": "p1", "to": "p2", "kind": "ice-done"}),
+    ):
+        assert answer.status_code == 500 and "hunter2" not in answer.text
+
+
+def test_a_failed_sfu_token_is_logged(monkeypatch, caplog):
+    from ux_channel.realtime import sfu
+
+    def broken(config):
+        raise KeyError(LEAK)
+
+    monkeypatch.setattr(sfu, "get_sfu", broken)
+    cfg = ChannelConfig.development(
+        secret=SECRET, enforce_same_origin=False, allow_memory_stores=True, sfu_provider="livekit",
+        sfu_url="wss://sfu.test", sfu_api_key="k", sfu_api_secret="s",
+    )
+    status, body = sfu.handle_sfu_token(cfg, {"room": "r"})
+    assert (status, body["error"]) == (500, "sfu token mint failed")
+    assert "hunter2" in caplog.text
 
 
 def test_a_room_store_that_cannot_be_built_refuses_the_socket(monkeypatch):

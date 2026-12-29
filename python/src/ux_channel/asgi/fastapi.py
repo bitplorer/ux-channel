@@ -70,7 +70,9 @@ _ROOM_ROUTE = {
 
 def _rtc_store_error(exc: Exception) -> str:
     """Client text for an RTC store error: input checks pass through, the rest is logged."""
-    if isinstance(exc, (ValueError, OverflowError)):
+    from ux_channel.realtime.webrtc import RoomFull, RtcInputError
+
+    if isinstance(exc, (RtcInputError, RoomFull)):
         return str(exc)
     _log.exception("rtc store call failed")
     return "store unavailable"

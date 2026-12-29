@@ -1214,7 +1214,9 @@ class RedisRtcStore:
                 else:
                     live[pid] = rec
             if peer_id not in live and len(live) >= self.max_peers:
-                raise OverflowError(f"room full (max {self.max_peers} peers)")
+                from ux_channel.realtime.webrtc import RoomFull
+
+                raise RoomFull(f"room full (max {self.max_peers} peers)")
             prev = live.get(peer_id, {})
             rec = {
                 "name": (name or prev.get("name") or "")[:64],
@@ -1294,13 +1296,13 @@ class RedisRtcStore:
     ) -> dict[str, Any]:
         import time
 
-        from ux_channel.realtime.webrtc import rtc_name, validate_signal_payload
+        from ux_channel.realtime.webrtc import RtcInputError, rtc_name, validate_signal_payload
 
         room = rtc_name(room or "default")
         from_peer, to_peer = rtc_name(from_peer), rtc_name(to_peer)
         kind = (kind or "").lower().strip()
         if kind not in ("offer", "answer", "ice", "ice-done"):
-            raise ValueError("kind must be offer|answer|ice|ice-done")
+            raise RtcInputError("kind must be offer|answer|ice|ice-done")
         payload = validate_signal_payload(kind, payload)
         ik = self._ik(room, to_peer)
         seq = f"{self.prefix}seq:{room}"
