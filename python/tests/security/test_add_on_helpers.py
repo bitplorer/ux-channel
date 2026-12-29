@@ -129,6 +129,11 @@ def test_before_the_mount_nobody_knows_where_to_count():
         rate_limiter(ActionRegistry(SECRET), "calls", rate_per_minute=1, burst=2)
 
 
+def test_a_name_cannot_reach_into_another_budget():
+    with pytest.raises(ValueError, match="has no ':'"):
+        rate_limiter(_boot(), "calls:ann", rate_per_minute=1, burst=2)
+
+
 def test_only_a_store_that_may_wait_gets_a_thread():
     memory = rate_limiter(_boot(), "calls", rate_per_minute=1, burst=2)
 

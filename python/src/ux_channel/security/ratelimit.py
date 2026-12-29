@@ -128,7 +128,10 @@ def rate_limiter(registry: Any, name: str, *, rate_per_minute: float, burst: flo
 
     In the Redis of the Channel, where all workers share it, else in this process. ``name`` keeps it
     apart from other budgets. ``allow`` raises when Redis is down: refuse the call then.
+    Make it once, at the start: without a Redis, a new one per request limits nothing.
     """
+    if ":" in name:  # "a" with the key "b:x" would be "a:b" with the key "x"
+        raise ValueError(f"the name of a budget has no ':' in it, not {name!r}")
     if not registry._stores_connected:
         raise RuntimeError("a budget needs the stores of its Channel: mount it first")
     if registry.redis_url:

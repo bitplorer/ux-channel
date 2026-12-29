@@ -368,7 +368,7 @@ if not await off_loop([budget], budget.allow, claims["jti"], lane="connect"):
 
 | Name | What it does |
 |------|--------------|
-| `rate_limiter` | A budget per key, shared by all workers when the Channel has a Redis. `allow` raises when that Redis is down: refuse the call then |
+| `rate_limiter` | A budget per key, shared by all workers when the Channel has a Redis. Make it once, at the start: a new one per request limits nothing. `allow` raises when that Redis is down: refuse the call then |
 | `off_loop(stores, fn, *args, lane="connect")` | Runs `fn(*args)` in a thread, so a slow store does not hold the worker. Without a thread only if each of `stores` is one of the Channel's own in memory |
 | `trace_authorized(request, ch.config)` | True if the request may see an operator page such as `/metrics`: it has the `trace_token`; or none is set, the config says development, and the Origin fits |
 
