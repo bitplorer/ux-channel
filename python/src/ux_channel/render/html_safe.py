@@ -51,6 +51,8 @@ def attr_name(name: str) -> str:
     name = name.removeprefix("_").removesuffix("_") or name  # hyperscript uses the attribute "_"
     if name.startswith(("aria_", "data_", "hx_")) or name == "http_equiv":
         name = name.replace("_", "-")
+        if on := re.match("(data-)?hx-on-", name):  # for htmx hx-on::x is the event htmx:x, and hx-on:x another one
+            name = on[0][:-1] + ":" + re.sub("^-|--", ":", name[on.end():])
     elif name.startswith(("xlink_", "xml_", "xmlns_")):
         name = name.replace("_", ":", 1)
     if not re.fullmatch(r"[^\s\x00-\x1f\x7f\"'<>/=]+", name):
@@ -75,7 +77,7 @@ def attr_names(*given: Mapping[str, Any]) -> dict[str, Any]:
 def attr_keyword(name: str) -> str:
     """``data_x`` for ``data-x``; a name that ``attr_name`` would not give back stays as it is."""
     keyword = name.replace("-", "_")
-    # ux-dom writes ``__`` as ``:``, and htmx takes ``hx-on:load`` and ``hx-on--load`` for two events.
+    # ux-dom writes ``data_a__b`` as ``data-a:b``, so two dashes stay.
     return keyword if attr_name(keyword) == name and "--" not in name else name
 
 

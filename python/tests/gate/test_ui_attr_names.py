@@ -193,18 +193,20 @@ def test_the_words_are_those_of_ux_dom():
         assert (attr_value(name, True), attr_value(name, False)) == wanted, name
 
 
-@pytest.mark.parametrize("given, event", [
-    ("hx_on_click", "click"),
-    ("hx_on__after_request", "htmx:after-request"),
-    ("hx-on::after-request", "htmx:after-request"),
-])
-def test_htmx_hears_the_event_that_was_named(ch, given, event):
-    """``hx_on__x`` is ``htmx:x`` for htmx, so the two dashes stay, also on the way through ux-dom."""
-    def heard(html):
-        [name] = [name for name in _written(html) if name.startswith("hx-on")]
-        rest = name[len("hx-on") + 1:]
-        return "htmx:" + rest[1:] if rest[0] in ":-" else rest
+HX_ON = {
+    "hx_on_click": "hx-on:click",
+    "hx_on__after_request": "hx-on::after-request",
+    "data_hx_on__after_request": "data-hx-on::after-request",
+    "hx_on_htmx__after_request": "hx-on:htmx:after-request",
+    "hx_on_htmx_after_request": "hx-on:htmx-after-request",
+    "hx-on--after-request": "hx-on--after-request",
+    "hx-on::after-request": "hx-on::after-request",
+}
 
-    assert heard(button("Go", "Go", **{given: "run()"})) == event
+
+@pytest.mark.parametrize("given, name", HX_ON.items())
+def test_hx_on_names_the_event_that_htmx_hears(ch, given, name):
+    """Tried in Chrome with htmx 2.0.4: one colon before ``after-request`` is an event nothing sends."""
+    assert name in _written(button("Go", "Go", **{given: "run()"}))
     ux_dom = pytest.importorskip("ux_dom.dom")
-    assert heard(str(ux_dom.button("Go", **ch.control("Go", extra={given: "run()"}).as_ux_dom()))) == event
+    assert name in _written(str(ux_dom.button("Go", **ch.control("Go", extra={given: "run()"}).as_ux_dom())))
