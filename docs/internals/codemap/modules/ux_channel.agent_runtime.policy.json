@@ -54,9 +54,9 @@
       "decorators": [
        "classmethod"
       ],
-      "doc": "Dev convenience: allow listed actions (or all if empty and allow_all).",
+      "doc": "Dev convenience: allow the listed actions, or every action with ``allow_all=True``.",
       "kind": "function",
-      "signature": "(cls, *allow: str, **kwargs) -> 'AgentPolicy'"
+      "signature": "(cls, *allow: str, allow_all: bool=False, **kwargs) -> 'AgentPolicy'"
      },
      "needs_confirmation": {
       "doc": "",

@@ -97,6 +97,12 @@
     "public": false,
     "signature": "(name: str) -> bool"
    },
+   "_hides_member": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(tag: str, name: str, value: str | None) -> bool"
+   },
    "_import_html5lib": {
     "doc": "Load html5lib. Raises when the package is missing.",
     "kind": "function",

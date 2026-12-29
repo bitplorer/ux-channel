@@ -164,6 +164,12 @@
     "public": false,
     "signature": "(registry: Any) -> None"
    },
+   "_refusal": {
+    "doc": "*exc* for the caller: a refusal keeps its text, that of any other error goes to the log.",
+    "kind": "function",
+    "public": false,
+    "signature": "(exc: Exception) -> CapError"
+   },
    "after_cek_cut2": {
     "doc": "Encoding + L7 EffectGraph gate. Registered on adapt|require.",
     "kind": "function",

@@ -16,7 +16,9 @@
  },
  "coupling": {
   "cek-host": {
-   "hard_coupling": [],
+   "hard_coupling": [
+    "isinstance ux_channel.cek.host_adapter(cek_host:CapError)"
+   ],
    "importing_modules": [
     "ux_channel.cek.config",
     "ux_channel.cek.host_adapter",

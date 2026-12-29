@@ -60,6 +60,7 @@
    "TraceFrame",
    "enable_tracing",
    "get_tracer",
+   "hide_tokens",
    "new_trace_id",
    "set_tracer"
   ],
@@ -191,12 +192,6 @@
     "public": false,
     "signature": "(value: Any, most: int) -> Any"
    },
-   "_hide": {
-    "doc": "",
-    "kind": "function",
-    "public": false,
-    "signature": "(text: str) -> str"
-   },
    "_name": {
     "doc": "``value`` if it is a short name, such as an action or an id, else None.",
     "kind": "function",
@@ -226,6 +221,12 @@
     "kind": "function",
     "public": true,
     "signature": "() -> ChannelTracer"
+   },
+   "hide_tokens": {
+    "doc": "``text`` with ``***`` in place of each signed token, such as a Cap. For a log or a page of your own.",
+    "kind": "function",
+    "public": true,
+    "signature": "(text: str) -> str"
    },
    "new_trace_id": {
     "doc": "",
