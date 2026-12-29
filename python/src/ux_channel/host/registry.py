@@ -200,6 +200,14 @@ class SyncLockTimeout(TimeoutError):
         self.timeout_s = timeout_s
 
 
+class _EndedLate(TimeoutError):
+    """A sync handler ended, but after ``action_timeout_s``. ``ended`` is its finished future."""
+
+    def __init__(self, ended: Any) -> None:
+        super().__init__("action timed out")
+        self.ended = ended
+
+
 def _sync_owner(handler: ActionHandler) -> Any:
     """Component instance for a bound method, otherwise the function itself."""
     component = getattr(handler, "__self__", None)
@@ -222,7 +230,14 @@ class _IdemSlot:
     key: str
     fingerprint: str
     token: str
-    done: bool = False  # the handler succeeded: never release it
+    done: Optional[bool] = None  # what its Result says; None: it has none yet
+
+
+def _may_run_again(slot: Optional[_IdemSlot], ran: list[str]) -> bool:
+    """Whether to give the key back: no if the handler succeeded, whatever failed after it."""
+    if slot is None:
+        return False
+    return ran[:1] != ["ok"] if slot.done is None else not slot.done
 
 
 # Claims that change with every token of one signed-in user.
@@ -1458,7 +1473,8 @@ class ActionRegistry:
             meta={k: v for k, v in meta.items() if v is not None},
         )
         if slot:
-            slot.done = result.ok
+            # ``render_error``: only the refresh after the work failed.
+            slot.done = result.ok or getattr(result.error, "code", "") == "render_error"
         return result
 
     def _internal_message(self, exc: BaseException) -> str:
@@ -1672,15 +1688,13 @@ class ActionRegistry:
             # dispatch(principal=…) always looks unauthenticated under timeout.
             ctx = contextvars.copy_context()
 
-            def _run() -> Any:
-                return ctx.run(self._run_sync_handler, handler, bound, ran, claim)
-
             with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                fut = pool.submit(_run)
-                try:
-                    value = fut.result(timeout=timeout)
-                except concurrent.futures.TimeoutError as exc:
-                    raise TimeoutError("action timed out") from exc
+                fut = pool.submit(ctx.run, self._run_sync_handler, handler, bound, ran, claim)
+                in_time = concurrent.futures.wait([fut], timeout=timeout).done
+            # Leaving the pool waits for its thread: the handler has ended here.
+            if not in_time:
+                raise _EndedLate(fut)
+            value = fut.result()
         else:
             value = self._run_sync_handler(handler, bound, ran, claim)
         if inspect.isawaitable(value):
@@ -1750,10 +1764,8 @@ class ActionRegistry:
         same = {k: claims.get(k) for k in ("sub", "scopes", "extra", "not_after")}
         _client_ops.get().next_cap = self.mint(intent.action, verify_args, once=True, **same)
 
-    def _idem_release(self, slot: Optional[_IdemSlot]) -> None:
+    def _idem_release(self, slot: _IdemSlot) -> None:
         """Release only the reservation this dispatch holds."""
-        if slot is None or slot.done:
-            return
         try:
             self.idempotency_store.release(slot.key, slot.token)
         except _RedisStoreError:
@@ -1962,24 +1974,26 @@ class ActionRegistry:
         that never gets the lock never started, and keeps its Cap.
 
         Appends to ``ran`` how the handler ended, also when dispatch has given
-        up on it: a call that ran late still gets its audit record.
+        up on it: a call that ran late still gets its audit record. The painting
+        of ``RegionBook.command`` comes after that, so its error is not the handler's.
         """
         lock = self._owner_lock(handler)
+        whole, body = getattr(handler, "_ux_body", (None, None))
         timeout = float(self.sync_lock_timeout_s)
         if not lock.acquire(timeout=max(0.0, timeout)):
             raise SyncLockTimeout(timeout)
         try:
             claim()
             try:
-                value = handler(**bound)
+                value = (body if whole is handler else handler)(**bound)
             except BaseException as exc:
                 ran.append(_status(exc))
                 raise
+            if not inspect.isawaitable(value):
+                ran.append(_status(value))
+            return value() if isinstance(value, Later) else value
         finally:
             lock.release()
-        if not inspect.isawaitable(value):
-            ran.append(_status(value))
-        return value
 
     def _dispatch_sync(self, intent_in: Intent | Mapping[str, Any]) -> Result:
         t0 = time.perf_counter()
@@ -2050,18 +2064,23 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            except (asyncio.TimeoutError, TimeoutError):
+            except (asyncio.TimeoutError, TimeoutError) as exc:
                 logger.error("action_timeout action=%s", intent.action)
-                return self._finalize(
-                    intent,
-                    Result.failure(
-                        "timeout",
-                        "action timed out",
-                        retryable=True,
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
+                timed_out = Result.failure(
+                    "timeout",
+                    "action timed out",
+                    retryable=True,
+                    **{k: v for k, v in meta.items() if v is not None},
                 )
+                late = self._late_result(exc, intent, meta, slot)
+                if late is None:
+                    return self._finalize(intent, timed_out, t0)
+                # As after a cancel: the hooks and a repeat of the key get what really happened.
+                self._finalize(intent, _with_client_ops(late), t0, slot, handler_ran=True)
+                from ux_channel.protocol.error_map import ensure_error_meta
+
+                self._stamp_meta(intent, timed_out, t0)
+                return ensure_error_meta(timed_out)
             except Exception as exc:  # noqa: BLE001
                 logger.exception("action_internal action=%s", intent.action)
                 return self._finalize(
@@ -2098,13 +2117,27 @@ class ActionRegistry:
             if bulkhead is not None:
                 bulkhead.release()
             self._waiting.pop(waiting, None)
-            self._idem_release(slot)
+            if _may_run_again(slot, ran):
+                self._idem_release(slot)
             if resolver_token is not None:
                 _principal_override.reset(resolver_token)
             if verified_token is not None:
                 _verified.reset(verified_token)
             if ran and audited:
                 self._audit(meta["action"], principal, ran[0])
+
+    def _late_result(
+        self, exc: BaseException, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot]
+    ) -> Optional[Result]:
+        """The Result of a sync handler that ended after its timeout; None if it has none."""
+        if not isinstance(exc, _EndedLate):
+            return None
+        try:
+            value = exc.ended.result()
+            return None if inspect.isawaitable(value) else self._encode(value, intent, meta, slot)
+        except (Exception, asyncio.CancelledError):
+            logger.exception("worker after timeout action=%s", intent.action)
+            return None
 
     async def _sync_result_after_cancel(
         self,
@@ -2331,7 +2364,7 @@ class ActionRegistry:
             )
         finally:
             try:
-                if slot is not None and not slot.done:
+                if _may_run_again(slot, ran):
                     await off_loop([self.idempotency_store], self._idem_release, slot)
             finally:  # also when that was cancelled
                 if bulkhead is not None:
