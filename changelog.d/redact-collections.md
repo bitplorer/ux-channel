@@ -1,1 +1,1 @@
-- The trace and the session recorder hide secrets in a `set`, `frozenset` and `deque` too, as in a list, and show bytes as `***`.
+- The trace and the session recorder keep only plain JSON values: a `set` or `deque` as a list, any mapping as a dict, and anything else, such as bytes, an exception or an object, as the name of its type. Signed tokens are hidden in keys, in the line of a frame and in its names too, and more names of secrets are known, such as `api_key`.
