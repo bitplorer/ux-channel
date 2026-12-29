@@ -29,12 +29,17 @@
   var flushTimer = null;
   var pendingClient = [];
 
+  // The page's settings are on the real body: the getter of the class, which no element can stand in for.
+  function pageBody() {
+    return Object.getOwnPropertyDescriptor(Document.prototype, "body").get.call(document);
+  }
+
   function enabled() {
-    return !!(document.body && document.body.hasAttribute("data-channel-inspector"));
+    return !!(pageBody() && pageBody().hasAttribute("data-channel-inspector"));
   }
 
   function endpoint() {
-    var el = document.body && document.body.getAttribute("data-channel-endpoint");
+    var el = pageBody() && pageBody().getAttribute("data-channel-endpoint");
     var base = el || "/ux-channel/action";
     return base.replace(/\/action\/?$/, "");
   }
@@ -141,7 +146,7 @@
       "#ux-inspector-dock .kind{color:#38bdf8}" +
       "#ux-inspector-dock .muted{color:#64748b}";
     document.head.appendChild(style);
-    document.body.appendChild(dock);
+    pageBody().appendChild(dock);
     dock.addEventListener("click", function (ev) {
       var btn = ev.target.closest("button[data-act]");
       if (btn) {

@@ -16,7 +16,8 @@ _SCRIPT = Path(ux_channel.__file__).parent / "static" / "ux-webrtc.js"
 _RUNNER = """
 const asked = [], sent = [];
 const peers = [{id: "zed.owner"}, {id: "tab.owner"}];
-globalThis.document = {readyState: "complete", body: null, addEventListener() {}};
+globalThis.Document = class { get body() { return null; } };
+globalThis.document = {readyState: "complete", addEventListener() {}};
 globalThis.location = {protocol: "https:", host: "app.example.com"};
 globalThis.setInterval = () => 0;
 globalThis.RTCPeerConnection = class {

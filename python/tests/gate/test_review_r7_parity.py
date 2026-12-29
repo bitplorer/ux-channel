@@ -46,7 +46,8 @@ def _js_names(source: str, marker: str) -> set[str]:
 
 def test_client_and_server_share_the_full_drop_name_list() -> None:
     names = json.loads(_NAMES.read_text(encoding="utf-8"))
-    assert set(names) == set(_MARKERS)
+    # The client's guard has no strict mode: these two are for the server only.
+    assert set(names) == {*_MARKERS, "document_names", "form_names"}
     union: set[str] = set()
     source = _STATIC.read_text(encoding="utf-8")
     minified = _STATIC.with_name("ux-channel.min.js").read_text(encoding="utf-8")

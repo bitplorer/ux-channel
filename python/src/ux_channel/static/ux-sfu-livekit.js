@@ -12,8 +12,13 @@
 
   var BOOT_ATTR = "data-channel-media-autoboot";
 
+  // The page's settings are on the real body: the getter of the class, which no element can stand in for.
+  function pageBody() {
+    return Object.getOwnPropertyDescriptor(Document.prototype, "body").get.call(document);
+  }
+
   function readClient() {
-    var el = document.getElementById("ux-media-client");
+    var el = document.querySelector("script#ux-media-client")
     if (!el) return null;
     try {
       return JSON.parse(el.textContent || "{}");
@@ -86,7 +91,7 @@
   }
 
   function boot() {
-    var body = document.body;
+    var body = pageBody();
     if (body && body.getAttribute("data-channel-media-mode") === "sfu") {
       // autoboot when mode=sfu unless data-channel-media-autoboot="false"
       if (body.getAttribute(BOOT_ATTR) === "false") return;

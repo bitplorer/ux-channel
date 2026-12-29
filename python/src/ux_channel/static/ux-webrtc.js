@@ -1124,11 +1124,16 @@
     } catch (_) {}
   };
 
+  // The page's settings are on the real body: the getter of the class, which no element can stand in for.
+  function pageBody() {
+    return Object.getOwnPropertyDescriptor(Document.prototype, "body").get.call(document);
+  }
+
   /** Fetch short-lived TURN via authenticated iceUrl (ticket header). */
   UidRtcRoom.prototype._refreshIce = async function () {
     var url = this.iceUrl;
-    if (!url && typeof document !== "undefined" && document.body) {
-      url = document.body.getAttribute("data-channel-webrtc-ice-url") || "";
+    if (!url && typeof document !== "undefined" && pageBody()) {
+      url = pageBody().getAttribute("data-channel-webrtc-ice-url") || "";
     }
     if (!url) return;
     try {
@@ -1212,7 +1217,7 @@
     },
   };
 
-  if (global.UxWebRTC && global.__UX_WEBRTC_LOADED__) {
+  if (global.UxWebRTC && global.__UX_WEBRTC_LOADED__ === true) {
     try { console.warn("[ux-webrtc] already loaded — skip re-bind"); } catch (e0) {}
     return;
   }
@@ -1220,7 +1225,7 @@
   global.UxWebRTC = UxWebRTC;
 
   function bootAuto() {
-    var el = document.body;
+    var el = pageBody();
     if (!el || !el.hasAttribute("data-channel-webrtc-auto")) return;
     var rtc = el.getAttribute("data-channel-webrtc-rtc") || "/ux-channel/rtc";
     var ws = el.getAttribute("data-channel-webrtc-ws") || "";
