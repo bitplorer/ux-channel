@@ -169,6 +169,9 @@ class ChannelTracer:
             kind_s, request_id, trace_id = _name(kind_s) or "custom", _name(request_id), _name(trace_id)
             if action and not _name(action):
                 summary, action = summary.replace(str(action), "?"), "?"
+        # A caller writes these before its Cap is checked, and there are ``retain`` frames of them.
+        kind_s, request_id, trace_id, action = (_cut(v, MAX_NAME) for v in (kind_s, request_id, trace_id, action))
+        summary = _cut(summary, MAX_SUMMARY)
         det = self._prepare_detail(detail or {})
         with self._lock:
             self._seq += 1
@@ -317,6 +320,15 @@ class ChannelTracer:
                 action=action,
                 detail={"op": op} if bridge else {"index": i, "op": name, "target": op.get("target")},
             )
+
+
+MAX_NAME = 128
+MAX_SUMMARY = 500
+
+
+def _cut(value: Any, most: int) -> Any:
+    text = None if value is None else str(value)
+    return text if text is None or len(text) <= most else text[: most - 1] + "…"
 
 
 def _name(value: Any) -> Optional[str]:

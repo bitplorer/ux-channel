@@ -75,7 +75,7 @@
   }
 
   function conversations() {
-    var by = {};
+    var by = Object.create(null); // a request_id can be the name of an Object property
     frames.forEach(function (f) {
       var k = f.request_id || "anon";
       if (!by[k]) by[k] = [];
@@ -190,53 +190,42 @@
     pre.textContent = f ? JSON.stringify(f, null, 2) : "";
   }
 
+  // A caller wrote what is in a frame: it goes into the page as text, never as HTML.
+  function make(tag, cls, text) {
+    var el = document.createElement(tag);
+    el.className = cls;
+    if (text != null) el.textContent = text;
+    return el;
+  }
+
   function render() {
     if (!enabled()) return;
     ensureDock();
     var streams = dock.querySelector(".ux-insp-streams");
     var fl = dock.querySelector(".ux-insp-frames");
     var conv = conversations();
-    streams.innerHTML = conv
-      .map(function (c) {
-        var cls = "row" + (selectedReq === c.request_id ? " on" : "");
-        var badge =
-          c.ok === false ? '<span class="bad">FAIL</span>' : c.ok === true ? '<span class="ok">OK</span>' : '<span class="muted">…</span>';
-        return (
-          '<div class="' +
-          cls +
-          '" data-req="' +
-          c.request_id +
-          '">' +
-          badge +
-          " <span class=\"muted\">" +
-          c.frames +
-          "</span> " +
-          (c.action || "?") +
-          '<div class="muted">' +
-          c.request_id.slice(0, 18) +
-          "</div></div>"
-        );
-      })
-      .join("");
+    streams.replaceChildren.apply(streams, conv.map(function (c) {
+      var row = make("div", "row" + (selectedReq === c.request_id ? " on" : ""));
+      row.dataset.req = c.request_id;
+      row.append(
+        c.ok === false ? make("span", "bad", "FAIL") : c.ok === true ? make("span", "ok", "OK") : make("span", "muted", "…"),
+        " ", make("span", "muted", c.frames), " " + (c.action || "?"),
+        make("div", "muted", c.request_id.slice(0, 18))
+      );
+      return row;
+    }));
     var list = selectedReq
       ? frames.filter(function (f) {
           return f.request_id === selectedReq;
         })
       : frames.slice(-80);
-    fl.innerHTML = list
-      .map(function (f) {
-        return (
-          '<div class="row" data-seq="' +
-          f.seq +
-          '"><span class="kind">' +
-          (f.kind || "") +
-          "</span> " +
-          (f.summary || "") +
-          (f.duration_ms != null ? ' <span class="muted">' + f.duration_ms + "ms</span>" : "") +
-          "</div>"
-        );
-      })
-      .join("");
+    fl.replaceChildren.apply(fl, list.map(function (f) {
+      var row = make("div", "row");
+      row.dataset.seq = f.seq;
+      row.append(make("span", "kind", f.kind || ""), " " + (f.summary || ""));
+      if (f.duration_ms != null) row.append(" ", make("span", "muted", f.duration_ms + "ms"));
+      return row;
+    }));
   }
 
   function pullServer() {
