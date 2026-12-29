@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel, ChannelConfig
+from ux_channel.render.html import json_script
 from ux_channel.render.kit import (
     attr_string,
     demo_button,
@@ -116,7 +117,7 @@ PAGE = f"""<!doctype html>
     (async () => {{
       room = await UxWebRTC.join({{
         room: 'demo',
-        rtcPath: '{ch.webrtc.path}',
+        rtcPath: {json_script(ch.webrtc.path)},
         onRoster: (peers) => {{
           /* keep log of roster size */
         }},

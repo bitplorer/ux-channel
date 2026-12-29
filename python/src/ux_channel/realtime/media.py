@@ -24,16 +24,15 @@ HTML strings are only via ``ux_channel.render.kit.script_tags`` / ``attr_string`
 
 from __future__ import annotations
 
-from ux_channel.protocol import serde as _serde
-
 import secrets
 from dataclasses import dataclass
 from html import escape
 from typing import Any, Literal, Mapping, Optional
 
+from ux_channel.render.html import json_script
 from ux_channel.render.placement import Placement
 from ux_channel.realtime.sfu import SfuAdapter, get_sfu
-from ux_channel.realtime.webrtc import GUEST, check_sub
+from ux_channel.realtime.webrtc import DEFAULT_ROOM, GUEST, check_sub, rtc_name
 
 MediaMode = Literal["auto", "mesh", "sfu"]
 
@@ -86,7 +85,7 @@ class MediaPlugin:
 
     @property
     def client_json(self) -> str:
-        return _serde.dumps(self.client)
+        return json_script(self.client)
 
     @property
     def attrs_py(self) -> dict[str, str]:
@@ -146,6 +145,10 @@ class MediaPlugin:
         }
 
 
+# Version and the hash that jsDelivr publishes for its dist/livekit-client.umd.js.
+LIVEKIT_CLIENT = ("2.9.1", "sha256-umbOJ04tzWzeLIrfxe545PHdAcvjrPzcMrtKS733wo4=")
+
+
 @dataclass
 class SfuBridge:
     """
@@ -201,17 +204,21 @@ class SfuBridge:
         can_subscribe: bool = True,
         ttl_s: int = 3600,
         cdn: bool = True,
-        livekit_client_version: str = "2.9.1",
+        livekit_client_version: str = LIVEKIT_CLIENT[0],
+        livekit_client_integrity: str = "",
         inspector: bool = False,
     ) -> MediaPlugin:
         """
         LiveKit (or configured SFU) placement bag.
 
+        The default client version is loaded with its hash. With another one, give
+        its hash as ``livekit_client_integrity``; without it the browser checks nothing.
+
         ``client`` keys for host / livekit-client::
 
             { provider, url, token, room, identity, canPublish, canSubscribe }
         """
-        room = (room or "default").strip() or "default"
+        room = rtc_name(room or DEFAULT_ROOM)
         # Never the display name: it could be another person's id.
         identity = check_sub(sub or "") or f"{GUEST}{secrets.token_hex(12)}"
         if not self.configured():
@@ -253,6 +260,7 @@ class SfuBridge:
         script_refs, scripts_html = self._script_refs(
             cdn=cdn,
             livekit_client_version=livekit_client_version,
+            livekit_client_integrity=livekit_client_integrity,
             client=client,
             inspector=inspector,
         )
@@ -274,6 +282,7 @@ class SfuBridge:
         *,
         cdn: bool,
         livekit_client_version: str,
+        livekit_client_integrity: str,
         client: dict[str, Any],
         inspector: bool,
     ) -> tuple[list, str]:
@@ -296,6 +305,7 @@ class SfuBridge:
                     src=f"https://cdn.jsdelivr.net/npm/livekit-client@{ver}/dist/livekit-client.umd.js",
                     defer=True,
                     id="livekit-client",
+                    integrity=livekit_client_integrity or (LIVEKIT_CLIENT[1] if ver == LIVEKIT_CLIENT[0] else ""),
                 )
             )
             refs.append(
@@ -311,7 +321,7 @@ class SfuBridge:
         html = script_tags(refs)
         html += (
             '\n<script type="application/json" id="ux-media-client">'
-            f"{_serde.dumps(client)}"
+            f"{json_script(client)}"
             "</script>"
         )
         return refs, html
@@ -410,6 +420,7 @@ class MediaPlane:
         for k in (
             "cdn",
             "livekit_client_version",
+            "livekit_client_integrity",
             "can_publish",
             "can_subscribe",
             "ttl_s",

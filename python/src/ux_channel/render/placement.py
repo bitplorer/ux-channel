@@ -34,6 +34,7 @@ class ScriptRef:
     module: bool = False
     # optional id for dedupe
     id: str = ""
+    integrity: str = ""  # the hash of the file, "sha256-...": the browser refuses any other content
 
     def as_dict(self) -> dict[str, Any]:
         d: dict[str, Any] = {"src": self.src}
@@ -43,6 +44,8 @@ class ScriptRef:
             d["type"] = "module"
         if self.id:
             d["id"] = self.id
+        if self.integrity:
+            d.update(integrity=self.integrity, crossorigin="anonymous")  # no check without crossorigin
         return d
 
 
@@ -55,7 +58,7 @@ class Placement:
 
         p = ch.media.plugin(room, sub=user)
         # ux-dom:
-        #   for s in p.scripts: Script(src=s.src, defer=s.defer)
+        #   for s in p.scripts: Script(**s.as_dict())
         #   **p.attrs  or Element(**attrs_py)
         #   data-client = p.client_json
     """
@@ -69,7 +72,10 @@ class Placement:
 
     @property
     def client_json(self) -> str:
-        return _serde().dumps(dict(self.client), default=str)
+        """``client`` for a ``<script>`` element; escape it as usual for an attribute."""
+        from ux_channel.render.html import json_script
+
+        return json_script(dict(self.client))
 
     @property
     def attrs_py(self) -> dict[str, str]:
