@@ -22,13 +22,14 @@
     try { return document.querySelector(sel); } catch (e) { return null; }
   }
 
-  function setHtml(el, html) {
+  function setHtml(el, html, target) {
     var channel = global.uxChannel;
     if (!channel || !channel.guardedHtml) {
       console.warn("[ux-peer-dom-drivers] HTML refused: load ux-channel.js first");
       return;
     }
-    el.innerHTML = channel.guardedHtml(html, el);
+    var checked = channel.guardedHtml(html, el, target);
+    if (checked !== null) el.innerHTML = checked;
   }
 
   function applyShadow(target, html) {
@@ -38,7 +39,7 @@
     el.style.opacity = "0.55";
     if (html != null) {
       if (!el._uxcRealHtml) el._uxcRealHtml = el.innerHTML;
-      setHtml(el, html);
+      setHtml(el, html, target);
     }
   }
 
@@ -81,7 +82,7 @@
       if (!op || !op.op) continue;
       var el = qs(op.target);
       if (op.op === "morph" || op.op === "swap") {
-        if (el && op.html != null) setHtml(el, op.html);
+        if (el && op.html != null) setHtml(el, op.html, op.target);
       } else if (op.op === "set_text") {
         if (el && op.text != null) el.textContent = op.text;
       } else if (op.op === "toast") {

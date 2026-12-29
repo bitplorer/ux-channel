@@ -101,6 +101,7 @@
       "enhance_routes": "ux_channel.asgi.enhance_routes",
       "fastapi": "ux_channel.asgi.fastapi",
       "pipeline": "ux_channel.asgi.pipeline",
+      "routes": "ux_channel.asgi.routes",
       "starlette": "ux_channel.asgi.starlette"
     },
     "bridge": {

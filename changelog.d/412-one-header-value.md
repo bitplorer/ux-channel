@@ -1,0 +1,1 @@
+- **Security, breaking:** the `X-Channel` check accepts only the value `1` (#412). A client that sent `true` or `yes` now gets a 403 and has to send `1`, as `ux-channel.js` and `intent_headers` do.

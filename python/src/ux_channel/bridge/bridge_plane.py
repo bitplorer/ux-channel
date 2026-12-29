@@ -22,6 +22,7 @@ __all__ = ["BridgePlane", "attach_bridge", "BRIDGE_PUBLIC_API"]
 
 BRIDGE_PUBLIC_API = (
     "mount_spec",
+    "event_attrs",
     "mount_ops",
     "update_ops",
     "call_ops",
@@ -111,6 +112,22 @@ class BridgePlane:
                 "id": bridge_id,
             },
         )
+
+    def event_attrs(self, bridge_id: str, event: str, control: dict[str, str], *, package: str) -> dict[str, str]:
+        """
+        Attributes of the hidden ``<input>`` that sends a widget's event, painted next to its host.
+
+        ``control`` are the attributes of a button for the action (``bind(...)``), Cap included.
+        The values of the event arrive as arguments of the action, and it checks them: they are
+        the visitor's, like those of a form. An event that the package does not declare raises.
+        """
+        from ux_channel.bridge.bridge_protocol import BridgeFirewallError, get_sealed_registry
+
+        sealed = get_sealed_registry().get(package)
+        if sealed is None:
+            raise BridgeFirewallError(f"bridge {package!r} is not registered, so it declares no event {event!r}")
+        sealed.allow_event(event)
+        return {**control, "type": "hidden", "id": f"{bridge_id}--{event}"}
 
     def mount_ops(
         self,

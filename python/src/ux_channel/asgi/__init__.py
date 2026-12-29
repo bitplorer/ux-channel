@@ -27,6 +27,13 @@ except Exception:  # pragma: no cover
     pass
 
 try:
+    from ux_channel.asgi.routes import add_route
+
+    __all__.append("add_route")
+except Exception:  # pragma: no cover
+    pass
+
+try:
     from ux_channel.asgi.enhance_routes import mount_enhance_routes, project_result_for_request
 
     __all__.extend(["mount_enhance_routes", "project_result_for_request"])
