@@ -1,0 +1,2 @@
+- **Security:** `/health` of every app template answers only `ok`. With `webrtc`, `full` and `media` it told everyone about the setup of the app. In an app that you made from one of them, change it by hand.
+- The doctor's `one_process` row no longer asks for `REDIS_URL` because of what an add-on keeps (#400).

@@ -109,3 +109,12 @@ def test_the_doctor_names_what_each_worker_has_for_itself(monkeypatch, shared):
     ch.registry.keep("chat rooms", object(), shared=shared)
     (row,) = [r for r in ch.doctor()["checks"] if r["name"] == "one_process"]
     assert (row["ok"], "chat rooms" in row["detail"]) == (shared, not shared)
+    assert "REDIS_URL" not in row["detail"]  # it is set, and would not share them
+
+
+def test_the_doctor_tells_what_redis_shares_from_what_an_add_on_keeps():
+    ch = Channel.boot(FastAPI(), config=ChannelConfig.production(SECRET, allow_memory_stores=True))
+    ch.registry.keep("chat rooms", object(), shared=False)
+    (row,) = [r for r in ch.doctor()["checks"] if r["name"] == "one_process"]
+    assert "set REDIS_URL; a shared state= covers" in row["detail"]
+    assert row["detail"].endswith("For chat rooms, see the add-on that keeps it")
