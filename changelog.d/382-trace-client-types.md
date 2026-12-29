@@ -1,0 +1,1 @@
+- `POST /trace/client` checks the type of each field of a frame (#382). A wrong one, such as text as `duration_ms`, is a 400 that names the field, and nothing of the request is stored. It was stored, and could make `GET /trace` answer 500.
