@@ -39,7 +39,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | **Action name validation** | always | Log injection, path-like names, overlong IDs | Max 128; dotted identifiers |
 | **Body / batch size limits** | config | Request DoS | Batch 50 → 413/422 payload |
 | **Action timeout** | `action_timeout_s` | Hung async/sync handlers | Timeout → `timeout` |
-| **Internal error messages** | prod hides detail | Exception leakage | No `password=…` in prod |
+| **Internal error messages** | text only in the log | Exception leakage | `expose_internal_errors=True` sends it to the client; production refuses the setting |
 | **`auth=True` / roles** | opt-in | Unauthenticated / wrong-role actions | Principal via ContextVar |
 | **Rate limiting** | per visitor and action, per address | Flooding, one visitor blocking the others | The limit per address is per process; the other one is shared with Redis |
 | **Agent / MCP token** | required for agent routes | Open agent surface | Config validate fails closed |

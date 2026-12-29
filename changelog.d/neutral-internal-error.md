@@ -1,0 +1,1 @@
+- **Security:** in development, too, the text of an exception that an action did not expect stays in the log, and the visitor gets `internal error`. A visitor through a tunnel saw it before. What an `ActionError` says still arrives, and `expose_internal_errors=True` shows the texts as before.

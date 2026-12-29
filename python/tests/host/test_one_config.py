@@ -118,7 +118,7 @@ def test_a_registry_without_a_config_takes_all_of_the_first(give, cek):
 
 ARGUMENTS = {
     "secret": SECRET + "x", "require_cap": False, "max_cap_age": 5, "max_html_bytes": 5, "max_ops": 5,
-    "max_result_bytes": 5, "expose_internal_errors": False, "action_timeout_s": 5.0,
+    "max_result_bytes": 5, "expose_internal_errors": True, "action_timeout_s": 5.0,
     "require_principal": True, "previous_secrets": (SECRET + "old",),
 }
 

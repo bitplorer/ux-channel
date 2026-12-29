@@ -262,7 +262,7 @@ VARIABLES = {
     "CEK": ("off", "cek", "off"),
     "MORPH_HTML_POLICY": ("strict", "morph_html_policy", "strict"),
     "HEALTH_LIST_ACTIONS": ("0", "health_list_actions", False),
-    "EXPOSE_ERRORS": ("0", "expose_internal_errors", False),
+    "EXPOSE_ERRORS": ("1", "expose_internal_errors", True),
 }
 
 

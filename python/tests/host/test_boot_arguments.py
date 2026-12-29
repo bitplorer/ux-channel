@@ -120,7 +120,7 @@ def test_production_without_config_uses_config_fields(boot):
         ("path", "/other"),
         ("environment", "production"),
         ("require_cap", False),
-        ("expose_internal_errors", False),
+        ("expose_internal_errors", True),
         ("secret", "another-secret-key-32chars-minimum!!"),
     ],
 )
@@ -170,8 +170,8 @@ def test_boot_without_secret_uses_path_and_require_cap():
 
 
 def test_boot_without_a_config_takes_config_fields():
-    ch = Channel.boot(secret=SECRET, expose_internal_errors=False, max_ops=5)
-    assert (ch.registry.expose_internal_errors, ch.registry.max_ops) == (False, 5)
+    ch = Channel.boot(secret=SECRET, expose_internal_errors=True, max_ops=5)
+    assert (ch.registry.expose_internal_errors, ch.registry.max_ops) == (True, 5)
     with pytest.raises(TypeError, match="no_such_option: unknown option"):
         Channel.boot(secret=SECRET, no_such_option=1)
 

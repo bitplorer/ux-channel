@@ -73,7 +73,6 @@ reg, hub = create_channel(
     secret="dev-only-change-me",
     app=app,
     host="fastapi",
-    expose_internal_errors=True,
 )
 
 # Stack custom renderer in front of defaults from hub
