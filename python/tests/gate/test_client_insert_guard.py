@@ -36,7 +36,6 @@ function makeEl() {
 const target = makeEl();
 const document = {
   readyState: "loading",
-  body: null,
   addEventListener() {},
   removeEventListener() {},
   dispatchEvent() { return true; },
@@ -48,6 +47,8 @@ const document = {
 const context = {
   console: { log() {}, warn() {}, error() {}, info() {} },
   document,
+  Document: class { get body() { return null; } },
+  HTMLFormElement: class {},
   CustomEvent: class CustomEvent {},
   setTimeout, clearTimeout, queueMicrotask, Promise, URL, TextEncoder,
   crypto: globalThis.crypto,

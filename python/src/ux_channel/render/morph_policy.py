@@ -6,7 +6,8 @@ character in a URL attribute). Only URL attributes are judged as URLs, and
 escaped text is text: neither is touched for what it looks like.
 
 ``strict``, the default, also drops comments and the elements of
-``drop_names.json``: script, iframe, object, template, base, link, meta and so on.
+``drop_names.json``: script, iframe, object, template, base, link, meta and so on,
+and a ``name`` or ``id`` that stands in for a member of ``document`` or of a form.
 ``off`` keeps them, but not ``noscript``: a page that applies patches runs scripts
 and never shows it. Neither replaces escaping: a fake form is not refused.
 
@@ -41,6 +42,9 @@ __all__ = ["apply_morph_policy", "strip_dangerous_html"]
 _DROP_CONTENT = frozenset(_DROP_NAMES["content"])
 # Void elements that should not swallow the rest of the fragment.
 _DROP_TAG = frozenset(_DROP_NAMES["void"])
+# A form or an image answers for these on ``document``, and a field of any kind on its form.
+_DOCUMENT_NAMES = frozenset(_DROP_NAMES["document_names"])
+_FORM_NAMES = frozenset(_DROP_NAMES["form_names"])
 _MAX_NESTING = 256
 # Tags that need no end tag. The scan before the parse does not count them, the tree does.
 _NO_END_TAG = re.compile(
@@ -155,6 +159,12 @@ def _drop_elements(parent: Any, dropped: list[Any]) -> None:
     parent[:] = kept
 
 
+def _hides_member(tag: str, name: str, value: str | None) -> bool:
+    if name.strip().lower() not in ("name", "id"):
+        return False
+    return value in _FORM_NAMES or (tag in ("form", "img") and value in _DOCUMENT_NAMES)
+
+
 def _refused_attr(name: str, value: str | None) -> bool:
     token = name.strip().lower()
     return (
@@ -211,7 +221,7 @@ def _scrub(node: Any) -> bool:
             found = True
             continue
         for key, value in attrs:
-            if _refused_attr(_local_name(key), value):
+            if _refused_attr(_local_name(key), value) or _hides_member(local, _local_name(key), value):
                 del child.attrib[key]
                 found = True
         found = _scrub(child) or found

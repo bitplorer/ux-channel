@@ -19,13 +19,23 @@
   "use strict";
 
   // Idempotent: a second <script src=ux-channel.js> must not double-bind clicks.
-  if (global.__UX_CHANNEL_RUNTIME_LOADED__) {
+  if (global.__UX_CHANNEL_RUNTIME_LOADED__ === true) { // an element with this id is not true
     try {
       console.warn("[ux-channel] runtime already loaded — skipping re-init");
     } catch (e0) {}
     return;
   }
   global.__UX_CHANNEL_RUNTIME_LOADED__ = true;
+
+  // The page's settings are on the real body: the getter of the class, which no element can stand in for.
+  function pageBody(page) {
+    return nativeRead(Document, "body", page || document);
+  }
+
+  // Not by tagName: that can be a field of the form.
+  function isForm(el) {
+    return el instanceof HTMLFormElement;
+  }
 
   var ENDPOINT_ATTR = "data-channel-endpoint";
   var DEFAULT_ENDPOINT = "/ux-channel/action";
@@ -85,7 +95,7 @@
   }
 
   function readErrorConfigFromDom() {
-    var b = document.body;
+    var b = pageBody();
     if (!b) return;
     if (b.getAttribute("data-channel-auto-toast") === "0") errorConfig.autoToast = false;
     if (b.hasAttribute("data-channel-toast-refresh-errors")) errorConfig.toastRefreshErrors = true;
@@ -196,8 +206,8 @@
   // The form an answer belongs to. A paint may have replaced it since: then its id finds it.
   function formThatSent(sent) {
     var ctrl = sent.ctrl;
-    var form = ctrl.tagName === "FORM" ? ctrl : ctrl.form || ctrl.closest("form");
-    return !form || form.isConnected ? form : form.id && document.getElementById(form.id);
+    var form = isForm(ctrl) ? ctrl : ctrl.form || ctrl.closest("form");
+    return !form || form.isConnected ? form : document.getElementById(form.getAttribute("id")); // form.id can be a field
   }
 
   // The answer painted its own error, so a toast would say it twice.
@@ -223,18 +233,18 @@
   }
 
   function endpoint() {
-    var el = document.body && document.body.getAttribute(ENDPOINT_ATTR);
+    var el = pageBody() && pageBody().getAttribute(ENDPOINT_ATTR);
     return el || DEFAULT_ENDPOINT;
   }
 
   function concurrency() {
-    var raw = document.body && document.body.getAttribute("data-channel-concurrency");
+    var raw = pageBody() && pageBody().getAttribute("data-channel-concurrency");
     var n = raw ? parseInt(raw, 10) : maxConcurrent;
     return isFinite(n) && n > 0 ? n : maxConcurrent;
   }
 
   function isDev() {
-    return !!(document.body && document.body.hasAttribute("data-channel-dev"));
+    return !!(pageBody() && pageBody().hasAttribute("data-channel-dev"));
   }
 
   function parseJSON(raw, fallback) {
@@ -276,7 +286,7 @@
   function raiseToasts() {
     if (!toastHost) return;
     var top = modals.filter(function (m) { return m.shown; }).pop();
-    var parent = top ? top.el : document.body;
+    var parent = top ? top.el : pageBody();
     if (toastHost.parentNode !== parent) parent.appendChild(toastHost);
     if (!toastHost.showPopover) return;
     if (toastHost.matches(":popover-open")) toastHost.hidePopover();
@@ -290,8 +300,8 @@
   var modals = []; // bottom to top: { el, opener, shown, closing, holder, again }
 
   function openerNow() {
-    var el = answerTo && answerTo.ctrl && !answerTo.event && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
-    if (!el || el === document.body) return null;
+    var el = answerTo && answerTo.ctrl && !answerTo.event && !isForm(answerTo.ctrl) ? answerTo.ctrl : document.activeElement;
+    if (!el || el === pageBody()) return null;
     var under = modals.filter(function (m) { return m.el.contains(el); }).pop();
     return {
       el: el,
@@ -357,7 +367,7 @@
     });
     var last = gone.pop();
     // The visitor who closed it may be typing somewhere else by now.
-    if (last && (!last.closing || document.activeElement === document.body)) focusOpener(last.opener);
+    if (last && (!last.closing || document.activeElement === pageBody())) focusOpener(last.opener);
     if (last || raised || (toastHost && !toastHost.isConnected)) raiseToasts();
   }
 
@@ -793,7 +803,7 @@
   // What a field or a control belongs to: the actions of its form with their args, and
   // what the form shows. Position, id and names can be the same for another record.
   function belongsTo(el) {
-    var form = el.tagName === "FORM" ? el : el.form || el.closest("form");
+    var form = isForm(el) ? el : el.form || el.closest("form");
     var thing = { actions: [], painted: {}, live: {} };
     (form ? [form].concat(qsa("[data-channel-action]", form)) : [el]).forEach(function (c) {
       if (c.getAttribute("data-channel-action")) thing.actions.push(capKey(c));
@@ -888,7 +898,7 @@
 
   function snapshotFocus() {
     var ae = document.activeElement;
-    if (!ae || ae === document.body) return null;
+    if (!ae || ae === pageBody()) return null;
     var selStart = null, selEnd = null;
     try {
       if (typeof ae.selectionStart === "number") {
@@ -910,8 +920,8 @@
     var el = null;
     if (snap.id) el = document.getElementById(snap.id);
     // Outside of body: a widget that is aside for this paint.
-    if (!document.body.contains(el)) el = null;
-    if (!el && snap.name) el = document.body.querySelector('[name="' + snap.name + '"]');
+    if (!pageBody().contains(el)) el = null;
+    if (!el && snap.name) el = pageBody().querySelector('[name="' + snap.name + '"]');
     if (el && el.focus) {
       el.focus();
       try {
@@ -1077,7 +1087,7 @@
       return;
     }
     if (mode === "outerHTML") return applyMorph(targetSel, html);
-    if (mode === "delete") { target.remove(); reaperBridges(); return; }
+    if (mode === "delete") { Element.prototype.remove.call(target); reaperBridges(); return; }
     if (mode === "none") return;
     var into = mode === "beforebegin" || mode === "afterend" ? nativeRead(global.Node, "parentElement", target) : target;
     // insertAdjacentHTML parses for a body when it inserts into <html>.
@@ -1474,7 +1484,7 @@
         }
         break;
       case "remove":
-        var rm = qs(op.target); if (rm) { rm.remove(); reaperBridges(); }
+        var rm = qs(op.target); if (rm) { Element.prototype.remove.call(rm); reaperBridges(); }
         break;
       case "set_text":
         var te = qs(op.target); if (te) te.textContent = op.text; break;
@@ -1567,7 +1577,7 @@
         }
         break;
       case "dispatch":
-        var de = op.target ? qs(op.target) : document.body;
+        var de = op.target ? qs(op.target) : pageBody();
         if (de) de.dispatchEvent(new CustomEvent(op.name, { detail: op.detail, bubbles: op.bubbles !== false }));
         break;
       case "signal.set":
@@ -1817,7 +1827,7 @@
   }
 
   function fetchTimeoutMs() {
-    var raw = document.body && document.body.getAttribute("data-channel-timeout");
+    var raw = pageBody() && pageBody().getAttribute("data-channel-timeout");
     var n = raw ? parseInt(raw, 10) : 30000;
     return isFinite(n) && n > 0 ? n : 30000;
   }
@@ -1879,6 +1889,12 @@
   }
 
 
+  // An object that the page's script has set. An element with this id is none.
+  function pageSetting(name) {
+    var value = window[name];
+    return Object.prototype.toString.call(value) === "[object Object]" ? value : null;
+  }
+
   /**
    * Build Intent headers: optional host CSRF + stable X-Channel: 1.
    *
@@ -1900,8 +1916,8 @@
     }
 
     try {
-      var cfg = typeof window !== "undefined" ? window.__UX_CHANNEL_CSRF__ : null;
-      if (cfg && typeof cfg === "object") {
+      var cfg = pageSetting("__UX_CHANNEL_CSRF__");
+      if (cfg) {
         if (cfg.token) token = String(cfg.token);
         if (cfg.headers && cfg.headers.length) {
           forwardAs = [];
@@ -1913,7 +1929,7 @@
         }
       }
       if (!token && typeof window !== "undefined") {
-        token = String(window.__UX_CHANNEL_CSRF_TOKEN__ || "");
+        token = typeof window.__UX_CHANNEL_CSRF_TOKEN__ === "string" ? window.__UX_CHANNEL_CSRF_TOKEN__ : "";
       }
     } catch (e0) {}
 
@@ -1937,8 +1953,8 @@
     }
 
     try {
-      var extra = (typeof window !== "undefined" && window.__UX_CHANNEL_HEADERS) || {};
-      if (extra && typeof extra === "object") {
+      var extra = pageSetting("__UX_CHANNEL_HEADERS");
+      if (extra) {
         Object.keys(extra).forEach(function (key) {
           if (extra[key] != null && extra[key] !== "") headers[key] = String(extra[key]);
         });
@@ -2013,12 +2029,12 @@
   // Resolves to the parsed page, or to null when it is painted for another sign-in.
   function takePage(html) {
     var page = new DOMParser().parseFromString(html, "text/html");
-    var old = document.body.getAttribute(PUSH_TICKET_ATTR);
-    var next = page.body.getAttribute(PUSH_TICKET_ATTR);
+    var old = pageBody().getAttribute(PUSH_TICKET_ATTR);
+    var next = pageBody(page).getAttribute(PUSH_TICKET_ATTR);
     if (!old !== !next) return null;
     return Promise.all(old ? [ticketSubject(old), ticketSubject(next)] : []).then(function (subs) {
       if (subs[0] !== subs[1]) return null;
-      if (next) document.body.setAttribute(PUSH_TICKET_ATTR, next);
+      if (next) pageBody().setAttribute(PUSH_TICKET_ATTR, next);
       takeCaps(page);
       return page;
     });
@@ -2367,7 +2383,7 @@
     if (own && own.off) return { signals: {}, order: [], off: true };
     var inherited = null;
     var a = el.parentElement;
-    while (a && a !== document.body && a !== document.documentElement) {
+    while (a && a !== pageBody() && a !== document.documentElement) {
       var s = ownOnSpec(a);
       if (s) {
         if (s.off) break;
@@ -2438,15 +2454,15 @@
   }
 
   function isTypingSurface(el) {
-    if (!el || el === document.body) return false;
-    var tag = (el.tagName || "").toLowerCase();
+    if (!el || el === pageBody()) return false;
+    var tag = String(el.tagName).toLowerCase();
     if (tag === "input" || tag === "textarea" || tag === "select") return true;
     return !!el.isContentEditable;
   }
 
   function isControlDisabled(el) {
     if (!el) return true;
-    if (el.disabled) return true;
+    if (el.disabled === true) return true; // of a form it can be a field
     if (el.getAttribute && el.getAttribute("aria-disabled") === "true") return true;
     if (el.closest) {
       var fs = el.closest("fieldset");
@@ -2481,7 +2497,7 @@
 
   function collectForm(el) {
     if (!el || !el.closest) return undefined;
-    var form = el.tagName === "FORM" ? el : el.closest("form");
+    var form = isForm(el) ? el : el.closest("form");
     if (!form) return undefined;
     try {
       var fd = new FormData(form);
@@ -2501,7 +2517,7 @@
 
   function liveForm(ctrl) {
     var formObj = collectForm(ctrl);
-    var tag = (ctrl.tagName || "").toLowerCase();
+    var tag = String(ctrl.tagName).toLowerCase();
     if ((tag === "input" || tag === "textarea" || tag === "select") && ctrl.name) {
       formObj = Object.assign({}, formObj || {});
       if (formObj[ctrl.name] == null) formObj[ctrl.name] = ctrl.value;
@@ -2662,7 +2678,11 @@
 
   function fieldsWith(ctrl) {
     var form = ctrl.closest("form");
-    return Array.prototype.slice.call(form ? form.elements : [ctrl]);
+    return form ? formFields(form) : [ctrl];
+  }
+
+  function formFields(form) {
+    return Array.from(nativeRead(HTMLFormElement, "elements", form));
   }
 
   function formEditedAfter(ctrl, at) {
@@ -2734,7 +2754,7 @@
   }
 
   function regionOf(el) {
-    return (el.parentElement && el.parentElement.closest("[data-channel-id]")) || document.body;
+    return (el.parentElement && el.parentElement.closest("[data-channel-id]")) || pageBody();
   }
 
   // An action must not overtake the text typed before it. Up to three calls run at
@@ -2863,7 +2883,7 @@
 
   function findSwipeHost(start) {
     var el = start;
-    while (el && el !== document.body && el !== document.documentElement) {
+    while (el && el !== pageBody() && el !== document.documentElement) {
       var spec = ownOnSpec(el);
       if (spec) {
         for (var i = 0; i < spec.order.length; i++) {
@@ -3021,7 +3041,7 @@
   // Before the form goes out: the browser stores what a text input holds, for its suggestions.
   // And when a dialog or a popover closes: it may open again.
   function hidePasswords(root) {
-    Array.prototype.forEach.call(root ? root.elements || qsa("input", root) : [], function (input) {
+    (isForm(root) ? formFields(root) : root ? qsa("input", root) : []).forEach(function (input) {
       if (!shown.has(input)) return;
       input.type = "password";
       shown.get(input).setAttribute("aria-pressed", "false");
@@ -3043,7 +3063,7 @@
       return;
     }
     var el = ev.target.closest("[data-channel-action]");
-    if (!el || el.tagName === "FORM") return;
+    if (!el || isForm(el)) return;
     if (isControlDisabled(el)) return;
     if (!acceptsSignal(el, "click")) return;
     ev.preventDefault();
@@ -3070,7 +3090,7 @@
 
   function onSubmit(ev) {
     var form = ev.target;
-    if (!form || form.tagName !== "FORM") return;
+    if (!isForm(form)) return;
     hidePasswords(form);
     if (!form.getAttribute("data-channel-action")) { sendPending(ev); onEnterInForm(ev, form); return; }
     ev.preventDefault();
@@ -3183,12 +3203,12 @@
 
   // The regions that pushes paint, from a page loaded just now.
   function takeRegions(page) {
-    var targets = parseJSON(document.body.getAttribute(PUSH_REGIONS_ATTR), [])
+    var targets = parseJSON(pageBody().getAttribute(PUSH_REGIONS_ATTR), [])
       .map(function (uid) { return '[data-channel-id="' + uid + '"]'; });
     var ops = [];
     targets.concat(Object.keys(pushed)).forEach(function (target, i, all) {
       var now = qs(target), fresh = qs(target, page);
-      if (all.indexOf(target) !== i || !now || !fresh || now.contains(document.body)) return;
+      if (all.indexOf(target) !== i || !now || !fresh || now.contains(pageBody())) return;
       var newer = touched.some(function (t) {
         t = qs(t);
         return t && (t.contains(now) || now.contains(t));
@@ -3267,8 +3287,8 @@
   // Reads the page's ticket each time: it may have a newer one now.
   function openPush(sub, key, url, opts) {
     var topic = sub.topic;
-    var token = opts.token || (document.body && document.body.getAttribute(PUSH_TOKEN_ATTR)) || null;
-    var ticket = opts.ticket || (document.body && document.body.getAttribute(PUSH_TICKET_ATTR)) || null;
+    var token = opts.token || (pageBody() && pageBody().getAttribute(PUSH_TOKEN_ATTR)) || null;
+    var ticket = opts.ticket || (pageBody() && pageBody().getAttribute(PUSH_TICKET_ATTR)) || null;
     if (!url) url = pushUrlFor(topic, token, ticket);
     else {
       if (token && url.indexOf("token=") === -1) {
@@ -3416,7 +3436,7 @@
       opts = urlOrOpts;
       url = opts.url;
     }
-    if (!url && document.body) url = document.body.getAttribute(WS_ATTR);
+    if (!url && pageBody()) url = pageBody().getAttribute(WS_ATTR);
     if (!url) {
       var base = channelBasePath().replace(/\/$/, "");
       url = (location.protocol === "https:" ? "wss:" : "ws:") + "//" + location.host + base + "/ws";
@@ -3430,9 +3450,9 @@
     var qi = baseUrl.indexOf("?");
     if (qi >= 0) baseUrl = baseUrl.slice(0, qi);
 
-    var token = opts.token != null ? opts.token : (document.body && document.body.getAttribute(PUSH_TOKEN_ATTR)) || null;
-    var ticket = opts.ticket != null ? opts.ticket : (document.body && document.body.getAttribute(PUSH_TICKET_ATTR)) || null;
-    var topics = opts.topics || (document.body && document.body.getAttribute(PUSH_TOPIC_ATTR)) || null;
+    var token = opts.token != null ? opts.token : (pageBody() && pageBody().getAttribute(PUSH_TOKEN_ATTR)) || null;
+    var ticket = opts.ticket != null ? opts.ticket : (pageBody() && pageBody().getAttribute(PUSH_TICKET_ATTR)) || null;
+    var topics = opts.topics || (pageBody() && pageBody().getAttribute(PUSH_TOPIC_ATTR)) || null;
     _rememberTopics(topics);
     if (wsHandle && lastWsBaseUrl === baseUrl && (wsHandle.readyState === 0 || wsHandle.readyState === 1)) {
       return wsControl();
@@ -3504,12 +3524,12 @@
   }
 
   function autoSubscribeWs() {
-    if (!document.body || !document.body.hasAttribute(WS_ATTR)) return;
+    if (!pageBody() || !pageBody().hasAttribute(WS_ATTR)) return;
     subscribeWs();
   }
 
   function autoSubscribePush() {
-    var body = document.body;
+    var body = pageBody();
     if (!body) return;
     // Prefer a single live transport: when data-channel-ws is set, WS owns Results.
     // (SSE + WS both applying the same morphs races and doubles traffic.)

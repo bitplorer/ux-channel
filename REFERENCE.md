@@ -140,7 +140,6 @@ No cap required **unless** you send a `cap` field (then it must verify).
 | Method | Path | Does |
 |--------|------|------|
 | `GET` | `/` | Interactive demo HTML page |
-| `OPTIONS` | `*` | CORS preflight |
 | other | — | Result-shaped `not_found` + HTTP 404 |
 
 ### 2.6 What HTTP does **not** do yet

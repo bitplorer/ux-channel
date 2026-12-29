@@ -247,8 +247,6 @@ def handle_sfu_token(
             "canPublish": can_publish,
             "provider": provider,
         }
-    except RuntimeError as exc:
-        return 501, {"ok": False, "error": str(exc)}
     except Exception:
         _log.exception("sfu token mint failed")
         return 500, {"ok": False, "error": "sfu token mint failed"}

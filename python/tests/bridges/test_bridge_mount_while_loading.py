@@ -153,7 +153,9 @@ def test_a_host_replaced_after_the_load_is_mounted():
 _CHANNEL = """
 const text = {};
 document.readyState = "complete";
-document.body = { getAttribute: () => null, hasAttribute: () => false };
+const body = { getAttribute: () => null, hasAttribute: () => false };
+globalThis.Document = class { get body() { return body; } };
+globalThis.HTMLFormElement = class {};
 document.addEventListener = document.dispatchEvent = () => {};
 globalThis.window = globalThis;
 window.addEventListener = () => {};

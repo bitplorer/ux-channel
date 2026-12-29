@@ -236,10 +236,9 @@ class AgentRunner:
             # unmarked treated as write under strict read_only
             return Result.failure("forbidden", "read_only agent requires agent_tool(read_only=True)")
 
-        if policy.required_scopes and self.session.principal:
-            for sc in policy.required_scopes:
-                if not self.session.principal.has_scope(sc):
-                    return Result.failure("forbidden", f"missing scope: {sc}")
+        for sc in policy.required_scopes:
+            if self.session.principal is None or not self.session.principal.has_scope(sc):
+                return Result.failure("forbidden", f"missing scope: {sc}")
 
         confirm = policy.needs_confirmation(action) or (meta and meta.dangerous)
         if call.confirmation or not confirm:  # else it is only told to confirm

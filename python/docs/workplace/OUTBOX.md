@@ -89,6 +89,11 @@ What the app must do:
 - Make the action safe to repeat. `item.id` is the same on every run, so use it as
   the key of the payment, the row or the message. `idempotency_key` on `enqueue`
   only stops the item from being queued twice.
+- `wp.dispatch` takes no idempotency key. With
+  `ch.registry.dispatch(Intent(action, dict(args), idempotency_key=item.id), principal=principal)`
+  (and a `cap=`, if the action needs one) a handler that succeeded does not run again
+  within one hour. It needs the same `principal` and `args` on every run. The key of
+  the payment stays necessary: a run that was cut off is not covered.
 - Set `lease_s` longer than one item takes. Each item is claimed right before it
   runs, so the size of a `batch` does not matter.
 - Give every worker the same `lease_s`, and keep their clocks in step to well within

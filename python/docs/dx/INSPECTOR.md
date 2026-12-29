@@ -12,3 +12,8 @@ Development can enable action/bridge tracing:
 **Production:** leave trace off or require a strong `trace_token`. Never enable payload capture on public internet.
 
 A caller fills a frame before its request is checked, so a frame is not proof of who sent it. The inspector shows it as text, and the server cuts long texts.
+
+## A log or a page of your own
+
+`ux_channel.devtools.trace.hide_tokens(text)` puts `***` in place of each signed token, such as a Cap. It is the rule
+of the inspector. Passwords and other secrets of your app have no form that it could know: leave those out yourself.

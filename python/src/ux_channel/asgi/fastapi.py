@@ -1016,7 +1016,7 @@ def mount_channel(
                 return p
             env = getattr(config, "environment", "production") if config else "production"
             if env == "development":
-                return AgentPolicy.development()
+                return AgentPolicy.development(allow_all=True)
             return AgentPolicy(allow_actions=frozenset(), allow_all=False)
 
         def _channel():

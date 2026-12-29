@@ -335,5 +335,5 @@ def _runner(ch, principal):
     from ux_channel.agent_runtime.session import AgentSession
 
     return AgentRunner(
-        ch.registry, AgentSession(agent_id="bot", policy=AgentPolicy.development(), principal=principal)
+        ch.registry, AgentSession(agent_id="bot", policy=AgentPolicy.development(allow_all=True), principal=principal)
     )
