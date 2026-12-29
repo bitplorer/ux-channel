@@ -333,13 +333,18 @@ def test_a_closed_socket_leaves_no_callback(sockets):
     assert not ch.registry.revocations._hooks
 
 
-def test_the_handler_does_nothing_more_while_a_revoked_socket_closes(sockets, monkeypatch):
-    steps, during_close, close = [], [], WebSocket.close
+def test_a_revoked_handler_only_cleans_up_while_the_socket_closes(sockets, monkeypatch):
+    steps, during_close, cleaned, close = [], [], [], WebSocket.close
 
     async def works(socket, address):
-        while True:
-            steps.append(1)
-            await asyncio.sleep(0)
+        try:
+            while True:
+                steps.append(1)
+                await asyncio.sleep(0)
+        finally:
+            for _ in range(50):  # longer than the close
+                await asyncio.sleep(0)
+            cleaned.append(1)
 
     async def slow(self, code=1000, reason=None):
         before = len(steps)
@@ -355,6 +360,7 @@ def test_the_handler_does_nothing_more_while_a_revoked_socket_closes(sockets, mo
         with pytest.raises(WebSocketDisconnect):
             ws.receive_json()
     assert during_close[0] == 0
+    assert cleaned == [1]
 
 
 def test_a_quiet_socket_learns_of_a_revoke_in_another_worker(sockets, monkeypatch):
@@ -367,6 +373,44 @@ def test_a_quiet_socket_learns_of_a_revoke_in_another_worker(sockets, monkeypatc
         with pytest.raises(WebSocketDisconnect) as info:
             ws.receive_json()
     assert info.value.code == 1008
+
+
+def leave_at_the_second_send(host, handler):
+    app, ch = boot(host)
+    sent = []
+
+    async def receive():
+        return {"type": "websocket.connect"}
+
+    async def send(message):
+        sent.append(message["type"])
+        if len(sent) == 3:
+            raise OSError("gone")  # what a server raises then
+
+    add_socket(app, ch.registry, "/s", handler, **GUARDED)
+    scope = {
+        "type": "websocket", "path": f"{BASE}/s", "raw_path": b"", "root_path": "", "scheme": "ws", "headers": [],
+        "query_string": b"ticket=t1", "client": ("192.0.2.1", 1), "server": ("127.0.0.1", 80), "subprotocols": [],
+    }
+    asyncio.run(app(scope, receive, send))
+    return sent[:3]
+
+
+@pytest.mark.parametrize("host", HOSTS)
+def test_only_that_its_own_client_leaves_is_no_error(host):
+    async def pushes(socket, address):
+        while True:
+            await socket.send({"n": 1})
+
+    async def relays(socket, address):
+        try:
+            await pushes(socket, address)
+        except WebSocketDisconnect:
+            raise WebSocketDisconnect(1006, "another socket") from None
+
+    assert leave_at_the_second_send(host, pushes) == ["websocket.accept", "websocket.send", "websocket.send"]
+    with pytest.raises(WebSocketDisconnect, match="another socket"):
+        leave_at_the_second_send(host, relays)
 
 
 def test_what_the_handler_raises_reaches_the_server(sockets):

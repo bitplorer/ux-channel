@@ -150,6 +150,7 @@ class Socket:
         self._max_bytes = int(getattr(cfg, "ws_max_message_bytes", 256_000) or 256_000)
         self._loop = asyncio.get_running_loop()
         self._revoked = False
+        self._gone: Optional[WebSocketDisconnect] = None
         self._over = asyncio.Event()
 
     def _stop(self) -> None:
@@ -172,7 +173,11 @@ class Socket:
     async def send(self, message: Mapping[str, Any]) -> None:
         if await self._dead():
             raise ConnectionError("ticket revoked")
-        await self._websocket.send_json(message)
+        try:
+            await self._websocket.send_json(message)
+        except WebSocketDisconnect as exc:
+            self._gone = exc
+            raise
 
     async def close(self, code: int = 1000, reason: str = "") -> None:
         with contextlib.suppress(Exception):  # closed already, or the client is gone
@@ -272,18 +277,22 @@ def add_socket(
             watch = asyncio.ensure_future(socket._until_revoked())
             try:
                 await asyncio.wait({work, watch}, return_when=asyncio.FIRST_COMPLETED)
-                if socket._revoked:
-                    work.cancel()  # first: it must not go on while the close waits for the client
-                    await socket.close(1008, "ticket revoked")
             finally:
+                # Before the close, which waits for the client, and only once: a second cancel
+                # would interrupt the cleanup of the handler.
                 work.cancel()
                 watch.cancel()
-                # What the handler still does ends first, also when this is cancelled again.
-                await join_through_cancel(asyncio.ensure_future(asyncio.wait({work, watch})))
+                try:
+                    if socket._revoked:
+                        await socket.close(1008, "ticket revoked")
+                finally:
+                    # That cleanup ends first, also when this is cancelled again.
+                    await join_through_cancel(asyncio.ensure_future(asyncio.wait({work, watch})))
         finally:
             revocations.cancel_on_revoke(ticket, socket._stop)
         failed = [task.exception() for task in (work, watch) if not task.cancelled() and task.exception()]
-        if failed and not socket._revoked:
+        # That this client left while the handler was sending is no error.
+        if failed and not socket._revoked and failed[0] is not socket._gone:
             raise failed[0]
         await socket.close()
 
