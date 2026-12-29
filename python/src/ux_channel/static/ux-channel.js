@@ -933,6 +933,7 @@
     return painting > 0 && (!last || !!last.sent);
   }
 
+  // false, as for applySwap: the HTML was refused and the page is as it was.
   function applyMorph(targetSel, html) {
     // Reason: a morph started from a connectedCallback must not wipe the
     // outer list, or one field warns again for the same throw.
@@ -966,12 +967,13 @@
   }
 
   function applyMorphBody(targetSel, html) {
-    html = guardedHtml(html);
     var target = qs(targetSel);
     if (!target) {
       console.warn("[ux-channel] morph target not found:", targetSel);
       return null;
     }
+    html = guardedHtml(html, null, targetSel);
+    if (html === null) return false;
     var scrollSnap = snapshotScroll(targetSel);
     var painted = aroundWidgets(target, function (root, inWidget) {
       return morphInto(root, targetSel, html, inWidget);
@@ -989,7 +991,9 @@
     tpl.innerHTML = String(html).trim();
     var next = tpl.content.firstElementChild;
     if (!next) {
-      target.innerHTML = guardedHtml(html, target);
+      var checked = guardedHtml(html, target, targetSel);
+      if (checked === null) return false;
+      target.innerHTML = checked;
       restoreEdits(target, editSnap);
       restoreFocus(focusSnap);
       return target;
@@ -1042,21 +1046,25 @@
     if (!target) return;
     mode = mode || "outerHTML";
     if (mode === "innerHTML") {
+      var checked = guardedHtml(html, target, targetSel);
+      if (checked === null) return false;
       aroundWidgets(target, function (root) {
         var editSnap = snapshotEdits(root);
-        root.innerHTML = guardedHtml(html, root);
+        root.innerHTML = checked;
         restoreEdits(root, editSnap);
       });
       reaperBridges();
       return;
     }
-    if (mode === "outerHTML") { applyMorph(targetSel, html); return; }
+    if (mode === "outerHTML") return applyMorph(targetSel, html);
     if (mode === "delete") { target.remove(); reaperBridges(); return; }
     if (mode === "none") return;
     var into = mode === "beforebegin" || mode === "afterend" ? nativeRead(global.Node, "parentElement", target) : target;
     // insertAdjacentHTML parses for a body when it inserts into <html>.
     if (into && nativeRead(global.Element, "localName", into) === "html") into = document.createElement("body");
-    target.insertAdjacentHTML(mode, guardedHtml(html, into));
+    var checkedBeside = guardedHtml(html, into, targetSel);
+    if (checkedBeside === null) return false;
+    target.insertAdjacentHTML(mode, checkedBeside);
     reaperBridges();
   }
 
@@ -1201,23 +1209,32 @@
   // check parses it where it will be parsed. Only noscript is still another
   // thing there: elements in this inert document, text in a page that runs
   // scripts. It would never show, so HTML with one is refused.
-  function guardedHtml(html, context) {
+  // Refused attributes go and the rest stays. null: all of it is refused, and
+  // the caller leaves the page as it is. The console gets the names without the
+  // values, which may hold a secret. target: where the HTML goes.
+  function guardedHtml(html, context, target) {
     var raw = String(html == null ? "" : html);
     if (!raw) return raw;
+    var refused = [];
+    var safe = null;
     try {
-      if (typeof DOMParser !== "function" || /<noscript[\s\/>]/i.test(raw)) return "";
-      var root = guardRoot(raw, context);
-      if (!root) return "";
-      var stripped = stripRefusedAttrs(root);
-      if (treeHasRefused(root)) return "";
-      if (!stripped) return raw;
-      var cleaned = nativeRead(context ? global.Element : global.HTMLTemplateElement, "innerHTML", root);
-      var again = guardRoot(cleaned, context);
-      if (!again || treeHasRefused(again)) return "";
-      return cleaned;
+      safe = checkedHtml(raw, context, refused);
     } catch (eGuard) {
-      return "";
+      refused = ["the check cannot run"];
     }
+    if (safe === null) console.warn("[ux-channel] blocked unsafe html, nothing painted", target, refused.join(", "));
+    else if (refused.length) console.warn("[ux-channel] blocked unsafe attributes in html", target, refused.join(", "));
+    return safe;
+  }
+
+  function checkedHtml(raw, context, refused) {
+    if (/<noscript[\s\/>]/i.test(raw)) { refused.push("noscript"); return null; }
+    var root = guardRoot(raw, context);
+    stripRefusedAttrs(root, refused);
+    if (treeHasRefused(root)) return null;
+    if (!refused.length) return raw;
+    var cleaned = nativeRead(global.Element, "innerHTML", root);
+    return treeHasRefused(guardRoot(cleaned, context)) ? null : cleaned;
   }
 
   function guardRoot(raw, context) {
@@ -1253,8 +1270,7 @@
     return list;
   }
 
-  function stripRefusedAttrs(root) {
-    var changed = false;
+  function stripRefusedAttrs(root, refused) {
     var all = elementList(root);
     var i;
     var el;
@@ -1281,11 +1297,11 @@
         }
         if (isEventOrSrcdoc(name) || dangerousUrlValue(name, attrValue, nativeRead(global.Element, "tagName", el))) {
           global.Element.prototype.removeAttribute.call(el, name);
-          changed = true;
+          var what = nativeRead(global.Element, "localName", el) + " " + name;
+          if (refused.indexOf(what) === -1) refused.push(what);
         }
       }
     }
-    return changed;
   }
 
   function treeHasRefused(root) {
@@ -1379,8 +1395,12 @@
     if (!op || !op.op) return;
     if (renewal && op.target) touched.push(op.target);
     switch (op.op) {
-      case "morph": applyMorph(op.target, op.html); break;
-      case "swap": applySwap(op.target, op.html, op.swap); break;
+      case "morph":
+      case "swap":
+        if ((op.op === "morph" ? applyMorph(op.target, op.html) : applySwap(op.target, op.html, op.swap)) === false) {
+          throw new Error("unsafe html refused");
+        }
+        break;
       case "remove":
         var rm = qs(op.target); if (rm) { rm.remove(); reaperBridges(); }
         break;
