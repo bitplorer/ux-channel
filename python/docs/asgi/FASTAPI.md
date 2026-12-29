@@ -334,6 +334,24 @@ add_socket(app, ch.registry, "/chat", chat, per_minute=60, access=my_ticket)
 A refused socket and a revoked one close with 1008. A message over a limit or not JSON gets
 `{"type": "error", "error": "why"}`, and the socket stays open. When `chat` returns, the socket closes.
 
+For tickets of its own the add-on names a kind once, at the start:
+
+```python
+seats = ch.registry.revocations.add_kind("my-addon-seat-v1", max_age=300)
+
+ticket = seats.sign(user.id, room="lobby")  # "" for a ticket that is nobody's
+claims = seats.read(ticket)                 # {"room": "lobby", "sub": ..., "jti": ...}
+```
+
+`read` raises `PermissionError` for a ticket that is too old, revoked, or not of this kind. `add_socket`
+closes the socket with that reason. `ch.revoke_ticket` and `ch.revoke_subject` end these tickets, and
+the sockets open with them, like the Channel's own. `jti` is different in each ticket: use it to count
+per ticket. `read` waits for the store of the revokes, so with Redis or a file call it in a thread:
+`await asyncio.to_thread(seats.read, ticket)`.
+
+A ticket that you sign in another way ends only with `ch.revoke_ticket`: the Channel cannot read
+whose it is.
+
 ## Auth with FastAPI
 
 `/action` and `/batch` give their request to `ch.registry.auth_resolver`. When your own route
