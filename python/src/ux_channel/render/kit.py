@@ -11,7 +11,7 @@ from html import escape
 from typing import Any, Mapping, Optional
 
 from ux_channel.render.html import ControlAttrs, attrs_html, button as html_button, form_open
-from ux_channel.render.html_safe import attr_names
+from ux_channel.render.html_safe import attr_values
 from ux_channel.render.placement import Placement
 
 __all__ = [
@@ -86,8 +86,8 @@ def attr_string(attrs: Any) -> str:
     else:
         m = attrs
     parts = []
-    for k, v in attr_names(m).items():
-        if v == "":
+    for k, v in attr_values(m).items():
+        if v is True or v == "":
             parts.append(k)
         else:
             parts.append(f'{k}="{escape(str(v), quote=True)}"')
@@ -152,12 +152,12 @@ def demo_button(
     from ux_channel.host.channel import sel
 
     sealed: dict[str, Any] = dict(trust or {})
-    html_attrs: dict[str, str] = {}
+    html_attrs: dict[str, Any] = {}
     for k, v in trust_or_attrs.items():
         if k.startswith("trust_") and len(k) > 6:
             sealed[k[6:]] = v
         else:
-            html_attrs[str(k)] = str(v)
+            html_attrs[k] = v
     action_name, target = ch._resolve_action_target(action, target)
     cap = None
     if mint_cap:
@@ -195,12 +195,12 @@ def demo_link(
     from ux_channel.host.channel import sel
 
     sealed: dict[str, Any] = dict(trust or {})
-    html_attrs: dict[str, str] = {}
+    html_attrs: dict[str, Any] = {}
     for k, v in trust_or_attrs.items():
         if k.startswith("trust_") and len(k) > 6:
             sealed[k[6:]] = v
         else:
-            html_attrs[str(k)] = str(v)
+            html_attrs[k] = v
     args = trust_or_attrs.get("args")
     if isinstance(args, Mapping):
         sealed.update(args)
@@ -248,7 +248,7 @@ def demo_form(
         method=method,
         class_name=class_name,
         uid_id=uid_id,
-        **{str(k): str(v) for k, v in extra.items()},
+        **extra,
     )
 
 
