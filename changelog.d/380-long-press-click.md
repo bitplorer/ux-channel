@@ -1,0 +1,1 @@
+- The click that ends a long press is ignored however long the finger stays down (#380). After 360 ms it counted, and closed the menu that the long press had opened. A tap, a click or Enter right after a long press or a swipe now runs; it was dropped for 360 ms.

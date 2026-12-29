@@ -86,6 +86,7 @@ async function page(html, { idio, script = true }) {
       for (const type of ["mousePressed", "mouseReleased"]) await call("Input.dispatchMouseEvent", { type, x, y, button: "left", clickCount: 1 });
       await t.painted();
     },
+    input: (kind, params) => call(`Input.dispatch${kind}Event`, params),
     async drag(x, y, toX, toY) {
       await call("Input.dispatchMouseEvent", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await call("Input.dispatchMouseEvent", { type: "mouseMoved", x: toX, y: toY, button: "left" });
