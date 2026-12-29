@@ -9,7 +9,6 @@ import pytest
 
 import ux_channel
 from ux_channel import Channel, Intent
-from ux_channel.components.form import Field, Form
 from ux_channel.host.context import Principal
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
@@ -53,12 +52,16 @@ def test_surface():
 
 def test_form_validation():
     ch = Channel.boot(secret=SECRET)
-    Form(ch, uid="F:root", fields=[Field("email", "Email", required=True)]).install()
+
+    @ch.on("Form.submit")
+    def submit(email=""):
+        return ch.done() if email else ch.fail.valid({"email": ["Required"]})
+
     cap = ch.mint("Form.submit", {})
     r = ch.registry.dispatch(Intent(action="Form.submit", args={}, cap=cap))
     assert not r.ok
     assert r.error is not None
-    assert r.error.code == "validation"
+    assert r.error.code == "validation" and r.error.fields == {"email": ["Required"]}
 
 
 def test_region_refresh_on():

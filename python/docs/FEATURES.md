@@ -167,11 +167,7 @@ authenticated principal or `None`, never taken from args (see [capabilities](../
 | **Implements** | `region_component.py`, `regions.py`, region directory attach helpers |
 | **Attrs** | Public `data-channel-*` / product attributes — never private filesystem paths |
 | **Tests** | `tests/regions/` |
-| **Docs** | [REGIONS](regions/REGIONS.md) · [COMPONENTS](regions/COMPONENTS.md) · [REGIONS_FS](regions/REGIONS_FS.md) |
-
-Leftover: `ChannelComponent` / `components/` kit teaching is not Cap product,
-not a sixth product. Product UI is ux-dom + `ch.control`. Do not port into
-compose `kit/`.
+| **Docs** | [REGIONS](regions/REGIONS.md) · [REGIONS_FS](regions/REGIONS_FS.md) |
 
 ---
 
@@ -754,7 +750,7 @@ pytest tests/core tests/regions tests/asgi -q
 | `host/_ch_g0.py` placeholder stub | **Absent.** Not a product. Do not map a ghost |
 | Channel HTML clone (`lower_html` / `to_html`) | ux-dom serialize when present; stdlib `html.escape` if absent |
 | Channel response HTML helpers (`render/response.py`) | `ux_dom.response` when present; leftover clone if absent |
-| `ChannelComponent` / `components/` kit as product UI | Leftover teaching. Not Cap product, not a sixth product. Prefer ux-dom + `ch.control` |
+| `ux_channel.components` | Removed. Components live in `ux-components` |
 
 ---
 
@@ -766,7 +762,7 @@ docs/
   index.md · README.md
   start/               golden path, API, layers, concurrency, OTEL, dashboard…
   core/                RESULT, ERRORS, WIRE, CXB*
-  regions/             regions, components
+  regions/             regions
   state/               state, SSR
   asgi/                FastAPI, WS, SSE
   bridges/             strategy, contract, plugins, media, NPM

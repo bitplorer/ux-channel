@@ -13,7 +13,6 @@ from fastapi import FastAPI
 
 from ux_channel import Channel, ChannelConfig, Intent, Principal
 from ux_channel.cek.host_adapter import CekHostCapService
-from ux_channel.components.primitive import RegistryHost
 from ux_channel.host.ssr_state import ssr_state
 from ux_channel.protocol.capability import CapError, CapService
 from ux_channel.security.attenuate import AttenuationError, attenuate, verify_attenuated
@@ -210,7 +209,6 @@ def _forge_scope_doors(ch, scopes):
     """Every public way a caller's string reaches a cek Cap's scopes, as thunks."""
     parent = ch.registry.mint("add_line", ARGS, scopes=["*"], extra={"tenant": "t1"})
     extra = {"tenant": "t1"}
-    host = RegistryHost(ch.registry)
     return {
         "ch.mint": lambda: ch.mint("add_line", ARGS, scopes=scopes, extra=extra),
         "ch.mint without extra": lambda: ch.mint("add_line", ARGS, scopes=scopes),
@@ -219,8 +217,6 @@ def _forge_scope_doors(ch, scopes):
         "state.control": lambda: ssr_state(ch).control("add_line", trust=ARGS, scopes=scopes),
         "state.bind": lambda: ssr_state(ch).bind("add_line", trust=ARGS, scopes=scopes),
         "control_ux_dom": lambda: control_ux_dom(ch, "add_line", trust=ARGS, scopes=scopes),
-        "RegistryHost.mint": lambda: host.mint("add_line", ARGS, scopes=scopes),
-        "RegistryHost.attrs": lambda: host.attrs("add_line", args=ARGS, scopes=scopes),
         "mint_continuation": lambda: ch.enhance.mint_continuation(
             event="e", action="add_line", args=ARGS, scopes=scopes
         ),

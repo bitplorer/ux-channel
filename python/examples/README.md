@@ -15,8 +15,6 @@ export PYTHONPATH=src
 | [counter](./counter/) | 8080 | Actions, caps, async |
 | [forms](./forms/) | 8081 | Validation, focus, navigate |
 | [plugins_demo](./plugins_demo/) | 8082 | Renderer + bridge |
-| [composites_demo](./composites_demo/) | 8080 | AppShell / Cart / DataTable |
-| [components_demo](./components_demo/) | 8080 | Channel components |
 | [agent_mcp](./agent_mcp/) | 8090 | MCP tools + agent token |
 | [live_actions](./live_actions/) | 8080 | After-hook action console |
 | [ux_dom_shop](./ux_dom_shop/) | 8080 | ux-dom + class regions |

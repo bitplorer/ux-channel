@@ -13,13 +13,12 @@ That loop is the product. Everything else is a door or a plane.
 | `protocol/` | Wire law: Intent, Result, CapService, ops | — |
 | `host/` | Channel, Registry, Region, config | — |
 | `security/` | CSRF, caps policy, limits | Redis backends (`redis_extra`) |
-| `render/` | Morph IR + safe attrs. Leftover: `lower_html` / `to_html` HTML clone — prefer ux-dom when present; stdlib `html.escape` if absent. Channel does not own HTML. Leftover: `render/response.py` — `ux_dom.response` when present; leftover clone if absent. Channel does not own response HTML helpers. | HTML kits (`components/`) |
+| `render/` | Morph IR + safe attrs. Leftover: `lower_html` / `to_html` HTML clone — prefer ux-dom when present; stdlib `html.escape` if absent. Channel does not own HTML. Leftover: `render/response.py` — `ux_dom.response` when present; leftover clone if absent. Channel does not own response HTML helpers. | Components: they live in `ux-components` |
 | `asgi/` | HTTP mount (FastAPI / Starlette) | Treating FastAPI as the protocol |
 | `wire/` | JSON floor + CXB | — |
 | `realtime/` | WebRTC / media | Boot / `@ch.on` |
 | `bridge/` `bridges/` | Widget islands | Boot / `@ch.on` |
 | `agent_runtime/` `mcp/` `workplace/` | Non-human callers | Boot / `@ch.on` |
-| `components/` | Leftover: `ChannelComponent` kit teaching — not Cap product, not a sixth product. Prefer ux-dom + `ch.control`. | Product UI (ux-dom + `ch.control`); compose `kit/` port |
 | `devtools/` `scaffold/` | CLI / doctor / leftover lab `uxchannel create-app` (not the product Cap door; product is `uxcompose create-app`). Script: `ux_channel.devtools.cli:main`. Cap HTTP: `mount_channel` (KEEP). | Fashion `cli/`; leftover `ux_channel.cli:main`; gutting `asgi/fastapi.py` |
 | `ops/` | Wave A composition (mapped). Not `protocol.ops` | Wire dicts (`protocol/ops.py`) |
 | `enhance/` | Additive envelopes (mapped L4) | Root `__all__` |

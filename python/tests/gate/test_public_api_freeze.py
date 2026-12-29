@@ -61,13 +61,6 @@ def test_api_has_required_names():
         assert name in api.__all__, name
 
 
-def test_components_not_named_component():
-    import ux_channel.components as components
-
-    assert "Component" not in getattr(components, "__all__", ())
-    assert not hasattr(components, "Component")
-
-
 def test_root_all_is_application_tier():
     """Root only binds application surface — power lives in packages."""
     import ux_channel

@@ -24,7 +24,7 @@ Repo-level design maps: [ARCHITECTURE](../../ARCHITECTURE.md) · [AUTOMATION](..
 |---------|--------|
 | [start/](start/) | Golden path, API, layers, naming, principles |
 | [core/](core/) | Result, errors, wire contract |
-| [regions/](regions/) | Regions, components, morph paint |
+| [regions/](regions/) | Regions, morph paint |
 | [state/](state/) | Session / client / SSR state |
 | [asgi/](asgi/) | FastAPI, SSE, WebSocket, observability |
 | [bridges/](bridges/) | Bridge contracts, plugins, media, NPM |

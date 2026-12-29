@@ -53,7 +53,7 @@ def test_package_public_api():
 
 def test_no_legacy_package_dirs():
     root = Path(__import__("ux_channel").__file__).resolve().parent
-    for name in ("paint", "ops_dx", "bridge_meta", "public_api", "zones", "security_plane"):
+    for name in ("paint", "ops_dx", "bridge_meta", "public_api", "zones", "security_plane", "components"):
         assert not (root / name).exists(), name
 
 
@@ -145,7 +145,6 @@ def test_product_package_imports():
     import ux_channel.agent_runtime  # noqa: F401
     import ux_channel.mcp  # noqa: F401
     import ux_channel.workplace  # noqa: F401
-    import ux_channel.components  # noqa: F401
     import ux_channel.scaffold  # noqa: F401
     from ux_channel.redis_extra import RedisStateStore  # may exist
     assert RedisStateStore
