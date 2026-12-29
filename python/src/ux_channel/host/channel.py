@@ -19,6 +19,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F4
 from ux_channel.host.config import ChannelConfig, environment_or_development
 from ux_channel.protocol.navigate_markers import Go
 from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
+from ux_channel.render.html import ControlAttrs, attrs_html
 from ux_channel.render.html_safe import attr_names, esc
 from ux_channel.protocol.ops import (
     Op,
@@ -930,8 +931,6 @@ class Channel:
         **trust_fields: Any,
     ) -> Any:
         """Low-level protocol attrs. Prefer :meth:`control`."""
-        from ux_channel.render.html import ControlAttrs
-
         sealed = self._trusted_params(trust, **trust_fields)
         action_name, target = self._resolve_action_target(action, target)
         tgt = sel(target) if target and not str(target).startswith(("[", "#", ".")) else target
@@ -1051,11 +1050,9 @@ class Channel:
         return Go(href)
 
 
-    def wrap(self, uid_id: str, inner: str, *, tag: str = "div", **attrs: str) -> str:
+    def wrap(self, uid_id: str, inner: str, *, tag: str = "div", **attrs: Any) -> str:
         """Wrap content in a stable ``data-channel-id`` root. ``class_=`` and the like as in ux-dom."""
-        named = attr_names({"data-channel-id": uid_id}, attrs)
-        written = " ".join(f'{k}="{esc(v)}"' for k, v in named.items())
-        return f"<{tag} {written}>{inner}</{tag}>"
+        return f"<{tag} {attrs_html({'data-channel-id': uid_id}, attrs)}>{inner}</{tag}>"
 
 
 # Short alias for fluent builder
