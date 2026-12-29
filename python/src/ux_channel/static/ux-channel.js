@@ -802,8 +802,7 @@
       var name = f.getAttribute("name");
       if (!name || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)
           || /^(file|submit|button|reset|image)$/.test(f.type)
-          || /^_ux_|csrf|xsrf|authenticity/i.test(name) // new with every answer
-          || (f.type === "hidden" && edited.has(f))) return; // its value is its attribute: what was painted is gone
+          || /^_ux_|csrf|xsrf|authenticity/i.test(name)) return; // new with every answer
       thing.painted[fieldKey(f)] = String(paintedState(f)).trim();
       thing.live[fieldKey(f)] = String(fieldState(f)).trim();
     });
@@ -838,8 +837,9 @@
     ops.forEach(function (op) {
       var root = op && op.op === "morph" && qs(op.target);
       if (root) qsa("input, textarea, select", root).forEach(function (f) {
-        if (f.type !== "hidden" && String(fieldState(f)) === String(paintedState(f))) edited.delete(f); // nothing to keep
-        live[fieldKey(f)] = String(fieldState(f)).trim();
+        if (String(fieldState(f)) === String(paintedState(f))) edited.delete(f); // nothing to keep
+        var key = fieldKey(f), value = String(fieldState(f)).trim();
+        live[key] = key in live && live[key] !== value ? null : value; // two records on the page: it tells neither
       });
     });
     return { taken: 0, live: live };

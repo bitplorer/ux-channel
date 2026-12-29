@@ -35,7 +35,7 @@ def _page(size: str = "S", word: str = "", extra: str = "") -> str:
         '<input type="checkbox" name="done" value="secret-choice">'
         '<input type="radio" name="way" value="a" checked><input type="radio" name="way" value="b">'
         f'<select name="size">{options("S")}</select><select name="tags" multiple>{options("")}</select>'
-        f'<input type="hidden" name="order" value="1"></form>{extra}'
+        f"</form>{extra}"
         f'<select name="untouched">{options(size)}</select></div>'
     )
 
@@ -47,10 +47,9 @@ _CHANGE = """
     at("size").value = "M"; change(at("size"));
     for (const i of [0, 2]) at("tags").options[i].selected = true;
     change(at("tags"));
-    at("order").value = "2,1"; change(at("order"));
 """
-_TYPED = ["typed item", "typed note", "typed pw", True, False, True, "M", ["S", "L"], "2,1"]
-_PAINTED = ["", "", "", False, True, False, "S", [], "1"]
+_TYPED = ["typed item", "typed note", "typed pw", True, False, True, "M", ["S", "L"]]
+_PAINTED = ["", "", "", False, True, False, "S", []]
 
 
 @libs
@@ -83,6 +82,36 @@ def test_a_form_that_may_show_another_record_is_painted_anew_and_says_so(idiomor
     assert (value, told) == ("", ["Your last change was not kept"])
 
 
+_NR = """<div data-channel-id="todo"><form><input name="item"><input type="hidden" name="nr" value="CAP">
+  <button data-channel-action="add">Add</button></form></div>"""  # paint(2) shows the record cap-2
+
+
+@libs
+@pytest.mark.parametrize(
+    "steps",
+    [
+        'pick("cap-5"); await send("one"); write("again"); await answer(0, 2);',
+        'pick("cap-5"); await send("one"); await answer(0, 3); await send("two"); write("again"); await answer(1, 2);',
+        'pick("cap-5"); write("mine"); await apply(paint(2), { keepTyped: true });',
+        'pick("cap-5"); await send("one"); await answer(0, 3); write("mine"); await apply(paint(2), { keepTyped: true });',
+        'at("item").form.after(at("item").form.cloneNode(true)); doc.querySelectorAll("[name=nr]")[1].value = "cap-2";'
+        ' write("mine"); await apply(paint(2), { keepTyped: true });',
+    ],
+    ids=["answer", "answer after next", "keepTyped", "keepTyped after an answer", "record gone, another left"],
+)
+def test_text_never_reaches_another_record_when_a_widget_filled_the_hidden_number(steps, idiomorph):
+    shown, told = run(
+        f"""{_STEPS}
+        const pick = (nr) => {{ at("nr").value = nr; change(at("nr")); }};
+        {steps}
+        return [state(), toasts()];
+        """,
+        _NR,
+        idiomorph,
+    )
+    assert (shown, told) == (["", "cap-2"], ["Your last change was not kept"])
+
+
 @libs
 def test_a_changed_field_that_is_gone_is_dropped_and_no_value_is_logged_or_stored(idiomorph):
     out = run(
@@ -97,6 +126,6 @@ def test_a_changed_field_that_is_gone_is_dropped_and_no_value_is_logged_or_store
     )
     assert out["told"] == [] and out["calls"] == 0 and out["stored"] == [0, 0, ""]
     assert sorted(line.split()[-1] for line in out["log"]) == sorted(
-        ["item", "note", "pw", "done", "way", "size", "tags", "order"]
+        ["item", "note", "pw", "done", "way", "size", "tags"]
     )
-    assert not any(value in json.dumps(out) for value in ("typed", "secret-choice", "2,1"))
+    assert not any(value in json.dumps(out) for value in ("typed", "secret-choice"))
