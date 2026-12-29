@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import re
+
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.host.channel import CHANNEL_PUBLIC_API
 from ux_channel.realtime.media import MEDIA_PUBLIC_API
+from ux_channel.render.kit import script_tags
 
 
 def _boot(**kw):
@@ -67,6 +70,33 @@ def test_sfu_plugin_livekit():
     # force mesh even when sfu configured
     m = ch.media.plugin("room-a", sub="alice", mode="mesh")
     assert m.mode == "mesh"
+
+
+def test_the_livekit_client_has_its_hash():
+    _, ch = _boot(
+        sfu_provider="livekit", sfu_url="wss://example.livekit.cloud",
+        sfu_api_key="APItestkey", sfu_api_secret="secretsecretsecretsecret12",
+    )
+
+    def client(**options):
+        plugin = ch.media.plugin("lobby", sub="ann", **options)
+        (ref,) = (s for s in plugin.scripts if s.id == "livekit-client")
+        (tag,) = (t for t in plugin.scripts_html.splitlines() if ref.src in t)
+        assert script_tags([ref.as_dict()]) == tag  # an app may place either
+        return ref.as_dict(), tag
+
+    ref, tag = client()
+    assert re.search(r"@\d+\.\d+\.\d+/", ref["src"])
+    assert re.fullmatch(r"sha256-[\w+/]{43}=", ref["integrity"])
+    assert f'integrity="{ref["integrity"]}" crossorigin="anonymous"' in tag
+
+    ref, tag = client(livekit_client_version="2.9.2")  # never the hash of another version
+    assert "@2.9.2/" in ref["src"] and "integrity" not in ref and "integrity" not in tag
+
+    ref, tag = client(livekit_client_version="2.9.2", livekit_client_integrity="sha256-own")
+    assert ref["integrity"] == "sha256-own" and 'integrity="sha256-own"' in tag
+
+    assert ch.media.plugin("lobby", sub="ann", mode="mesh", livekit_client_integrity="x").mode == "mesh"
 
 
 def test_an_sfu_plugin_joins_as_its_sub_or_as_a_guest_of_its_own():

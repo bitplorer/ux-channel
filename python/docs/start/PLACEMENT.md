@@ -42,7 +42,7 @@ rt = ch.runtime(webrtc=False)  # if media scripts already cover
 
 # ux-dom (illustrative)
 Document(
-  head=[Script(src=s.src, defer=s.defer) for s in (*rt.scripts, *p.scripts)],
+  head=[Script(**s.as_dict()) for s in (*rt.scripts, *p.scripts)],
   body_attrs=p.attrs,
 )
 # join with p.client / p.client_json

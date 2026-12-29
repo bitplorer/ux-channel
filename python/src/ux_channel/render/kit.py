@@ -57,15 +57,18 @@ def script_tags(scripts: Any) -> str:
             module = bool(s.get("module"))
             defer = bool(s.get("defer", True))
             sid = s.get("id")
+            integrity = s.get("integrity")
         else:
             src = escape(s.src, quote=True)
             module = bool(s.module)
             defer = bool(s.defer)
             sid = s.id
+            integrity = s.integrity
         typ = ' type="module"' if module else ""
         defer_a = " defer" if defer and not module else ""
         id_a = f' id="{escape(str(sid), quote=True)}"' if sid else ""
-        parts.append(f'<script src="{src}"{typ}{defer_a}{id_a}></script>')
+        check = f' integrity="{escape(str(integrity), quote=True)}" crossorigin="anonymous"' if integrity else ""
+        parts.append(f'<script src="{src}"{typ}{defer_a}{id_a}{check}></script>')
     return "\n".join(parts)
 
 

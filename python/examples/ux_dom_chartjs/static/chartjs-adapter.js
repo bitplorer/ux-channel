@@ -16,7 +16,8 @@
     return;
   }
 
-  var CHART_CDN = "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js";
+  var CHART_CDN = "https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.js";
+  var CHART_HASH = "sha256-dEAdc43T4D7l37O2hBIQ/ixOrYqWDEARykugt4qf2PM=";
   var loading = null;
 
   function loadChart() {
@@ -24,6 +25,8 @@
     if (loading) return loading;
     loading = new Promise(function (resolve, reject) {
       var s = document.createElement("script");
+      s.integrity = CHART_HASH;
+      s.crossOrigin = "anonymous";
       s.src = CHART_CDN;
       s.async = true;
       s.onload = function () {
