@@ -60,7 +60,8 @@ def sign_workplace_ticket(
     """
     Mint a short-lived workplace membership ticket.
 
-    Bind ``room`` + ``sub`` (peer) + attenuated ``scopes``. Optional ``trust``
+    Bind ``room`` + ``sub`` (peer) + attenuated ``scopes``. Without scopes the
+    member may do no action; ``"*"`` allows every one. Optional ``trust``
     holds **ids only** (order_id, sku, …) — never Quantity magnitudes.
     """
     ser = _serializer(config)

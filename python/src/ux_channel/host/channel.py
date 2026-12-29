@@ -944,7 +944,7 @@ class Channel:
                 sealed,
                 sub=sub,
                 once=once,
-                scopes=list(scopes) if scopes else None,
+                scopes=scopes,
                 extra=cap_extra,
             )
         return ControlAttrs(action=action_name, trust=sealed, cap=cap, target=tgt, extra=extra)

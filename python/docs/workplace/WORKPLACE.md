@@ -102,6 +102,9 @@ wp = desk()  # in each request
   person who sends it. A claim signed once at start stops the whole app after
   `max_age`. A desk without a login can keep one and renew it when
   `wp.claim.alive()` is false, as `examples/workplace_kit` does.
+* A claim without scopes allows no action, so an empty list from your policy refuses
+  everything. `scopes=["*"]` allows every action. `wp.narrow` and `wp.mint_ticket` only
+  take scopes away, and raise when none would be left.
 * Browser **never** invents scopes — server mints tickets.
 * WebRTC media tickets: `claim_from_mesh_rtc(ch, rtc_tok, room, scopes=[...])`  
   (scopes from **your** policy, not the RTC payload).
