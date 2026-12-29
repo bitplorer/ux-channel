@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
+import logging
+import queue
+import threading
 
 import pytest
 
-from ux_channel import ActionRegistry
+from ux_channel import ActionRegistry, Channel, ChannelConfig
 from ux_channel.devtools.intent_log import MemoryIntentLog
 from ux_channel.devtools.metrics_prom import PrometheusMetrics
 from ux_channel.devtools.observability import InMemoryMetrics, observability_after_hook
@@ -58,6 +62,98 @@ def test_the_log_line_of_a_refused_call_is_short_and_one_line(reg, caplog, json_
     assert line.isprintable() and len(line) < 600
     if json_logs:
         assert json.loads(line)["request_id"].startswith("r\\nevil")
+
+
+EVIL = "a\nERROR ux_channel: forged\x1b[2J\u2028" + LONG
+
+
+def _form_page(reg, monkeypatch):
+    pytest.importorskip("python_multipart")
+    from starlette.applications import Starlette
+    from starlette.testclient import TestClient
+
+    app = Starlette()
+    ch = Channel.boot(app, host="starlette", config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx"))
+    ch.form_page(lambda *a: 1 / 0)
+    # Only a caller without a browser sends this name; the page of the host raises.
+    answer = TestClient(app).post("/ux-channel/action", data={"_ux_action": EVIL}, headers={"accept": "text/html"})
+    assert answer.status_code == 422
+
+
+def _finish_after_cancel(reg, monkeypatch):
+    async def broken(*a):
+        await asyncio.sleep(0)
+        raise RuntimeError("store is down")
+
+    async def run():
+        call = asyncio.create_task(reg._finalize_async(Intent(action=EVIL), Result.success(), 0.0))
+        await asyncio.sleep(0)
+        call.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await call
+
+    monkeypatch.setattr(reg, "_finish", broken)
+    asyncio.run(run())
+
+
+def _audit(reg, monkeypatch):
+    with pytest.raises(ZeroDivisionError):
+        reg.emit_audit(EVIL, EVIL, lambda: {"n": 1 / 0})
+
+
+def _unknown_region(reg, monkeypatch):
+    Channel.boot(config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx")).refresh(EVIL)
+
+
+def _broken_region(reg, monkeypatch):
+    ch = Channel.boot(config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx"))
+    ch.regions.region(EVIL)(lambda ctx: 1 / 0)
+    ch.refresh(EVIL)
+
+
+def _slow_redis(reg, monkeypatch):
+    fakeredis = pytest.importorskip("fakeredis")
+    from ux_channel.redis_extra import RedisPushBackend
+
+    backend = RedisPushBackend(fakeredis.FakeRedis(decode_responses=True))
+    backend._outgoing = queue.Queue(maxsize=1)
+    backend._outgoing.put(None)
+    backend._publisher = threading.current_thread()  # nothing takes from the queue
+    assert backend.publish(EVIL, {}) == 0
+
+
+def _broken_redis(reg, monkeypatch):
+    fakeredis = pytest.importorskip("fakeredis")
+    from ux_channel.redis_extra import RedisPushBackend
+
+    backend = RedisPushBackend(fakeredis.FakeRedis(decode_responses=True))
+    monkeypatch.setattr(backend, "_publish", lambda *a: 1 / 0)
+    with pytest.raises(ZeroDivisionError):
+        backend.publish(EVIL, {})
+
+
+def _late_push(reg, monkeypatch):
+    fakeredis = pytest.importorskip("fakeredis")
+    from ux_channel.redis_extra import RedisPushBackend
+
+    assert not RedisPushBackend(fakeredis.FakeRedis())._is_newer(EVIL, "worker", 0)
+
+
+@pytest.mark.parametrize("call, start", [
+    (_form_page, "form_page failed"),
+    (_finish_after_cancel, "finalize after cancel"),
+    (_audit, "audit_failed"),
+    (_unknown_region, "revalidate_unknown_regions"),
+    (_broken_region, "region_render_failed"),
+    (_slow_redis, "push publish failed"),
+    (_broken_redis, "push publish failed"),
+    (_late_push, "push dropped"),
+])
+def test_a_log_line_with_text_of_a_caller_is_short_and_one_line(reg, monkeypatch, caplog, call, start):
+    caplog.set_level(logging.DEBUG, "ux_channel")
+    call(reg, monkeypatch)
+    [line] = [r.getMessage() for r in caplog.records if r.getMessage().startswith(start)]
+    assert "a\\nERROR" in line and line.isprintable() and len(line) < 600
 
 
 @pytest.mark.parametrize("action", ["Known", "Nope", "a b" + LONG])

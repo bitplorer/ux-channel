@@ -19,6 +19,7 @@ from ux_channel.host.idempotency import IdempotencyCapacityError, caller_limit
 from ux_channel.host.stores import TtlFor, dump_value
 from ux_channel.protocol import serde as _serde
 from ux_channel.redis_extra.resilience import run_in_forked_child
+from ux_channel.security.limits import log_text
 from ux_channel.security.ratelimit import RateLimiter
 from ux_channel.transport.push import deliver, subscriber_loop
 
@@ -586,7 +587,7 @@ class RedisPushBackend:
         except (queues.Full, TimeoutError):
             # Taken back if it still waits: a caller that tries again must not send it twice.
             late = "" if sent.cancel() else ", and it may still arrive"
-            logger.warning("push publish failed topic=%s: Redis is too slow%s", topic, late)
+            logger.warning("push publish failed topic=%s: Redis is too slow%s", log_text(topic), late)
             if soon or self._soft_fail:
                 return 0
             raise
@@ -610,7 +611,7 @@ class RedisPushBackend:
             try:
                 sent.set_result(self._publish(topic, data))
             except Exception as exc:
-                logger.warning("push publish failed topic=%s: %s", topic, exc)
+                logger.warning("push publish failed topic=%s: %s", log_text(topic), exc)
                 sent.set_exception(exc)
 
     def _flush(self, timeout: float) -> None:
@@ -653,7 +654,7 @@ class RedisPushBackend:
         if len(newest) > 64:  # each restart is a new sender; forget the quietest
             del newest[next(iter(newest))]
         if count <= last:
-            logger.debug("push dropped topic=%s sender=%s: number %s after %s", topic, sender, count, last)
+            logger.debug("push dropped topic=%s sender=%s: number %s after %s", log_text(topic), sender, count, last)
         return count > last
 
     def _publish(self, topic: str, data: Any) -> int:

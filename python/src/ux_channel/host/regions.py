@@ -63,6 +63,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union
 from ux_channel.render.html_safe import SafeHtml
 from ux_channel.host.off_loop import Later
 from ux_channel.protocol.types import Result
+from ux_channel.security.limits import log_text
 from ux_channel.host.context import (
     IDENTITY_KEYS,
     ActionContext,
@@ -407,12 +408,12 @@ class RegionBook:
                 hint = ""
                 if isinstance(exc, RuntimeError) and "event loop" in str(exc):
                     hint = " (render runs in a thread, without an event loop)"
-                logger.exception("region_render_failed uid=%s%s", uid, hint)
+                logger.exception("region_render_failed uid=%s%s", log_text(uid), hint)
                 missing.append(f"{uid}!(render:{type(exc).__name__})")
                 continue
         if missing:
             logger.warning(
-                "revalidate_unknown_regions missing=%s (skipped)",
+                "revalidate_unknown_regions missing=%.500a (skipped)",
                 missing,
             )
         # Total failure: every requested uid missing or render-crashed → not silent ok.
