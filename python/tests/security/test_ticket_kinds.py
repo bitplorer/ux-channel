@@ -9,6 +9,7 @@ import fakeredis
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from itsdangerous import BadSignature, URLSafeTimedSerializer
 from redis.exceptions import ConnectionError as RedisDown
 from starlette.websockets import WebSocketDisconnect
 
@@ -114,10 +115,20 @@ def test_a_store_that_is_down_lets_nobody_in(server):
         seats.read(ticket)
 
 
-@pytest.mark.parametrize("salt", ["", SEAT, PUSH_TICKET_SALT])
-def test_two_kinds_never_share_a_name(server, salt):
+@pytest.mark.parametrize("name", ["", SEAT])
+def test_two_kinds_never_share_a_name(server, name):
     with pytest.raises(ValueError, match="name of its own"):
-        boot()[0].registry.revocations.add_kind(salt, max_age=300)
+        boot()[0].registry.revocations.add_kind(name, max_age=300)
+
+
+@pytest.mark.parametrize("salt", [PUSH_TICKET_SALT, "ux-channel-cap", "ux-channel-mcp-confirm-v1"])
+def test_no_name_signs_what_the_channel_signs(server, salt):
+    ch, _, _ = boot()
+    kind = ch.registry.revocations.add_kind(salt, max_age=300)
+    channels = URLSafeTimedSerializer(SECRET, salt=salt)
+    assert why(kind, channels.dumps({"sub": "ann"})) == "invalid ticket"
+    with pytest.raises(BadSignature):
+        channels.loads(kind.sign("ann"))
 
 
 @pytest.mark.parametrize("max_age", [0, -1, math.inf, math.nan])

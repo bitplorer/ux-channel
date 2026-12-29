@@ -334,7 +334,8 @@ add_socket(app, ch.registry, "/chat", chat, per_minute=60, access=my_ticket)
 A refused socket and a revoked one close with 1008. A message over a limit or not JSON gets
 `{"type": "error", "error": "why"}`, and the socket stays open. When `chat` returns, the socket closes.
 
-For tickets of its own the add-on names a kind once, at the start:
+For tickets of its own the add-on names a kind at the start, once in every process, also in one that
+only revokes:
 
 ```python
 seats = ch.registry.revocations.add_kind("my-addon-seat-v1", max_age=300)

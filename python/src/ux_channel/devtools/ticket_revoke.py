@@ -213,13 +213,15 @@ class TicketRevocationList:
         )
         self.min_ttl_s = max(self.min_ttl_s, max(ages) + _SKEW_S)
 
-    def add_kind(self, salt: str, *, max_age: float) -> TicketKind:
-        """Tickets of an add-on, accepted for ``max_age`` seconds. Revokes are kept at least as long.
+    def add_kind(self, name: str, *, max_age: float) -> TicketKind:
+        """Tickets of an add-on, accepted for ``max_age`` seconds.
 
-        ``salt`` names the kind, so choose one that nobody else has: ``ValueError`` if it is taken.
+        Call it in every process that signs, reads or revokes: one that does not know the kind may
+        forget a revoke too early. ``ValueError`` if another add-on here has that ``name``.
         """
-        if not salt or salt in self._salts:
-            raise ValueError(f"a kind of tickets needs a name of its own, not {salt!r}")
+        salt = f"ux-channel-kind:{name}"  # never what signs something of the Channel
+        if not name or salt in self._salts:
+            raise ValueError(f"a kind of tickets needs a name of its own, not {name!r}")
         if not 0 < max_age < math.inf:
             raise ValueError("max_age must be a positive number of seconds")
         self._salts += (salt,)
