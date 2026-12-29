@@ -233,7 +233,7 @@ class Region:
         return f"region:{self.uid}"
 
     def state_get(self, key: str = "value", default: Any = None) -> Any:
-        """Read namespaced draft value (``region:{uid}:{key}``)."""
+        """Read namespaced draft value (``region:{uid}:{key}``), one for every visitor."""
         if self.ch is None:
             return default
         blob = self.ch.draft.get(self.state_key)

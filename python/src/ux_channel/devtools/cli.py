@@ -100,7 +100,7 @@ _SCAFFOLD = "\n".join(
         "",
         "@ch.region",
         "def counter(ctx):",
-        '    n = ch.draft.get("n", 0)',
+        '    n = ch.draft.get("n", 0)  # one value for every visitor',
         '    return f"<strong>{n}</strong>"',
         "",
         "",

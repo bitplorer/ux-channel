@@ -91,7 +91,8 @@ visitor who acts. For many visitors use `contextvars.Context().run(ch.refresh, "
 Do not publish the Result of an action.
 
 `st.shared` is the explicit app-wide cell: every visitor reads and writes
-the same value. Use it only for state that really is global.
+the same value. Use it only for state that really is global. `ch.draft`, `ch.state` and
+a Region's `state_get` / `state_set` are app-wide in the same way.
 
 ## Which store holds it
 
