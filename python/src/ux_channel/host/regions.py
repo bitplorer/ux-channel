@@ -583,7 +583,7 @@ class RegionBook:
                     out = await _body(*args, **kwargs)
                     return await asyncio.to_thread(out) if isinstance(out, Later) else out
             else:
-                def _wrapped(*args: Any, **kwargs: Any) -> Any:
+                def _body(*args: Any, **kwargs: Any) -> Any:
                     args, call_kwargs, principal, scope = _prepare_call(args, kwargs)
                     out = fn(*args, **call_kwargs)
                     # Propagate accidental awaitables (should not happen if fn is sync)
@@ -592,16 +592,21 @@ class RegionBook:
                             f"action {name!r} returned awaitable from sync handler; "
                             "declare the handler with async def"
                         )
-                    return _coerce_out(out, principal, scope)
+                    if isinstance(out, Result):
+                        return out
+                    return Later(lambda out: _coerce_out(out, principal, scope), out)
+
+                def _wrapped(*args: Any, **kwargs: Any) -> Any:
+                    out = _body(*args, **kwargs)
+                    return out() if isinstance(out, Later) else out
 
             functools.update_wrapper(_wrapped, fn)
             _wrapped.__name__ = getattr(fn, "__name__", name)
             if sig is not None:
                 _wrapped.__signature__ = sig
-            if inspect.iscoroutinefunction(fn):
-                # The registry paints itself, so that a timeout or a cancel does not undo the
-                # action. With its owner: ``functools.wraps`` copies this onto an app's wrapper.
-                _wrapped._ux_body = (_wrapped, _body)
+            # The registry paints itself, so that a timeout, a cancel or an error there does not
+            # undo the action. With its owner: ``functools.wraps`` copies this onto an app's wrapper.
+            _wrapped._ux_body = (_wrapped, _body)
             # Last: the registry reads the signature now.
             return ch.registry.action(name, idempotent=idempotent, policy=policy, replace=replace)(_wrapped)
 

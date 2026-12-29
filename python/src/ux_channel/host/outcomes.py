@@ -562,8 +562,15 @@ def attach_outcomes(channel: Any) -> Outcomes:
                     ctx = kwargs.get("ctx")
                     scope = dict(getattr(ctx, "scope", None) or {})
                     principal = _principal_from_call(*args, **kwargs)
+
+                    def paint(out: Any) -> Any:
+                        with outcomes.auto_refresh(rev, principal, scope):
+                            return _finish(out)
+
                     with outcomes.auto_refresh(rev, principal, scope):
                         out = fn(*args, **kwargs)
+                        if rev and not isinstance(out, Result) and not inspect.isawaitable(out):
+                            return Later(paint, out)
                         return _finish(out)
 
             try:
