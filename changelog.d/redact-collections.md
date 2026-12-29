@@ -1,0 +1,1 @@
+- The trace and the session recorder hide secrets in a `set`, `frozenset` and `deque` too, as in a list, and show bytes as `***`.

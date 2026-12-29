@@ -16,6 +16,7 @@ import uuid
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
+from itertools import islice
 from typing import Any, Callable, Deque, Optional, Sequence
 
 
@@ -346,8 +347,10 @@ def _redact(obj: Any, keys: Sequence[str]) -> Any:
             else:
                 out[k] = _redact(v, keys)
         return out
-    if isinstance(obj, (list, tuple)):
-        return [_redact(x, keys) for x in obj[:100]]
+    if isinstance(obj, (list, tuple, set, frozenset, deque)):
+        return [_redact(x, keys) for x in islice(obj, 100)]
+    if isinstance(obj, (bytes, bytearray, memoryview)):
+        return "***"
     if isinstance(obj, str):
         return _SIGNED.sub("***", obj)
     return obj
