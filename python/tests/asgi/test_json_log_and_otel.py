@@ -60,10 +60,11 @@ def test_otel_status_and_attach_without_sdk():
 
 
 def test_observability_json_hook():
+    from ux_channel import ActionRegistry
     from ux_channel.devtools.observability import observability_after_hook
     from ux_channel.protocol.types import Intent, Result
 
-    hook = observability_after_hook(json_logs=True, log_all=True, log_slow_ms=99999)
+    hook = observability_after_hook(ActionRegistry(secret="json-log-secret-32-characters-xx"), json_logs=True, log_all=True, log_slow_ms=99999)
     intent = Intent(action="ping", args={})
     # Intent may need more fields - check
     try:

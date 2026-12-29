@@ -205,6 +205,7 @@ class LivePlane:
 # Process-wide presence (ASGI has registry, not always Channel)
 _global_presence: DefaultDict[str, Dict[str, float]] = defaultdict(dict)
 _global_presence_lock = threading.Lock()
+_purge_topics_at = 1000
 
 
 def _presence_ttl(ttl_s: float) -> float:
@@ -221,11 +222,23 @@ def _purge_expired(bucket: Dict[str, float], now: float) -> None:
         del bucket[k]
 
 
+def _purge_topics(now: float) -> None:
+    """Forget the topics nobody is on any more. Caller holds the lock."""
+    for topic in list(_global_presence):
+        _purge_expired(_global_presence[topic], now)
+        if not _global_presence[topic]:
+            del _global_presence[topic]
+
+
 def touch_presence(topic: str, client_id: str, *, ttl_s: float = 60) -> int:
     """Record a live subscriber; returns approximate count for topic."""
+    global _purge_topics_at
     now = time.time()
     ttl = _presence_ttl(ttl_s)
     with _global_presence_lock:
+        if len(_global_presence) >= _purge_topics_at:  # not for each new topic: it reads all of them
+            _purge_topics(now)
+            _purge_topics_at = 1000 + 2 * len(_global_presence)
         bucket = _global_presence[topic]
         _purge_expired(bucket, now)
         if ttl > 0:
@@ -254,10 +267,7 @@ def presence_count(topic: str) -> int:
 def presence_snapshot() -> dict[str, int]:
     now = time.time()
     with _global_presence_lock:
-        for topic in list(_global_presence):
-            _purge_expired(_global_presence[topic], now)
-            if not _global_presence[topic]:
-                _global_presence.pop(topic, None)
+        _purge_topics(now)
         return {t: len(b) for t, b in _global_presence.items()}
 
 

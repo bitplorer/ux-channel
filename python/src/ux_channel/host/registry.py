@@ -533,6 +533,7 @@ class ActionRegistry:
         if config.log_actions:
             self.after(
                 observability_after_hook(  # type: ignore[arg-type]
+                    self,
                     log_slow_ms=config.log_slow_ms,
                     log_all=config.environment == "development",
                 )
@@ -921,12 +922,14 @@ class ActionRegistry:
                     None,
                 )
 
-        if not intent.request_id:
-            intent.request_id = "req_" + _trace_api().new_trace_id()[3:]
+        # The caller writes both, and every after-hook gets them: logs, stores, Redis.
+        cut, most = _trace_api()._cut, _trace_api().MAX_NAME
+        intent.request_id = cut(intent.request_id or "req_" + _trace_api().new_trace_id()[3:], most)
 
         try:
             validate_action_name(intent.action)
         except ValueError as exc:
+            intent.action = cut(intent.action, most)
             return (
                 intent,
                 {},
@@ -1498,7 +1501,7 @@ class ActionRegistry:
             else:
                 raise ActionError("bad_request", f"invalid action arguments: missing required argument: {name}")
         if not accepts_var_kw and (unknown := args.keys() - sig.parameters.keys()):
-            logger.debug("action %s has no parameter for %a", ctx and ctx.action, list(unknown))
+            logger.debug("action %s has no parameter for %.500a", ctx and ctx.action, list(unknown))
         if accepts_var_kw:
             for k, v in args.items():
                 if k not in server and k not in ("ctx", "principal"):
