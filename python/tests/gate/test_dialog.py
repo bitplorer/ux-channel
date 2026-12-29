@@ -19,6 +19,8 @@ from pathlib import Path
 
 import pytest
 
+pytestmark = pytest.mark.browser
+
 HERE = Path(__file__).resolve().parent
 CLIENT = HERE.parents[1] / "src" / "ux_channel" / "static" / "ux-channel.js"
 LIMIT_S = 300  # a run takes up to a minute on a laptop

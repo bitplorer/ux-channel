@@ -21,6 +21,8 @@ import pytest
 from gate.test_strict_html_payloads import PAYLOADS
 from ux_channel.render.morph_policy import apply_morph_policy
 
+pytestmark = pytest.mark.browser
+
 _STATIC = (
     Path(__file__).resolve().parents[2] / "src" / "ux_channel" / "static"
 )

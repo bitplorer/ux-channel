@@ -42,7 +42,7 @@ def test_ci_runs_the_ux_dom_tests_with_ux_dom() -> None:
     _, installed, after = ci.partition("ux-dom @ git+https://github.com/bitplorer/ux-dom.git@")
     assert installed and re.match(r"[0-9a-f]{40}\b", after), "ux-dom at a full commit id"
     # Without it these files skip, so the import must fail the step first.
-    step = after.split("\n  keep-value-browser:")[0]
+    step = after.split("\n  browser:")[0]
     assert re.search(
         r'python3 -c "import ux_dom"\n +python3 -m pytest [^\n]*'
         r"tests/devtools/test_example_apps\.py tests/ux_dom_glue\b",

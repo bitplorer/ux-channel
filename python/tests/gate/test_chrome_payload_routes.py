@@ -26,6 +26,8 @@ from helpers.waiting import wait_until
 from ux_channel.host.context import Principal
 from ux_channel import Channel, ChannelConfig, Intent, Result, swap
 
+pytestmark = pytest.mark.browser
+
 _SECRET = "chrome-payload-secret-32chars-min!"
 _TOPIC = "board"
 _MCP_TOPIC = "mcp.resource.board"
