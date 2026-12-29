@@ -152,4 +152,19 @@ widgets = GenericBridge(ch, package="my-lib", methods=("update", "destroy"))
 return widgets("x", theme="dark").commit(theme="light")
 ```
 
+### Text and HTML
+
+A value is shown as text. To pass markup, say so with `html`:
+
+| Widget | Text | Markup |
+|--------|------|--------|
+| Sortable item | `{"id": "a", "label": "A & B"}` | `{"id": "a", "html": "<b>A</b>"}` |
+| Swiper slide | `"A & B"` | `{"html": "<b>A</b>"}` |
+| Leaflet popup, `attribution` | `"A & B"` | `{"html": "<b>A</b>"}` |
+| Quill | `setText` | `html`, `set_html(...)` |
+
+**`html` must never hold text of a visitor that is not escaped.** A value of a visitor must be a string: check its type, or a dict from their JSON counts as markup. Quill reads its `html` with its own parser and keeps only what the editor can hold.
+
+Two more inputs are code, not text. Leave `security_level` of `MermaidBridge` at `"strict"` when a visitor writes any part of the chart. Even then a label can show simple markup, such as an image. The level is one for the whole page, so one looser chart also loosens the others. Give `LottieBridge` only animations of your own, because an animation file can hold expressions that run.
+
 Scripts: ``bridge_script_tags()`` (ux-bridge + builtins + widgets), or ``widgets_script_tags()`` / ``builtins_script_tags()``.

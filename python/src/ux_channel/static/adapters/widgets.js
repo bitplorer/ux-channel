@@ -23,6 +23,14 @@
   global.__UX_WIDGETS_LOADED__ = true;
   var reg = global.uxBridge.register.bind(global.uxBridge);
 
+  // HTML for a value of the app: a plain value is text, only {html: ...} is markup.
+  function markup(value) {
+    if (value && value.html != null) return String(value.html);
+    var box = document.createElement("div");
+    box.textContent = value == null ? "" : value;
+    return box.innerHTML;
+  }
+
   // An exact version and its hash: the browser refuses a file that is not this one.
   function loadCss(href, id, integrity) {
     if (id && document.getElementById(id)) return;
@@ -66,6 +74,7 @@
     });
   }
   reg("leaflet", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.style.minHeight = el.style.minHeight || "16rem";
@@ -74,7 +83,7 @@
         ready: loadLeaflet().then(function (L) {
           map = L.map(el).setView(props.center || [20, 0], props.zoom || 2);
           L.tileLayer(props.tiles || "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            attribution: props.attribution || "&copy; OpenStreetMap",
+            attribution: markup(props.attribution || "© OpenStreetMap"),
           }).addTo(map);
           handle._applyMarkers(props.markers || [], props.fitMarkers);
           setTimeout(handle.invalidateSize, 50);
@@ -87,7 +96,7 @@
             var ll = m.latlng || m.center || [m.lat, m.lng];
             if (!ll || ll[0] == null) return;
             var mk = global.L.marker(ll);
-            if (m.popup) mk.bindPopup(m.popup);
+            if (m.popup) mk.bindPopup(markup(m.popup));
             mk.addTo(map);
             markers.push(mk);
           });
@@ -123,6 +132,7 @@
     });
   }
   reg("codemirror", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -162,6 +172,7 @@
     });
   }
   reg("tom-select", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -217,6 +228,7 @@
     });
   }
   reg("flatpickr", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -258,6 +270,7 @@
     });
   }
   reg("sortablejs", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -270,7 +283,8 @@
           var li = document.createElement("div");
           li.dataset.id = it.id;
           li.style.cssText = "padding:.75rem 1rem;margin:.35rem 0;border-radius:.75rem;background:rgba(30,41,59,.9);border:1px solid rgba(148,163,184,.2);cursor:grab";
-          li.innerHTML = it.html || it.label || it.id;
+          if (it.html) li.innerHTML = it.html;
+          else li.textContent = it.label || it.id;
           el.appendChild(li);
         });
       }
@@ -317,6 +331,7 @@
     });
   }
   reg("swiper", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -344,7 +359,7 @@
           var slide = document.createElement("div");
           slide.className = "swiper-slide";
           slide.style.cssText = "padding:1.5rem;box-sizing:border-box";
-          slide.innerHTML = (s && s.html) || s || "";
+          slide.innerHTML = markup(s);
           wrap.appendChild(slide);
         });
       }
@@ -386,6 +401,7 @@
     });
   }
   reg("mermaid", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -423,7 +439,12 @@
         "sha256-5q7uUOOlr88Io5YhQk3lgYcoB/P3+5Awq1lf0rRa7+Y=").then(function () { return global.Quill; });
     });
   }
+  // Through Quill's own reader, which keeps only what the editor can hold: no handler runs.
+  function write(q, html) {
+    q.setContents(q.clipboard.convert({ html: html || "" }));
+  }
   reg("quill", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -438,11 +459,11 @@
             readOnly: !!props.readOnly,
             modules: { toolbar: props.toolbar === false ? false : true },
           });
-          if (props.html) q.root.innerHTML = props.html;
+          if (props.html) write(q, props.html);
           return q;
         }),
-        update: function (p) { props = p || props; if (q && p && p.html != null) q.root.innerHTML = p.html; },
-        setContents: function (html) { if (q) q.root.innerHTML = html; },
+        update: function (p) { props = p || props; if (q && p && p.html != null) write(q, p.html); },
+        setContents: function (html) { if (q) write(q, html); },
         setText: function (t) { if (q) q.setText(t); },
         enable: function (on) { if (q) q.enable(on !== false); },
         destroy: function () { el.innerHTML = ""; q = null; },
@@ -457,6 +478,7 @@
       "sha512-jEnuDt6jfecCjthQAJ+ed0MTVA++5ZKmlUcmDGBv2vUI/REn6FuIdixLNnQT+vKusE2hhTk2is3cFvv5wA+Sgg==").then(function () { return global.lottie; });
   }
   reg("lottie-web", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.style.background = props.background || "transparent";

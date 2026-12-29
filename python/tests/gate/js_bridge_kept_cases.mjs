@@ -2,7 +2,7 @@
 import fs from "node:fs";
 
 const read = (name) => fs.readFileSync(new URL("../../src/ux_channel/static/" + name, import.meta.url), "utf8");
-const bridge = read("ux-bridge.js"), builtins = read("adapters/builtins.js");
+const bridge = read("ux-bridge.js"), builtins = read("adapters/builtins.js"), widgets = read("adapters/widgets.js");
 
 const ADAPTERS = `
   window.log = []; window.live = 0; window.ran = 0; window.loads = [];
@@ -211,6 +211,15 @@ export const cases = {
     await t.painted();
     return t.ev(`[host("s").textContent, host("s").querySelectorAll(".ux-spotlight").length, host("c").querySelectorAll("canvas").length,
       (({ width, height }) => host("c").firstChild.getContext("2d").getImageData(0, 0, width, height).data.some(Boolean))(host("c").firstChild)]`);
+  } },
+  "a preset keeps what the visitor did": { html: box(host("a", { items: [{ id: "1" }, { id: "2" }] }, { pkg: "sortablejs" })), async run(t) {
+    await start(t);
+    await t.ev("window.Sortable = { create: () => ({ destroy() {} }) }; 0");
+    await t.ev(widgets + ";0");
+    await t.painted();
+    await t.ev("host('a').append(host('a').firstChild); 0"); // as after a drag
+    await t.push(morph("x" + host("a", { items: [{ id: "1" }, { id: "2" }] }, { pkg: "sortablejs" })));
+    return t.ev("host('a').textContent");
   } },
   "radios of two widgets": { html: box(`<form>${host("a", {}, { pkg: "sizes" })}</form><form>${host("b", {}, { pkg: "sizes" })}</form>`), async run(t) {
     await start(t);

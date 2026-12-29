@@ -8,7 +8,7 @@ These principles match the implementation (see `docs/start/COURSE.md`).
 ## 1. Protocol, not framework
 
 Intent → Action → Result(ops) is the product. Everything else is a layer
-(host, live, bridge, components, agents).
+(host, live, bridge, agents).
 
 ## 2. HTML libraries own trees
 
@@ -53,7 +53,7 @@ proxies and logs.
 `ch.live.bind` is process-local. Multi-worker fan-out is the push bus
 (`ux_channel.push`) with a Redis backend when needed.
 
-## 9. Optional kits never pollute core
+## 9. Optional planes never pollute core
 
-`from ux_channel import Channel, Region, Result` stays small. Components,
-agents, MCP, redis_extra are explicit submodule imports.
+`from ux_channel import Channel, Region, Result` stays small. Agents,
+MCP, redis_extra are explicit submodule imports.

@@ -25,7 +25,6 @@
     "wire",
     "asgi",
     "bridges",
-    "components",
     "agent_runtime",
     "mcp",
     "workplace",
@@ -96,22 +95,6 @@
       "project",
       "runtime_host",
       "surface_adapter"
-    ],
-    "components": [
-      "badge",
-      "base",
-      "compose",
-      "composites",
-      "confirm",
-      "counter",
-      "flash",
-      "form",
-      "list_view",
-      "modal",
-      "primitive",
-      "slots",
-      "tabs",
-      "wizard"
     ],
     "devtools": [
       "agents_api",
@@ -327,20 +310,6 @@
     "cek.project": "cek",
     "cek.runtime_host": "cek",
     "cek.surface_adapter": "cek",
-    "components.badge": "components",
-    "components.base": "components",
-    "components.compose": "components",
-    "components.composites": "components",
-    "components.confirm": "components",
-    "components.counter": "components",
-    "components.flash": "components",
-    "components.form": "components",
-    "components.list_view": "components",
-    "components.modal": "components",
-    "components.primitive": "components",
-    "components.slots": "components",
-    "components.tabs": "components",
-    "components.wizard": "components",
     "devtools.agents_api": "devtools",
     "devtools.audit": "devtools",
     "devtools.cli": "devtools",
@@ -516,7 +485,6 @@
     "bridges": "npm / fx / ui preset data (plural). Prefer preset gen over hand copies.",
     "catalog": "Generated package navigator (do not hand-edit catalog.json).",
     "cek": "Channel wrap of cek-runtime Host (default cek=require). Cap machine = cek-runtime only (ADR 0008\u20130011). cek=off is the explicit escape.",
-    "components": "Optional Channel component kit (not default UI path).",
     "devtools": "Audit, CLI, observability, codegen \u2014 L5 free to churn.",
     "enhance": "Additive envelopes (continuations, handshake, delta, recorder). Optional L4; classic IR ignores unknown keys.",
     "foundations": "Quantity, provenance, io_channel \u2014 shared non-UI primitives.",
@@ -542,6 +510,7 @@
     "security_plane",
     "paint",
     "zones",
+    "components",
     "host.dx",
     "dx_dashboard",
     "jsonutil",
@@ -565,7 +534,6 @@
     "bridge": "L4",
     "bridges": "L4",
     "realtime": "L4",
-    "components": "L4",
     "io_adapters": "L4",
     "devtools": "L5",
     "enhance": "L4",
@@ -598,7 +566,6 @@
     "bridge",
     "bridges",
     "realtime",
-    "components",
     "io_adapters",
     "enhance"
   ],
@@ -611,5 +578,5 @@
       "extension_doors_A_to_G"
     ]
   },
-  "module_count": 193
+  "module_count": 179
 }

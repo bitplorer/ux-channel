@@ -34,6 +34,7 @@ WANT = {
         ['mount s {"slow":1}', "destroy s", 'mount s {"slow":1}'], ["two", 1, 1],
     ],
     "spotlight and confetti": ["two", 1, 1, False],
+    "a preset keeps what the visitor did": "21",
     "radios of two widgets": ["m", "m"],
     "a style with a variable": ["9px", "20px"],
     "a field of the page with the same name goes": True,

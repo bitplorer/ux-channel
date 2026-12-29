@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 from ux_channel.transport.concurrency import dispatch_parallel
-from ux_channel.devtools.profiling import measure_latency, run_suite
+from ux_channel.devtools.profiling import measure_latency, run_suite, write_html_report
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.protocol.types import Intent, Result
 
@@ -68,6 +68,14 @@ class TestP95Profiling(unittest.TestCase):
 
         r = reg.dispatch(Intent(action="ok", args={}, request_id="1"))
         self.assertTrue(r.ok)
+
+
+def test_the_html_report_escapes_its_texts(tmp_path):
+    latency = measure_latency(lambda: None, name="<lambda>&n", rounds=1, warmup=0)
+    path = write_html_report(tmp_path / "r.html", title="<t>&", latencies=[latency], pstats_text="<p>&", notes="<n>&")
+    page = path.read_text(encoding="utf-8")
+    assert [page.count(text) for text in ("<lambda>", "<t>", "<p>&", "<n>")] == [0, 0, 0, 0]
+    assert [page.count(text) for text in ("&lt;lambda&gt;&amp;n", "&lt;t&gt;&amp;", "&lt;p&gt;&amp;", "&lt;n&gt;&amp;")] == [2, 2, 1, 1]
 
 
 def test_dispatch_work_does_not_grow_with_earlier_dispatches(steps):
