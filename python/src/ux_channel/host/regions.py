@@ -160,9 +160,11 @@ class RegionContext:
         """Write app flash payload; pair with @ch.region(\"app.flash\").
 
         Kept per visitor. Without a principal nothing is kept: every such visitor would see it.
+        Guests who share one id see each other's: give each guest an id of its own.
         """
         actor = self.subject
-        if not actor or isinstance(actor, Principal):  # an empty id gives the Principal itself
+        # Without an id the subject is the principal object, whose text names nobody.
+        if not actor or (actor is self.principal and not isinstance(actor, (str, int))):
             return
         store = self.state
         if store is None and self.channel is not None:

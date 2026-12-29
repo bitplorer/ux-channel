@@ -52,7 +52,7 @@ def test_a_development_policy_allows_everything_only_when_told():
     assert named.allows("read") and not named.allows("pay")
 
 
-@pytest.mark.parametrize("principal", [None, Principal(id="")])
+@pytest.mark.parametrize("principal", [None, Principal(id=""), object()])
 def test_a_flash_for_an_unknown_visitor_is_not_kept(ch, principal):
     kept = []
 
@@ -78,6 +78,18 @@ def test_an_envelope_allows_the_granted_scope_and_what_is_under_it():
     for wider in ("pay", "pay.refund", "pay.executed"):
         with pytest.raises(TreeCapError):
             validate_control(env, action=wider)
+
+
+def test_a_declared_scope_can_only_restrict_a_control():
+    def page(action, scope):
+        return {"tag": "button", "control": {"action": action, "scope": scope}}
+
+    compile_capability_tree(page("pay", "pay.execute"), scopes=["pay"])
+    for action, scope in [("pay", "admin"), ("admin", "pay")]:
+        with pytest.raises(TreeCapError):
+            compile_capability_tree(page(action, scope), scopes=["pay"])
+        with pytest.raises(TreeCapError):
+            validate_control(nest_page(scopes=["pay"]), action=action, scope=scope)
 
 
 def test_an_envelope_keeps_its_own_trust_values():

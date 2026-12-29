@@ -115,10 +115,14 @@ def validate_control(
     trust: Optional[Mapping[str, Any]] = None,
     scope: Optional[str] = None,
 ) -> None:
-    """Reject controls the envelope does not authorize."""
-    sc = scope or action
-    if not env.allows_scope(sc) and not env.allows_scope(action):
+    """Reject controls the envelope does not authorize.
+
+    The envelope must grant the action, and also ``scope`` when the control declares one.
+    """
+    if not env.allows_scope(action):
         raise TreeCapError(f"action {action!r} not in envelope scopes at {env.path}")
+    if scope and not env.allows_scope(scope):
+        raise TreeCapError(f"scope {scope!r} not in envelope scopes at {env.path}")
     for k, v in dict(trust or {}).items():
         if not env.allows_trust(k, v):
             raise TreeCapError(
@@ -176,10 +180,11 @@ def _walk(
 
     ctrl = node.get("control")
     attrs = dict(node.get("attrs") or {})
-    action = None
+    action = scope = None
     trust: dict[str, Any] = {}
     if isinstance(ctrl, Mapping):
         action = ctrl.get("action")
+        scope = ctrl.get("scope")
         trust = dict(ctrl.get("trust") or {})
     else:
         action = attrs.get(action_attr) or attrs.get(action_attr.replace("-", "_"))
@@ -191,7 +196,7 @@ def _walk(
 
     if action:
         try:
-            validate_control(node_env, action=str(action), trust=trust)
+            validate_control(node_env, action=str(action), trust=trust, scope=scope and str(scope))
         except TreeCapError as exc:
             errors.append(f"{path}: {exc}")
 
