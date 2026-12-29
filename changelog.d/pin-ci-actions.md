@@ -1,0 +1,1 @@
+- CI names each GitHub action by its commit, with the version as a comment, and `scripts/repo_health.py` checks that.

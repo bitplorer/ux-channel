@@ -163,6 +163,10 @@ def main() -> int:
         issues.append("CI workflow does not run verify.sh")
     if "repo_health" not in ci:
         issues.append("CI workflow does not run repo_health")
+    for workflow in sorted((ROOT / ".github/workflows").glob("*.y*ml")):
+        for action in re.findall(r"\buses:\s*[\"']?([^\s\"']+)", workflow.read_text(encoding="utf-8")):
+            if not re.search(r"^\./|@[0-9a-f]{40}$", action):
+                issues.append(f"{workflow.name}: {action} can change: name its commit, and the version as a comment")
 
     makefile = (ROOT / "Makefile").read_text(encoding="utf-8", errors="replace")
     for target in ("regen", "layout", "verify"):
