@@ -27,7 +27,7 @@ def compile_capability_tree(
     """
     root = TreeEnvelope(
         scopes=frozenset(scopes),
-        trust=dict(trust or {}),
+        trust=trust,
         max_money=max_money,
         path="root",
     )
@@ -47,7 +47,7 @@ def nest_page(
     """Root page envelope helper."""
     return TreeEnvelope(
         scopes=frozenset(scopes),
-        trust=dict(trust or {}),
+        trust=trust,
         max_money=max_money,
         path="page",
     )

@@ -350,7 +350,7 @@ class Workplace:
         when none is left, or when the claim is expired.
         """
         self.require_alive()
-        sc = scopes if scopes is not None else sorted(self.claim.scopes)
+        sc = list(self.claim.scopes if scopes is None else scopes)
         if "*" not in self.claim.scopes:
             sc = [s for s in sc if s in self.claim.scopes]
         if not sc:

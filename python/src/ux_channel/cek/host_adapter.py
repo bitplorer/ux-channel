@@ -179,9 +179,9 @@ class CekHostCapService:
     ) -> str:
         sealed = dict(args or {})
         try:
-            if scopes is not None and not scopes:
-                raise CapError("scopes are empty; leave them out for a Cap without scopes")
             cek_scopes = None if scopes is None else [str(s) for s in scopes]
+            if cek_scopes == []:
+                raise CapError("scopes are empty; leave them out for a Cap without scopes")
             # The hash is no secret: a caller's scope must not pass for the signed extra.
             carrier = f"{self.hash_args(sealed)}:"
             if any(s.strip().lower().startswith(carrier) for s in cek_scopes or ()):

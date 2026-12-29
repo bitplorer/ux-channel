@@ -14,7 +14,7 @@ from ux_channel.foundations.io_channel import (
 )
 from ux_channel.protocol.capability import CapError
 from ux_channel.security.attenuate import AttenuationError, attenuate
-from ux_channel.security.tree_cap import TreeCapError, TreeEnvelope, nest_envelope
+from ux_channel.security.tree_cap import TreeCapError, TreeEnvelope, nest_envelope, validate_control
 from ux_channel.workplace import (
     WorkplaceError,
     claim_from_workplace_ticket,
@@ -22,8 +22,10 @@ from ux_channel.workplace import (
     workplace,
     workplace_from_membership,
 )
+from ux_channel_ux_dom import compile_capability_tree, nest_page
 
 ARGS = {"sku": "X"}
+NONE = [list, lambda: filter(None, [])]  # an iterator is true, also when it gives nothing
 
 
 @pytest.fixture(params=["require", "off"])
@@ -51,10 +53,13 @@ def test_a_membership_without_scopes_allows_nothing(ch, prefer):
     assert not workplace_from_membership(ch, member, prefer=prefer).allows_action("pos.add")
 
 
-@pytest.mark.parametrize("scopes", [[], ["reports"]])
-def test_a_ticket_that_would_be_empty_is_refused(ch, scopes):
+@pytest.mark.parametrize("claim", ["pos", "*"])
+@pytest.mark.parametrize("none", NONE)
+def test_a_ticket_that_would_be_empty_is_refused(ch, claim, none):
     with pytest.raises(WorkplaceError):
-        desk(ch, "pos").mint_ticket(scopes=scopes)
+        desk(ch, claim).mint_ticket(scopes=none())
+    with pytest.raises(WorkplaceError):
+        desk(ch, "pos").mint_ticket(scopes=["reports"])
 
 
 def test_a_ticket_keeps_only_the_scopes_of_the_claim(ch):
@@ -68,11 +73,17 @@ def test_an_expired_claim_gives_no_new_ticket(ch):
         desk(ch, "pos", exp=1.0).mint_ticket()
 
 
-def test_narrow_to_nothing_is_an_error(ch):
+@pytest.mark.parametrize("none", NONE)
+def test_narrow_to_nothing_is_an_error(ch, none):
     with pytest.raises(IoChannelError):
-        IoRoomClaim(room="pos", scopes=frozenset({"pos"}), peer_id="p").narrow(frozenset())
+        IoRoomClaim(room="pos", scopes=frozenset({"pos"}), peer_id="p").narrow(none())
     with pytest.raises(IoChannelError):
-        desk(ch, "pos").narrow([])
+        desk(ch, "pos").narrow(none())
+
+
+def test_a_claim_to_everything_can_be_narrowed(ch):
+    member = desk(ch, "*").narrow(["view"])
+    assert not member.allows_action("pos.add")
 
 
 def test_a_peer_without_scopes_does_not_get_those_of_the_claim(ch):
@@ -80,28 +91,51 @@ def test_a_peer_without_scopes_does_not_get_those_of_the_claim(ch):
     assert desk(ch, "pos").peer("agent").scopes == ("pos",)
 
 
-def test_an_empty_scope_list_mints_no_cap(ch):
+@pytest.mark.parametrize("none", NONE)
+def test_an_empty_scope_list_mints_no_cap(ch, none):
     for mint in (
-        lambda: ch.mint("pos.add", ARGS, scopes=[]),
-        lambda: ch.control("pos.add", trust=ARGS, scopes=[]),
-        lambda: ch.enhance.mint_continuation(event="e", action="pos.add", args=ARGS, scopes=[]),
+        lambda: ch.mint("pos.add", ARGS, scopes=none()),
+        lambda: ch.control("pos.add", trust=ARGS, scopes=none()),
+        lambda: ch.enhance.mint_continuation(event="e", action="pos.add", args=ARGS, scopes=none()),
     ):
         with pytest.raises(CapError):
             mint()
 
 
-def test_empty_caveats_do_not_inherit_those_of_the_parent(ch):
+@pytest.mark.parametrize("none", NONE)
+def test_empty_caveats_do_not_inherit_those_of_the_parent(ch, none):
     caps = ch.registry._caps
     parent = attenuate(caps, "pos.add", ARGS, caveats=["pos"])
     with pytest.raises(AttenuationError):
-        attenuate(caps, "pos.add", ARGS, parent_token=parent, caveats=[])
+        attenuate(caps, "pos.add", ARGS, parent_token=parent, caveats=none())
 
 
-@pytest.mark.parametrize("empty", [{"scopes": []}, {"trust": {}}])
-def test_a_tree_node_cannot_be_narrowed_to_nothing(empty):
-    parent = TreeEnvelope(scopes=frozenset({"pay"}), trust={"order_id": "9"})
+@pytest.mark.parametrize("parent", ["pay", "*"])
+@pytest.mark.parametrize("none", NONE)
+def test_a_tree_node_cannot_be_narrowed_to_nothing(parent, none):
     with pytest.raises(TreeCapError):
-        nest_envelope(parent, **empty)
+        nest_envelope(TreeEnvelope(scopes=frozenset({parent})), scopes=none())
+
+
+@pytest.mark.parametrize("none", NONE)
+def test_a_tree_without_scopes_allows_no_control(none):
+    with pytest.raises(TreeCapError):
+        validate_control(nest_page(scopes=none()), action="pay")
+    page = {"tag": "button", "control": {"action": "pay"}}
+    with pytest.raises(TreeCapError):
+        compile_capability_tree(page, scopes=none())
+    compile_capability_tree(page)
+
+
+def test_empty_trust_lets_no_trust_value_through():
+    page = nest_page(scopes=["pay"], trust={"order_id": "9"})
+    for env in (nest_envelope(page, trust={}), nest_page(scopes=["pay"], trust={})):
+        validate_control(env, action="pay")
+        with pytest.raises(TreeCapError):
+            validate_control(env, action="pay", trust={"order_id": "10"})
+        with pytest.raises(TreeCapError):
+            nest_envelope(env, trust={"order_id": "10"})
+    validate_control(nest_page(scopes=["pay"]), action="pay", trust={"order_id": "10"})
 
 
 def test_an_empty_key_list_lets_no_event_key_through():

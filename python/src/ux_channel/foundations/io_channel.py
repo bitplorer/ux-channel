@@ -210,7 +210,7 @@ class IoRoomClaim:
         child = frozenset(scopes)
         if not child:
             raise IoChannelError("room claim cannot be narrowed to no scopes")
-        if not child.issubset(self.scopes):
+        if "*" not in self.scopes and not child.issubset(self.scopes):
             raise IoChannelError(
                 f"room claim cannot widen scopes: {sorted(child - self.scopes)}"
             )

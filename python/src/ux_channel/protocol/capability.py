@@ -173,7 +173,8 @@ class CapService:
         once: bool = False,
         not_after: Optional[float] = None,
     ) -> str:
-        if scopes is not None and not scopes:
+        scopes = None if scopes is None else list(scopes)
+        if scopes == []:
             raise CapError("scopes are empty; leave them out for a Cap without scopes")
         iat = int(time.time())
         payload = {
@@ -182,7 +183,7 @@ class CapService:
             "extra": checked_extra(extra),
             "iat": iat,
             "sub": sub,
-            "scopes": list(scopes) if scopes else None,
+            "scopes": scopes,
             "jti": jti or uuid.uuid4().hex,  # tells apart Caps minted in one second
             "once": bool(once) or None,
             "not_after": None if not_after is None else cap_end(not_after, iat + self._max_age),
