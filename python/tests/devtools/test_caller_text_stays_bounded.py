@@ -6,6 +6,7 @@ import asyncio
 import json
 import logging
 import queue
+import re
 import threading
 
 import pytest
@@ -14,6 +15,7 @@ from ux_channel import ActionRegistry, Channel, ChannelConfig
 from ux_channel.devtools.intent_log import MemoryIntentLog
 from ux_channel.devtools.metrics_prom import PrometheusMetrics
 from ux_channel.devtools.observability import InMemoryMetrics, observability_after_hook
+from ux_channel.devtools.trace import get_tracer
 from ux_channel.host import live
 from ux_channel.host.region_component import Region
 from ux_channel.protocol.types import Intent, Result
@@ -62,7 +64,7 @@ def test_the_log_line_of_a_refused_call_is_short_and_one_line(reg, caplog, json_
     [line] = [r.getMessage() for r in caplog.records if "action_failed" in r.getMessage()]
     assert line.isprintable() and len(line) < 600
     if json_logs:
-        assert json.loads(line)["request_id"].startswith("r\\nevil")
+        assert re.fullmatch("req_[0-9a-f]+", json.loads(line)["request_id"])
 
 
 EVIL = "a\nERROR ux_channel: forged\x1b[2J\u2028" + LONG
@@ -186,13 +188,33 @@ def test_after_hooks_and_the_intent_log_get_short_texts(reg, action):
         return result
 
     result = reg.dispatch(Intent(action=action, args={f"{i}{LONG}": 1 for i in range(60)}, request_id=LONG))
-    assert len(seen[0].action) <= 128 and len(seen[0].request_id) == 128
+    assert len(seen[0].action) <= 128 and re.fullmatch("req_[0-9a-f]+", seen[0].request_id)
     assert result.meta["request_id"] == seen[0].request_id
     assert len(str(log.since()[0].to_dict())) < 10_000
 
 
-def test_a_short_request_id_comes_back_as_it_was(reg):
-    assert reg.dispatch(Intent(action="Known", request_id="r-1")).meta["request_id"] == "r-1"
+@pytest.mark.parametrize("given", ["r-1", "a.B:c_9", "r" * 128])
+@pytest.mark.parametrize("make", [Intent, dict])
+def test_a_plain_request_id_comes_back_as_it_was(reg, make, given):
+    assert reg.dispatch(make(action="Known", request_id=given)).meta["request_id"] == given
+
+
+@pytest.mark.parametrize("given", ["", "a b", "r\n", "<b>", "\u00e9", "\u0663", "r" * 129, 5, ["r"], {"r": 1}])
+@pytest.mark.parametrize("make", [Intent, dict])
+def test_any_other_request_id_is_replaced_by_a_new_one(reg, make, given):
+    ids = [reg.dispatch(make(action="Known", request_id=given)).meta["request_id"] for _ in range(2)]
+    assert all(re.fullmatch("req_[0-9a-f]+", i) for i in ids) and ids[0] != ids[1]
+
+
+def test_the_trace_never_gets_the_start_of_a_token_as_an_id(reg):
+    tracer = get_tracer()
+    tracer.clear()
+    reg.dispatch(Intent(action="Known", request_id="a" * 110 + "." + "b" * 43))
+    assert tracer.frames() and "a" * 20 not in str([f.to_dict() for f in tracer.frames()])
+
+
+def test_the_frame_of_a_route_has_no_such_id_either():
+    assert Intent.from_dict({"action": "Known", "request_id": "a b"}).request_id is None
 
 
 def test_topics_that_nobody_is_on_are_forgotten(monkeypatch):

@@ -164,7 +164,8 @@ def test_the_export_in_production_has_no_text_in_place_of_a_name(exported, actio
     ch, frames = exported
     assert _post(ch, "action", {"action": action, "request_id": request_id}).status_code == 400
     assert [f.summary for f in frames] == ["POST action ?", "result ok=False ops=0"]
-    assert {(f.action, f.request_id) for f in frames} == {("?", None)}
+    assert {f.action for f in frames} == {"?"}
+    assert "marker" not in str([f.request_id for f in frames])
 
 
 def test_the_export_in_production_has_no_text_of_a_browser_frame(exported):
