@@ -35,8 +35,11 @@ One JSON object per line (stderr):
 
 ```python
 from ux_channel.devtools.observability import observability_after_hook
-reg.after(observability_after_hook(json_logs=True, log_slow_ms=100))
+reg.after(observability_after_hook(reg, json_logs=True, log_slow_ms=100))
 ```
+
+With `metrics=` it also counts every action. A call of a name that `reg` does not have counts
+as `action="unregistered"`, so there are never more labels than actions.
 
 ## OpenTelemetry (distributed tracing)
 

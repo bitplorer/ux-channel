@@ -29,6 +29,9 @@ class IntentLogEntry:
     request_id: Optional[str] = None
     meta: dict[str, Any] = field(default_factory=dict)
 
+    def __post_init__(self) -> None:
+        self.args_keys = tuple(key[:128] for key in self.args_keys[:50])  # the caller writes them
+
     def to_dict(self) -> dict[str, Any]:
         return {
             "seq": self.seq,
