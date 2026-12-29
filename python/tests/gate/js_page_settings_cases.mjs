@@ -77,6 +77,6 @@ export const cases = Object.fromEntries([
       fs.readdirSync(new URL(dir, STATIC)).filter((f) => f.endsWith(".js")).map((f) => read(dir + f)));
     const found = (pattern) => [...new Set(files.flatMap((f) => [...f.matchAll(pattern)].map((m) => m[1])))];
     const members = (type, names) => t.ev(`${JSON.stringify(names)}.filter((n) => n in ${type}.prototype).sort()`);
-    return [await members("Document", found(/\bdocument\.(\w+)/g)), await members("HTMLFormElement", found(/\.(\w*[a-z][A-Z]\w*)/g))];
+    return [await members("Document", found(/\bdocument\.(\w+)/g)), await members("HTMLFormElement", found(/(?<!\bdocument)\.(\w*[a-z][A-Z]\w*)/g))];
   } }],
 ]);
