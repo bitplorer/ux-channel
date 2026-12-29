@@ -210,7 +210,7 @@ def registry_push_bus(registry: Any) -> PushBus:
 
 
 def close_channel_at_shutdown(app: Any, registry: Any) -> None:
-    """Close the registry's bus and RTC store when *app* shuts down, after its own lifespan.
+    """Close the registry's bus, its RTC store and what add-ons keep when *app* shuts down, after its own lifespan.
 
     Its start runs ``check_start``.
 
@@ -236,8 +236,12 @@ def close_channel_at_shutdown(app: Any, registry: Any) -> None:
         finally:
             if not registry.running_apps:
                 # Looked up now: boot may replace the bus, and the store is built on first use.
-                for part in (getattr(registry, "push_bus", None), getattr(registry, "rtc_store", None)):
+                own = getattr(registry, "push_bus", None), getattr(registry, "rtc_store", None)
+                for part in (*own, *(store for store, _ in registry.kept.values())):
                     if hasattr(part, "close"):
-                        await asyncio.to_thread(part.close)
+                        try:
+                            await asyncio.to_thread(part.close)
+                        except Exception:  # the others still have to close
+                            logging.getLogger("ux_channel.push").exception("%s failed to close", type(part).__name__)
 
     app.router.lifespan_context = lifespan

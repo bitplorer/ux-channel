@@ -334,6 +334,17 @@ add_socket(app, ch.registry, "/chat", chat, per_minute=60, access=my_ticket)
 A refused socket and a revoked one close with 1008. A message over a limit or not JSON gets
 `{"type": "error", "error": "why"}`, and the socket stays open. When `chat` returns, the socket closes.
 
+What the add-on opens, such as a store with a thread or a connection, it gives to the registry:
+
+```python
+rooms = ch.registry.keep("rooms", MyRooms(ch.registry.redis_url), shared=True)
+```
+
+`rooms.close()`, if there is one, runs in a thread when the app stops, after the Channel's own stores.
+It runs again after each further start of the app. One that raises is logged, and the others still
+close. `shared` says if all workers see the same data. With `shared=False`, `ch.doctor()` names it in
+its `one_process` row.
+
 ## Auth with FastAPI
 
 `/action` and `/batch` give their request to `ch.registry.auth_resolver`. When your own route

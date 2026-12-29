@@ -1,0 +1,2 @@
+- `ch.registry.keep(name, store, shared=...)` closes what an add-on opened when the app stops, and `ch.doctor()` names it if each worker has its own (#400).
+- A store of the Channel that fails to close at shutdown is logged, and the others still close.
