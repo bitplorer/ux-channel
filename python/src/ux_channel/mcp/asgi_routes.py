@@ -143,15 +143,18 @@ def open_session(body: Any, *, config: Any, sessions: Any, revocations: Any) -> 
     if type(ttl) not in (int, float) or not 0 < ttl < math.inf:
         raise ValueError("ttl_s must be a positive number of seconds")
     signer = URLSafeTimedSerializer(str(config.secret), salt=MCP_TICKET_SALT)
-    return sessions.create(
-        ticket=signer.dumps({"sub": me.id, "jti": secrets.token_urlsafe(16)}),
-        agent_id=me.id,
-        sub=me.id,
-        room=room,
-        scopes=scopes,
-        verticals=verticals,
-        ttl_s=min(ttl, longest),
-    )
+    try:
+        return sessions.create(
+            ticket=signer.dumps({"sub": me.id, "jti": secrets.token_urlsafe(16)}),
+            agent_id=me.id,
+            sub=me.id,
+            room=room,
+            scopes=scopes,
+            verticals=verticals,
+            ttl_s=min(ttl, longest),
+        )
+    except (PermissionError, ValueError) as exc:  # the store's own: the route shows the text of these
+        raise RuntimeError("the MCP session could not be stored") from exc
 
 
 def _narrow(sess: McpSession, config: Any) -> Optional[McpSession]:

@@ -16,8 +16,10 @@ from starlette.websockets import WebSocketDisconnect
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
+from ux_channel.host.context import Principal
 from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import ActionRegistry
+from ux_channel.protocol.capability import CapError
 from ux_channel.transport.ws_limits import WsRateLimiter, ws_limiter_from_config
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
@@ -133,11 +135,12 @@ def test_rtc_store_error_text_never_reaches_the_client(monkeypatch, error):
         assert answer.status_code == 500 and "hunter2" not in answer.text
 
 
-def test_a_failed_sfu_token_is_logged(monkeypatch, caplog):
+@pytest.mark.parametrize("error", [KeyError, RuntimeError])
+def test_a_failed_sfu_token_is_logged(monkeypatch, caplog, error):
     from ux_channel.realtime import sfu
 
     def broken(config):
-        raise KeyError(LEAK)
+        raise error(LEAK)
 
     monkeypatch.setattr(sfu, "get_sfu", broken)
     cfg = ChannelConfig.development(
@@ -146,6 +149,40 @@ def test_a_failed_sfu_token_is_logged(monkeypatch, caplog):
     )
     status, body = sfu.handle_sfu_token(cfg, {"room": "r"})
     assert (status, body["error"]) == (500, "sfu token mint failed")
+    assert "hunter2" in caplog.text
+
+
+@pytest.mark.parametrize("error", [PermissionError, ValueError])
+def test_mcp_session_store_error_text_never_reaches_the_client(monkeypatch, error):
+    app = FastAPI()
+    ch = Channel.boot(app, config=ChannelConfig.development(
+        secret=SECRET, allow_memory_stores=True, mount_agent_mcp=True, agent_token="tok",
+        agent_principal=Principal(id="bot"),
+    ))
+
+    def down(**kw):
+        raise error(LEAK)
+
+    monkeypatch.setattr(ch.registry.mcp_sessions, "create", down)
+    client = TestClient(app, raise_server_exceptions=False)
+    answer = client.post("/ux-channel/mcp/session", headers={"Authorization": "Bearer tok"}, json={})
+    assert answer.status_code == 500 and "hunter2" not in answer.text
+
+
+def test_an_unexpected_error_of_the_cap_check_is_logged(monkeypatch, caplog):
+    from ux_channel.cek.host_adapter import CekHostCapService
+
+    caps = CekHostCapService(SECRET)
+    cap = caps.mint("cart.add", {})
+    with pytest.raises(CapError, match="^action mismatch$"):  # a refusal still explains
+        caps.verify(cap, "cart.del", {})
+
+    def down(*a, **kw):
+        raise OSError(LEAK)
+
+    monkeypatch.setattr(type(caps.host.caps), "verify", down)
+    with pytest.raises(CapError, match="^capability could not be checked$"):
+        caps.verify(cap, "cart.add", {})
     assert "hunter2" in caplog.text
 
 
