@@ -248,6 +248,9 @@ function resolveLib() {{
 {helpers}
 function createAdapter() {{
   return {{
+    // mount() fills el itself, so a paint around it keeps what is in it
+    fills: true,
+
     /**
      * @param {{HTMLElement}} el host node
      * @param {{object}} props from bridge.mount / data-channel-bridge-props

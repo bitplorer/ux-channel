@@ -889,7 +889,9 @@
     if (!snap) return;
     var el = null;
     if (snap.id) el = document.getElementById(snap.id);
-    if (!el && snap.name) el = document.querySelector('[name="' + snap.name + '"]');
+    // Outside of body: a widget that is aside for this paint.
+    if (!document.body.contains(el)) el = null;
+    if (!el && snap.name) el = document.body.querySelector('[name="' + snap.name + '"]');
     if (el && el.focus) {
       el.focus();
       try {
@@ -947,6 +949,22 @@
     }
   }
 
+  // paint(root) with the mounted widgets of target out of its way; they come back after it.
+  function aroundWidgets(target, paint) {
+    var kept = global.uxBridge && global.uxBridge.keep && global.uxBridge.keep(target);
+    if (!kept) return paint(target, false);
+    try {
+      return paint(kept.root, kept.focused);
+    } finally {
+      kept.back();
+    }
+  }
+
+  // A widget's own elements are not part of what the server painted.
+  function paintedHtml(el) {
+    return global.uxBridge && global.uxBridge.html ? global.uxBridge.html(el) : el.outerHTML;
+  }
+
   function applyMorphBody(targetSel, html) {
     html = guardedHtml(html);
     var target = qs(targetSel);
@@ -954,8 +972,17 @@
       console.warn("[ux-channel] morph target not found:", targetSel);
       return null;
     }
-    var focusSnap = snapshotFocus();
     var scrollSnap = snapshotScroll(targetSel);
+    var painted = aroundWidgets(target, function (root, inWidget) {
+      return morphInto(root, targetSel, html, inWidget);
+    });
+    // Now, with the widgets back in it, the page is as long as before.
+    restoreScroll(scrollSnap);
+    return painted;
+  }
+
+  function morphInto(target, targetSel, html, inWidget) {
+    var focusSnap = inWidget ? null : snapshotFocus();
     var keepSnap = snapshotKeepValues(target);
     var editSnap = snapshotEdits(target);
     var tpl = document.createElement("template");
@@ -965,7 +992,6 @@
       target.innerHTML = guardedHtml(html, target);
       restoreEdits(target, editSnap);
       restoreFocus(focusSnap);
-      restoreScroll(scrollSnap);
       return target;
     }
     // CRITICAL: ch.refresh morphs often omit data-channel-id on the fragment root.
@@ -1007,7 +1033,6 @@
       }
     }
     restoreFocus(focusSnap);
-    restoreScroll(scrollSnap);
     reaperBridges();
     return qs(targetSel) || next;
   }
@@ -1017,9 +1042,11 @@
     if (!target) return;
     mode = mode || "outerHTML";
     if (mode === "innerHTML") {
-      var editSnap = snapshotEdits(target);
-      target.innerHTML = guardedHtml(html, target);
-      restoreEdits(target, editSnap);
+      aroundWidgets(target, function (root) {
+        var editSnap = snapshotEdits(root);
+        root.innerHTML = guardedHtml(html, root);
+        restoreEdits(root, editSnap);
+      });
       reaperBridges();
       return;
     }
@@ -1362,6 +1389,7 @@
       case "set_attr":
         var ae = qs(op.target);
         if (ae && op.attrs) {
+          var written = [];
           Object.keys(op.attrs).forEach(function (k) {
             var v = op.attrs[k];
             if (isEventOrSrcdoc(k)) {
@@ -1371,6 +1399,7 @@
             if (typeof v === "boolean") v = booleanAttr(k, v);
             if (v === null || v === undefined) {
               ae.removeAttribute(k);
+              written.push(k);
               return;
             }
             // Dict and list values are refused. String(object) is
@@ -1405,10 +1434,13 @@
               }
               var normalized = safeHref(raw);
               ae.setAttribute(k, normalized || raw);
+              written.push(k);
               return;
             }
             ae.setAttribute(k, v);
+            written.push(k);
           });
+          if (global.uxBridge && global.uxBridge.note) global.uxBridge.note(ae, written);
         }
         break;
       case "clear_errors":
@@ -2141,7 +2173,7 @@
     attachHello(intent);
     if (opts.optimistic && target) {
       var el = qs(target);
-      if (el) optimisticStack.push({ target: target, html: el.outerHTML });
+      if (el) optimisticStack.push({ target: target, html: paintedHtml(el) });
       if (opts.optimisticHtml) applyMorph(target, opts.optimisticHtml);
     }
     return enqueue(function () { return postIntent(intent, 0, opts.abortHolder); });
@@ -3451,7 +3483,7 @@
       var sel = '[data-channel-id="' + uid + '"]';
       var el = document.querySelector(sel);
       if (!el) return null;
-      var prev = el.outerHTML;
+      var prev = paintedHtml(el);
       applyMorph(sel, html);
       return function rollback() { applyMorph(sel, prev); };
     },

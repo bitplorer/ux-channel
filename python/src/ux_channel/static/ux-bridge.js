@@ -5,6 +5,7 @@
  * Load adapters (builtins.js / widgets.js) *after* this file.
  *
  * Public surface: register / apply / scan / instances / version.
+ * keep / html are for ux-channel.js: a mounted host survives a paint around it.
  * Scan passes the host element as op._el so mount does not re-query.
  *
  * Mount: one at a time per id. It ends when adapter.mount and, if the handle has
@@ -13,6 +14,12 @@
  * Update: adapter.update(handle, props) → handle.update(props) → remount.
  * Call:   adapter.call(handle, method, args) → handle[method](...args).
  * Adapters put methods on the handle; they should not re-wrap these verbs.
+ *
+ * Paint: an adapter with ``fills: true`` fills its host itself. Such a host, if it comes
+ * back with the same id, package and tag, stays the same element with all that is in it.
+ * The server's attributes arrive, and changed props go to update once.
+ * Every other widget that a paint touches is ended before it and mounted anew after it:
+ * its inside is the server's. So is one with changed props and no update.
  */
 (function (global) {
   "use strict";
@@ -27,10 +34,11 @@
   var adapters = Object.create(null);
   var instances = Object.create(null);
   var loading = Object.create(null); // id -> promise, until that mount has settled
+  var hosts = Object.create(null); // id -> its mount, also while it loads
 
   function register(name, adapter) {
     if (!name || !adapter || typeof adapter.mount !== "function") {
-      throw new Error("uxBridge.register(name, { mount, update?, call?, destroy? })");
+      throw new Error("uxBridge.register(name, { mount, fills?, update?, call?, destroy? })");
     }
     adapters[name] = adapter;
   }
@@ -70,6 +78,20 @@
         return Promise.resolve();
       }
       var attached = el.isConnected;
+      var before = hosts[id];
+      var props = op.props || {};
+      var mount = (hosts[id] = {
+        id: id,
+        package: op.package,
+        el: el,
+        adapter: adapter,
+        props: props,
+        // The host as the server painted it, to tell its attributes from the library's.
+        painted: before && before.el === el ? before.painted : el.cloneNode(false),
+      });
+      var gone = function () {
+        return mount.stale || (attached && !el.isConnected);
+      };
       var mounting = Promise.resolve()
         .then(function () {
           var old = instances[id];
@@ -77,7 +99,7 @@
           return old && old.dispose();
         })
         .then(function () {
-          return adapter.mount(el, op.props || {});
+          if (!gone()) return adapter.mount(el, ownCopy(props));
         })
         .then(function (handle) {
           var dispose =
@@ -90,14 +112,10 @@
                 : function () {};
           return Promise.resolve(handle && handle.ready).then(
             function () {
-              if (attached && !el.isConnected) return dispose();
-              instances[id] = {
-                package: op.package,
-                handle: handle,
-                el: el,
-                dispose: dispose,
-                adapter: adapter,
-              };
+              if (gone()) return dispose();
+              mount.handle = handle;
+              mount.dispose = dispose;
+              instances[id] = mount;
             },
             function (error) {
               dispose();
@@ -107,8 +125,9 @@
         });
       var settled = function () {
         delete loading[id];
-        // The host went away meanwhile; a new one with this id may be waiting.
-        if (attached && !el.isConnected) setTimeout(scan, 0);
+        if (instances[id] !== mount) delete hosts[id];
+        // A new host with this id may be waiting.
+        if (gone()) scan();
       };
       loading[id] = mounting.then(settled, settled);
       // A new promise, so a failure that no caller handles is still reported.
@@ -120,19 +139,23 @@
         console.warn("[ux-bridge] update missing instance", id);
         return Promise.resolve();
       }
+      inst.props = op.replace ? op.props || {} : Object.assign({}, inst.props, op.props);
+      [inst.el, inst.painted].forEach(function (el) {
+        el.setAttribute("data-channel-bridge-props", JSON.stringify(inst.props));
+      });
       if (inst.adapter.update) {
-        return Promise.resolve(inst.adapter.update(inst.handle, op.props, op.replace));
+        return Promise.resolve(inst.adapter.update(inst.handle, ownCopy(op.props), op.replace));
       }
       var handle = inst.handle;
       if (handle && typeof handle.update === "function") {
-        return Promise.resolve(handle.update(op.props, op.replace));
+        return Promise.resolve(handle.update(ownCopy(op.props), op.replace));
       }
       apply({
         op: "bridge.mount",
         id: id,
         package: inst.package,
-        props: op.props,
-        target: op.target,
+        props: inst.props,
+        _el: inst.el,
       });
       return Promise.resolve(); // as above: the caller does not wait for a library
     }
@@ -154,15 +177,212 @@
     if (op.op === "bridge.destroy") {
       var inst3 = instances[id];
       if (!inst3) return Promise.resolve();
-      return Promise.resolve()
-        .then(function () {
-          return inst3.dispose && inst3.dispose();
-        })
-        .then(function () {
-          delete instances[id];
-        });
+      // Now, not later: a second call for this id must not end it again.
+      delete instances[id];
+      delete hosts[id];
+      var ended = new Promise(function (resolve) { resolve(inst3.dispose()); });
+      var free = function () { delete loading[id]; };
+      // The next mount of this id waits for it.
+      loading[id] = ended.then(free, free);
+      return ended;
     }
     return Promise.resolve();
+  }
+
+  // For the library: Chart.js writes into its props, and then they no longer equal the server's.
+  function ownCopy(value) {
+    if (Array.isArray(value)) return value.map(ownCopy);
+    if (Object.prototype.toString.call(value) !== "[object Object]") return value;
+    if (Object.getPrototypeOf(value) !== Object.prototype) return value; // an object of the page
+    return Object.fromEntries(Object.entries(value).map(function (e) { return [e[0], ownCopy(e[1])]; }));
+  }
+
+  function readProps(el) {
+    try {
+      return JSON.parse(el.getAttribute("data-channel-bridge-props")) || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  // The order of the keys does not matter.
+  function sameProps(a, b) {
+    var text = function (value) {
+      return JSON.stringify(value, function (key, v) {
+        if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+        var sorted = Object.create(null);
+        Object.keys(v).sort().forEach(function (k) { sorted[k] = v[k]; });
+        return sorted;
+      });
+    };
+    return text(a) === text(b);
+  }
+
+  // Only what changed between two paints, so what the library set stays.
+  function takeAttributes(el, was, now) {
+    var names = was.getAttributeNames().concat(now.getAttributeNames());
+    names.forEach(function (name, i) {
+      var value = now.getAttribute(name);
+      if (names.indexOf(name) !== i || value === was.getAttribute(name)) return;
+      if (name === "class") {
+        was.classList.forEach(function (c) { if (!now.classList.contains(c)) el.classList.remove(c); });
+        now.classList.forEach(function (c) { if (!was.classList.contains(c)) el.classList.add(c); });
+      } else if (name === "style") {
+        Array.from(was.style).forEach(function (p) { el.style.removeProperty(p); });
+        el.style.cssText += now.style.cssText;
+      } else copyAttribute(el, now, name);
+    });
+  }
+
+  // As a node: the parser takes names, such as @click, that setAttribute refuses in some browsers.
+  function copyAttribute(to, from, name) {
+    var attr = from.getAttributeNode(name);
+    try {
+      if (attr) to.setAttributeNode(attr.cloneNode());
+      else to.removeAttribute(name);
+    } catch (e) {
+      // One bad name must not keep the other hosts out of the page.
+      console.error("[ux-bridge] attribute not set:", name, e);
+    }
+  }
+
+  // moveBefore keeps focus and iframes; without it the element leaves the page for a moment.
+  function place(parent, el, next) {
+    try {
+      parent.moveBefore(el, next);
+    } catch (e) {
+      parent.insertBefore(el, next);
+    }
+  }
+
+  function allHosts() {
+    return Array.from(document.querySelectorAll("[data-channel-bridge-id]"));
+  }
+
+  // The mounts in root (and root itself), without what another library built.
+  function mountsIn(root) {
+    var found = Object.keys(hosts)
+      .map(function (id) { return hosts[id]; })
+      .filter(function (m) { return m.el.isConnected && root.contains(m.el); });
+    return found.filter(function (m) {
+      return !found.some(function (other) { return other !== m && other.adapter.fills && other.el.contains(m.el); });
+    });
+  }
+
+  function fills(m) {
+    return m.adapter.fills;
+  }
+
+  // For a host that a paint does not keep; what the paint brought is mounted after it has ended.
+  function end(m) {
+    // One that still loads ends itself when it is ready.
+    if (instances[m.id] !== m) m.stale = true;
+    else {
+      settle({ op: "bridge.destroy", id: m.id });
+      loading[m.id].then(function () { scan(); });
+    }
+  }
+
+  /**
+   * Take the hosts that a library fills out of the way of a paint of root; back() ends it.
+   * Until then an empty host as the server painted it stands for each, so the paint and
+   * Idiomorph never touch a live one. ``root`` is what to paint, ``focused`` says that the
+   * focus is in one of them.
+   */
+  function keep(root) {
+    var found = mountsIn(root);
+    var mounts = found.filter(fills);
+    var others = found.filter(function (m) { return !fills(m); });
+    if (!mounts.length) {
+      others.forEach(end);
+      return { root: root, focused: false, back: function () {} };
+    }
+    var active = document.activeElement;
+    var focused = mounts.some(function (m) { return m.el.contains(active); });
+    var text = document.getSelection();
+    var range = focused && active.isContentEditable && text.anchorNode
+      ? [text.anchorNode, text.anchorOffset, text.focusNode, text.focusOffset] : null;
+    var scrolled = [];
+    var aside = document.createElement("div");
+    // After body: a selector finds the painted host first.
+    document.documentElement.appendChild(aside);
+    mounts.forEach(function (m) {
+      [m.el].concat(Array.from(m.el.querySelectorAll("*"))).forEach(function (el) {
+        if (el.scrollTop || el.scrollLeft) scrolled.push([el, el.scrollTop, el.scrollLeft]);
+      });
+      var standIn = m.painted.cloneNode(false);
+      if (m.el === root) root = standIn;
+      m.el.parentNode.insertBefore(standIn, m.el);
+      // A form of its own: the radios of two widgets must not become one group.
+      place(aside.appendChild(document.createElement("form")), m.el, null);
+    });
+    // Now: a destroy may empty its host, and a widget that stays was in it.
+    others.forEach(end);
+    // A host with the same id elsewhere in the page is not the one that this paint brings back.
+    var elsewhere = allHosts().filter(function (el) { return !root.contains(el); });
+    function back() {
+      var changed = mounts.filter(function (m) {
+        var now = allHosts().filter(function (el) {
+          return el.getAttribute("data-channel-bridge-id") === m.id && elsewhere.indexOf(el) === -1;
+        })[0];
+        var pkg = now && now.getAttribute("data-channel-bridge-package");
+        // Without the attribute the page says nothing about props: they came with an op.
+        var props = now && now.hasAttribute("data-channel-bridge-props") ? readProps(now) : m.props;
+        var differs = !sameProps(props, m.props);
+        var loads = instances[m.id] !== m;
+        var updates = loads || m.adapter.update || (m.handle && typeof m.handle.update === "function");
+        if (!now || now.localName !== m.el.localName || (pkg && pkg !== m.package) || (differs && !updates)) {
+          m.el.remove();
+          end(m);
+          return false;
+        }
+        place(now.parentNode, m.el, now);
+        now.remove();
+        takeAttributes(m.el, m.painted, now);
+        m.painted = now.cloneNode(false);
+        m.props = props;
+        return differs;
+      });
+      aside.remove();
+      scrolled.forEach(function (s) {
+        if (s[0].scrollTop !== s[1]) s[0].scrollTop = s[1];
+        if (s[0].scrollLeft !== s[2]) s[0].scrollLeft = s[2];
+      });
+      if (focused && active.isConnected) {
+        // Only a browser without moveBefore has lost the focus; the caret of an editor goes in every one.
+        if (document.activeElement !== active) active.focus({ preventScroll: true });
+        if (range) text.setBaseAndExtent.apply(text, range);
+      }
+      changed.forEach(function (m) {
+        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true });
+      });
+    }
+    return { root: root, focused: focused, back: back };
+  }
+
+  // Nobody waits for it; a failure is reported as an error that no caller handles.
+  function settle(op) {
+    new Promise(function (resolve) { resolve(apply(op)); });
+  }
+
+  // The HTML of root as the server knows it, without what the libraries built: to paint it again later.
+  function html(root) {
+    var copy = root.cloneNode(true);
+    var live = Array.from(root.querySelectorAll("*"));
+    var copies = Array.from(copy.querySelectorAll("*"));
+    mountsIn(root).filter(fills).forEach(function (m) {
+      var painted = m.painted.cloneNode(false);
+      if (m.el === root) copy = painted;
+      else copies[live.indexOf(m.el)].replaceWith(painted);
+    });
+    return copy.outerHTML;
+  }
+
+  // An op set these attributes on a host: from now on they are the server's.
+  function note(el, names) {
+    var id = el.getAttribute("data-channel-bridge-id");
+    if (!hosts[id] || hosts[id].el !== el) return;
+    names.forEach(function (name) { copyAttribute(hosts[id].painted, el, name); });
   }
 
   function scan(root) {
@@ -175,18 +395,11 @@
       if (!id || !pkg || loading[id]) return;
       // Skip a mounted id, unless its host was replaced by this one.
       if (instances[id] && instances[id].el.isConnected !== false) return;
-      var props = {};
-      var raw = el.getAttribute("data-channel-bridge-props");
-      if (raw) {
-        try {
-          props = JSON.parse(raw);
-        } catch (e) {}
-      }
       apply({
         op: "bridge.mount",
         id: id,
         package: pkg,
-        props: props,
+        props: readProps(el),
         _el: el,
       });
     });
@@ -196,6 +409,9 @@
     register: register,
     apply: apply,
     scan: scan,
+    keep: keep,
+    html: html,
+    note: note,
     instances: instances,
     version: "0.1.2",
   };

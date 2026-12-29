@@ -45,6 +45,7 @@ const { scripts, adapters, ops } = JSON.parse(process.argv[2]);
 const el = (tag) => ({
   tagName: String(tag).toUpperCase(), style: {}, dataset: {}, children: [],
   appendChild(c) { this.children.push(c); c.parent = this; return c; },
+  setAttribute() {}, cloneNode() { return this; },
   remove() { this.parent.children = this.parent.children.filter((c) => c !== this); },
 });
 globalThis.document = {

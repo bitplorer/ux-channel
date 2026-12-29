@@ -85,6 +85,7 @@
   }
 
   global.uxBridge.register("chart.js", {
+    fills: true,
     mount: function (el, props) {
       return loadChart().then(function (Chart) {
         var canvas = ensureCanvas(el);

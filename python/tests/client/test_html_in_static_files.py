@@ -22,11 +22,12 @@ GUARDED = "guardedHtml checked it"
 READ = "only reads"
 MODE = "the name of a swap mode"
 CHANNEL = [
+    ("return global.uxBridge && global.uxBridge.html ? global.uxBridge.html(el) : el.outerHTML;", READ),
     ("tpl.innerHTML = String(html).trim();", GUARDED),
     ("target.innerHTML = guardedHtml(html, target);", GUARDED),
     ('mode = mode || "outerHTML";', MODE),
     ('if (mode === "innerHTML") {', MODE),
-    ("target.innerHTML = guardedHtml(html, target);", GUARDED),
+    ("root.innerHTML = guardedHtml(html, root);", GUARDED),
     ('if (mode === "outerHTML") { applyMorph(targetSel, html); return; }', MODE),
     ("target.insertAdjacentHTML(mode, guardedHtml(html, into));", GUARDED),
     ('if (token === "srcdoc") return true;', "the guard's list of refused attributes"),
@@ -34,13 +35,12 @@ CHANNEL = [
     ('var doc = new DOMParser().parseFromString("<!doctype html>", "text/html");', "a constant"),
     ("root.innerHTML = raw;", "the guard itself, in a document where nothing loads or runs"),
     ('var page = new DOMParser().parseFromString(html, "text/html");', "a page of its own, where nothing runs"),
-    ("if (el) optimisticStack.push({ target: target, html: el.outerHTML });", READ),
     ('ops.push({ op: "morph", target: target, html: fresh.outerHTML });', READ),
-    ("var prev = el.outerHTML;", READ),
 ]
 ALLOWED = {
     "ux-channel.js": CHANNEL,
     "ux-channel.min.js": CHANNEL,
+    "ux-bridge.js": [("return copy.outerHTML;", READ)],
     "ux-inspector.js": [("dock.innerHTML = strings;", "fixed markup without a value")],
     "ux-peer-dom-drivers.js": [
         ("el.innerHTML = channel.guardedHtml(html, el);", GUARDED),

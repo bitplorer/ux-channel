@@ -32,7 +32,8 @@ ux-channel.js → ux-bridge.js → ux-inspector? → ux-webrtc?
 | Re-include `builtins` / `widgets` | Re-register packages + `scan` | Safe overwrite by name |
 | Pack **before** `ux-bridge` | Warn + return; page stays up | Load bridge first, then the pack again |
 | Multiple bridge hosts | Independent `instances[id]` | Different `data-channel-bridge-id` |
-| Morph / remove host | `reaperBridges()` destroys orphans | Does **not** wipe unrelated DOM |
+| Morph / swap around a mounted host | Same id, package and tag: the widget stays | [What stays](../bridges/BRIDGE_CONTRACT.md); a browser without `moveBefore` takes the element out for a moment, so its field says `blur` and an iframe in it loads again |
+| Remove host | `reaperBridges()` destroys orphans | Does **not** wipe unrelated DOM |
 | Static siblings next to morph targets | Untouched | Only `data-channel-id` / bridge hosts change |
 
 ## HTML from your own script

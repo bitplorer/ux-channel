@@ -72,6 +72,7 @@ import { defineAdapter } from '@ux-channel/bridge-core';
 import { Chart } from 'chart.js';
 
 defineAdapter('chart.js', {
+  fills: true, // mount fills the host itself
   mount(el, props) { /* new Chart(el, props) */ return instance; },
   update(inst, props) { /* ... */ },
   destroy(inst) { inst.destroy(); },
