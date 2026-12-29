@@ -273,6 +273,7 @@ def add_socket(
             try:
                 await asyncio.wait({work, watch}, return_when=asyncio.FIRST_COMPLETED)
                 if socket._revoked:
+                    work.cancel()  # first: it must not go on while the close waits for the client
                     await socket.close(1008, "ticket revoked")
             finally:
                 work.cancel()

@@ -250,7 +250,7 @@ class TicketRevocationList:
         ids = self.ref(ticket).split(":")[:2]
         with self._hook_lock:
             for key_id in ids:
-                left = [h for h in self._hooks.pop(key_id, []) if h is not callback]
+                left = [h for h in self._hooks.pop(key_id, []) if h != callback]  # not `is`: each read of a method is a new object
                 if left:
                     self._hooks[key_id] = left
 

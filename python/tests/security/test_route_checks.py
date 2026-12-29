@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from types import SimpleNamespace
 
 import pytest
@@ -9,7 +10,7 @@ from fastapi import FastAPI
 from starlette.applications import Starlette
 from starlette.responses import JSONResponse
 from starlette.testclient import TestClient
-from starlette.websockets import WebSocketDisconnect
+from starlette.websockets import WebSocket, WebSocketDisconnect
 
 from ux_channel import Channel, ChannelConfig, Principal
 from ux_channel.asgi import add_route, add_socket, mount_enhance_routes, routes as seam
@@ -323,6 +324,37 @@ def test_a_revoke_ends_the_socket_and_its_handler_cleans_up(sockets):
             ws.receive_json()
     assert (info.value.code, info.value.reason) == (1008, "ticket revoked")
     assert ended == ["192.0.2.1"]
+
+
+def test_a_closed_socket_leaves_no_callback(sockets):
+    ch, connect = sockets()
+    with connect():
+        assert ch.registry.revocations._hooks
+    assert not ch.registry.revocations._hooks
+
+
+def test_the_handler_does_nothing_more_while_a_revoked_socket_closes(sockets, monkeypatch):
+    steps, during_close, close = [], [], WebSocket.close
+
+    async def works(socket, address):
+        while True:
+            steps.append(1)
+            await asyncio.sleep(0)
+
+    async def slow(self, code=1000, reason=None):
+        before = len(steps)
+        for _ in range(20):
+            await asyncio.sleep(0)
+        during_close.append(len(steps) - before)
+        await close(self, code, reason)
+
+    monkeypatch.setattr(WebSocket, "close", slow)
+    ch, connect = sockets(handler=works)
+    with connect() as ws:
+        ch.revoke_ticket("t1")
+        with pytest.raises(WebSocketDisconnect):
+            ws.receive_json()
+    assert during_close[0] == 0
 
 
 def test_a_quiet_socket_learns_of_a_revoke_in_another_worker(sockets, monkeypatch):
