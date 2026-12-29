@@ -889,7 +889,9 @@
     if (!snap) return;
     var el = null;
     if (snap.id) el = document.getElementById(snap.id);
-    if (!el && snap.name) el = document.querySelector('[name="' + snap.name + '"]');
+    // Outside of body: a widget that is aside for this paint.
+    if (!document.body.contains(el)) el = null;
+    if (!el && snap.name) el = document.body.querySelector('[name="' + snap.name + '"]');
     if (el && el.focus) {
       el.focus();
       try {
@@ -970,14 +972,17 @@
       console.warn("[ux-channel] morph target not found:", targetSel);
       return null;
     }
-    return aroundWidgets(target, function (root, inWidget) {
+    var scrollSnap = snapshotScroll(targetSel);
+    var painted = aroundWidgets(target, function (root, inWidget) {
       return morphInto(root, targetSel, html, inWidget);
     });
+    // Now, with the widgets back in it, the page is as long as before.
+    restoreScroll(scrollSnap);
+    return painted;
   }
 
   function morphInto(target, targetSel, html, inWidget) {
     var focusSnap = inWidget ? null : snapshotFocus();
-    var scrollSnap = snapshotScroll(targetSel);
     var keepSnap = snapshotKeepValues(target);
     var editSnap = snapshotEdits(target);
     var tpl = document.createElement("template");
@@ -987,7 +992,6 @@
       target.innerHTML = guardedHtml(html, target);
       restoreEdits(target, editSnap);
       restoreFocus(focusSnap);
-      restoreScroll(scrollSnap);
       return target;
     }
     // CRITICAL: ch.refresh morphs often omit data-channel-id on the fragment root.
@@ -1029,7 +1033,6 @@
       }
     }
     restoreFocus(focusSnap);
-    restoreScroll(scrollSnap);
     reaperBridges();
     return qs(targetSel) || next;
   }

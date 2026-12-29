@@ -1,12 +1,13 @@
 // Cases for test_bridge_kept.py. `t` is from js_browser.mjs. The adapters are the test's own: they load no library.
 import fs from "node:fs";
 
-const bridge = fs.readFileSync(new URL("../../src/ux_channel/static/ux-bridge.js", import.meta.url), "utf8");
+const read = (name) => fs.readFileSync(new URL("../../src/ux_channel/static/" + name, import.meta.url), "utf8");
+const bridge = read("ux-bridge.js"), builtins = read("adapters/builtins.js");
 
 const ADAPTERS = `
   window.log = []; window.live = 0; window.ran = 0; window.loads = [];
-  function widget(updates, slow) {
-    return { mount(el, props) {
+  function widget(updates, slow, late) {
+    return { fills: true, mount(el, props) {
       const id = el.dataset.channelBridgeId, tick = () => {};
       log.push("mount " + id + " " + JSON.stringify(props));
       // As a library does: it empties the host, marks it and builds its own content.
@@ -16,7 +17,10 @@ const ADAPTERS = `
       el.querySelector("input").addEventListener("blur", () => log.push("blur " + id));
       window.addEventListener("resize", tick);
       live++;
-      const handle = { destroy() { log.push("destroy " + id); window.removeEventListener("resize", tick); live--; } };
+      const handle = { destroy() {
+        log.push("destroy " + id); window.removeEventListener("resize", tick); live--;
+        if (late) return new Promise((ended) => loads.push(() => { log.push("ended " + id); ended(); }));
+      } };
       if (updates) handle.update = (p, replace) => log.push("update " + id + " " + JSON.stringify(p) + (replace ? " all" : ""));
       if (slow) handle.ready = new Promise((ready) => loads.push(ready));
       return handle;
@@ -25,6 +29,16 @@ const ADAPTERS = `
   uxBridge.register("w", widget(true));
   uxBridge.register("fixed", widget(false));
   uxBridge.register("slow", widget(true, true));
+  uxBridge.register("late", widget(false, false, true));
+  uxBridge.register("sizes", { fills: true, mount(el) { live++;
+    el.innerHTML = '<input type="radio" name="size" value="s"><input type="radio" name="size" value="m" checked>'; return { update() {} }; } });
+  // Adds to what the server painted, so it does not say that it fills the host.
+  uxBridge.register("layer", { mount(el, props) {
+    const id = el.dataset.channelBridgeId, layer = el.appendChild(document.createElement("i"));
+    log.push("mount " + id + " " + JSON.stringify(props)); live++;
+    return { ready: props.slow && new Promise((ready) => loads.push(ready)), update(p) { log.push("update " + id); },
+      destroy() { log.push("destroy " + id); layer.remove(); live--; } };
+  } });
   window.host = (id) => document.querySelector('#box [data-channel-bridge-id="' + id + '"]');
   uxBridge.scan(document);`;
 
@@ -44,6 +58,8 @@ async function start(t) {
   await t.ev(ADAPTERS + ";0");
   await t.painted();
 }
+// What the adapters wait for has come.
+const loaded = async (t) => { await t.ev("loads.splice(0).forEach((go) => go()); 0"); await t.painted(); };
 const log = (t) => t.ev("log.splice(0)");
 
 // The visitor has typed, scrolled and is in the field.
@@ -72,6 +88,14 @@ export const cases = {
     await t.ev("delete Element.prototype.moveBefore");
     return kept(morph).run(t);
   } },
+  ...Object.fromEntries([true, false].map((moves) => ["kept: the caret in an editor, moveBefore " + moves, { html: box(host("a", {})), async run(t) {
+    await start(t);
+    if (!moves) await t.ev("delete Element.prototype.moveBefore");
+    await t.ev(`window.ed = host("a").appendChild(document.createElement("div")); ed.contentEditable = "true"; ed.textContent = "typed";
+      ed.focus(); getSelection().setBaseAndExtent(ed.firstChild, 2, ed.firstChild, 4); 0`);
+    await t.push(morph("1" + host("a", {})));
+    return t.ev("[document.activeElement === ed, getSelection().anchorNode === ed.firstChild, getSelection().anchorOffset, getSelection().focusOffset]");
+  } }])),
   "kept: the host is the target": { html: box(host("a", { n: 1 })), async run(t) {
     await start(t);
     await use(t, "a");
@@ -157,6 +181,67 @@ export const cases = {
     await t.ev("loads.forEach((ready) => ready()); 0");
     await t.painted();
     return [await log(t), await t.ev("[live, Object.keys(uxBridge.instances)]")];
+  } },
+  // Without "fills" the inside is the server's: its text, its fields and the widgets in it.
+  "the inside is the server's": { html: box(host("s", { n: 1 }, { pkg: "layer", inner: '<p id="price">1</p>' + host("a", { n: 1 }) })), async run(t) {
+    await start(t);
+    await use(t, "a");
+    await log(t);
+    const paint = (n, price) => morph(price + host("s", { n }, { pkg: "layer", inner: '<p id="price">' + price + "</p>" + host("a", { n }) }));
+    await t.push(paint(1, "2"));
+    const same = [await log(t), await used(t, "a")];
+    await t.push(paint(2, "3"));
+    await t.push({ op: "bridge.update", id: "s", props: { n: 3 } });
+    return [same, await log(t), await used(t, "a"), await t.ev("[price.textContent, host('s').querySelectorAll('i').length, live]")];
+  } },
+  "the inside is the server's, painted while it loads": { html: box(host("s", { slow: 1 }, { pkg: "layer", inner: "one" })), async run(t) {
+    await start(t);
+    await t.push(morph("1" + host("s", { slow: 1 }, { pkg: "layer", inner: "two" })));
+    await loaded(t);
+    await t.ev("new Promise((r) => setTimeout(r))"); // the bridge looks again in a task of its own
+    await loaded(t);
+    return [await log(t), await t.ev("[host('s').textContent, host('s').querySelectorAll('i').length, live]")];
+  } },
+  "spotlight and confetti": { html: box(host("s", {}, { pkg: "builtin/spotlight", inner: "one" }) + host("c", {}, { pkg: "builtin/confetti" })), async run(t) {
+    await start(t);
+    await t.ev(builtins + ";0");
+    await t.painted();
+    await t.push({ op: "bridge.call", id: "c", method: "burst", args: [] });
+    await t.push(morph(host("s", {}, { pkg: "builtin/spotlight", inner: "two" }) + host("c", {}, { pkg: "builtin/confetti" })));
+    await t.painted();
+    return t.ev(`[host("s").textContent, host("s").querySelectorAll(".ux-spotlight").length, host("c").querySelectorAll("canvas").length,
+      (({ width, height }) => host("c").firstChild.getContext("2d").getImageData(0, 0, width, height).data.some(Boolean))(host("c").firstChild)]`);
+  } },
+  "radios of two widgets": { html: box(`<form>${host("a", {}, { pkg: "sizes" })}</form><form>${host("b", {}, { pkg: "sizes" })}</form>`), async run(t) {
+    await start(t);
+    await t.push(morph(`1<form>${host("a", {}, { pkg: "sizes" })}</form><form>${host("b", {}, { pkg: "sizes" })}</form>`));
+    return t.ev("[...document.forms].map((f) => f.elements.size.value)");
+  } },
+  "a style with a variable": { html: box(host("a", {}, { more: ' style="--p:1px;padding:var(--p)"' })), async run(t) {
+    await start(t);
+    await t.push(morph(host("a", {}, { more: ' style="--p:9px;padding:var(--p)"' })));
+    return t.ev("[getComputedStyle(host('a')).paddingTop, host('a').style.minHeight]");
+  } },
+  "a field of the page with the same name goes": { html: box('<input name="q" id="page">' + host("a", {})), async run(t) {
+    await start(t);
+    await t.ev("page.focus(); 0");
+    await t.push(morph("gone" + host("a", {})));
+    return t.ev("document.activeElement === document.body");
+  } },
+  "the region keeps its scroll": { html: box(host("a", {})), async run(t) {
+    await start(t);
+    await t.ev(`document.head.append(Object.assign(document.createElement("style"), { textContent: "#box { height: 200px; overflow: auto }" }));
+      host("a").style.height = "3000px"; box.scrollTop = 1500; 0`);
+    await t.push(morph("1" + host("a", {})));
+    return t.ev("document.querySelector('#box').scrollTop");
+  } },
+  "destroy that takes time": { html: box(host("a", { n: 1 }, { pkg: "late" }) + host("b", { n: 1 }, { pkg: "late" })), async run(t) {
+    await start(t);
+    await t.push(morph(host("a", { n: 2 }, { pkg: "late" }) + host("b", { n: 2 }, { pkg: "late" })));
+    const waits = await log(t);
+    await t.push(morph(host("a", { n: 3 }, { pkg: "late" })));
+    await loaded(t);
+    return [waits, await log(t), await t.ev("[live, Object.keys(uxBridge.instances)]")];
   } },
   // The server's attributes arrive, what the library set stays.
   "attributes": { html: box(host("a", { n: 1 }, { more: ' class="one two" style="color:red;width:10px" title="x"' })), async run(t) {

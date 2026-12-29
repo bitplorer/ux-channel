@@ -9,6 +9,7 @@
     return;
   }
   global.uxBridge.register("sparkline", {
+    fills: true,
     mount: function (el, props) {
       var canvas =
         el.querySelector("canvas") ||
