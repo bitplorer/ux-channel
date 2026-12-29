@@ -2,16 +2,17 @@
 
 from __future__ import annotations
 
+import re
 import threading
 from typing import Dict
 
 
 class PrometheusMetrics:
-    """Minimal counters/histograms without requiring prometheus_client at import."""
+    """Minimal counters/summaries without requiring prometheus_client at import."""
 
     def __init__(self) -> None:
         self.counters: Dict[str, float] = {}
-        self.timings: Dict[str, list] = {}
+        self.timings: Dict[str, tuple[float, int]] = {}  # sum, count
         self._lock = threading.Lock()
 
     def incr(self, name: str, value: float = 1.0, **tags: str) -> None:
@@ -21,28 +22,42 @@ class PrometheusMetrics:
 
     def timing(self, name: str, ms: float, **tags: str) -> None:
         key = _key(name, tags)
-        self.timings.setdefault(key, []).append(ms)
+        with self._lock:
+            total, count = self.timings.get(key, (0.0, 0))
+            self.timings[key] = (total + ms, count + 1)
 
     def render_prometheus(self) -> str:
+        with self._lock:
+            samples = [(*k.partition("{"), "counter", {"": v}) for k, v in self.counters.items()]
+            samples += [
+                (*k.partition("{"), "summary", {"_sum": total, "_count": count})
+                for k, (total, count) in self.timings.items()
+            ]
         lines = []
-        for k, v in sorted(self.counters.items()):
-            lines.append(f"# TYPE {k.split('{')[0]} counter")
-            lines.append(f"{k} {v}")
-        for k, vals in sorted(self.timings.items()):
-            if not vals:
-                continue
-            avg = sum(vals) / len(vals)
-            lines.append(f"# TYPE {k.split('{')[0]} gauge")
-            lines.append(f"{k}_avg {avg}")
-            lines.append(f"{k}_count {len(vals)}")
+        last = None
+        for name, brace, labels, kind, values in sorted(samples, key=lambda s: s[:3]):
+            if name != last:
+                lines.append(f"# TYPE {name} {kind}")
+                last = name
+            lines.extend(f"{name}{suffix}{brace}{labels} {value}" for suffix, value in values.items())
         return "\n".join(lines) + "\n"
+
+
+def _name(text: str) -> str:
+    """A valid name for a metric or a label."""
+    text = re.sub("[^a-zA-Z0-9_]", "_", text)
+    return f"_{text}" if text[:1].isdigit() else text
+
+
+def _escaped(value: object) -> str:
+    return str(value).replace("\\", r"\\").replace('"', r"\"").replace("\n", r"\n")
 
 
 def _key(name: str, tags: dict) -> str:
     if not tags:
-        return name.replace(".", "_")
-    inner = ",".join(f'{k}="{v}"' for k, v in sorted(tags.items()))
-    return f"{name.replace('.', '_')}{{{inner}}}"
+        return _name(name)
+    inner = ",".join(f'{_name(k)}="{_escaped(v)}"' for k, v in sorted(tags.items()))
+    return f"{_name(name)}{{{inner}}}"
 
 
 def metrics_asgi_app(metrics: "PrometheusMetrics | None" = None):
