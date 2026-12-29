@@ -1,0 +1,3 @@
+- `uxChannel.applyResult(result, { keepTyped: true })` paints HTML that no action asked for and keeps the fields that the visitor has changed (ux-compose #226).
+- The console no longer shows the `value` of a checkbox or radio when a changed field is not kept.
+- **Fixed:** after a lost connection, text typed for a record that is gone no longer shows in the form of another one.

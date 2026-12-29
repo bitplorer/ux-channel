@@ -40,6 +40,12 @@ ux-channel.js → ux-bridge.js → ux-inspector? → ux-webrtc?
 
 `uxChannel.guardedHtml(html, element)` returns the HTML as the client would insert it, without the attributes that it refuses. It returns `null` if it refuses all of it: test for that, and leave the page as it is, because `innerHTML = null` empties the element. The console says what was refused. Pass the element whose `innerHTML` you set, because the same HTML gives other elements in a `div`, a `tbody` and an `svg`. Without an element it is checked as the content of a `template`.
 
+`uxChannel.applyResult({ ok: true, ops: [...] }, { keepTyped: true })` paints HTML that no action asked for, such as a page that your script has loaded again. A field in a `morph` that the visitor has changed keeps its state, of whatever kind it is. A field that was not touched shows what the server painted. A file input and a hidden one are not kept. The client does the same by itself after a lost connection. Without the option the HTML of the server wins.
+
+- **A changed field is not kept when its form may show another record now**, for example with another painted value in a field beside it, or with a hidden input that a widget has changed. The page then says that the last change was not kept.
+- **A changed field that is gone is dropped.** The console names it, never its value.
+- **Typed text stays in the page:** it goes into no attribute, storage, URL or request.
+
 ## Side effects that are **not** bugs
 
 * Inspector wraps `postIntent` / bridge apply for the dock.
