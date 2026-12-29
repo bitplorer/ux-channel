@@ -1,0 +1,1 @@
+- **Breaking:** a client sees the text of an RTC store error only for `RtcInputError` and `RoomFull`, new in `ux_channel.realtime.webrtc` (#455). A store of your own raises them instead of a plain `ValueError` or `OverflowError`. Every other error, and a failed SFU token, goes to the log.
