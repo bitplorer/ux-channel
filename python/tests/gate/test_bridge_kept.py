@@ -56,7 +56,7 @@ WANT = {
         [['update a {"n":2}', 'update b {"n":2}'], {"n": 2, "m": 1}], [], ['update a {"n":1,"m":1} all'],
     ],
     "an optimistic paint that is taken back": [[], USED],
-    "the check of the HTML": [[[], [0, False, "new", 0]], ["destroy a"], [0, 0]],
+    "the check of the HTML": [[[], [0, False, "new", 0]], [], [0, 1]],
 }
 
 

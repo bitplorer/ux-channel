@@ -19,6 +19,8 @@ export const cases = {
   "shadow": puts(shadow(MARKUP)),
   "morph": puts(op("morph", MARKUP)),
   "swap": puts(op("swap", MARKUP)),
+  "shadow refused": puts(shadow("<noscript>x</noscript>")),
+  "morph refused": puts(op("morph", "<noscript>x</noscript>")),
   "shadow alone": puts(shadow("<b>new</b>"), ALONE),
   "morph alone": puts(op("morph", "<b>new</b>"), ALONE),
 };
