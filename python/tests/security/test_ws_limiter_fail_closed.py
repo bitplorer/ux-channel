@@ -176,6 +176,9 @@ def test_an_unexpected_error_of_the_cap_check_is_logged(monkeypatch, caplog):
     cap = caps.mint("cart.add", {})
     with pytest.raises(CapError, match="^action mismatch$"):  # a refusal still explains
         caps.verify(cap, "cart.del", {})
+    with pytest.raises(CapError, match="^malformed cap$"):
+        caps.verify(cap + "\u00e9", "cart.add", {})
+    assert not caplog.records  # what a stranger sends is no error of ours
 
     def down(*a, **kw):
         raise OSError(LEAK)

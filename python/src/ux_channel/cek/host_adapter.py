@@ -253,6 +253,8 @@ class CekHostCapService:
         """``check_once=False`` also accepts a spent once-Cap: never authorize on it."""
         if not token:
             raise CapError("missing capability")
+        if not token.isascii():  # the Host fails on it: anyone could fill the log
+            raise CapError("malformed cap")
         from cek_host import OnceUsed, StoreDown
 
         once = self._once
