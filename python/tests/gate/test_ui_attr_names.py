@@ -37,6 +37,7 @@ HX_ON = {
     "hx_on_click": "hx-on:click",
     "hx_on__after_request": "hx-on::after-request",
     "hx_on_button__press": "hx-on:button:press",
+    "hx_on_shown_dot_bs_dot_modal": "hx-on:shown.bs.modal",
     "data_hx_on_click": "data-hx-on-click",
     "data_hx_on_htmx__after_request": "data-hx-on-htmx:after-request",
     "data_hx_on__after_request": "data-hx-on::after-request",
@@ -211,3 +212,11 @@ def test_hx_on_names_the_event_that_htmx_hears(ch, given, name):
     assert name in _written(button("Go", "Go", **{given: "run()"}))
     ux_dom = pytest.importorskip("ux_dom.dom")
     assert name in _written(str(ux_dom.button("Go", **ch.control("Go", extra={given: "run()"}).as_ux_dom())))
+
+
+@pytest.mark.parametrize("given, name", [("data_polka_dot_count", "data-polka-dot-count"), ("data_a__b", "data-a--b")])
+def test_a_data_name_is_the_same_as_text_and_through_ux_dom(ch, given, name):
+    control = ch.control("Go", extra={given: "1"})
+    assert name in _written(f"<i {control}>")
+    ux_dom = pytest.importorskip("ux_dom.dom")
+    assert name in _written(str(ux_dom.button("Go", **control.as_ux_dom())))
