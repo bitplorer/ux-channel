@@ -28,8 +28,8 @@ PUSH = "a push ticket or token, a public topic, or push_require_auth is off"
 OTHERS = {
     "POST /action": "preflight_action",
     "POST /batch": "preflight_action",
-    "GET /health": OPEN, "GET /ready": OPEN, "GET /version": OPEN, "GET /static": OPEN,
-    "GET /metrics": TRACE, "GET /rtc/metrics": TRACE, "GET /docs/howto": OPEN,
+    "GET /health": OPEN, "GET /ready": f"{OPEN}; the version and what is on: {TRACE}", "GET /static": OPEN,
+    "GET /version": TRACE, "GET /metrics": TRACE, "GET /rtc/metrics": TRACE, "GET /docs/howto": OPEN,
     "GET /catalog": "nothing: only there in development or with health_list_actions",
     "GET /push/{topic}": f"{PUSH}; see test_push_security.py",
     "WS /ws": f"{PUSH}; the Origin and a limit; see test_websocket_security.py",

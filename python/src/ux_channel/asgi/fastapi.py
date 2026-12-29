@@ -15,7 +15,6 @@ from ux_channel.wire.negotiate import encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
 import functools
-import hmac
 import logging
 import math
 import secrets
@@ -32,12 +31,19 @@ from ux_channel.asgi.pipeline import (
     headers_from_starlette,
     is_form,
     json_object,
-    origin_refused,
     preflight_action,
     rate_limited,
     warn_without_forms,
 )
-from ux_channel.asgi.starlette import form_body, form_response, html_response, refused_form
+from ux_channel.asgi.starlette import (
+    form_body,
+    form_response,
+    html_response,
+    ready_response,
+    refused_form,
+    trace_authorized,
+    version_response,
+)
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
 from ux_channel.host.off_loop import join_through_cancel, off_loop
@@ -82,21 +88,6 @@ except ImportError as exc:  # pragma: no cover
     ) from exc
 
 CHANNEL_JSON = MEDIA_TYPES["json"]  # default; binary via Accept/Content-Type
-
-def _trace_authorized(request: Request, config: Any) -> bool:
-    """For every operator route: the trace_token (Bearer or ?token=).
-
-    Without one configured: only if the config says development, and not from another site.
-    """
-    token = getattr(config, "trace_token", None)
-    if not token:
-        development = getattr(config, "environment", None) == "development"
-        return development and origin_refused(headers_from_starlette(request.headers), config) is None
-    scheme, _, bearer = (request.headers.get("authorization") or "").partition(" ")
-    given = [request.query_params.get("token") or ""]
-    if scheme.lower() == "bearer":
-        given.append(bearer.strip())
-    return any(hmac.compare_digest(g.encode(), token.encode()) for g in given)
 
 
 def static_dir() -> Path:
@@ -405,7 +396,7 @@ def mount_channel(
     @router.get("/metrics")
     async def metrics_endpoint(request: Request):
         """Prometheus text if app.state.ux_channel_metrics is set."""
-        if not _trace_authorized(request, config):
+        if not trace_authorized(request, config):
             return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
         m = getattr(app.state, "ux_channel_metrics", None)
         if m is None or not hasattr(m, "render_prometheus"):
@@ -438,10 +429,9 @@ def mount_channel(
         }
 
     @router.get("/version")
-    async def version_endpoint():
-        """Package + protocol version (safe for probes and client skew checks)."""
-        from ux_channel.devtools.info import package_info
-        return package_info(registry)
+    async def version_endpoint(request: Request):
+        """Package + protocol version, for the operator."""
+        return version_response(request, registry, config)
 
     @router.get("/health")
     async def health() -> dict[str, Any]:
@@ -869,14 +859,9 @@ def mount_channel(
 
 
     @router.get("/ready")
-    async def ready() -> Response:
-        """Readiness — registry importable; light package diagnostics."""
-        ok = registry is not None and hasattr(registry, "async_dispatch")
-        from ux_channel.devtools.info import package_info
-        payload = package_info(registry if ok else None)
-        payload["ok"] = ok
-        payload["status"] = "ready" if ok else "not_ready"
-        return JSONResponse(payload, status_code=200 if ok else 503)
+    async def ready(request: Request) -> Response:
+        """Readiness, open for probes."""
+        return ready_response(request, registry, config)
 
     if trace_http:
         
@@ -893,7 +878,7 @@ def mount_channel(
                     "<!doctype html><title>dx off</title><p>DX dashboard is off in production.</p>",
                     status_code=404,
                 )
-            if not _trace_authorized(request, config):
+            if not trace_authorized(request, config):
                 return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
             doc = {}
             try:
@@ -916,7 +901,7 @@ def mount_channel(
         @router.get("/trace")
         async def trace_dump(request: Request, request_id: str | None = None, limit: int = 200):
             """Wireshark-like dump of recent action/bridge frames (dev only)."""
-            if not _trace_authorized(request, config):
+            if not trace_authorized(request, config):
                 return JSONResponse({"ok": False, "error": "trace unauthorized"}, status_code=401)
             tr = get_tracer()
             if not tr.enabled:
@@ -931,14 +916,14 @@ def mount_channel(
 
         @router.get("/trace/conversations")
         async def trace_conversations(request: Request):
-            if not _trace_authorized(request, config):
+            if not trace_authorized(request, config):
                 return JSONResponse({"ok": False, "error": "trace unauthorized"}, status_code=401)
             tr = get_tracer()
             return {"enabled": tr.enabled, "conversations": tr.conversations()}
 
         @router.delete("/trace")
         async def trace_clear(request: Request):
-            if not _trace_authorized(request, config):
+            if not trace_authorized(request, config):
                 return JSONResponse({"ok": False, "error": "trace unauthorized"}, status_code=401)
             get_tracer().clear()
             return {"ok": True}
@@ -946,7 +931,7 @@ def mount_channel(
         @router.post("/trace/client")
         async def trace_client(request: Request):
             """Ingest browser-side frames (inspector) into the same ring buffer."""
-            if not _trace_authorized(request, config):
+            if not trace_authorized(request, config):
                 return JSONResponse({"ok": False, "error": "trace unauthorized"}, status_code=401)
             tr = get_tracer()
             if not tr.enabled:
@@ -1607,7 +1592,7 @@ def mount_channel(
     @router.get("/rtc/metrics")
     async def uid_rtc_metrics(request: Request):
         """JSON snapshot of WebRTC signaling counters (P1)."""
-        if not _trace_authorized(request, config):
+        if not trace_authorized(request, config):
             return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
         from ux_channel.realtime.webrtc_metrics import rtc_metrics
 

@@ -84,8 +84,8 @@ per worker only.
 | **POST** | `/ux-channel/action` | Intent → Result (`application/ux-channel+json` or JSON) |
 | **POST** | `/ux-channel/batch` | `{"intents": [...]}` → their Results |
 | **GET** | `/ux-channel/health` | Liveness |
-| **GET** | `/ux-channel/ready` | Readiness |
-| **GET** | `/ux-channel/version` | Library / protocol info |
+| **GET** | `/ux-channel/ready` | Ready or not; details [with the token](OBSERVABILITY.md#operator-routes) |
+| **GET** | `/ux-channel/version` | Library / protocol info ([token in production](OBSERVABILITY.md#operator-routes)) |
 | **GET** | `/ux-channel/static/*` | Client JS (`ux-channel.js`, bridge, inspector) |
 | **GET** | `/ux-channel/catalog` | Action catalog: only in development, or with `health_list_actions=True` |
 | **GET** | `/ux-channel/metrics` | Prometheus, if configured ([token in production](OBSERVABILITY.md#operator-routes)) |

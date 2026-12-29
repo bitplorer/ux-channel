@@ -4,6 +4,7 @@ Starlette host adapter — security parity with FastAPI (next steps).
 
 from __future__ import annotations
 
+import hmac
 import html
 import inspect
 import logging
@@ -11,7 +12,7 @@ import math
 
 from ux_channel.asgi.core import limited_body
 from ux_channel.asgi.pipeline import (
-    check_body, csrf_refused, headers_from_starlette, is_form, json_object, warn_without_forms,
+    check_body, csrf_refused, headers_from_starlette, is_form, json_object, origin_refused, warn_without_forms,
 )
 from ux_channel.wire.negotiate import encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
@@ -26,6 +27,7 @@ from ux_channel.host.registry import ActionRegistry, cap_key
 from ux_channel.security.security import navigable_path, warn_trusted_proxy
 from ux_channel.transport.push import close_channel_at_shutdown, stream_filter_args
 from ux_channel.transport.stream import ResultStream, format_sse
+from ux_channel.devtools.info import package_info
 from ux_channel.devtools.trace import FrameKind, get_tracer
 from ux_channel.protocol.types import Intent, Result
 
@@ -53,6 +55,35 @@ CHANNEL_JSON = MEDIA_TYPES["json"]
 
 def static_dir() -> Path:
     return Path(__file__).resolve().parent.parent / "static"
+
+
+def trace_authorized(request: Request, config: Any) -> bool:
+    """For every operator route: the trace_token (Bearer or ?token=).
+
+    Without one configured: only if the config says development, and not from another site.
+    """
+    token = getattr(config, "trace_token", None)
+    if not token:
+        development = getattr(config, "environment", None) == "development"
+        return development and origin_refused(headers_from_starlette(request.headers), config) is None
+    scheme, _, bearer = (request.headers.get("authorization") or "").partition(" ")
+    given = [request.query_params.get("token") or ""]
+    if scheme.lower() == "bearer":
+        given.append(bearer.strip())
+    return any(hmac.compare_digest(g.encode(), token.encode()) for g in given)
+
+
+def version_response(request: Request, registry: Any, config: Any) -> Response:
+    if not trace_authorized(request, config):
+        return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
+    return JSONResponse(package_info(registry))
+
+
+def ready_response(request: Request, registry: Any, config: Any) -> Response:
+    """Ready or not for everyone; the version and what is on only for the operator."""
+    ok = hasattr(registry, "async_dispatch")
+    body = package_info(registry if ok else None) if trace_authorized(request, config) else {}
+    return JSONResponse({**body, "ok": ok, "status": "ready" if ok else "not_ready"}, status_code=200 if ok else 503)
 
 
 MAX_FORM_FIELDS = 1000  # not every Starlette we allow has a limit of its own
@@ -331,16 +362,11 @@ def channel_routes(
 
         return JSONResponse(health_payload(registry, health_list=health_list, path=path))
 
-    async def version_ep(_: Request) -> Response:
-        from ux_channel.devtools.info import package_info
-        return JSONResponse(package_info(registry))
+    async def version_ep(request: Request) -> Response:
+        return version_response(request, registry, config)
 
-    async def ready(_: Request) -> Response:
-        from ux_channel.devtools.info import package_info
-        body = package_info(registry)
-        body["ok"] = True
-        body["status"] = "ready"
-        return JSONResponse(body)
+    async def ready(request: Request) -> Response:
+        return ready_response(request, registry, config)
 
     return [
         Route(f"{path}/action", uid_action, methods=["POST"]),
