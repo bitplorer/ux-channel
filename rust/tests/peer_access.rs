@@ -76,13 +76,16 @@ fn an_unfinished_request_holds_up_nobody_and_ends() {
     let peer = start(Some("127.0.0.1"));
     let unfinished: Vec<TcpStream> = (0..3)
         .map(|_| {
-            let head = "POST /ux-channel/action HTTP/1.1\r\nHost: x\r\nContent-Length: 2000\r\n\r\n";
+            let head = "POST /ux-channel/action HTTP/1.1\r\nHost: localhost\r\nContent-Length: 2000\r\n\r\n";
             send(&peer.addr, head, 20)
         })
         .collect();
 
-    let get = "GET /ux-channel/health HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n";
-    let health = answer(send(&peer.addr, get, 3));
+    let get = format!(
+        "GET /ux-channel/health HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n",
+        peer.addr
+    );
+    let health = answer(send(&peer.addr, &get, 3));
     assert!(health.starts_with("HTTP/1.1 200"), "{health}");
 
     for stream in unfinished {
@@ -111,7 +114,7 @@ fn a_request_with_two_readings_is_refused() {
         ("Content-Length: 300000\r\n", "413"),
         (long.as_str(), "431"),
     ] {
-        let post = format!("POST /ux-channel/action HTTP/1.1\r\nHost: x\r\n{headers}\r\n");
+        let post = format!("POST /ux-channel/action HTTP/1.1\r\nHost: localhost\r\n{headers}\r\n");
         let refused = answer(send(&peer.addr, &post, 20));
         let shown = &headers[..headers.len().min(60)];
         assert!(
@@ -120,7 +123,7 @@ fn a_request_with_two_readings_is_refused() {
         );
     }
     for line in ["GET /ux-channel/health", "GET  / HTTP/1.1", "GET / HTTP/2.0"] {
-        let refused = answer(send(&peer.addr, &format!("{line}\r\nHost: x\r\n\r\n"), 20));
+        let refused = answer(send(&peer.addr, &format!("{line}\r\nHost: localhost\r\n\r\n"), 20));
         assert!(refused.starts_with("HTTP/1.1 400 "), "{line}: {refused}");
     }
 }
@@ -128,9 +131,58 @@ fn a_request_with_two_readings_is_refused() {
 #[test]
 fn one_connection_gets_one_answer() {
     let peer = start(Some("127.0.0.1"));
-    let get = "GET /ux-channel/health HTTP/1.1\r\nHost: x\r\n\r\n";
+    let get = format!("GET /ux-channel/health HTTP/1.1\r\nHost: {}\r\n\r\n", peer.addr);
     let text = answer(send(&peer.addr, &get.repeat(2), 20));
     assert_eq!(text.matches("HTTP/1.1 200").count(), 1, "{text}");
+}
+
+#[test]
+fn only_the_pages_of_the_peer_may_use_it() {
+    let peer = start(Some("127.0.0.1"));
+    let own = peer.addr.as_str();
+    let port = own.rsplit(':').next().unwrap();
+    let named = format!("LocalHost:{port}");
+    let body = r#"{"v":"1","action":"Counter.get","args":{}}"#;
+    let ask = |line: &str, headers: &str| {
+        let length = if line.starts_with("POST") { body } else { "" };
+        let text = format!(
+            "{line} HTTP/1.1\r\n{headers}Content-Length: {}\r\n\r\n{length}",
+            length.len()
+        );
+        answer(send(own, &text, 20))
+    };
+    let get = "GET /";
+    let post = "POST /ux-channel/action";
+
+    for (line, headers) in [
+        (get, format!("Host: {own}\r\n")),
+        (get, format!("Host: {named}\r\n")),
+        (post, format!("Host: {own}\r\n")),
+        (post, format!("Host: {own}\r\nOrigin: http://{own}\r\n")),
+        (post, format!("Host: {named}\r\nOrigin: http://{named}\r\n")),
+    ] {
+        let text = ask(line, &headers);
+        assert!(text.starts_with("HTTP/1.1 200 "), "{line} {headers}: {text}");
+        assert!(!text.to_lowercase().contains("access-control"), "{text}");
+    }
+    for (line, headers, status) in [
+        (get, format!("Host: example.org:{port}\r\n"), 403),
+        (get, "Host: 127.0.0.1:1\r\n".to_string(), 403),
+        (get, "Host: localhost\r\n".to_string(), 403),
+        (get, String::new(), 400),
+        (get, format!("Host: {own}\r\nHost: {own}\r\n"), 400),
+        (post, format!("Host: example.org:{port}\r\nOrigin: http://example.org:{port}\r\n"), 403),
+        (post, format!("Host: {own}\r\nOrigin: http://example.org\r\n"), 403),
+        (post, format!("Host: {own}\r\nOrigin: https://{own}\r\n"), 403),
+        (post, format!("Host: {own}\r\nOrigin: null\r\n"), 403),
+        (post, format!("Host: {own}\r\nOrigin: http://{own}\r\nOrigin: null\r\n"), 400),
+    ] {
+        let text = ask(line, &headers);
+        assert!(
+            text.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{line} {headers}: {text}"
+        );
+    }
 }
 
 #[test]
