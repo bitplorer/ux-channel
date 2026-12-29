@@ -50,8 +50,9 @@ def attr_name(name: str) -> str:
     name = name.removeprefix("_").removesuffix("_") or name  # hyperscript uses the attribute "_"
     if name.startswith(("aria_", "data_", "hx_")) or name == "http_equiv":
         name = name.replace("_", "-")
-        if on := re.match("(data-)?hx-on-", name):  # for htmx hx-on::x is the event htmx:x, and hx-on:x another one
-            name = on[0][:-1] + ":" + re.sub("^-|--", ":", name[on.end():])
+        if name.startswith(("hx-on-", "data-hx-on-")):  # for htmx hx-on::x is the event htmx:x, and hx-on:x another one
+            name = name.replace("hx-on--", "hx-on::", 1).replace("--", ":")
+            name = re.sub("^hx-on-", "hx-on:", name)
     elif name.startswith(("xlink_", "xml_", "xmlns_")):
         name = name.replace("_", ":", 1)
     if not re.fullmatch(r"[^\s\x00-\x1f\x7f\"'<>/=]+", name):
