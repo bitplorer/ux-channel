@@ -205,6 +205,11 @@ WRONG = [
     *(("/mcp/session/revoke", body) for body in [
         *({"ticket": value} for value in (None, 0, [], {}, False, "")), {"tikcet": "x"},
     ]),
+    ("/trace/client", {"frames": {}}),
+    *(("/trace/client", {"frames": [{"kind": "k"}, {"kind": "k", key: value}]}) for key, value in [
+        ("kind", 5), ("summary", ["marker"]), ("request_id", ["marker"]), ("trace_id", {}), ("action", 5),
+        ("duration_ms", "marker"), ("duration_ms", {}), ("duration_ms", True), ("ok", "marker"), ("ok", 1), ("detail", []),
+    ]),
 ]
 
 
@@ -220,6 +225,7 @@ def test_a_wrong_value_is_not_read_as_left_out(full, route, body):
         assert response.status_code == 400, response.text
     assert "marker" not in response.text
     assert full.ran == []
+    assert not traced()
     assert full.sessions.get_by_ticket(own)
 
 

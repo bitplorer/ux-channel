@@ -20,7 +20,7 @@ import math
 import secrets
 
 from pathlib import Path
-from typing import Any, Optional, Union
+from typing import Any, Mapping, Optional, Union
 from urllib.parse import quote
 
 from ux_channel.asgi.core import limited_body
@@ -942,22 +942,29 @@ def mount_channel(
             body, refused = await _json_body(request)
             if refused is not None:
                 return refused
-            events = body.get("frames") or body.get("events") or []
-            if not isinstance(events, list):
-                return JSONResponse({"ok": False, "error": "frames must be a list"}, status_code=400)
-            for ev in events[:100]:
-                if not isinstance(ev, dict):
-                    continue
-                tr.emit(
-                    ev.get("kind") or "client",
-                    (tr.config.capture_payloads and ev.get("summary")) or "client event",
-                    request_id=ev.get("request_id"),
-                    action=ev.get("action"),
-                    duration_ms=ev.get("duration_ms"),
-                    ok=ev.get("ok"),
-                    detail=ev.get("detail") or {},
-                    trace_id=ev.get("trace_id"),
-                )
+            try:
+                events = typed(body, list, "frames", "events", default=[])
+                # All of them before the first one is stored.
+                frames = [
+                    {
+                        "kind": typed(ev, str, "kind") or "client",
+                        "summary": typed(ev, str, "summary") or "client event",
+                        "request_id": typed(ev, str, "request_id"),
+                        "action": typed(ev, str, "action"),
+                        "duration_ms": typed(ev, float, "duration_ms"),
+                        "ok": typed(ev, bool, "ok"),
+                        "detail": typed(ev, Mapping, "detail"),
+                        "trace_id": typed(ev, str, "trace_id"),
+                    }
+                    for ev in events[:100]
+                    if isinstance(ev, dict)
+                ]
+            except ValueError as exc:
+                return JSONResponse({"ok": False, "error": str(exc)}, status_code=400)
+            for frame in frames:
+                if not tr.config.capture_payloads:
+                    frame["summary"] = "client event"
+                tr.emit(**frame)
             return {"ok": True, "ingested": min(len(events), 100)}
 
 
