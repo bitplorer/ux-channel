@@ -168,7 +168,7 @@ def _refusal_snapshot(result: Result) -> Optional[Result]:
     )
 
 from ux_channel.protocol.json_codec import JsonLimitError, check_json_limits
-from ux_channel.protocol.types import ErrorObject, Intent, Result
+from ux_channel.protocol.types import ErrorObject, Intent, Result, plain_id
 
 if TYPE_CHECKING:
     from ux_channel.devtools.enterprise import ActionPolicy
@@ -304,14 +304,14 @@ _WITHOUT_CONFIG: dict[str, Any] = {
 }
 
 
-def _policy_before(intent: Intent, args: Any = None, principal: Any = None, **kw: Any) -> Optional[Result]:
+def _policy_before(intent: Intent, args: Any = None) -> Optional[Result]:
     """The process-wide policy engine, once rules are registered."""
     from ux_channel.security.policy import get_policy
 
     eng = get_policy()
     if eng is None:
         return None
-    ok, reason = eng.check_action(intent, principal)
+    ok, reason = eng.check_action(intent, _identity(_principal_override))  # bound by the dispatch
     if ok:
         return None
     _sec("policy_deny", action=getattr(intent, "action", ""), reason=reason)
@@ -922,9 +922,11 @@ class ActionRegistry:
             _sec(
                 "auth_resolver_failed",
                 action="",
-                reason=str(exc) or type(exc).__name__,
+                reason=type(exc).__name__,
             )
-            raise AuthResolverFailed(str(exc) or type(exc).__name__) from exc
+            # The caller sees this text: what the resolver said is for the log.
+            why = f": {self._internal_message(exc)}" if self.expose_internal_errors else ""
+            raise AuthResolverFailed(f"auth_resolver failed{why}") from exc
 
     def _prepare(
         self, intent: Intent | Mapping[str, Any]
@@ -951,7 +953,7 @@ class ActionRegistry:
 
         # The caller writes both, and every after-hook gets them: logs, stores, Redis.
         cut, most = _trace_api()._cut, _trace_api().MAX_NAME
-        intent.request_id = cut(intent.request_id or "req_" + _trace_api().new_trace_id()[3:], most)
+        intent.request_id = plain_id(intent.request_id) or "req_" + _trace_api().new_trace_id()[3:]
 
         try:
             validate_action_name(intent.action)
@@ -1012,7 +1014,7 @@ class ActionRegistry:
                 args,
                 Result.failure(
                     "unauthorized",
-                    f"auth_resolver failed: {exc}",
+                    str(exc),
                     **{k: v for k, v in meta_base.items() if v is not None},
                 ),
                 None,

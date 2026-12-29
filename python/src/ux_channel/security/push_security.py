@@ -221,6 +221,8 @@ def authorize_push_subscribe(
     1. Validate topic shape
     2. If ``push_open`` — allow (explicit break-glass)
     3. If public prefix and ``push_allow_public`` — allow
+       (from here on the tenant prefix and the topic rules come first; a rule gets the
+       ``sub`` of a ticket that is valid for the topic)
     4. If ticket valid for topic — allow
     5. If shared push_token matches (token or bearer) — allow
     6. If not ``push_require_auth`` — allow (development default)
@@ -246,8 +248,16 @@ def authorize_push_subscribe(
     allow_public = getattr(config, "push_allow_public", True)
     is_public = bool(allow_public and topic_is_public(t, config))
 
+    ticket_err: Optional[str] = None
+    sub = expected_sub
+    if ticket:
+        try:
+            sub = verify_push_ticket(config, ticket, t, expected_sub=expected_sub).get("sub")
+        except PushAuthError as exc:
+            ticket_err = str(exc)
+
     # Tenant prefix + topic policy (Wave integrity): apply before credential success
-    ok_tp, why_tp = _tenant_and_policy(config, t, sub=expected_sub)
+    ok_tp, why_tp = _tenant_and_policy(config, t, sub=sub)
     if not ok_tp:
         # Public topics still go through policy; tenant only bites non-public inside helper
         _emit_push_deny(t, why_tp)
@@ -257,15 +267,8 @@ def authorize_push_subscribe(
         return True, "public"
 
     # ticket first (scoped)
-    if ticket:
-        try:
-            verify_push_ticket(config, ticket, t, expected_sub=expected_sub)
-            return True, "ticket"
-        except PushAuthError as exc:
-            # fall through to token / deny — but remember failure if require auth
-            ticket_err = str(exc)
-    else:
-        ticket_err = None
+    if ticket and ticket_err is None:
+        return True, "ticket"
 
     cred = token or bearer
     if _token_ok(config, cred):

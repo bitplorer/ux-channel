@@ -105,6 +105,8 @@ def _tel_after(intent: Any, result: Any) -> Any:
     return result
 
 
+# One cart and one message for every visitor: this demo has no login.
+# With a login, state(ch).session has them per visitor.
 CART: dict[str, int] = {}
 
 @ch.on(name="demo.ping", refresh=[

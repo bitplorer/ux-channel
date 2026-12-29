@@ -13,7 +13,6 @@ MERMAID_METHODS = ("update", "destroy", "render")
 class _State:
     chart: str = "graph TD\n  A-->B"
     theme: str = "dark"
-    security_level: str = "strict"
 
 class MermaidBridge(BridgeFactoryMixin):
     package = MERMAID_PACKAGE
@@ -21,9 +20,9 @@ class MermaidBridge(BridgeFactoryMixin):
     description = "Mermaid diagrams"
 
     def __init__(self, ch, id=None, *, chart="graph TD\n  A-->B", theme="dark",
-                 security_level="strict", auto_register=True):
+                 auto_register=True):
         super().__init__(
-            ch, id, chart=chart, theme=theme, security_level=security_level,
+            ch, id, chart=chart, theme=theme,
             auto_register=auto_register,
         )
 
@@ -35,7 +34,6 @@ class MermaidBridge(BridgeFactoryMixin):
         return {
             "chart": st.chart,
             "theme": st.theme,
-            "securityLevel": st.security_level,
         }
 
     def render(self, chart: str | None = None):

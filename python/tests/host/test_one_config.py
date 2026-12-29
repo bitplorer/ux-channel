@@ -42,6 +42,7 @@ every_way = pytest.mark.parametrize("give", GIVE.values(), ids=GIVE)
 def _no_redis(monkeypatch):
     monkeypatch.delenv("REDIS_URL", raising=False)
     yield
+    monkeypatch.undo()  # both read the environment
     reset_concurrency_settings()
     reset_wire()
 

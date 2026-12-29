@@ -9,6 +9,7 @@ dependency-free…"""
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Mapping, MutableMapping, Optional, Sequence
@@ -46,6 +47,14 @@ def typed(data: Mapping[str, Any], kind: Any, *names: str, default: Any = None) 
             raise ValueError(f"{name} must be {_KINDS[kind]}")
         return value
     return default
+
+
+def plain_id(value: Any) -> Optional[str]:
+    """A caller's ``request_id``, or None if it is anything but the plain characters of an id.
+
+    It goes to logs, stores, traces and hooks. Refused whole: a cut token would no longer look like one.
+    """
+    return value if isinstance(value, str) and re.fullmatch(r"[A-Za-z0-9._:-]{1,128}", value) else None
 
 
 def _ops_list(ops: Any) -> list[Any]:
@@ -188,7 +197,7 @@ class Intent:
             args=dict(typed(data, Mapping, "args", default={})),
             cap=typed(data, str, "cap"),
             target=data.get("target"),
-            request_id=data.get("request_id"),
+            request_id=plain_id(data.get("request_id")),
             form=dict(typed(data, Mapping, "form", default={})) or None,
             accept_stream=bool(data.get("accept_stream", False)),
             idempotency_key=typed(data, str, "idempotency_key"),

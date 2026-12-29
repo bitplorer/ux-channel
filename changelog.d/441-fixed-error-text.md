@@ -1,0 +1,1 @@
+- When the auth resolver, a policy rule, the situation of a room or a dispatch in a parallel group raises, the caller gets a fixed text and the log gets the details (#441). `expose_internal_errors` still adds the text of an auth resolver or a dispatch.

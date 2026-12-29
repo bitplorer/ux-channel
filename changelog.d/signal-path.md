@@ -1,0 +1,1 @@
+- **Security:** `signal.set` refuses a path with a part `__proto__`, `constructor` or `prototype`, in the browser and on the server.

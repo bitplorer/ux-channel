@@ -1,0 +1,1 @@
+- An add-on hears of a revoke: `revocations.add_kind(name, max_age=..., on_revoke=fn)` calls `fn` after `ch.revoke_ticket` and `ch.revoke_subject`, in a thread of the process that revokes. `ch.revoke_subject` now says what it does not end, such as a LiveKit call.

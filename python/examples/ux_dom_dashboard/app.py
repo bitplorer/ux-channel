@@ -64,6 +64,8 @@ SERIES = {
 }
 
 
+# This demo has no login, so ch.draft holds one period and one message for every visitor.
+# With a login, state(ch).session has them per visitor.
 def _period() -> str:
     p = ch.draft.get("period") or "7d"
     return p if p in SERIES else "7d"
