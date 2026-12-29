@@ -158,7 +158,7 @@ def _region_push(call):
 
 @pytest.mark.parametrize("call, start", [
     (_region_push(lambda ch, box: box._fanout_broadcast(["box"])), "region push publish failed"),
-    (_region_push(lambda ch, box: ch.registry._actions["box.save"].fn()), "region action push failed"),
+    (_region_push(lambda ch, box: ch.registry._actions["box.save"]()), "region action push failed"),
     (_form_page, "form_page failed"),
     (_finish_after_cancel, "finalize after cancel"),
     (_audit, "audit_failed"),
