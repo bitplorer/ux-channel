@@ -160,6 +160,7 @@ def test_revoke_subject_closes_an_open_socket_of_the_add_on(server):
             ws.send_json({"n": 1})
             assert ws.receive_json() == {"n": 1}
             ch.revoke_subject("ann")
+            ws.send_json({"n": 2})  # an answer, not a wait, if the socket is still open
             with pytest.raises(WebSocketDisconnect) as ended:
                 ws.receive_json()
         assert (ended.value.code, ended.value.reason) == (1008, "ticket revoked")
