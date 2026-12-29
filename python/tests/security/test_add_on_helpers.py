@@ -15,7 +15,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 
 from ux_channel import Channel, ChannelConfig
-from ux_channel.asgi import add_route, add_socket, off_loop, trace_authorized
+from ux_channel.asgi import add_route, add_socket, mount_enhance_routes, off_loop, trace_authorized
 from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.registry import ActionRegistry
@@ -65,6 +65,25 @@ def test_two_apps_of_one_registry_keep_their_own_proxy():
     got = {t: TestClient(a).get("/ux-channel/who", headers={"X-Forwarded-For": ANN}).json() for t, a in apps.items()}
     assert got == {True: ANN, False: "testclient"}
 
+
+@pytest.mark.filterwarnings("ignore:trusted_proxy")
+def test_a_value_given_to_the_route_wins():
+    app, registry = FastAPI(), ActionRegistry(SECRET)
+    mount_channel(app, registry, trusted_proxy=True)
+    add_route(app, registry, "/who", _who, method="GET", per_minute=9, without={"access": "a test"}, trusted_proxy=False)
+    assert TestClient(app).get("/ux-channel/who", headers={"X-Forwarded-For": ANN}).json() == "testclient"
+
+
+@pytest.mark.filterwarnings("ignore:trusted_proxy")
+def test_the_hello_route_counts_as_the_mount_was_told(monkeypatch):
+    seen = []
+    monkeypatch.setattr("ux_channel.enhance.asgi_wire.handle_hello", lambda *a, address, **k: seen.append(address) or {})
+    app = FastAPI()
+    ch = Channel.boot(app, config=ChannelConfig.development(SECRET, address_limit_per_minute=600), trusted_proxy=True)
+    mount_enhance_routes(app, ch.registry)
+    headers = {"X-Forwarded-For": ANN, "X-Channel": "1"}
+    assert TestClient(app).post("/ux-channel/hello", json={}, headers=headers).status_code == 200
+    assert seen == [ANN]
 
 def _boot(**config):
     return Channel.boot(FastAPI(), config=ChannelConfig.development(SECRET, **config)).registry
