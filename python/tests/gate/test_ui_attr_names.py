@@ -1,10 +1,16 @@
-"""``ch.ui.set_attr`` takes the attribute names that ux-dom takes."""
+"""Every function that writes attributes takes the names that ux-dom takes, and no other."""
 
 from __future__ import annotations
 
+from html.parser import HTMLParser
+
 import pytest
 
+from ux_channel import Channel
+from ux_channel.bridges import GenericBridge, LeafletBridge
 from ux_channel.host.channel import UiBuilder
+from ux_channel.render import kit, morph_ir
+from ux_channel.render.html import ControlAttrs, action_attrs, button, form_open
 
 NAMES = {
     "class_": "class",
@@ -42,3 +48,84 @@ def test_ux_dom_gives_the_same(given):
 def test_the_value_is_checked_under_the_real_name(name):
     [op] = UiBuilder().set_attr("Menu:link", **{name: "javascript:x"})._ops
     assert op["op"] == "noop"
+
+
+@pytest.fixture(scope="module")
+def ch():
+    channel = Channel.boot(secret="attr-names-secret-32-characters-x")
+    channel.action("Go")(lambda: None)
+    return channel
+
+
+def _written(html):
+    """The attributes of the first tag; the browser keeps the first of two with one name."""
+    page = HTMLParser()
+    page.found = []
+    page.handle_starttag = lambda tag, attrs: page.found.append(attrs)
+    page.feed(html)
+    names = [name for name, _ in page.found[0]]
+    assert len(names) == len(set(names))
+    return dict(page.found[0])
+
+
+WRITERS = {
+    "ch.wrap": lambda ch, a: _written(ch.wrap("Box:root", "", **a)),
+    "ch.control": lambda ch, a: ch.control("Go", extra=a).as_dict(),
+    "action_attrs": lambda ch, a: _written(f"<i {action_attrs('Go', extra=a)}>"),
+    "button": lambda ch, a: _written(button("Go", "Go", **a)),
+    "form_open": lambda ch, a: _written(form_open("Go", **a)),
+    "demo_button": lambda ch, a: _written(kit.demo_button(ch, "Go", "Go", **a)),
+    "demo_link": lambda ch, a: _written(kit.demo_link(ch, "Go", "Go", **a)),
+    "demo_form": lambda ch, a: _written(kit.demo_form(ch, "Go", **a)),
+    "demo_submit": lambda ch, a: _written(kit.demo_submit(**a)),
+    "attr_string": lambda ch, a: _written(f"<i {kit.attr_string(a)}>"),
+    "mount_html": lambda ch, a: _written(kit.mount_html({"attrs": a})),
+    "elem": lambda ch, a: _written(morph_ir.lower_html(morph_ir.elem("i", **a))),
+    "region": lambda ch, a: _written(morph_ir.lower_html(morph_ir.region("Box:root", **a))),
+    "ui.set_attr": lambda ch, a: UiBuilder().set_attr("Box:root", **a)._ops[0]["attrs"],
+}
+KEYWORDS = {
+    "as_ux_dom": lambda ch, a: ControlAttrs(action="Go", extra=a).as_ux_dom(),
+    "GenericBridge": lambda ch, a: GenericBridge(ch, package="w")("w1").mount_attrs(**a),
+    "LeafletBridge": lambda ch, a: LeafletBridge(ch)("map").mount_attrs(**a),
+}
+every_writer = pytest.mark.parametrize("write", [*WRITERS.values(), *KEYWORDS.values()], ids=[*WRITERS, *KEYWORDS])
+
+
+@pytest.mark.parametrize("write", WRITERS.values(), ids=WRITERS)
+def test_every_writer_gives_the_html_name(ch, write):
+    given = {"class_": "a", "for_": "b", "data_x": "c", "aria_label": "d", "x-on:click": "e"}
+    wanted = {"class": "a", "for": "b", "data-x": "c", "aria-label": "d", "x-on:click": "e"}
+    written = write(ch, given)
+    assert wanted.items() <= written.items()
+    assert not {"class_", "for_", "data_x", "aria_label"} & set(written)
+
+
+@pytest.mark.parametrize("write", KEYWORDS.values(), ids=KEYWORDS)
+def test_keywords_for_ux_dom_give_the_html_name_there(ch, write):
+    """These return keywords, and ux-dom gives them back their HTML name."""
+    written = write(ch, {"class_": "a", "data-x": "c", "aria_label": "d", "accept-charset": "e"})
+    assert {"class": "a", "data_x": "c", "aria_label": "d", "accept-charset": "e"}.items() <= written.items()
+
+
+@every_writer
+@pytest.mark.parametrize("name", ["", "_", "a b", "a\tb", "a\x00b", "a>b", "a<b", "a=b", "a/b", "a'b", 'a"b'])
+def test_what_cannot_be_a_name_is_refused(ch, write, name):
+    with pytest.raises(ValueError, match="cannot be the name"):
+        write(ch, {name: "x"})
+
+
+@every_writer
+def test_two_values_for_one_attribute_are_refused(ch, write):
+    with pytest.raises(ValueError, match="'class' is given twice"):
+        write(ch, {"class_": "a", "className": "b"})
+
+
+@pytest.mark.parametrize("write", [
+    lambda ch, a: ch.control("Go", extra=a),
+    lambda ch, a: button("Go", "Go", cap="c", **a),
+    lambda ch, a: kit.demo_link(ch, "Go", "Go", **a),
+], ids=["ch.control", "button", "demo_link"])
+def test_the_cap_of_a_control_cannot_be_given_again(ch, write):
+    with pytest.raises(ValueError, match="given twice"):
+        write(ch, {"data_channel_cap": "other"})

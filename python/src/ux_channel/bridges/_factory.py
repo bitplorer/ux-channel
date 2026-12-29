@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from ux_channel.render.html_safe import attr_keyword, attr_names
 from ux_channel.render.placement import Placement
 
 
@@ -89,12 +90,13 @@ class BridgeFactoryMixin:
         css: Mapping[str, str] | None = None,
         **extra: str,
     ) -> dict[str, str]:
-        """Attrs for the mount element (underscore keys for Python HTML DSLs)."""
+        """
+        Mount-element attribute dict (underscore keys)::
+
+            Div(**editor.mount_attrs(class_name="h-80 rounded-xl"))
+        """
         spec = self.mount_spec(class_name=class_name, style=style, css=css)
-        out = dict(spec.attrs_py)
-        for k, v in extra.items():
-            out[str(k).replace("-", "_")] = v
-        return out
+        return {attr_keyword(k): v for k, v in attr_names(spec.attrs, extra).items()}
 
     def mount_spec(
         self,

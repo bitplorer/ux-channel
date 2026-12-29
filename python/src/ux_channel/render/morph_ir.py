@@ -14,7 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Optional, Sequence, Union
 
 from ux_channel.protocol.ops import morph as morph_op
-from ux_channel.render.html_safe import _html_escape
+from ux_channel.render.html_safe import _html_escape, attr_names
 
 __all__ = [
     "MorphNode",
@@ -67,18 +67,6 @@ class MorphNode:
     key: Optional[str] = None
 
 
-def _normalize_attrs(attrs: dict[str, Any]) -> dict[str, Any]:
-    out: dict[str, Any] = {}
-    for k, v in attrs.items():
-        if k == "class_":
-            out["class"] = v
-        elif k == "for_":
-            out["for"] = v
-        else:
-            out[k] = v
-    return out
-
-
 def _as_children(children: Sequence[Union["MorphNode", str, None]]) -> list[MorphNode]:
     kids: list[MorphNode] = []
     for c in children:
@@ -97,8 +85,8 @@ def elem(
     uid: Optional[str] = None,
     **attrs: Any,
 ) -> MorphNode:
-    """Tree node. String children become text. ``class_`` → ``class``."""
-    na = _normalize_attrs(dict(attrs))
+    """Tree node. String children become text. ``class_`` → ``class``, as in ux-dom."""
+    na = attr_names(attrs)
     node = MorphNode(
         kind="element",
         tag=tag,
@@ -125,7 +113,7 @@ def region(
 
     Result.ops morph into this uid. Not an HTML element type.
     """
-    na = _normalize_attrs(dict(attrs))
+    na = attr_names(attrs)
     na["data-channel-id"] = uid
     return MorphNode(
         kind="region",

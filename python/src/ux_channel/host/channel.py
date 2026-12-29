@@ -19,7 +19,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F4
 from ux_channel.host.config import ChannelConfig, environment_or_development
 from ux_channel.protocol.navigate_markers import Go
 from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
-from ux_channel.render.html_safe import esc
+from ux_channel.render.html_safe import attr_names, esc
 from ux_channel.protocol.ops import (
     Op,
     clear_errors,
@@ -50,20 +50,6 @@ def sel(uid_id: str) -> str:
 def uid_attr(uid_id: str) -> str:
     """``data-channel-id="…"`` attribute fragment."""
     return f'data-channel-id="{esc(uid_id)}"'
-
-
-def _attr_name(name: str) -> str:
-    """The attribute for a Python keyword, by the rule of ux-dom (``clean_attribute``)."""
-    name = {
-        **dict.fromkeys(("cls", "className", "classname", "classes", "class_name"), "class"),
-        **dict.fromkeys(("fr", "html_for", "htmlFor"), "for"),
-    }.get(name, name)
-    name = name.removeprefix("_").removesuffix("_")
-    if name.startswith(("aria_", "data_", "hx_")) or name == "http_equiv":
-        return name.replace("_", "-")
-    if name.startswith(("xlink_", "xml_", "xmlns_")):
-        return name.replace("_", ":", 1)
-    return name
 
 
 @dataclass
@@ -123,8 +109,7 @@ class UiBuilder:
 
     def set_attr(self, uid_id: str, **attrs: Any) -> "UiBuilder":
         """Set attributes. ``class_=``, ``for_=`` and ``aria_label=`` are named as in ux-dom."""
-        named = {_attr_name(name): value for name, value in attrs.items()}
-        self._ops.append(set_attr(target=sel(uid_id), attrs=named))
+        self._ops.append(set_attr(target=sel(uid_id), attrs=attr_names(attrs)))
         return self
 
     def clear_errors(self, uid_id: Optional[str] = None) -> "UiBuilder":
@@ -1067,9 +1052,10 @@ class Channel:
 
 
     def wrap(self, uid_id: str, inner: str, *, tag: str = "div", **attrs: str) -> str:
-        """Wrap content in a stable ``data-channel-id`` root."""
-        extra = " ".join(f'{k}="{esc(v)}"' for k, v in attrs.items())
-        return f'<{tag} {uid_attr(uid_id)}{(" " + extra) if extra else ""}>{inner}</{tag}>'
+        """Wrap content in a stable ``data-channel-id`` root. ``class_=`` and the like as in ux-dom."""
+        named = attr_names({"data-channel-id": uid_id}, attrs)
+        written = " ".join(f'{k}="{esc(v)}"' for k, v in named.items())
+        return f"<{tag} {written}>{inner}</{tag}>"
 
 
 # Short alias for fluent builder
