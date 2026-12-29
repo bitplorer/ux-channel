@@ -1,0 +1,369 @@
+{
+ "ux_channel.transport.outbox": {
+  "consumers": [],
+  "doc": "Intent outbox — queue Intents when the channel/mesh cannot apply them yet.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.transport"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "redis": [
+     "redis.exceptions"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "collections",
+     "dataclasses",
+     "enum",
+     "hashlib",
+     "json",
+     "logging",
+     "threading",
+     "time",
+     "typing",
+     "uuid"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/outbox.py",
+  "public": [
+   "IntentOutbox",
+   "MemoryIntentOutbox",
+   "OutboxError",
+   "OutboxExpired",
+   "OutboxItem",
+   "OutboxStatus",
+   "RedisIntentOutbox",
+   "attach_outbox",
+   "drain_outbox",
+   "get_outbox"
+  ],
+  "symbols": {
+   "IntentOutbox": {
+    "bases": [
+     "Protocol"
+    ],
+    "doc": "Storage protocol for Intent-shaped offline jobs.",
+    "kind": "class",
+    "methods": {
+     "claim": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, n: int=10) -> Iterator[OutboxItem]"
+     },
+     "enqueue": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, args: Optional[Mapping[str, Any]]=None, *, room: str='', peer_id: str='', scopes: Sequence[str]=(), idempotency_key: Optional[str]=None, max_attempts: int=8, meta: Optional[Mapping[str, Any]]=None) -> OutboxItem"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, item_id: str) -> Optional[OutboxItem]"
+     },
+     "list": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, status: Optional[OutboxStatus]=None, limit: int=100) -> list[OutboxItem]"
+     },
+     "mark_done": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, claimed: OutboxItem, *, ok: bool=True) -> bool"
+     },
+     "mark_failed": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, claimed: OutboxItem, error: str) -> bool"
+     },
+     "pending_count": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> int"
+     }
+    },
+    "public": true
+   },
+   "MemoryIntentOutbox": {
+    "bases": [
+     "_Claims"
+    ],
+    "doc": "Process-local outbox (dev / single worker).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, lease_s: float=300, keep_s: float=KEEP_S) -> None"
+     },
+     "_drop_expired": {
+      "doc": "Call with the lock held.",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_unfinished_ids": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Iterable[str]"
+     },
+     "_update": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, item_id: str, change: Callable[[OutboxItem], bool]) -> Optional[OutboxItem]"
+     },
+     "enqueue": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, args: Optional[Mapping[str, Any]]=None, *, room: str='', peer_id: str='', scopes: Sequence[str]=(), idempotency_key: Optional[str]=None, max_attempts: int=8, meta: Optional[Mapping[str, Any]]=None) -> OutboxItem"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, item_id: str) -> Optional[OutboxItem]"
+     },
+     "list": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, status: Optional[OutboxStatus]=None, limit: int=100) -> list[OutboxItem]"
+     },
+     "pending_count": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> int"
+     }
+    },
+    "public": true
+   },
+   "OutboxError": {
+    "bases": [
+     "ValueError"
+    ],
+    "doc": "Outbox policy or storage error.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "OutboxExpired": {
+    "bases": [
+     "OutboxError"
+    ],
+    "doc": "The work of this ``idempotency_key`` finished, but its item is no longer kept.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "OutboxItem": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "One queued Intent-shaped job.",
+    "kind": "class",
+    "methods": {
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Mapping[str, Any]) -> 'OutboxItem'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "OutboxStatus": {
+    "bases": [
+     "str",
+     "Enum"
+    ],
+    "doc": "Lifecycle of a queued Intent-shaped job.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "RedisIntentOutbox": {
+    "bases": [
+     "_Claims"
+    ],
+    "doc": "Redis-backed outbox for multi-worker drain.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, prefix: str='uidch:outbox:', lease_s: float=300, keep_s: float=KEEP_S) -> None"
+     },
+     "_item_key": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, item_id: str) -> str"
+     },
+     "_slot_key": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, item: OutboxItem) -> str"
+     },
+     "_transaction": {
+      "doc": "``Redis.transaction`` with an end: that one repeats a lost reply forever.",
+      "kind": "function",
+      "signature": "(self, write: Callable[[Any], Any], watched: str) -> Any"
+     },
+     "_unfinished_ids": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Iterable[str]"
+     },
+     "_update": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, item_id: str, change: Callable[[OutboxItem], bool]) -> Optional[OutboxItem]"
+     },
+     "enqueue": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, args: Optional[Mapping[str, Any]]=None, *, room: str='', peer_id: str='', scopes: Sequence[str]=(), idempotency_key: Optional[str]=None, max_attempts: int=8, meta: Optional[Mapping[str, Any]]=None) -> OutboxItem"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, item_id: str) -> Optional[OutboxItem]"
+     },
+     "list": {
+      "doc": "``DEAD`` items, or the waiting and running ones. Done items are not listed.",
+      "kind": "function",
+      "signature": "(self, *, status: Optional[OutboxStatus]=None, limit: int=100) -> list[OutboxItem]"
+     },
+     "pending_count": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> int"
+     }
+    },
+    "public": true
+   },
+   "_Claims": {
+    "bases": [],
+    "doc": "Who may run and finish an item: one rule for every store.",
+    "kind": "class",
+    "methods": {
+     "_finish": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, claimed: OutboxItem, status: OutboxStatus, **result: Any) -> bool"
+     },
+     "_unfinished_ids": {
+      "doc": "Ids that are not done or dead, oldest first.",
+      "kind": "function",
+      "signature": "(self) -> Iterable[str]"
+     },
+     "_update": {
+      "doc": "Read the item and store it if ``change`` returns True, atomically.",
+      "kind": "function",
+      "signature": "(self, item_id: str, change: Callable[[OutboxItem], bool]) -> Optional[OutboxItem]"
+     },
+     "claim": {
+      "doc": "Up to ``n`` items, oldest first, each claimed only when the caller asks for it.",
+      "kind": "function",
+      "signature": "(self, n: int=10) -> Iterator[OutboxItem]"
+     },
+     "mark_done": {
+      "doc": "False when ``claimed`` is no longer the current claim; nothing changes.",
+      "kind": "function",
+      "signature": "(self, claimed: OutboxItem, *, ok: bool=True) -> bool"
+     },
+     "mark_failed": {
+      "doc": "False when ``claimed`` is no longer the current claim; nothing changes.",
+      "kind": "function",
+      "signature": "(self, claimed: OutboxItem, error: str) -> bool"
+     }
+    },
+    "public": false
+   },
+   "_args_digest": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(args: Optional[Mapping[str, Any]]) -> str"
+   },
+   "_checked_keep_s": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(keep_s: float) -> float"
+   },
+   "_digest": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any) -> str"
+   },
+   "_idem_slot": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(room: str, peer_id: str, action: str, key: str) -> str"
+   },
+   "_refuse_expired": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(key: str) -> NoReturn"
+   },
+   "_refuse_other_args": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(key: str, stored: str, fingerprint: str) -> None"
+   },
+   "_warn_if_dead": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(item: Optional[OutboxItem]) -> None"
+   },
+   "attach_outbox": {
+    "doc": "Attach an outbox to ``channel`` (creates memory, or Redis when the Channel has it, if omitted).",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, outbox: Optional[IntentOutbox]=None) -> IntentOutbox"
+   },
+   "drain_outbox": {
+    "doc": "Call ``dispatch(action, args, item)`` for up to ``batch`` items.",
+    "kind": "function",
+    "public": true,
+    "signature": "(outbox: IntentOutbox, dispatch: Callable[[str, Mapping[str, Any], OutboxItem], Any], *, batch: int=20) -> dict[str, int]"
+   },
+   "get_outbox": {
+    "doc": "Return the outbox attached via ``attach_outbox``, if any.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> Optional[IntentOutbox]"
+   }
+  }
+ }
+}

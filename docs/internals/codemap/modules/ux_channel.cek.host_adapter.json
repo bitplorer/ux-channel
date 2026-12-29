@@ -1,0 +1,193 @@
+{
+ "ux_channel.cek.host_adapter": {
+  "consumers": [],
+  "doc": "CapService façade → cek-runtime Host (cut #4 / #5).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.factory",
+    "ux_channel.host.registry"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "cek-host": [
+     "cek_host"
+    ],
+    "stdlib": [
+     "asyncio"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "json",
+     "logging",
+     "math",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.cek.effects"
+   ],
+   "module_level": [
+    "ux_channel.cek.config",
+    "ux_channel.cek.encode",
+    "ux_channel.cek.runtime_host",
+    "ux_channel.host.nonce",
+    "ux_channel.protocol.capability",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "cek",
+  "path": "python/src/ux_channel/cek/host_adapter.py",
+  "public": [
+   "CekHostCapService",
+   "MIN_CEK",
+   "ORACLE_ARGS",
+   "ORACLE_HASH",
+   "after_cek_cut2",
+   "apply_host_adapter",
+   "log",
+   "require_cek_min"
+  ],
+  "symbols": {
+   "CekHostCapService": {
+    "bases": [],
+    "doc": "CapService-shaped façade over cek-runtime Host.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, secret: str, *, max_age: int=3600, previous_secrets: Optional[Sequence[str]]=None, nonce_store: Any=None) -> None"
+     },
+     "_claims_if_late": {
+      "doc": "The claims of a refused Cap when its lifetime is over, else None. Raises any other reason.",
+      "kind": "function",
+      "signature": "(self, token: str, action: str, args: Mapping[str, Any] | None, subject: str | None) -> dict[str, Any] | None"
+     },
+     "async_verify": {
+      "doc": "Same law as verify. Does not occupy the event loop.",
+      "kind": "async function",
+      "signature": "(self, token: str, action: str, args: Mapping[str, Any] | None=None, **kw: Any) -> dict[str, Any]"
+     },
+     "hash_args": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, args: Mapping[str, Any] | None=None) -> str"
+     },
+     "host": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "mint": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, args: Mapping[str, Any] | None=None, *, extra: Mapping[str, Any] | None=None, sub: str | None=None, scopes: Sequence[str] | None=None, jti: str | None=None, once: bool=False, not_after: float | None=None) -> str"
+     },
+     "remove_caps": {
+      "doc": "``text`` without the Caps signed with this key, expired ones too.",
+      "kind": "function",
+      "signature": "(self, text: str) -> str"
+     },
+     "use_nonce_store": {
+      "doc": "Record once-use in ``store`` if workers share it, else keep the current record.",
+      "kind": "function",
+      "signature": "(self, store: Any) -> None"
+     },
+     "use_once_store": {
+      "doc": "Record once-use in a shared StateStore instead of process memory.",
+      "kind": "function",
+      "signature": "(self, store: Any) -> None"
+     },
+     "verify": {
+      "doc": "``check_once=False`` also accepts a spent once-Cap: never authorize on it.",
+      "kind": "function",
+      "signature": "(self, token: str, action: str, args: Mapping[str, Any] | None=None, *, max_age: int | None=None, expected_sub: str | None=None, required_scopes: Sequence[str] | None=None, consume_once: bool=True, check_once: bool=True, nonce_store: Any=None) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_NonceStoreOnce": {
+    "bases": [],
+    "doc": "A ``NonceStore`` as the Host's once record.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, store: Any) -> None"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "set_if_absent": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any, *, ttl_s: float) -> bool"
+     }
+    },
+    "public": false
+   },
+   "_adapter_already_applied": {
+    "doc": "True when this registry already has the adapter for ``mode``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(registry: Any, mode: str) -> bool"
+   },
+   "_cek_version_tuple": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> tuple[int, int, int]"
+   },
+   "_ensure_after_cek_cut2": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(registry: Any) -> None"
+   },
+   "_refusal": {
+    "doc": "*exc* for the caller: a refusal keeps its text, that of any other error goes to the log.",
+    "kind": "function",
+    "public": false,
+    "signature": "(exc: Exception) -> CapError"
+   },
+   "after_cek_cut2": {
+    "doc": "Encoding + L7 EffectGraph gate. Registered on adapt|require.",
+    "kind": "function",
+    "public": true,
+    "signature": "(intent: Any, result: Any) -> Any"
+   },
+   "apply_host_adapter": {
+    "doc": "Swap ``registry._caps`` when cek is adapt|require.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any, config: Any) -> str"
+   },
+   "require_cek_min": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> None"
+   }
+  }
+ }
+}

@@ -1,0 +1,125 @@
+{
+ "ux_channel.cek.effects": {
+  "consumers": [],
+  "doc": "L7 EffectGraph builders + Cap-gated classic-floor project (cut #4).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.cek.host_adapter"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "cek",
+  "path": "python/src/ux_channel/cek/effects.py",
+  "public": [
+   "EffectGraph",
+   "Node",
+   "after",
+   "dispatch_event",
+   "graph",
+   "invoke",
+   "morph",
+   "navigate",
+   "project_graph",
+   "seq",
+   "toast"
+  ],
+  "symbols": {
+   "Node": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "_as_node": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(raw: Any) -> Optional[Node]"
+   },
+   "_lower": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(node: Node) -> list[dict]"
+   },
+   "after": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(ms: int, *nodes: Node, timer_id: str='t') -> Node"
+   },
+   "dispatch_event": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str, target: Optional[str]=None, detail: Optional[dict]=None) -> Node"
+   },
+   "graph": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(*nodes: Node) -> EffectGraph"
+   },
+   "invoke": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(ref: str, method: str, args: Optional[dict]=None, body: Optional[List[Node]]=None) -> Node"
+   },
+   "morph": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(target: str, html: str) -> Node"
+   },
+   "navigate": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(href: str, replace: bool=False) -> Node"
+   },
+   "project_graph": {
+    "doc": "Classic-floor graph → ops. Caller already Cap-gated.",
+    "kind": "function",
+    "public": true,
+    "signature": "(g: Sequence[Any] | None) -> list[dict]"
+   },
+   "seq": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(*nodes: Node) -> Node"
+   },
+   "toast": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(message: str, level: str='info', duration_ms: Optional[int]=None) -> Node"
+   }
+  }
+ }
+}

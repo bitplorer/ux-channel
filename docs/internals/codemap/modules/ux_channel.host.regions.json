@@ -1,0 +1,231 @@
+{
+ "ux_channel.host.regions": {
+  "consumers": [],
+  "doc": "Regions — morphable SSR slots with stable identity.",
+  "exported_as": [
+   "ux_channel:RegionBook"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel",
+    "ux_channel.host.context",
+    "ux_channel.host.registry",
+    "ux_channel.host.ssr_state",
+    "ux_channel.mcp.adapter"
+   ],
+   "module_level": [
+    "ux_channel.host"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "functools"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "dataclasses",
+     "inspect",
+     "logging",
+     "types",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.host.context",
+    "ux_channel.protocol.ops"
+   ],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.host.off_loop",
+    "ux_channel.protocol.types",
+    "ux_channel.render.html_safe",
+    "ux_channel.security.limits"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/regions.py",
+  "public": [
+   "ETagFn",
+   "Loader",
+   "RegionBook",
+   "RegionContext",
+   "RegionDef",
+   "Renderer",
+   "attach_regions",
+   "logger"
+  ],
+  "symbols": {
+   "RegionBook": {
+    "bases": [],
+    "doc": "Registry of regions for a Channel.",
+    "kind": "class",
+    "methods": {
+     "__contains__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid: Any) -> bool"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any)"
+     },
+     "command": {
+      "doc": "Internal: register a mutation action that may revalidate regions.",
+      "kind": "function",
+      "signature": "(self, name: str, *, revalidate: Sequence[str]=(), toast: Optional[str]=None, toast_level: str='info', policy: Any=None, idempotent: bool=False, replace: bool=False)"
+     },
+     "context": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, principal: Any=None, scope: Optional[Mapping[str, Any]]=None, meta: Optional[Mapping[str, Any]]=None, **extra: Any) -> RegionContext"
+     },
+     "define": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid: str, *, load: Loader, render: Renderer, etag: Optional[ETagFn]=None, description: str='') -> RegionDef"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid: Any) -> RegionDef"
+     },
+     "html": {
+      "doc": "SSR paint → str (for ``raw()`` / string hosts). Prefer nesting tags when possible.",
+      "kind": "function",
+      "signature": "(self, uid: Union[str, Callable[..., Any]], *, principal: Any=None, scope: Optional[Mapping[str, Any]]=None, wrap: bool=True, **extra: Any) -> str"
+     },
+     "register": {
+      "doc": "Register a region (organic by default).",
+      "kind": "function",
+      "signature": "(self, uid: Any=None, *, etag: Optional[ETagFn]=None, description: str='')"
+     },
+     "revalidate": {
+      "doc": "Re-load regions from loaders and morph changed ones.",
+      "kind": "function",
+      "signature": "(self, *uids: str, principal: Any=None, scope: Optional[Mapping[str, Any]]=None, toast: Optional[str]=None, toast_level: str='info', etags: Optional[Mapping[str, str]]=None, **extra: Any) -> Result"
+     },
+     "snapshot": {
+      "doc": "uid → html for many regions (SSR pages / multi morph).",
+      "kind": "function",
+      "signature": "(self, *uids: str, principal: Any=None, scope: Optional[Mapping[str, Any]]=None, **extra: Any) -> dict[str, str]"
+     },
+     "uids": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[str]"
+     }
+    },
+    "public": true
+   },
+   "RegionContext": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Per-request context for region model + paint.",
+    "kind": "class",
+    "methods": {
+     "actor": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Who performed this action (defaults to subject).",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "draft": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "flash": {
+      "doc": "Write app flash payload; pair with @ch.region(\"app.flash\").",
+      "kind": "function",
+      "signature": "(self, message: str, *, level: str='info', key: str='app.flash') -> None"
+     },
+     "key": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, default: Any=None) -> Any"
+     },
+     "subject": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Stable authorized party id (primary).",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "user_id": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     }
+    },
+    "public": true
+   },
+   "RegionDef": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "One morphable region: stable uid + load + render.",
+    "kind": "class",
+    "methods": {
+     "data": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ctx: RegionContext) -> Any"
+     },
+     "fingerprint": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ctx: RegionContext, *, data: Any=None) -> Optional[str]"
+     },
+     "html": {
+      "doc": "Internal: model + render → str.",
+      "kind": "function",
+      "signature": "(self, ctx: RegionContext, *, data: Any=None) -> str"
+     }
+    },
+    "public": true
+   },
+   "_id_str": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(uid: Any) -> str"
+   },
+   "_principal_scope": {
+    "doc": "Trusted scope of an action: the principal's id, roles and ``*_id`` claims.",
+    "kind": "function",
+    "public": false,
+    "signature": "(principal: Any) -> dict[str, Any]"
+   },
+   "attach_regions": {
+    "doc": "Attach RegionBook as ``ch.regions`` — product verbs come from outcomes.attach_outcomes.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> RegionBook"
+   }
+  }
+ }
+}

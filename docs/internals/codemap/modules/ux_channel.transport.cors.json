@@ -1,0 +1,46 @@
+{
+ "ux_channel.transport.cors": {
+  "consumers": [],
+  "doc": "CORS helper for browser apps that call Channel from a separate frontend origin.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "starlette": [
+     "starlette.middleware.cors"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/cors.py",
+  "public": [
+   "apply_cors"
+  ],
+  "symbols": {
+   "apply_cors": {
+    "doc": "Attach Starlette CORSMiddleware scoped via allow_origins.",
+    "kind": "function",
+    "public": true,
+    "signature": "(app: Any, *, origins: Sequence[str], path_prefix: str='/ux-channel', allow_credentials: bool=True, allow_methods: Sequence[str]=('GET', 'POST', 'OPTIONS', 'DELETE'), allow_headers: Sequence[str]=('Content-Type', 'Accept', 'Authorization', 'X-Channel', 'X-Channel-Client-Version', 'X-Channel-Rtc-Ticket', 'X-Channel-Agent-Token', 'X-Request-Id', 'X-CSRFToken', 'X-CSRF-Token'), expose_headers: Sequence[str]=('Retry-After',)) -> Any"
+   }
+  }
+ }
+}

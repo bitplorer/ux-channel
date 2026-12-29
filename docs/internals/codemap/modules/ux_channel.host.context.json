@@ -1,0 +1,262 @@
+{
+ "ux_channel.host.context": {
+  "consumers": [],
+  "doc": "ActionContext — request-scoped context for handlers.",
+  "exported_as": [
+   "ux_channel:ActionContext",
+   "ux_channel:Principal",
+   "ux_channel:VerifiedContext"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.otel",
+    "ux_channel.host.config",
+    "ux_channel.host.outcomes",
+    "ux_channel.host.regions",
+    "ux_channel.host.ssr_state"
+   ],
+   "module_level": [
+    "ux_channel",
+    "ux_channel.agent_runtime.peer",
+    "ux_channel.agent_runtime.session",
+    "ux_channel.agent_runtime.tools",
+    "ux_channel.api",
+    "ux_channel.devtools.agents_api",
+    "ux_channel.devtools.pydantic_actions",
+    "ux_channel.host",
+    "ux_channel.host.action_catalog",
+    "ux_channel.host.outcomes",
+    "ux_channel.host.region_component",
+    "ux_channel.host.regions",
+    "ux_channel.host.registry",
+    "ux_channel.host.ssr_state",
+    "ux_channel.host.state_planes",
+    "ux_channel.host.testing",
+    "ux_channel.mcp.asgi_routes",
+    "ux_channel.transport.batch",
+    "ux_channel.transport.concurrency"
+   ],
+   "type_checking": [
+    "ux_channel.host.config"
+   ]
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "annotationlib",
+     "contextvars",
+     "copy",
+     "dataclasses",
+     "functools",
+     "inspect",
+     "time",
+     "types",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.host.regions"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/context.py",
+  "public": [
+   "ActionContext",
+   "AuthResolver",
+   "ClientOps",
+   "IDENTITY_KEYS",
+   "NOT_GIVEN",
+   "Principal",
+   "VerifiedContext",
+   "action_signature",
+   "cap_subject",
+   "check_signature",
+   "current_verified",
+   "freeze",
+   "server_params"
+  ],
+  "symbols": {
+   "ActionContext": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Per-invocation context available to action handlers.",
+    "kind": "class",
+    "methods": {
+     "check_deadline": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "key": {
+      "doc": "Read from meta/request scope if hosts stash keys; else default.",
+      "kind": "function",
+      "signature": "(self, name: str, default: Any=None) -> Any"
+     },
+     "remaining_s": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Optional[float]"
+     },
+     "subject": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Optional[str]"
+     },
+     "user_id": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Subject id when principal is set (enterprise handlers use ctx.user_id).",
+      "kind": "function",
+      "signature": "(self) -> Optional[str]"
+     }
+    },
+    "public": true
+   },
+   "ClientOps": {
+    "bases": [
+     "list"
+    ],
+    "doc": "``st.client`` ops queued by one dispatch; closed once its Result is built.",
+    "kind": "class",
+    "methods": {
+     "close": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     }
+    },
+    "public": true
+   },
+   "Principal": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Authenticated subject. ``sub`` is an alias of ``id`` (JWT-style).",
+    "kind": "class",
+    "methods": {
+     "__post_init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "has_role": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, role: str) -> bool"
+     },
+     "has_scope": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, scope: str) -> bool"
+     },
+     "of": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, id: str | None=None, *, sub: str | None=None, roles: Any=None, scopes: tuple[str, ...]=(), claims: dict[str, Any] | None=None) -> 'Principal'"
+     },
+     "sub": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     }
+    },
+    "public": true
+   },
+   "VerifiedContext": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "What the Cap Host verified for this Intent. Deeply read-only.",
+    "kind": "class",
+    "methods": {
+     "from_claims": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, claims: Mapping[str, Any]) -> 'VerifiedContext'"
+     }
+    },
+    "public": true
+   },
+   "_bind_identity": {
+    "doc": "Set ``var`` for the dispatch that is running; in a late task, for that task.",
+    "kind": "function",
+    "public": false,
+    "signature": "(var: ContextVar[Any], value: Any) -> Token[Any]"
+   },
+   "_client_fields": {
+    "doc": "The fields that data from a client can fill in ``cls``: name -> type, a ``ForwardRef`` if unknown.",
+    "kind": "function",
+    "public": false,
+    "signature": "(cls: type) -> dict[str, Any]"
+   },
+   "_identity": {
+    "doc": "The value of ``var``, or ``None`` once a dispatch between its binding and here has ended.",
+    "kind": "function",
+    "public": false,
+    "signature": "(var: ContextVar[Any]) -> Any"
+   },
+   "action_signature": {
+    "doc": "The signature of a handler, with every string annotation resolved to its type.",
+    "kind": "function",
+    "public": true,
+    "signature": "(fn: Any) -> inspect.Signature"
+   },
+   "cap_subject": {
+    "doc": "Cap subject from verify output: cek-runtime Host ``subject``, classic ``sub``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(claims: Mapping[str, Any]) -> Optional[str]"
+   },
+   "check_signature": {
+    "doc": "``fn`` with what the binding needs of it; ``TypeError`` for what it could not tell apart.",
+    "kind": "function",
+    "public": true,
+    "signature": "(fn: Any) -> Optional[tuple[Any, inspect.Signature, dict[str, Any]]]"
+   },
+   "current_verified": {
+    "doc": "The verified Cap of the action running now, or ``None``.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> Optional[VerifiedContext]"
+   },
+   "freeze": {
+    "doc": "A deeply read-only copy: mappings become ``MappingProxyType``, lists tuples, sets frozensets.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any) -> Any"
+   },
+   "server_params": {
+    "doc": "The parameters of an ``action_signature`` that the client never fills: name -> type.",
+    "kind": "function",
+    "public": true,
+    "signature": "(sig: inspect.Signature) -> dict[str, Any]"
+   }
+  }
+ }
+}

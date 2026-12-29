@@ -1,0 +1,61 @@
+{
+ "ux_channel.protocol.encode": {
+  "consumers": [],
+  "doc": "encode_result — lift Python return values into Result.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.registry"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "re"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.render.renderers"
+   ],
+   "module_level": [
+    "ux_channel.protocol.errors",
+    "ux_channel.protocol.navigate_markers",
+    "ux_channel.protocol.ops",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/encode.py",
+  "public": [
+   "encode_result"
+  ],
+  "symbols": {
+   "_guess_target_from_html": {
+    "doc": "Best-effort: first data-channel-id=\"...\" in fragment.",
+    "kind": "function",
+    "public": false,
+    "signature": "(html: str) -> Optional[str]"
+   },
+   "encode_result": {
+    "doc": "Convert an action return value into a Result.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any, *, renderer: Any=None, default_target: Optional[str]=None, meta: Optional[Mapping[str, Any]]=None) -> Result"
+   }
+  }
+ }
+}

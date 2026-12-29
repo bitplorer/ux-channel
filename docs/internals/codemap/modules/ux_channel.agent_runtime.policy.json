@@ -1,0 +1,79 @@
+{
+ "ux_channel.agent_runtime.policy": {
+  "consumers": [],
+  "doc": "Agent / MCP policy — allow, deny, confirm, and budget guardrails for non-human callers.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [
+    "ux_channel.agent_runtime.session",
+    "ux_channel.mcp.asgi_routes"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "agent_runtime",
+  "path": "python/src/ux_channel/agent_runtime/policy.py",
+  "public": [
+   "AgentPolicy"
+  ],
+  "symbols": {
+   "AgentPolicy": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Immutable policy for agent/MCP tool invocation.",
+    "kind": "class",
+    "methods": {
+     "allows": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str) -> bool"
+     },
+     "development": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Dev convenience: allow the listed actions, or every action with ``allow_all=True``.",
+      "kind": "function",
+      "signature": "(cls, *allow: str, allow_all: bool=False, **kwargs) -> 'AgentPolicy'"
+     },
+     "needs_confirmation": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str) -> bool"
+     },
+     "production": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Fail-closed production policy — explicit allowlist required.",
+      "kind": "function",
+      "signature": "(cls, allow: Sequence[str], *, confirm: Sequence[str]=(), deny: Sequence[str]=(), **kwargs) -> 'AgentPolicy'"
+     }
+    },
+    "public": true
+   }
+  }
+ }
+}

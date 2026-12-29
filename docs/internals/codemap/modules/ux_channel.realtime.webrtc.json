@@ -1,0 +1,518 @@
+{
+ "ux_channel.realtime.webrtc": {
+  "consumers": [],
+  "doc": "WebRTC peer-to-peer **signaling** plane for ux-channel.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.realtime.sfu",
+    "ux_channel.redis_extra",
+    "ux_channel.workplace.mesh",
+    "ux_channel.workplace.ticket"
+   ],
+   "module_level": [
+    "ux_channel.realtime",
+    "ux_channel.realtime.media",
+    "ux_channel.realtime.webrtc_http"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "itsdangerous": [
+     "itsdangerous"
+    ],
+    "stdlib": [
+     "os"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "dataclasses",
+     "logging",
+     "queue",
+     "secrets",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.host.factory",
+    "ux_channel.realtime.webrtc_metrics",
+    "ux_channel.realtime.webrtc_turn",
+    "ux_channel.realtime.webrtc_ui",
+    "ux_channel.redis_extra",
+    "ux_channel.security.ratelimit",
+    "ux_channel.security.security",
+    "ux_channel.workplace"
+   ],
+   "module_level": [
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "realtime",
+  "path": "python/src/ux_channel/realtime/webrtc.py",
+  "public": [
+   "DEFAULT_ROOM",
+   "IceAccess",
+   "MemoryRtcStore",
+   "PeerRecord",
+   "RoomFull",
+   "RtcInputError",
+   "RtcStore",
+   "SIGNAL_KINDS",
+   "SignalRecord",
+   "WebRTCPlane",
+   "allow_rtc_traffic",
+   "attach_webrtc",
+   "authorize_rtc",
+   "get_rtc_store",
+   "new_peer_id",
+   "rtc_store_from_config",
+   "sign_rtc_ticket",
+   "validate_signal_payload",
+   "verify_rtc_ticket",
+   "webrtc_enabled"
+  ],
+  "symbols": {
+   "IceAccess": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "ICE placement helper attached as ``ch.webrtc.ice``.",
+    "kind": "class",
+    "methods": {
+     "live": {
+      "doc": "Authenticated ICE (may include short-lived TURN). Not for HTML attrs.",
+      "kind": "function",
+      "signature": "(self, *, sub: str='uid', ttl_s: int | None=None, include_turn: bool=True) -> list[dict[str, Any]]"
+     },
+     "posture": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "servers": {
+      "doc": "Public ICE (STUN / credential-free). Safe in data-* / client seed.",
+      "kind": "function",
+      "signature": "(self) -> list[dict[str, Any]]"
+     },
+     "url": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Path for ticketed ``GET`` (client ``iceUrl``).",
+      "kind": "function",
+      "signature": "(self) -> str"
+     }
+    },
+    "public": true
+   },
+   "MemoryRtcStore": {
+    "bases": [],
+    "doc": "Process-local WebRTC signaling store (default).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, peer_ttl_s: float=30.0, signal_ttl_s: float=60.0, max_peers: int=8) -> None"
+     },
+     "_admit_peer": {
+      "doc": "Join or refresh a peer. Caller holds ``_lock`` and has run ``_gc``.",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, *, name: str='', conn_id: str | None=None) -> PeerRecord"
+     },
+     "_fanout": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, to_peer: str, message: dict[str, Any]) -> None"
+     },
+     "_gc": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_roster": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str) -> list[dict[str, str]]"
+     },
+     "claim_publisher": {
+      "doc": "Take or keep the room's one WHIP publisher slot for ``peer_ttl_s``.",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, ticket_id: str='') -> bool"
+     },
+     "inbox": {
+      "doc": "Signals to ``peer_id`` after ``since``, in the order of their ids.",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, since: int=0) -> list[dict[str, Any]]"
+     },
+     "leave": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, conn_id: str | None=None) -> dict[str, Any]"
+     },
+     "poll": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, *, name: str='', since: int=0, conn_id: str | None=None) -> dict[str, Any]"
+     },
+     "publisher": {
+      "doc": "``(peer id, ticket id)`` of the room's publisher.",
+      "kind": "function",
+      "signature": "(self, room: str) -> tuple[str, str] | None"
+     },
+     "release_publisher": {
+      "doc": "Free the slot if ``held`` still has it, under that same ticket.",
+      "kind": "function",
+      "signature": "(self, room: str, held: tuple[str, str]) -> bool"
+     },
+     "signal": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, *, from_peer: str, to_peer: str, kind: str, payload: Any) -> dict[str, Any]"
+     },
+     "subscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, q: Any) -> None"
+     },
+     "unsubscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, q: Any) -> None"
+     }
+    },
+    "public": true
+   },
+   "PeerRecord": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "RoomFull": {
+    "bases": [
+     "OverflowError"
+    ],
+    "doc": "No place for one more peer. The client gets the text.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "RtcInputError": {
+    "bases": [
+     "ValueError"
+    ],
+    "doc": "What a client sent does not fit a room. The client gets the text.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "RtcStore": {
+    "bases": [
+     "Protocol"
+    ],
+    "doc": "A store of rooms. The text of a ``RtcInputError`` or a ``RoomFull`` goes to the client;",
+    "kind": "class",
+    "methods": {
+     "inbox": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, since: int=0) -> list[dict[str, Any]]"
+     },
+     "leave": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, conn_id: str | None=None) -> dict[str, Any]"
+     },
+     "poll": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, *, name: str='', since: int=0, conn_id: str | None=None) -> dict[str, Any]"
+     },
+     "signal": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, *, from_peer: str, to_peer: str, kind: str, payload: Any) -> dict[str, Any]"
+     },
+     "subscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, q: Any) -> None"
+     },
+     "unsubscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, q: Any) -> None"
+     }
+    },
+    "public": true
+   },
+   "SignalRecord": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "WebRTCPlane": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "P2P plane attached as ``ch.webrtc`` after ``Channel.boot``.",
+    "kind": "class",
+    "methods": {
+     "body_attrs": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, room: str=DEFAULT_ROOM, auto: bool=False, media: bool | str=False, ticket: str | None=None, prefer_ws: bool=True) -> dict[str, str]"
+     },
+     "default_ice_servers": {
+      "doc": "STUN by default; optional TURN from env / config.",
+      "kind": "function",
+      "signature": "(self) -> list[dict[str, Any]]"
+     },
+     "diagnose": {
+      "doc": "Health + security posture (no secrets).",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "enabled": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     },
+     "ice": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "ICE placement: ``ice.servers()`` vs ``ice.live()`` — see :class:`IceAccess`.",
+      "kind": "function",
+      "signature": "(self) -> IceAccess"
+     },
+     "ice_servers": {
+      "doc": "Alias of ``ice.live(sub=…)`` — may include short-lived TURN.",
+      "kind": "function",
+      "signature": "(self, *, sub: str='uid', ttl_s: int | None=None, include_turn: bool=True) -> list[dict[str, Any]]"
+     },
+     "issue_membership": {
+      "doc": "Mint RTC + workplace tickets for a policy-shaped room (power helper).",
+      "kind": "function",
+      "signature": "(self, room: str=DEFAULT_ROOM, *, sub: str='', scopes: Any=(), trust: Any=None, max_age: int | None=None) -> Any"
+     },
+     "path": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "plugin": {
+      "doc": "Shortcut: ``session(...).plugin()`` — bag for any UI host.",
+      "kind": "function",
+      "signature": "(self, room: str=DEFAULT_ROOM, *, ticket: str | None=None, sub: str='', inspector: bool=False, **kwargs: Any) -> Any"
+     },
+     "public_ice_servers": {
+      "doc": "Alias of ``ice.servers()`` — STUN only; safe in HTML.",
+      "kind": "function",
+      "signature": "(self) -> list[dict[str, Any]]"
+     },
+     "script_src": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "script_tag": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "session": {
+      "doc": "Room-scoped **plugin** handle — tickets + placement, not markup.",
+      "kind": "function",
+      "signature": "(self, room: str=DEFAULT_ROOM, *, ticket: str | None=None, sub: str='', media: Any='none', auto_media: bool=False, simulcast: bool=False, ice_policy: str='all', **extra_client: Any) -> Any"
+     },
+     "sign_ticket": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str=DEFAULT_ROOM, *, sub: str='', publish: bool=False) -> str"
+     },
+     "store": {
+      "doc": "Advanced: this Channel's signaling store (tests/hosts).",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "turn_posture": {
+      "doc": "TURN config summary (no secrets).",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "workplace_from_ticket": {
+      "doc": "Bind Workplace from RTC ticket + server scopes (lazy import).",
+      "kind": "function",
+      "signature": "(self, rtc_ticket: str, room: str, *, scopes: Any=(), peer_id: str | None=None, **kwargs: Any) -> Any"
+     },
+     "ws_path": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     }
+    },
+    "public": true
+   },
+   "_json_size": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(payload: Any) -> int"
+   },
+   "_now": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> float"
+   },
+   "_peer_id_ok": {
+    "doc": "Reject empty / too-short peer ids (set config.webrtc_min_peer_len).",
+    "kind": "function",
+    "public": false,
+    "signature": "(peer_id: str, config: Any=None) -> bool"
+   },
+   "_sanitize_id": {
+    "doc": "Allow only [A-Za-z0-9._-] up to 64 chars (room / peer routing ids).",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: str | None) -> str"
+   },
+   "allow_rtc_traffic": {
+    "doc": "Return (True, \"\") if within the signaling budget of this ticket.",
+    "kind": "function",
+    "public": true,
+    "signature": "(limiter: Any, *, ticket: str | None=None, cost: float=1.0, client_key: str='') -> tuple[bool, str]"
+   },
+   "attach_webrtc": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> None"
+   },
+   "authorize_rtc": {
+    "doc": "Gate /rtc access.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, room: str | None, *, ticket: str | None=None, origin: str | None=None, host: str | None=None, revocations: Any=None) -> tuple[bool, str]"
+   },
+   "await_rtc_inbox": {
+    "doc": "Wait for one signaling message without occupying a thread-pool worker.",
+    "kind": "async function",
+    "public": false,
+    "signature": "(inbox: Any, *, idle_s: float=20.0, poll_s: float=0.05) -> Any | None"
+   },
+   "check_sub": {
+    "doc": "``sub``, unless it could be the name of a guest.",
+    "kind": "function",
+    "public": false,
+    "signature": "(sub: str) -> str"
+   },
+   "get_rtc_store": {
+    "doc": "The store of this Channel's *registry*, built on first use.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any) -> Any"
+   },
+   "new_peer_id": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> str"
+   },
+   "read_rtc_ticket": {
+    "doc": "Claims of a valid ticket, or ``(None, reason)``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any, ticket: str, room: str | None, *, revocations: Any, max_age: int | None=None) -> tuple[dict[str, Any] | None, str]"
+   },
+   "rtc_budget_key": {
+    "doc": "Whose budget a request uses: its verified ticket's, else its client address's.",
+    "kind": "function",
+    "public": false,
+    "signature": "(ticket: str | None, client_key: str='') -> str"
+   },
+   "rtc_limiter_from_config": {
+    "doc": "One Channel's limiter for its room routes.",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any, *, redis_url: str | None=None) -> Any"
+   },
+   "rtc_name": {
+    "doc": "A room or peer id, unchanged; ``RtcInputError`` for one that would need cleaning.",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any) -> str"
+   },
+   "rtc_store_from_config": {
+    "doc": "A new store: Redis with a URL, unless the config turns it off, else memory.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, *, redis_url: str | None=None) -> Any"
+   },
+   "sign_rtc_ticket": {
+    "doc": "Mint short-lived ticket bound to room (+ optional subject). No two are alike.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, room: str, *, sub: str='', publish: bool=False, max_age: int | None=None) -> str"
+   },
+   "validate_signal_payload": {
+    "doc": "Lightweight JSEP-shaped checks (not a full SDP parser).",
+    "kind": "function",
+    "public": true,
+    "signature": "(kind: str, payload: Any) -> Any"
+   },
+   "verify_rtc_ticket": {
+    "doc": "Return (True, sub) or (False, reason). ``revocations`` is ``ch.registry.revocations``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, ticket: str, room: str | None, *, revocations: Any, max_age: int | None=None) -> tuple[bool, str]"
+   },
+   "webrtc_enabled": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any) -> bool"
+   }
+  }
+ }
+}

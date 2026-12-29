@@ -1,0 +1,138 @@
+{
+ "ux_channel.devtools.intent_log": {
+  "consumers": [],
+  "doc": "Intent log — ordered record of dispatched Intents (support / audit).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.audit",
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "logging"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/intent_log.py",
+  "public": [
+   "IntentLog",
+   "IntentLogEntry",
+   "MemoryIntentLog",
+   "attach_intent_log"
+  ],
+  "symbols": {
+   "IntentLog": {
+    "bases": [
+     "Protocol"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "append": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent | Mapping[str, Any], result: Result, *, principal: Optional[str]=None) -> IntentLogEntry"
+     },
+     "replay_ops": {
+      "doc": "Return op kinds in order (audit-friendly; not full HTML).",
+      "kind": "function",
+      "signature": "(self, *, from_seq: int=0, to_seq: Optional[int]=None) -> list[str]"
+     },
+     "since": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, seq: int=0) -> list[IntentLogEntry]"
+     }
+    },
+    "public": true
+   },
+   "IntentLogEntry": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__post_init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "MemoryIntentLog": {
+    "bases": [],
+    "doc": "Process-local ring buffer (prod: wrap Redis/DB similarly).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, maxlen: int=10000) -> None"
+     },
+     "__len__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> int"
+     },
+     "append": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent | Mapping[str, Any], result: Result, *, principal: Optional[str]=None) -> IntentLogEntry"
+     },
+     "replay_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, from_seq: int=0, to_seq: Optional[int]=None) -> list[str]"
+     },
+     "since": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, seq: int=0) -> list[IntentLogEntry]"
+     }
+    },
+    "public": true
+   },
+   "attach_intent_log": {
+    "doc": "After-hook: record every dispatch on ``channel.registry``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, log: Any=None, *, redis_url: Optional[str]=None, maxlen: int=10000) -> Any"
+   }
+  }
+ }
+}

@@ -1,0 +1,570 @@
+{
+ "ux_channel.redis_extra": {
+  "consumers": [],
+  "doc": "Redis backends for multi-worker production.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.intent_log",
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.host.channel",
+    "ux_channel.host.factory",
+    "ux_channel.mcp.sessions",
+    "ux_channel.realtime.webrtc",
+    "ux_channel.redis_extra.resilience",
+    "ux_channel.security.ratelimit",
+    "ux_channel.transport.outbox",
+    "ux_channel.transport.push",
+    "ux_channel.transport.ws_limits"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "redis": [
+     "redis",
+     "redis.exceptions"
+    ],
+    "stdlib": [
+     "asyncio",
+     "copy",
+     "json",
+     "random",
+     "sys",
+     "time"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "atexit",
+     "concurrent.futures",
+     "json",
+     "logging",
+     "queue",
+     "sys",
+     "threading",
+     "time",
+     "typing",
+     "urllib.parse",
+     "uuid",
+     "weakref"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.intent_log",
+    "ux_channel.host.stores",
+    "ux_channel.protocol.types",
+    "ux_channel.realtime.webrtc",
+    "ux_channel.redis_extra.resilience",
+    "ux_channel.transport.push"
+   ],
+   "module_level": [
+    "ux_channel.host.idempotency",
+    "ux_channel.host.stores",
+    "ux_channel.protocol.serde",
+    "ux_channel.redis_extra.resilience",
+    "ux_channel.security.limits",
+    "ux_channel.security.ratelimit",
+    "ux_channel.transport.push"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "redis_extra",
+  "path": "python/src/ux_channel/redis_extra/__init__.py",
+  "public": [
+   "RedisIdempotencyStore",
+   "RedisNonceStore",
+   "RedisPushBackend",
+   "RedisPushBus",
+   "RedisRateLimiter",
+   "RedisRtcStore",
+   "RedisStateStore"
+  ],
+  "symbols": {
+   "RedisIdempotencyStore": {
+    "bases": [],
+    "doc": "Shared idempotency map for workers on one Redis.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, prefix: str='uidch:idem:', max_keys: int=50000, max_per_caller: Optional[int]=None)"
+     },
+     "_caller_index": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> str"
+     },
+     "_caller_limit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> int"
+     },
+     "_later": {
+      "doc": "Call ``repair`` every second until Redis answers and it returns nothing or False.",
+      "kind": "function",
+      "signature": "(self, token: str, repair: Callable[[], Any], size: int=0) -> None"
+     },
+     "_redis_key": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> str"
+     },
+     "_repair": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, body: Any, ttl_s: float, token: str | None) -> None"
+     },
+     "_start_fresh": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "claim": {
+      "doc": "Reserve ``key`` before the handler runs.",
+      "kind": "function",
+      "signature": "(self, key: str, *, ttl_s: float=3600) -> tuple[str, Optional[dict[str, Any]], Optional[str]]"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> Optional[dict]"
+     },
+     "release": {
+      "doc": "Drop this call's in-flight reservation; True if there was one.",
+      "kind": "function",
+      "signature": "(self, key: str, token: str | None=None) -> bool"
+     },
+     "set": {
+      "doc": "Store ``result`` for ``key``.",
+      "kind": "function",
+      "signature": "(self, key: str, result: dict, *, ttl_s: float=3600, token: str | None=None) -> None"
+     }
+    },
+    "public": true
+   },
+   "RedisIntentLog": {
+    "bases": [],
+    "doc": "Multi-worker intent log (JSON entries in a Redis list).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, prefix: str='uidch:ilog:', maxlen: int=10000, soft_fail: bool=True) -> None"
+     },
+     "__len__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> int"
+     },
+     "append": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Any, result: Any, *, principal: str | None=None) -> Any"
+     },
+     "healthy": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     },
+     "replay_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, from_seq: int=0, to_seq: int | None=None) -> list[str]"
+     },
+     "since": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, seq: int=0) -> list"
+     }
+    },
+    "public": false
+   },
+   "RedisNonceStore": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, prefix: str='uidch:nonce:')"
+     },
+     "use_once": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, *, ttl_s: float=3600) -> bool"
+     }
+    },
+    "public": true
+   },
+   "RedisPushBackend": {
+    "bases": [],
+    "doc": "Multi-worker push via Redis pub/sub.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, channel_prefix: str='uidch:push:', soft_fail: bool=True)"
+     },
+     "_ch": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str) -> str"
+     },
+     "_flush": {
+      "doc": "Send what waits, and end the publisher thread.",
+      "kind": "function",
+      "signature": "(self, timeout: float) -> None"
+     },
+     "_is_newer": {
+      "doc": "False for a push that a stalled Redis ran late, or that readers here already got.",
+      "kind": "function",
+      "signature": "(self, topic: str, sender: str, count: int) -> bool"
+     },
+     "_join": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, given_up=lambda: False) -> None"
+     },
+     "_listen": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_publish": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, data: Any) -> int"
+     },
+     "_put": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, payload: dict, *, soon: bool) -> int"
+     },
+     "_send": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_start_fresh": {
+      "doc": "What a process has for itself. A forked child gets its own.",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "bind_outbound_filter": {
+      "doc": "Filter messages that arrive on Redis before a local queue sees them.",
+      "kind": "function",
+      "signature": "(self, fn) -> None"
+     },
+     "close": {
+      "doc": "Send the waiting pushes, for at most *timeout* seconds, and end the threads.",
+      "kind": "function",
+      "signature": "(self, timeout: float=2.0) -> None"
+     },
+     "publish": {
+      "doc": "Send to every worker; the pushes of this process keep their order.",
+      "kind": "function",
+      "signature": "(self, topic: str, payload: dict) -> int"
+     },
+     "publish_soon": {
+      "doc": "Do not wait for Redis: return the number of readers in this process. A failure is logged.",
+      "kind": "function",
+      "signature": "(self, topic: str, payload: dict) -> int"
+     },
+     "subscribe_local": {
+      "doc": "Register *queue*, and wait until Redis sends *topic* to this process.",
+      "kind": "function",
+      "signature": "(self, topic: str, queue)"
+     },
+     "unsubscribe_local": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, queue)"
+     }
+    },
+    "public": true
+   },
+   "RedisPushBus": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(redis_url: str | Any, **kwargs)"
+   },
+   "RedisRateLimiter": {
+    "bases": [
+     "RateLimiter"
+    ],
+    "doc": "Token buckets that all workers share. A key expires when its bucket is full.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, rate_per_minute: float, burst: float, prefix: str='uidch:rl:')"
+     },
+     "wait": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, *, cost: float=1.0) -> float"
+     }
+    },
+    "public": true
+   },
+   "RedisRtcStore": {
+    "bases": [],
+    "doc": "Shared WebRTC signaling store for multi-worker deploys.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, peer_ttl_s: float=30.0, signal_ttl_s: float=60.0, max_peers: int=8, prefix: str='uidch:rtc:', inbox_max: int=200)"
+     },
+     "_conn_still_here": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, raw: Any, conn_id: str) -> bool"
+     },
+     "_fan_ch": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer: str) -> str"
+     },
+     "_fan_in": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, msg: Any) -> None"
+     },
+     "_ik": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer: str) -> str"
+     },
+     "_join": {
+      "doc": "Drop expired peers and write this one. Starts over if another worker writes the room.",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, name: str, conn_id: str | None) -> None"
+     },
+     "_leave_if_conn": {
+      "doc": "Delete the peer only when its stored conn_id is still ``conn_id``.",
+      "kind": "function",
+      "signature": "(self, key: str, peer_id: str, conn_id: str, inbox: str) -> bool"
+     },
+     "_listen": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_pk": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str) -> str"
+     },
+     "_publish": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer: str, message: dict) -> None"
+     },
+     "_roster": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str) -> list[dict[str, str]]"
+     },
+     "_start_fresh": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "claim_publisher": {
+      "doc": "Take or keep the room's one WHIP publisher slot for ``peer_ttl_s``.",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, ticket_id: str='') -> bool"
+     },
+     "close": {
+      "doc": "End the listener, and the client if it was made here from a URL.",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "inbox": {
+      "doc": "Signals to ``peer_id`` after ``since``, in the order of their ids.",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, since: int=0) -> list[dict[str, Any]]"
+     },
+     "leave": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, conn_id: str | None=None) -> dict[str, Any]"
+     },
+     "poll": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, *, name: str='', since: int=0, conn_id: str | None=None) -> dict[str, Any]"
+     },
+     "publisher": {
+      "doc": "``(peer id, ticket id)`` of the room's publisher.",
+      "kind": "function",
+      "signature": "(self, room: str) -> tuple[str, str] | None"
+     },
+     "release_publisher": {
+      "doc": "Free the slot if ``held`` still has it, under that same ticket.",
+      "kind": "function",
+      "signature": "(self, room: str, held: tuple[str, str]) -> bool"
+     },
+     "signal": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, *, from_peer: str, to_peer: str, kind: str, payload: Any) -> dict[str, Any]"
+     },
+     "subscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, q: Any) -> None"
+     },
+     "unsubscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, peer_id: str, q: Any) -> None"
+     }
+    },
+    "public": true
+   },
+   "RedisStateStore": {
+    "bases": [],
+    "doc": "Multi-worker region state (JSON values).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, prefix: str='uidch:state:', default_ttl_s: int=0)"
+     },
+     "_ex": {
+      "doc": "``EX`` of one ``SET``: Redis takes whole seconds from 1, None = never.",
+      "kind": "function",
+      "signature": "(self, ttl_s: float | None) -> int | None"
+     },
+     "_k": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> str"
+     },
+     "_write_from": {
+      "doc": "Write ``step(raw value)`` only if *key* did not change since the read; the text written.",
+      "kind": "function",
+      "signature": "(self, key: str, step: Any, ttl_s: TtlFor=None) -> str"
+     },
+     "change": {
+      "doc": "Optimistic lock RMW via Redis WATCH/MULTI.",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Any, *, default: Any=None, ttl_s: TtlFor=None) -> Any"
+     },
+     "delete": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "edit": {
+      "doc": "Sync/async context manager (same ``EditSlot`` as memory).",
+      "kind": "function",
+      "signature": "(self, key: str, *, default: Any=None)"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None) -> Any"
+     },
+     "incr": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, delta: float=1, *, default: float=0) -> float"
+     },
+     "merge": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, updates: dict, *, default: Any=None) -> Any"
+     },
+     "patch": {
+      "doc": "Merge under WATCH/MULTI (retry). Safer than bare get→set.",
+      "kind": "function",
+      "signature": "(self, key: str, updates: dict, *, default: Any=None) -> Any"
+     },
+     "set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any, *, ttl_s: float | None=None) -> None"
+     },
+     "set_if_absent": {
+      "doc": "``SET NX EX``: write *key* expiring in ``ttl_s`` only if absent. Atomic.",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any, *, ttl_s: float) -> bool"
+     },
+     "update": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Any, *, default: Any=None) -> Any"
+     }
+    },
+    "public": true
+   },
+   "_client": {
+    "doc": "A client for *url*, not connected yet. A setting that cannot work is an error here.",
+    "kind": "function",
+    "public": false,
+    "signature": "(url: str | Any)"
+   },
+   "_idem_code": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(reply: Any) -> int"
+   },
+   "_idem_index": {
+    "doc": "Capacity ZSET. Same hash tag as the data key: ``{prefix}``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(prefix: str) -> str"
+   },
+   "_idem_pair": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(reply: Any) -> tuple[str, str]"
+   },
+   "_idem_seconds": {
+    "doc": "Whole seconds. Redis EX rejects 0, so a shorter window is one second.",
+    "kind": "function",
+    "public": false,
+    "signature": "(ttl_s: float) -> int"
+   },
+   "_idem_text": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any) -> str"
+   },
+   "_rtc_listen": {
+    "doc": "Feed a RedisRtcStore from pub/sub until it is closed or nobody holds it any more.",
+    "kind": "function",
+    "public": false,
+    "signature": "(store_ref: Callable[[], Any], stopped: threading.Event, client: Any, pattern: str) -> None"
+   }
+  }
+ }
+}

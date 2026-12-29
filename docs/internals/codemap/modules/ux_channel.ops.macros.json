@@ -1,0 +1,88 @@
+{
+ "ux_channel.ops.macros": {
+  "consumers": [],
+  "doc": "Host-only macros — expand to list[Op]; never appear on the wire.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.ops"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.ops.catalog"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "ops",
+  "path": "python/src/ux_channel/ops/macros.py",
+  "public": [
+   "clear_form_errors",
+   "form_errors",
+   "navigate_to",
+   "restart_timer",
+   "set_loading",
+   "toast_err",
+   "toast_ok"
+  ],
+  "symbols": {
+   "clear_form_errors": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(form_id: str, fields: Sequence[str]) -> list[Op]"
+   },
+   "form_errors": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(form_id: str, errors: Mapping[str, str]) -> list[Op]"
+   },
+   "navigate_to": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: str, *, title: str | None=None, replace: bool=False) -> list[Op]"
+   },
+   "restart_timer": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(timer_id: str, ms: int) -> list[Op]"
+   },
+   "set_loading": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(region: str, busy: bool=True, status: str | None=None) -> list[Op]"
+   },
+   "toast_err": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(message: str) -> list[Op]"
+   },
+   "toast_ok": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(message: str) -> list[Op]"
+   }
+  }
+ }
+}

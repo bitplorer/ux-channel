@@ -1,0 +1,148 @@
+{
+ "ux_channel.realtime.sfu": {
+  "consumers": [],
+  "doc": "SFU adapter surface (P2) — pluggable bridge to external media servers.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [
+    "ux_channel.realtime.media"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "base64",
+     "hashlib",
+     "hmac",
+     "time"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "logging",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.realtime.webrtc",
+    "ux_channel.realtime.webrtc_http"
+   ],
+   "module_level": [
+    "ux_channel.protocol.serde",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "realtime",
+  "path": "python/src/ux_channel/realtime/sfu.py",
+  "public": [
+   "LiveKitSfu",
+   "NullSfu",
+   "SfuAdapter",
+   "SfuConfig",
+   "get_sfu",
+   "handle_sfu_token"
+  ],
+  "symbols": {
+   "LiveKitSfu": {
+    "bases": [],
+    "doc": "LiveKit join tokens: an HS256 JWT with LiveKit's video grant. No LiveKit package needed.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, config: SfuConfig) -> None"
+     },
+     "create_token": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, room: str, identity: str, name: str='', can_publish: bool=True, can_subscribe: bool=True, ttl_s: int=3600) -> str"
+     },
+     "room_url": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str) -> str"
+     }
+    },
+    "public": true
+   },
+   "NullSfu": {
+    "bases": [],
+    "doc": "No-op SFU — raises if used for tokens (forces explicit config).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, config: SfuConfig | None=None) -> None"
+     },
+     "create_token": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> str"
+     },
+     "room_url": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str) -> str"
+     }
+    },
+    "public": true
+   },
+   "SfuAdapter": {
+    "bases": [
+     "Protocol"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "create_token": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, room: str, identity: str, name: str='', can_publish: bool=True, can_subscribe: bool=True, ttl_s: int=3600) -> str"
+     },
+     "room_url": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str) -> str"
+     }
+    },
+    "public": true
+   },
+   "SfuConfig": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Connection details for an external SFU.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "get_sfu": {
+    "doc": "Factory from ChannelConfig fields ``sfu_provider``, ``sfu_url``, …",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any=None) -> SfuAdapter"
+   },
+   "handle_sfu_token": {
+    "doc": "Production-safe SFU join-token mint.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, body: dict[str, Any] | None, *, ticket: str | None=None, origin: str | None=None, host: str | None=None, client_key: str='', revocations: Any=None, limiter: Any=None) -> tuple[int, dict[str, Any]]"
+   }
+  }
+ }
+}

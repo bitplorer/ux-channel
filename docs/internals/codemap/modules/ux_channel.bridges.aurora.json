@@ -1,0 +1,88 @@
+{
+ "ux_channel.bridges.aurora": {
+  "consumers": [],
+  "doc": "Aurora / mesh-gradient background bridge — cinematic full-bleed motion.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges._factory"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/aurora.py",
+  "public": [
+   "AURORA_PACKAGE",
+   "AURORA_THEMES",
+   "AuroraBridge"
+  ],
+  "symbols": {
+   "AuroraBridge": {
+    "bases": [
+     "BridgeFactoryMixin"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ch: Any, id: str | None=None, *, theme: str='midnight', intensity: float=0.85, speed: float=0.35, blur: float=48.0, blobs: int=5, colors: Sequence[str] | None=None, reduce_motion: bool=False, auto_register: bool=True) -> None"
+     },
+     "_build_props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "_new_state": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> _State"
+     },
+     "pause": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "play": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     }
+    },
+    "public": true
+   },
+   "_State": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   }
+  }
+ }
+}

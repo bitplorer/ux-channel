@@ -1,0 +1,190 @@
+{
+ "ux_channel.asgi.starlette": {
+  "consumers": [],
+  "doc": "Starlette host adapter — security parity with FastAPI (next steps).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.plugins",
+    "ux_channel.host.channel"
+   ],
+   "module_level": [
+    "ux_channel.asgi",
+    "ux_channel.asgi.fastapi"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "starlette": [
+     "starlette.applications",
+     "starlette.exceptions",
+     "starlette.requests",
+     "starlette.responses",
+     "starlette.routing",
+     "starlette.staticfiles"
+    ],
+    "stdlib": [
+     "__future__",
+     "hmac",
+     "html",
+     "inspect",
+     "logging",
+     "math",
+     "pathlib",
+     "typing",
+     "urllib.parse"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.asgi.pipeline",
+    "ux_channel.protocol.error_map",
+    "ux_channel.security.ratelimit",
+    "ux_channel.transport.backoff",
+    "ux_channel.wire.negotiate"
+   ],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.devtools.info",
+    "ux_channel.devtools.trace",
+    "ux_channel.host.config",
+    "ux_channel.host.factory",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.types",
+    "ux_channel.security.limits",
+    "ux_channel.security.security",
+    "ux_channel.transport.push",
+    "ux_channel.transport.stream",
+    "ux_channel.wire.core",
+    "ux_channel.wire.negotiate"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "asgi",
+  "path": "python/src/ux_channel/asgi/starlette.py",
+  "public": [
+   "CHANNEL_JSON",
+   "CONTROL_FIELDS",
+   "MAX_FORM_FIELDS",
+   "StarletteHostAdapter",
+   "channel_routes",
+   "csrf_guard",
+   "form_body",
+   "form_response",
+   "html_response",
+   "mount_channel",
+   "mount_channel_starlette",
+   "ready_response",
+   "refused_form",
+   "static_dir",
+   "trace_authorized",
+   "version_response"
+  ],
+  "symbols": {
+   "StarletteHostAdapter": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "mount": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, app: Any, registry: ActionRegistry, *, path: Optional[str]=None, config: Any=None, **kwargs: Any) -> Any"
+     }
+    },
+    "public": true
+   },
+   "_page_of": {
+    "doc": "Path and query of the page with the form: as its Cap says, else its Referer on this host, else ``/``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(request: Request, page: Optional[str]=None) -> str"
+   },
+   "_short_page": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(result: Result, page: str, status: int, headers: Optional[dict[str, str]]=None) -> Response"
+   },
+   "channel_routes": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, *, path: Optional[str]=None, config: Any=None, trusted_proxy: bool=False) -> list[Any]"
+   },
+   "csrf_guard": {
+    "doc": "``ch.csrf_guard``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry) -> Callable[[Request], None]"
+   },
+   "form_body": {
+    "doc": "The Intent of a form post. A repeated name becomes a list, as in ux-channel.js.",
+    "kind": "async function",
+    "public": true,
+    "signature": "(request: Request) -> dict[str, Any]"
+   },
+   "form_response": {
+    "doc": "The answer for a browser that posted a form itself.",
+    "kind": "async function",
+    "public": true,
+    "signature": "(request: Request, registry: ActionRegistry, intent: Intent, result: Result) -> Response"
+   },
+   "html_response": {
+    "doc": "The answer to an Intent in JSON whose caller asks for HTML: a redirect, or the first fragment.",
+    "kind": "function",
+    "public": true,
+    "signature": "(result: Result) -> Response"
+   },
+   "mount_channel": {
+    "doc": "Alias of mount_channel_starlette for host-agnostic docs.",
+    "kind": "function",
+    "public": true,
+    "signature": "(app: Starlette, registry: ActionRegistry, *, path: Optional[str]=None, config: Any=None, trusted_proxy: bool=False, **kwargs: Any) -> None"
+   },
+   "mount_channel_starlette": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(app: Starlette, registry: ActionRegistry, *, path: Optional[str]=None, config: Any=None, trusted_proxy: bool=False) -> None"
+   },
+   "ready_response": {
+    "doc": "Ready or not for everyone; the version and what is on only for the operator.",
+    "kind": "function",
+    "public": true,
+    "signature": "(request: Request, registry: Any, config: Any) -> Response"
+   },
+   "refused_form": {
+    "doc": "The page for a form that a browser posted itself and that no action saw; None for other callers.",
+    "kind": "function",
+    "public": true,
+    "signature": "(request: Request, result: Result, status: int, headers: Optional[dict[str, str]]=None) -> Optional[Response]"
+   },
+   "static_dir": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> Path"
+   },
+   "trace_authorized": {
+    "doc": "For every operator route: the trace_token (Bearer or ?token=).",
+    "kind": "function",
+    "public": true,
+    "signature": "(request: Request, config: Any) -> bool"
+   },
+   "version_response": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(request: Request, registry: Any, config: Any) -> Response"
+   }
+  }
+ }
+}

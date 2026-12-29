@@ -1,0 +1,75 @@
+{
+ "ux_channel.host.arguments": {
+  "consumers": [],
+  "doc": "What an action parameter takes from the client: ``fit`` converts a value, ``json_schema`` describes it.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.agent_runtime.tools",
+    "ux_channel.devtools.agents_api",
+    "ux_channel.host.registry"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "enum",
+     "inspect",
+     "math",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/arguments.py",
+  "public": [
+   "fit",
+   "json_schema"
+  ],
+  "symbols": {
+   "_choices": {
+    "doc": "Enum or Literal: what the client may send, with what the action gets.",
+    "kind": "function",
+    "public": false,
+    "signature": "(ann: Any) -> list[tuple[Any, Any]]"
+   },
+   "_fit_union": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any, members: list[Any]) -> Any"
+   },
+   "_plain": {
+    "doc": "The type behind ``Annotated``, ``NewType`` and ``type X = ...``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(ann: Any) -> Any"
+   },
+   "fit": {
+    "doc": "``value`` as ``ann``; ``ValueError`` with a text for the client when it does not fit.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any, ann: Any) -> Any"
+   },
+   "json_schema": {
+    "doc": "The JSON Schema type of a parameter, for agents; ``string`` when it is not known.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ann: Any) -> dict[str, Any]"
+   }
+  }
+ }
+}

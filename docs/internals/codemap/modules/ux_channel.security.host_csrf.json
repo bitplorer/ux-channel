@@ -1,0 +1,73 @@
+{
+ "ux_channel.security.host_csrf": {
+  "consumers": [],
+  "doc": "Host CSRF forwarding (optional) + stable channel CSRF (**ux-channel** 0.1).",
+  "exported_as": [
+   "ux_channel_ux_dom:CHANNEL_CSRF_HEADER"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.security",
+    "ux_channel.security.security",
+    "ux_channel_ux_dom.csrf"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "html",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/host_csrf.py",
+  "public": [
+   "CHANNEL_CSRF_HEADER",
+   "CHANNEL_CSRF_VALUE",
+   "host_csrf_meta",
+   "intent_headers",
+   "is_channel_csrf_header",
+   "looks_like_host_csrf_name"
+  ],
+  "symbols": {
+   "host_csrf_meta": {
+    "doc": "``<meta name=\"…\" content=\"…\">`` for whatever name the host document wants.",
+    "kind": "function",
+    "public": true,
+    "signature": "(token: str, *, name: str='csrf-token') -> str"
+   },
+   "intent_headers": {
+    "doc": "Headers for an Intent POST.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, host_token: Optional[str]=None, forward_as: Sequence[str]=_DEFAULT_FORWARD_AS, extra: Optional[Mapping[str, str]]=None) -> dict[str, str]"
+   },
+   "is_channel_csrf_header": {
+    "doc": "True if ``name`` is the stable channel CSRF header (any common casing).",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str) -> bool"
+   },
+   "looks_like_host_csrf_name": {
+    "doc": "DOM discovery heuristic only — not a server trust list.",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str) -> bool"
+   }
+  }
+ }
+}

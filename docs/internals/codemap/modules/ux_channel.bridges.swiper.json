@@ -1,0 +1,81 @@
+{
+ "ux_channel.bridges.swiper": {
+  "consumers": [],
+  "doc": "Swiper carousel bridge — galleries and marketing carousels.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges._factory"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/swiper.py",
+  "public": [
+   "SWIPER_PACKAGE",
+   "SwiperBridge"
+  ],
+  "symbols": {
+   "SwiperBridge": {
+    "bases": [
+     "BridgeFactoryMixin"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ch, id=None, *, slides=None, loop=True, autoplay_ms=0, pagination=True, navigation=True, space_between=16, slides_per_view=1, auto_register=True)"
+     },
+     "_build_props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self)"
+     },
+     "_new_state": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kw)"
+     },
+     "slide_to": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, index: int)"
+     }
+    },
+    "public": true
+   },
+   "_State": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   }
+  }
+ }
+}

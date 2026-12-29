@@ -1,0 +1,57 @@
+{
+ "ux_channel_ux_dom.tree_cap_compile": {
+  "consumers": [],
+  "doc": "Glue: ux-dom/duck tree → capability-shaped compile (rejects illegal controls).",
+  "exported_as": [
+   "ux_channel_ux_dom:compile_capability_tree",
+   "ux_channel_ux_dom:nest_page"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel_ux_dom"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.security.tree_cap",
+    "ux_channel_ux_dom.tree"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "glue",
+  "path": "python/src/ux_channel_ux_dom/tree_cap_compile.py",
+  "public": [
+   "compile_capability_tree",
+   "nest_page"
+  ],
+  "symbols": {
+   "compile_capability_tree": {
+    "doc": "Convert duck/ux-dom/dict → tree dict, validate controls under root envelope.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: Any, *, scopes: Sequence[str]=('*',), trust: Optional[Mapping[str, Any]]=None, max_money: Optional[float]=None, strict: bool=True) -> tuple[dict[str, Any], TreeEnvelope]"
+   },
+   "nest_page": {
+    "doc": "Root page envelope helper.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, scopes: Sequence[str], trust: Optional[Mapping[str, Any]]=None, max_money: Optional[float]=None) -> TreeEnvelope"
+   }
+  }
+ }
+}

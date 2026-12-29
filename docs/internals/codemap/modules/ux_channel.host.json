@@ -1,0 +1,65 @@
+{
+ "ux_channel.host": {
+  "consumers": [],
+  "doc": "Host package — Channel, regions, actions, state (L2 app runtime).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel",
+    "ux_channel.api"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.doctor"
+   ],
+   "module_level": [
+    "ux_channel.host.channel",
+    "ux_channel.host.config",
+    "ux_channel.host.context",
+    "ux_channel.host.factory",
+    "ux_channel.host.region_component",
+    "ux_channel.host.regions",
+    "ux_channel.host.registry",
+    "ux_channel.host.ssr_state"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/__init__.py",
+  "public": [
+   "ActionRegistry",
+   "Channel",
+   "ChannelConfig",
+   "Region",
+   "RegionBook",
+   "RegionContext",
+   "RegionDef",
+   "create_channel",
+   "current_verified",
+   "no_visitor",
+   "reading_as"
+  ],
+  "symbols": {
+   "_install_doctor_go_nogo": {
+    "doc": "Fold SECURITY_AUDIT go/no-go into Channel.doctor() without editing the façade blob.",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> None"
+   }
+  }
+ }
+}

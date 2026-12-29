@@ -1,0 +1,71 @@
+{
+ "ux_channel.protocol": {
+  "consumers": [],
+  "doc": "Protocol package — IR, ops, caps (Rust-parity shared law).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel",
+    "ux_channel.api"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.capability",
+    "ux_channel.protocol.errors",
+    "ux_channel.protocol.navigate_markers",
+    "ux_channel.protocol.ops",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/__init__.py",
+  "public": [
+   "ActionError",
+   "ActionNotFound",
+   "CapError",
+   "CapService",
+   "ChannelError",
+   "ErrorObject",
+   "Go",
+   "Intent",
+   "Navigate",
+   "Op",
+   "Result",
+   "clear_errors",
+   "focus",
+   "invoke",
+   "morph",
+   "navigate",
+   "noop",
+   "push_url",
+   "reload",
+   "remove",
+   "scroll",
+   "seq",
+   "set_attr",
+   "set_text",
+   "signal_set",
+   "swap",
+   "timer_clear",
+   "timer_set",
+   "toast"
+  ],
+  "symbols": {}
+ }
+}

@@ -1,0 +1,243 @@
+{
+ "ux_channel.host.outcomes": {
+  "consumers": [],
+  "doc": "Outcomes — product verbs on Channel: on, done, fail, refresh.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel",
+    "ux_channel.host.ssr_state"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "functools",
+     "inspect"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "contextlib",
+     "contextvars",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.enterprise",
+    "ux_channel.host.context",
+    "ux_channel.protocol.ops"
+   ],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.host.off_loop",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/outcomes.py",
+  "public": [
+   "CHANNEL_PUBLIC",
+   "DraftBag",
+   "Fail",
+   "Handler",
+   "Outcomes",
+   "apply_surface",
+   "attach_outcomes",
+   "resolve_uid",
+   "resolve_uids"
+  ],
+  "symbols": {
+   "DraftBag": {
+    "bases": [],
+    "doc": "Ephemeral UI drafts — not business truth.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any)"
+     },
+     "change": {
+      "doc": "Atomic transform under the store lock.",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Any, *, default: Any=None) -> Any"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "edit": {
+      "doc": "Context manager: mutate ``slot.value``, atomic CAS commit on exit.",
+      "kind": "function",
+      "signature": "(self, key: str, *, default: Any=None) -> Any"
+     },
+     "edit_retry": {
+      "doc": "CAS apply with retries — safer under concurrent writers than bare edit.",
+      "kind": "function",
+      "signature": "(self, key: str, fn: Any, *, default: Any=None, retries: int=32) -> Any"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None) -> Any"
+     },
+     "incr": {
+      "doc": "Counter sugar → ``change(key, lambda n: n + delta)``.",
+      "kind": "function",
+      "signature": "(self, key: str, delta: float=1, *, default: float=0) -> float"
+     },
+     "merge": {
+      "doc": "Atomic dict field merge.",
+      "kind": "function",
+      "signature": "(self, key: str, **fields: Any) -> Any"
+     },
+     "set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any) -> None"
+     }
+    },
+    "public": true
+   },
+   "Fail": {
+    "bases": [],
+    "doc": "Structured failure builders attached as ``ch.fail``.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any)"
+     },
+     "_fail": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, code: str, message: str, *, notice: bool, level: str='error', **kwargs: Any) -> Result"
+     },
+     "auth": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str='Please sign in', *, notice: bool=False) -> Result"
+     },
+     "code": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, code: str, message: str, *, notice: bool=False, **kwargs: Any) -> Result"
+     },
+     "forbidden": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str='Forbidden', *, notice: bool=False) -> Result"
+     },
+     "rate": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str='Too many requests', *, notice: bool=False) -> Result"
+     },
+     "valid": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, fields: dict[str, list[str]], *, region: Optional[str]=None, html: Any=None, message: str='Please fix the highlighted fields', focus: Optional[str]=None, notice: bool=False) -> Result"
+     }
+    },
+    "public": true
+   },
+   "Outcomes": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any)"
+     },
+     "auto_refresh": {
+      "decorators": [
+       "contextmanager"
+      ],
+      "doc": "What ``done()`` refreshes, and for whom, while one ``@ch.on`` handler runs.",
+      "kind": "function",
+      "signature": "(self, uids: Sequence[str], principal: Any, scope: Mapping[str, Any]) -> Iterator[None]"
+     },
+     "done": {
+      "doc": "Success Result: optional region reload, notice (→ toast op), go (→ navigate).",
+      "kind": "function",
+      "signature": "(self, notice: Optional[str]=None, *, refresh: Optional[Sequence[Any]]=None, notice_level: str='info', principal: Any=None, scope: Optional[Mapping[str, Any]]=None, go: Optional[str]=None, etags: Optional[Mapping[str, str]]=None, meta: Optional[Mapping[str, Any]]=None) -> Result"
+     },
+     "filter": {
+      "doc": "Re-render list regions with q in scope (power list filter).",
+      "kind": "function",
+      "signature": "(self, *uids: str, q: str='', principal: Any=None, **scope: Any) -> Result"
+     },
+     "notice": {
+      "doc": "Stock overlay message (+ optional region refresh). Prefer done(notice=).",
+      "kind": "function",
+      "signature": "(self, message: str, *uids: str, level: str='info', principal: Any=None, scope: Optional[Mapping[str, Any]]=None) -> Result"
+     },
+     "refresh": {
+      "doc": "Power: reload regions from loaders → morph ops.",
+      "kind": "function",
+      "signature": "(self, *uids: Any, notice: Optional[str]=None, notice_level: str='info', principal: Any=None, scope: Optional[Mapping[str, Any]]=None, etags: Optional[Mapping[str, str]]=None) -> Result"
+     }
+    },
+    "public": true
+   },
+   "_auth_wrap": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(ch: Any, fn: Handler) -> Handler"
+   },
+   "_principal_from_call": {
+    "doc": "Resolve principal from kwargs, ctx, or dispatch ContextVar (thread-safe with copy_context).",
+    "kind": "function",
+    "public": false,
+    "signature": "(*args: Any, **kwargs: Any) -> Any"
+   },
+   "_runner": {
+    "doc": "The asyncio task running now, else the thread.",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> Any"
+   },
+   "apply_surface": {
+    "doc": "Ensure removed names are not on the instance dict.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> None"
+   },
+   "attach_outcomes": {
+    "doc": "Wire the stable product surface onto Channel.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> Outcomes"
+   },
+   "resolve_uid": {
+    "doc": "Accept string or region function (``.uid``).",
+    "kind": "function",
+    "public": true,
+    "signature": "(uid: Any) -> str"
+   },
+   "resolve_uids": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(uids: Sequence[Any]) -> list[str]"
+   }
+  }
+ }
+}

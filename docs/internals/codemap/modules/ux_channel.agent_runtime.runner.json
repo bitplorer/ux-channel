@@ -1,0 +1,132 @@
+{
+ "ux_channel.agent_runtime.runner": {
+  "consumers": [],
+  "doc": "Safe agent/MCP tool runner — the only path agents should use to hit actions.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.mcp.adapter",
+    "ux_channel.mcp.asgi_routes"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.mcp.confirm",
+    "ux_channel.mcp.verticals",
+    "ux_channel.security.security_events"
+   ],
+   "module_level": [
+    "ux_channel.agent_runtime.session",
+    "ux_channel.agent_runtime.tool_audit",
+    "ux_channel.agent_runtime.tools",
+    "ux_channel.host.off_loop",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.serde",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "agent_runtime",
+  "path": "python/src/ux_channel/agent_runtime/runner.py",
+  "public": [
+   "AgentRunner",
+   "ToolCall"
+  ],
+  "symbols": {
+   "AgentRunner": {
+    "bases": [],
+    "doc": "Production-safe façade for agent tool execution.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, registry: ActionRegistry, session: AgentSession, *, audit: Optional[AuditSink]=None, confirmation_secret: Optional[str]=None, mint_caps: bool=True)"
+     },
+     "_audit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, call: ToolCall, result: Result, t0: float) -> None"
+     },
+     "_confirmed": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, call: ToolCall) -> bool"
+     },
+     "_dry": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, call: ToolCall) -> bool"
+     },
+     "_is_async_needed": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, call: ToolCall) -> bool"
+     },
+     "_offers": {
+      "doc": "The one rule for the tool list and for a call.",
+      "kind": "function",
+      "signature": "(self, action: str, only_marked: bool, verticals: Sequence[str]) -> bool"
+     },
+     "_precheck": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, call: ToolCall, only_marked: bool, verticals: Sequence[str]) -> Optional[Result]"
+     },
+     "_sync_guard": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, call: ToolCall, only_marked: bool, verticals: Sequence[str]) -> Result"
+     },
+     "_to_intent": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, call: ToolCall, *, dry_run: bool) -> Intent"
+     },
+     "call_tool": {
+      "doc": "Run a tool that ``list_tools`` with the same filters offers.",
+      "kind": "function",
+      "signature": "(self, call: ToolCall | Mapping[str, Any], *, only_marked: bool=False, verticals: Sequence[str]=()) -> Result"
+     },
+     "call_tool_async": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, call: ToolCall | Mapping[str, Any], *, only_marked: bool=False, verticals: Sequence[str]=()) -> Result"
+     },
+     "list_tools": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, only_marked: bool=False, verticals: Sequence[str]=()) -> list[dict[str, Any]]"
+     }
+    },
+    "public": true
+   },
+   "ToolCall": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "MCP-shaped tool call.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   }
+  }
+ }
+}

@@ -1,0 +1,63 @@
+{
+ "ux_channel_ux_dom.morph": {
+  "consumers": [],
+  "doc": "ux-dom / duck trees → Morph IR (``ux_channel.morph_ir``).",
+  "exported_as": [
+   "ux_channel_ux_dom:paint_ux_dom_region",
+   "ux_channel_ux_dom:ux_dom_to_morph_ir"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel_ux_dom"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.render.morph_ir",
+    "ux_channel_ux_dom.tree"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "glue",
+  "path": "python/src/ux_channel_ux_dom/morph.py",
+  "public": [
+   "paint_ux_dom_region",
+   "ux_dom_to_morph_ir"
+  ],
+  "symbols": {
+   "_from_dict": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(d: Any) -> MorphNode"
+   },
+   "paint_ux_dom_region": {
+    "doc": "Compile duck/ux-dom node to morph ops for channel Result.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: Any, *, uid: Optional[str]=None) -> list[dict]"
+   },
+   "ux_dom_to_morph_ir": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: Any) -> MorphNode"
+   }
+  }
+ }
+}

@@ -1,0 +1,56 @@
+{
+ "ux_channel_ux_dom": {
+  "consumers": [],
+  "doc": "Interop glue: **ux-channel** ↔ **ux-dom** (optional, soft deps only).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {},
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel_ux_dom.control",
+    "ux_channel_ux_dom.csrf",
+    "ux_channel_ux_dom.morph",
+    "ux_channel_ux_dom.perf",
+    "ux_channel_ux_dom.tree",
+    "ux_channel_ux_dom.tree_cap_compile"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "glue",
+  "path": "python/src/ux_channel_ux_dom/__init__.py",
+  "public": [
+   "CHANNEL_CSRF_HEADER",
+   "CompileCache",
+   "UX_DOM_CSRF_META_NAME",
+   "assert_csrf_names_do_not_collide",
+   "attenuate_control",
+   "batch_inject",
+   "bind_action",
+   "channel_and_ux_dom_headers",
+   "compile_capability_tree",
+   "compile_ux_dom",
+   "control_ux_dom",
+   "inject_uids",
+   "inject_uids_cached",
+   "inject_ux_dom",
+   "nest_page",
+   "paint_ux_dom_region",
+   "structure_hash",
+   "tree_to_dict",
+   "ux_dom_csrf_meta",
+   "ux_dom_to_morph_ir"
+  ],
+  "symbols": {}
+ }
+}

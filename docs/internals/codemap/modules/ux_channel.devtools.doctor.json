@@ -1,0 +1,99 @@
+{
+ "ux_channel.devtools.doctor": {
+  "consumers": [],
+  "doc": "Production go/no-go — same checklist as python/docs/security/SECURITY_AUDIT.md deploy list.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.host",
+    "ux_channel.host.channel",
+    "ux_channel.host.registry",
+    "ux_channel.transport.push"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "redis": [
+     "redis.connection"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "logging",
+     "threading",
+     "typing",
+     "weakref"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.cek.config",
+    "ux_channel.host.config",
+    "ux_channel.host.factory",
+    "ux_channel.host.nonce"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/doctor.py",
+  "public": [
+   "CHECKLIST",
+   "check_start",
+   "merge_go_nogo",
+   "production_go_nogo"
+  ],
+  "symbols": {
+   "_kept": {
+    "doc": "What this Channel keeps in each worker: in our memory stores, in an app's subclass of one, or in an add-on.",
+    "kind": "function",
+    "public": false,
+    "signature": "(registry: Any, channel: Any) -> list[str]"
+   },
+   "_one_process": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(kept: list[str]) -> str"
+   },
+   "_push_rules": {
+    "doc": "What decides who may subscribe to a topic; without a config everyone may.",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any) -> dict[str, Any]"
+   },
+   "_shared_prefix": {
+    "doc": "A warning if a Channel that started before in this process has the same Redis and prefix, else \"\".",
+    "kind": "function",
+    "public": false,
+    "signature": "(registry: Any) -> str"
+   },
+   "check_start": {
+    "doc": "When an app starts, else at its first action: refuse regions that no Channel loaded, log what is not as safe as it looks.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any) -> None"
+   },
+   "merge_go_nogo": {
+    "doc": "Fold go/no-go into an existing Channel.doctor() dict.",
+    "kind": "function",
+    "public": true,
+    "signature": "(report: Mapping[str, Any] | None, config: Any, channel: Any=None) -> dict[str, Any]"
+   },
+   "production_go_nogo": {
+    "doc": "Return ``{ok, go, no_go, checks, hints}`` for a ChannelConfig.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, channel: Any=None) -> dict[str, Any]"
+   }
+  }
+ }
+}

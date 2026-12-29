@@ -1,0 +1,155 @@
+{
+ "ux_channel.asgi.fastapi": {
+  "consumers": [],
+  "doc": "FastAPI host adapter — production-capable Channel HTTP surface.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.plugins"
+   ],
+   "module_level": [
+    "ux_channel.asgi"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "fastapi": [
+     "fastapi.responses"
+    ],
+    "stdlib": [
+     "asyncio",
+     "copy",
+     "queue",
+     "time"
+    ]
+   },
+   "module_level": {
+    "fastapi": [
+     "fastapi",
+     "fastapi.responses",
+     "fastapi.staticfiles"
+    ],
+    "starlette": [
+     "starlette.requests"
+    ],
+    "stdlib": [
+     "__future__",
+     "functools",
+     "logging",
+     "math",
+     "pathlib",
+     "secrets",
+     "typing",
+     "urllib.parse"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.agent_runtime.policy",
+    "ux_channel.agent_runtime.session",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.devtools.dashboard",
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.host.action_catalog",
+    "ux_channel.host.live",
+    "ux_channel.mcp.adapter",
+    "ux_channel.mcp.asgi_routes",
+    "ux_channel.mcp.sessions",
+    "ux_channel.mcp.subscribe",
+    "ux_channel.mcp.verticals",
+    "ux_channel.protocol.error_map",
+    "ux_channel.realtime.sfu",
+    "ux_channel.realtime.webrtc",
+    "ux_channel.realtime.webrtc_http",
+    "ux_channel.realtime.webrtc_metrics",
+    "ux_channel.realtime.whip",
+    "ux_channel.security.push_security",
+    "ux_channel.security.security_events",
+    "ux_channel.security.ws_security",
+    "ux_channel.transport.backoff",
+    "ux_channel.transport.batch",
+    "ux_channel.transport.stream",
+    "ux_channel.transport.ws_limits",
+    "ux_channel.transport.ws_protocol",
+    "ux_channel.wire.negotiate"
+   ],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.asgi.routes",
+    "ux_channel.asgi.starlette",
+    "ux_channel.devtools.trace",
+    "ux_channel.host.config",
+    "ux_channel.host.factory",
+    "ux_channel.host.off_loop",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.serde",
+    "ux_channel.protocol.types",
+    "ux_channel.security.ratelimit",
+    "ux_channel.security.security",
+    "ux_channel.transport.push",
+    "ux_channel.wire.core",
+    "ux_channel.wire.negotiate"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "asgi",
+  "path": "python/src/ux_channel/asgi/fastapi.py",
+  "public": [
+   "CHANNEL_JSON",
+   "FastAPIHostAdapter",
+   "mount_channel",
+   "static_dir"
+  ],
+  "symbols": {
+   "FastAPIHostAdapter": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "mount": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, app: Any, registry: ActionRegistry, *, path: Optional[str]=None, **kwargs: Any) -> Any"
+     }
+    },
+    "public": true
+   },
+   "_retry_after_header": {
+    "doc": "RFC 7231 Retry-After seconds from Result meta, else default for 429.",
+    "kind": "function",
+    "public": false,
+    "signature": "(result: Result, status: int) -> str | None"
+   },
+   "_rtc_store_error": {
+    "doc": "Client text for an RTC store error: input checks pass through, the rest is logged.",
+    "kind": "function",
+    "public": false,
+    "signature": "(exc: Exception) -> str"
+   },
+   "_status_for": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(result: Result) -> int"
+   },
+   "mount_channel": {
+    "doc": "Mount Channel routes + static assets.",
+    "kind": "function",
+    "public": true,
+    "signature": "(app: Union[FastAPI, Any], registry: ActionRegistry, *, path: Optional[str]=None, static_path: Optional[str]=None, config: Any=None, trusted_proxy: bool=False, mount_agent_mcp: Optional[bool]=None) -> APIRouter"
+   },
+   "static_dir": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> Path"
+   }
+  }
+ }
+}

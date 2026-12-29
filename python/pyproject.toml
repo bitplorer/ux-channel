@@ -158,3 +158,46 @@ exclude_lines = [
   "if TYPE_CHECKING:",
   "raise NotImplementedError",
 ]
+
+# Code map: scripts/codemap.py, see docs/internals/CODEMAP.md. Paths from the repo root.
+[tool.codemap]
+packages = ["python/src/ux_channel", "python/src/ux_channel_ux_dom"]
+assets = ["python/src/ux_channel/static/**/*.js", "python/src/ux_channel/static/**/*.css"]
+domain = "docs/internals/domain.toml"
+
+# One layer per package, so that `layer_graph` shows which package imports which.
+[tool.codemap.layers]
+"ux_channel" = "root"
+"ux_channel.__main__" = "__main__"
+"ux_channel._version" = "_version"
+"ux_channel.agent_runtime" = "agent_runtime"
+"ux_channel.api" = "api"
+"ux_channel.asgi" = "asgi"
+"ux_channel.bridge" = "bridge"
+"ux_channel.bridges" = "bridges"
+"ux_channel.catalog" = "catalog"
+"ux_channel.cek" = "cek"
+"ux_channel.devtools" = "devtools"
+"ux_channel.enhance" = "enhance"
+"ux_channel.foundations" = "foundations"
+"ux_channel.host" = "host"
+"ux_channel.io_adapters" = "io_adapters"
+"ux_channel.mcp" = "mcp"
+"ux_channel.ops" = "ops"
+"ux_channel.protocol" = "protocol"
+"ux_channel.realtime" = "realtime"
+"ux_channel.redis_extra" = "redis_extra"
+"ux_channel.render" = "render"
+"ux_channel.scaffold" = "scaffold"
+"ux_channel.security" = "security"
+"ux_channel.static" = "static"
+"ux_channel.transport" = "transport"
+"ux_channel.wire" = "wire"
+"ux_channel.workplace" = "workplace"
+"ux_channel_ux_dom" = "glue"
+"ux_channel_ux_dom.control" = "glue"
+"ux_channel_ux_dom.csrf" = "glue"
+"ux_channel_ux_dom.morph" = "glue"
+"ux_channel_ux_dom.perf" = "glue"
+"ux_channel_ux_dom.tree" = "glue"
+"ux_channel_ux_dom.tree_cap_compile" = "glue"

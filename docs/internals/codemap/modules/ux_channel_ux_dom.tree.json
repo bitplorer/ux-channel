@@ -1,0 +1,90 @@
+{
+ "ux_channel_ux_dom.tree": {
+  "consumers": [],
+  "doc": "ux-dom tree → generic dict / slot compile / attenuated controls.",
+  "exported_as": [
+   "ux_channel_ux_dom:attenuate_control",
+   "ux_channel_ux_dom:compile_ux_dom",
+   "ux_channel_ux_dom:inject_uids",
+   "ux_channel_ux_dom:inject_ux_dom",
+   "ux_channel_ux_dom:tree_to_dict"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel_ux_dom",
+    "ux_channel_ux_dom.morph",
+    "ux_channel_ux_dom.perf",
+    "ux_channel_ux_dom.tree_cap_compile"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.render.slot_compile",
+    "ux_channel.security.attenuate"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "glue",
+  "path": "python/src/ux_channel_ux_dom/tree.py",
+  "public": [
+   "attenuate_control",
+   "compile_ux_dom",
+   "inject_uids",
+   "inject_ux_dom",
+   "tree_to_dict"
+  ],
+  "symbols": {
+   "_stamp_duck": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(node: Any, sm: SlotMap, path: str='root') -> None"
+   },
+   "attenuate_control": {
+    "doc": "Mint attenuated cap and return ux-dom kwargs (data_channel_*).",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, action: Any, *, parent_cap: Optional[str]=None, caveats: Optional[Sequence[str]]=None, sub: Optional[str]=None, **trust: Any) -> dict[str, str]"
+   },
+   "compile_ux_dom": {
+    "doc": "Stable uids for a ux-dom (or duck) tree via pure ``compile_tree``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: Any, *, prefix: str='ui') -> SlotMap"
+   },
+   "inject_uids": {
+    "doc": "Compile tree and return **(annotated_dict, SlotMap)** with ``data-channel-id`` on every node.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: Any, *, prefix: str='ui') -> tuple[dict[str, Any], SlotMap]"
+   },
+   "inject_ux_dom": {
+    "doc": "Best-effort: compile + if node has mutable ``attrs``/``attributes``, write uids back.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: Any, *, prefix: str='ui') -> SlotMap"
+   },
+   "tree_to_dict": {
+    "doc": "Best-effort convert ux-dom-like node to tree dict for ``compile_tree``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: Any) -> dict[str, Any]"
+   }
+  }
+ }
+}

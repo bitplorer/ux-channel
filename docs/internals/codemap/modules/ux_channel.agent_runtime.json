@@ -1,0 +1,59 @@
+{
+ "ux_channel.agent_runtime": {
+  "consumers": [],
+  "doc": "Agent execution kernel — non-human tool callers (L4 plane).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "importlib"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "agent_runtime",
+  "path": "python/src/ux_channel/agent_runtime/__init__.py",
+  "public": [
+   "AgentPeer",
+   "AgentPolicy",
+   "AgentRunner",
+   "AgentSession",
+   "AuditEvent",
+   "LoggingAuditSink",
+   "MemoryAuditSink",
+   "MultiAuditSink",
+   "ToolCall",
+   "ToolMeta",
+   "agent_tool",
+   "dispatch_peer",
+   "peer_intent",
+   "tools_from_registry"
+  ],
+  "symbols": {
+   "__getattr__": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str) -> Any"
+   }
+  }
+ }
+}

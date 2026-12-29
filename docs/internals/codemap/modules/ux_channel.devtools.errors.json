@@ -1,0 +1,121 @@
+{
+ "ux_channel.devtools.errors": {
+  "consumers": [],
+  "doc": "Developer tooling / CLI exceptions — cognitively consistent, never silent failures.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.log"
+   ],
+   "module_level": [
+    "ux_channel.bridge.bridge_preset_gen",
+    "ux_channel.bridge.bridge_scaffold",
+    "ux_channel.devtools.cli",
+    "ux_channel.scaffold.region_cli"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.errors"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/errors.py",
+  "public": [
+   "DxConflictError",
+   "DxError",
+   "DxInternalError",
+   "DxNotFoundError",
+   "DxUsageError",
+   "DxValidationError"
+  ],
+  "symbols": {
+   "DxConflictError": {
+    "bases": [
+     "DxError"
+    ],
+    "doc": "Idempotent conflict — needs --force or remove first.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "DxError": {
+    "bases": [
+     "ChannelError"
+    ],
+    "doc": "Base DX error — always loggable, always actionable.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str, *, code: Optional[str]=None, hint: str='', details: Any=None, exit_code: Optional[int]=None) -> None"
+     },
+     "as_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "DxInternalError": {
+    "bases": [
+     "DxError"
+    ],
+    "doc": "Unexpected failure — bug or environment.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "DxNotFoundError": {
+    "bases": [
+     "DxError"
+    ],
+    "doc": "Missing file, package, method, recipe, …",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "DxUsageError": {
+    "bases": [
+     "DxError"
+    ],
+    "doc": "Bad CLI args / missing required operands.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str, *, hint: str='', **kw: Any) -> None"
+     }
+    },
+    "public": true
+   },
+   "DxValidationError": {
+    "bases": [
+     "DxError"
+    ],
+    "doc": "Contract / config / arg validation failed.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   }
+  }
+ }
+}

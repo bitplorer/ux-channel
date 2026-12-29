@@ -1,0 +1,34 @@
+{
+ "ux_channel.scaffold.templates_src": {
+  "consumers": [],
+  "doc": "Raw main.py sources for create-app templates (substitute __TITLE__/__PORT__).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.scaffold.create"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {},
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "scaffold",
+  "path": "python/src/ux_channel/scaffold/templates_src.py",
+  "public": [
+   "FULL_MAIN",
+   "MEDIA_MAIN",
+   "WEBRTC_MAIN"
+  ],
+  "symbols": {}
+ }
+}

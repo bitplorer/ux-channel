@@ -1,0 +1,97 @@
+{
+ "ux_channel.enhance.handshake": {
+  "consumers": [],
+  "doc": "Host-side PeerHello session + negotiate_ops integration.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance",
+    "ux_channel.enhance.attach"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance.negotiation"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "enhance",
+  "path": "python/src/ux_channel/enhance/handshake.py",
+  "public": [
+   "HandshakeRegistry",
+   "PeerSession"
+  ],
+  "symbols": {
+   "HandshakeRegistry": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Map session_id → PeerSession.",
+    "kind": "class",
+    "methods": {
+     "accept_hello": {
+      "doc": "Keep the session. ``OverflowError`` for a new one when no place is free.",
+      "kind": "function",
+      "signature": "(self, session_id: str, data: Mapping[str, Any] | PeerHello, *, address: str | None=None) -> PeerHello"
+     },
+     "drop": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, session_id: str) -> None"
+     },
+     "project_result": {
+      "doc": "Project for the session's hello; the classic surfaces if there is none.",
+      "kind": "function",
+      "signature": "(self, session_id: str | None, result: Mapping[str, Any], *, drop_unknown: bool=True) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "PeerSession": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "One peer connection's negotiated surface set.",
+    "kind": "class",
+    "methods": {
+     "accept_hello": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, data: Mapping[str, Any] | PeerHello) -> PeerHello"
+     },
+     "project_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ops: list[dict[str, Any]], *, drop_unknown: bool=True) -> tuple[list[dict[str, Any]], list[str]]"
+     },
+     "project_result": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, result: Mapping[str, Any], *, drop_unknown: bool=True) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   }
+  }
+ }
+}

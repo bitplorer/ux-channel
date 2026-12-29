@@ -1,0 +1,143 @@
+{
+ "ux_channel.host.idempotency": {
+  "consumers": [],
+  "doc": "Idempotency store for safe action retries.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.factory"
+   ],
+   "module_level": [
+    "ux_channel.host.nonce",
+    "ux_channel.host.registry",
+    "ux_channel.redis_extra"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "threading",
+     "time",
+     "typing",
+     "uuid"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/idempotency.py",
+  "public": [
+   "GUESTS",
+   "IdempotencyCapacityError",
+   "IdempotencyStore",
+   "MemoryIdempotencyStore",
+   "caller_limit"
+  ],
+  "symbols": {
+   "IdempotencyCapacityError": {
+    "bases": [
+     "RuntimeError"
+    ],
+    "doc": "Raised when a new key cannot be stored without dropping a live one.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, max_keys: int, *, one_caller: bool=False) -> None"
+     }
+    },
+    "public": true
+   },
+   "IdempotencyStore": {
+    "bases": [
+     "Protocol"
+    ],
+    "doc": "See ``MemoryIdempotencyStore`` for what each method must do.",
+    "kind": "class",
+    "methods": {
+     "claim": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, *, ttl_s: float=3600) -> tuple[str, Optional[dict[str, Any]], Optional[str]]"
+     },
+     "release": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, token: str | None=None) -> None"
+     },
+     "set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, result: dict[str, Any], *, ttl_s: float=3600, token: str | None=None) -> None"
+     }
+    },
+    "public": true
+   },
+   "MemoryIdempotencyStore": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, max_keys: int=50000, max_per_caller: Optional[int]=None)"
+     },
+     "_check_room": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, held: int) -> None"
+     },
+     "_evict_expired": {
+      "doc": "Drop expired entries; return how many the caller of ``key`` still holds.",
+      "kind": "function",
+      "signature": "(self, now: float, key: str) -> int"
+     },
+     "_live": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, now: float) -> Optional[dict[str, Any]]"
+     },
+     "claim": {
+      "doc": "Reserve ``key`` before the handler runs.",
+      "kind": "function",
+      "signature": "(self, key: str, *, ttl_s: float=3600) -> tuple[str, Optional[dict[str, Any]], Optional[str]]"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> Optional[dict[str, Any]]"
+     },
+     "release": {
+      "doc": "Drop this call's in-flight reservation.",
+      "kind": "function",
+      "signature": "(self, key: str, token: str | None=None) -> None"
+     },
+     "set": {
+      "doc": "Store ``result`` for ``key``.",
+      "kind": "function",
+      "signature": "(self, key: str, result: dict[str, Any], *, ttl_s: float=3600, token: str | None=None) -> None"
+     }
+    },
+    "public": true
+   },
+   "caller_limit": {
+    "doc": "How many keys the caller of ``key`` may hold.",
+    "kind": "function",
+    "public": true,
+    "signature": "(key: str, max_keys: int, max_per_caller: Optional[int]) -> int"
+   }
+  }
+ }
+}

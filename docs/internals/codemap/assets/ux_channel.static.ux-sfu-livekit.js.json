@@ -1,0 +1,11 @@
+{
+ "ux_channel/static/ux-sfu-livekit.js": {
+  "consumers": [],
+  "features": [],
+  "layer": "static",
+  "path": "python/src/ux_channel/static/ux-sfu-livekit.js",
+  "referenced_by": [
+   "ux_channel.realtime.media"
+  ]
+ }
+}

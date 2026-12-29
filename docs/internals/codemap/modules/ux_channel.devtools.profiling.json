@@ -1,0 +1,105 @@
+{
+ "ux_channel.devtools.profiling": {
+  "consumers": [],
+  "doc": "Internal / maintainer profiling helpers (not a application user API).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.devtools.dashboard"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "cProfile",
+     "dataclasses",
+     "html",
+     "io",
+     "json",
+     "pathlib",
+     "pstats",
+     "statistics",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/profiling.py",
+  "public": [
+   "LatencyReport",
+   "cprofile_to_speedscope",
+   "measure_latency",
+   "profile_cprofile",
+   "run_suite",
+   "write_html_report"
+  ],
+  "symbols": {
+   "LatencyReport": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_percentile": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(sorted_vals: Sequence[float], p: float) -> float"
+   },
+   "cprofile_to_speedscope": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(stats: pstats.Stats, *, name: str='ux-channel') -> dict[str, Any]"
+   },
+   "measure_latency": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(fn: Callable[[], Any], *, name: str='op', rounds: int=100, warmup: int=10) -> LatencyReport"
+   },
+   "profile_cprofile": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(fn: Callable[[], Any], *, name: str='op', rounds: int=50) -> tuple[pstats.Stats, str]"
+   },
+   "run_suite": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(benches, *, out_dir, title, rounds=80, warmup=8, profile_rounds=40)"
+   },
+   "write_html_report": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(path, *, title, latencies, pstats_text='', notes='')"
+   }
+  }
+ }
+}

@@ -1,0 +1,215 @@
+# What ux-channel owns, what it does not, and which names of other packages it uses.
+# Curated; scripts/codemap.py checks it and folds it into codemap/index.json. The law is
+# AGENTS.md, "Layer ownership". One line per package: PACKAGE_MAP.json, `package_docs`.
+
+domain = "ux-channel owns the way from an Intent to its Result: the IR, Caps, wire formats, dispatch, the HTTP and WebSocket doors, push, rooms, and the browser runtime that applies a Result."
+
+[[owns]]
+concept = "Intent, Result and ops (the IR)"
+modules = ["ux_channel.protocol.types", "ux_channel.protocol.ops", "ux_channel.protocol.encode", "ux_channel.protocol.errors", "ux_channel.protocol.error_map"]
+
+[[owns]]
+concept = "Cap tokens"
+modules = ["ux_channel.protocol.capability", "ux_channel.security.attenuate", "ux_channel.security.tree_cap", "ux_channel.cek.host_adapter", "ux_channel.cek.runtime_host"]
+
+[[owns]]
+concept = "Wire formats (JSON, CXB)"
+modules = ["ux_channel.wire.core", "ux_channel.wire.cxb", "ux_channel.wire.negotiate", "ux_channel.wire.plugins"]
+
+[[owns]]
+concept = "Channel, actions and their dispatch"
+modules = ["ux_channel.host.channel", "ux_channel.host.registry", "ux_channel.host.arguments", "ux_channel.host.config", "ux_channel.host.factory"]
+
+[[owns]]
+concept = "Regions"
+modules = ["ux_channel.host.regions", "ux_channel.host.region_component", "ux_channel.host.region_directory", "ux_channel.host.live"]
+
+[[owns]]
+concept = "Session and draft state"
+modules = ["ux_channel.host.stores", "ux_channel.host.ssr_state", "ux_channel.host.state_api", "ux_channel.host.state_planes", "ux_channel.redis_extra"]
+
+[[owns]]
+concept = "HTTP and WebSocket routes"
+modules = ["ux_channel.asgi.fastapi", "ux_channel.asgi.starlette", "ux_channel.asgi.core", "ux_channel.asgi.routes", "ux_channel.asgi.enhance_routes"]
+
+[[owns]]
+concept = "What a POST route accepts (content type, channel header, origin, CSRF)"
+modules = ["ux_channel.asgi.pipeline", "ux_channel.security.host_csrf"]
+
+[[owns]]
+concept = "Who may subscribe, connect or call (push, WebSocket, policy, limits)"
+modules = ["ux_channel.security.push_security", "ux_channel.security.ws_security", "ux_channel.security.policy", "ux_channel.security.ratelimit", "ux_channel.security.limits", "ux_channel.security.bulkhead"]
+
+[[owns]]
+concept = "Server push, batch, streams and the outbox"
+modules = ["ux_channel.transport.push", "ux_channel.transport.batch", "ux_channel.transport.stream", "ux_channel.transport.outbox", "ux_channel.transport.intent_sync"]
+
+[[owns]]
+concept = "HTML safety of what a Result paints"
+modules = ["ux_channel.render.html_safe", "ux_channel.render.morph_policy", "ux_channel.render.renderers", "ux_channel.render.html"]
+
+[[owns]]
+concept = "Hosts for npm widgets"
+modules = ["ux_channel.bridge", "ux_channel.bridges"]
+
+[[owns]]
+concept = "Rooms: WebRTC, SFU, WHIP"
+modules = ["ux_channel.realtime.webrtc", "ux_channel.realtime.webrtc_http", "ux_channel.realtime.sfu", "ux_channel.realtime.media", "ux_channel.realtime.whip"]
+
+[[owns]]
+concept = "Agents and MCP"
+modules = ["ux_channel.agent_runtime", "ux_channel.mcp"]
+
+[[owns]]
+concept = "Workplaces and tickets"
+modules = ["ux_channel.workplace.room", "ux_channel.workplace.mesh", "ux_channel.workplace.ticket"]
+
+[[owns]]
+concept = "Command line, audit, trace and metrics"
+modules = ["ux_channel.devtools.cli", "ux_channel.devtools.audit", "ux_channel.devtools.trace", "ux_channel.devtools.observability", "ux_channel.devtools.ticket_revoke"]
+
+[[owns]]
+concept = "Optional Result envelopes"
+modules = ["ux_channel.enhance"]
+
+[[owns]]
+concept = "Browser runtime (JavaScript)"
+modules = ["ux_channel.static"]
+
+[[non_goals]]
+concept = "html-trees-and-documents"
+owner = "ux-dom"
+keywords = ["htmltag", "stylesheet"]
+
+[[non_goals]]
+concept = "components"
+owner = "ux-components"
+keywords = ["widget"]
+
+[[non_goals]]
+concept = "behavior-state"
+owner = "ux-behavior"
+keywords = ["morphstate", "refstate"]
+
+[[non_goals]]
+concept = "motion-plans"
+owner = "ux-motion"
+keywords = ["transition", "keyframe"]
+
+[[non_goals]]
+concept = "product-lifecycle"
+owner = "ux-compose"
+keywords = ["hmr", "tailwind", "deploy"]
+
+# The names of our own libraries stand one by one: that list is what a new version can break.
+
+[[depends_on]]
+distribution = "cek-host"
+imports = "cek_host"
+names = [
+  "cek_host",
+  "cek_host.catalog:in_catalog",
+  "cek_host.catalog:project_wire",
+  "cek_host.rust_wrap:find_cek_bin",
+  "cek_host:CapError",
+  "cek_host:Host",
+  "cek_host:MemoryOnceBackend",
+  "cek_host:OnceUsed",
+  "cek_host:StoreDown",
+  "cek_host:args_hash",
+]
+
+[[depends_on]]
+distribution = "cek-surface"
+imports = "cek_surface"
+names = [
+  "cek_surface",
+  "cek_surface.continuation",
+  "cek_surface.continuation:mint_continuation",
+  "cek_surface:__file__",
+]
+
+[[depends_on]]
+distribution = "fastapi"
+imports = "fastapi"
+names = [
+  "fastapi.responses:*",
+  "fastapi.staticfiles:*",
+  "fastapi:*",
+]
+
+[[depends_on]]
+distribution = "html5lib"
+imports = "html5lib"
+names = [
+  "html5lib.serializer:*",
+  "html5lib.treebuilders:*",
+  "html5lib.treewalkers:*",
+  "html5lib:*",
+]
+
+[[depends_on]]
+distribution = "itsdangerous"
+imports = "itsdangerous"
+names = [
+  "itsdangerous.encoding:*",
+  "itsdangerous.exc:*",
+  "itsdangerous:*",
+]
+
+[[depends_on]]
+distribution = "msgpack"
+imports = "msgpack"
+names = [
+  "msgpack:*",
+]
+
+[[depends_on]]
+distribution = "opentelemetry"
+imports = "opentelemetry"
+names = [
+  "opentelemetry.sdk.resources:*",
+  "opentelemetry.sdk.trace.export:*",
+  "opentelemetry.sdk.trace:*",
+  "opentelemetry.trace:*",
+  "opentelemetry:*",
+]
+
+[[depends_on]]
+distribution = "pydantic"
+imports = "pydantic"
+names = [
+  "pydantic:*",
+]
+
+[[depends_on]]
+distribution = "redis"
+imports = "redis"
+names = [
+  "redis.connection:*",
+  "redis.exceptions:*",
+  "redis:*",
+]
+
+[[depends_on]]
+distribution = "starlette"
+imports = "starlette"
+names = [
+  "starlette.applications:*",
+  "starlette.exceptions:*",
+  "starlette.middleware.cors:*",
+  "starlette.requests:*",
+  "starlette.responses:*",
+  "starlette.routing:*",
+  "starlette.staticfiles:*",
+  "starlette.websockets:*",
+]
+
+[[depends_on]]
+distribution = "ux-dom"
+imports = "ux_dom"
+names = [
+  "ux_dom.dom:escape",
+  "ux_dom.response.serialize:is_html_renderable",
+  "ux_dom.response.serialize:to_html_bytes",
+]

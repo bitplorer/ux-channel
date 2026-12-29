@@ -1,0 +1,69 @@
+{
+ "ux_channel_ux_dom.csrf": {
+  "consumers": [],
+  "doc": "ux-dom convenience wrappers over ``ux_channel.host_csrf``.",
+  "exported_as": [
+   "ux_channel_ux_dom:UX_DOM_CSRF_META_NAME",
+   "ux_channel_ux_dom:assert_csrf_names_do_not_collide",
+   "ux_channel_ux_dom:channel_and_ux_dom_headers",
+   "ux_channel_ux_dom:ux_dom_csrf_meta"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel_ux_dom"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.security.host_csrf"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "glue",
+  "path": "python/src/ux_channel_ux_dom/csrf.py",
+  "public": [
+   "CHANNEL_CSRF_HEADER",
+   "CHANNEL_CSRF_VALUE",
+   "UX_DOM_CSRF_META_NAME",
+   "assert_csrf_names_do_not_collide",
+   "channel_and_ux_dom_headers",
+   "intent_headers",
+   "ux_dom_csrf_meta"
+  ],
+  "symbols": {
+   "assert_csrf_names_do_not_collide": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(host_header_names: Sequence[str]=(UX_DOM_CSRF_META_NAME,)) -> None"
+   },
+   "channel_and_ux_dom_headers": {
+    "doc": "Build Intent headers: optional host token + required ``X-Channel: 1``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, host_token: Optional[str]=None, forward_as: Sequence[str]=(UX_DOM_CSRF_META_NAME,), extra: Optional[Mapping[str, str]]=None) -> dict[str, str]"
+   },
+   "ux_dom_csrf_meta": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(token: str, *, name: str=UX_DOM_CSRF_META_NAME) -> str"
+   }
+  }
+ }
+}

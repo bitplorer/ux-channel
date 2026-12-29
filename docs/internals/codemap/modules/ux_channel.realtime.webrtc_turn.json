@@ -1,0 +1,71 @@
+{
+ "ux_channel.realtime.webrtc_turn": {
+  "consumers": [],
+  "doc": "Short-lived TURN credentials (coturn REST / static-auth-secret).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.realtime.webrtc",
+    "ux_channel.realtime.webrtc_http"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "base64",
+     "hashlib",
+     "hmac",
+     "os",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "realtime",
+  "path": "python/src/ux_channel/realtime/webrtc_turn.py",
+  "public": [
+   "ice_servers_with_turn",
+   "mint_turn_credential",
+   "turn_configured",
+   "turn_urls_from_env"
+  ],
+  "symbols": {
+   "ice_servers_with_turn": {
+    "doc": "Build ICE list: STUN (+ optional short-lived or static TURN).",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, stun: Optional[list[dict[str, Any]]]=None, turn_urls: Optional[list[str]]=None, username: str='uid', ttl_s: int | None=None, secret: Optional[str]=None, allow_static_userpass: bool=True) -> list[dict[str, Any]]"
+   },
+   "mint_turn_credential": {
+    "doc": "Return ``(turn_username, turn_credential, expires_at_unix)``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, secret: str, username: str='uid', ttl_s: int=300, now: Optional[float]=None) -> tuple[str, str, int]"
+   },
+   "turn_configured": {
+    "doc": "Posture without secrets.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> dict[str, Any]"
+   },
+   "turn_urls_from_env": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[str]"
+   }
+  }
+ }
+}

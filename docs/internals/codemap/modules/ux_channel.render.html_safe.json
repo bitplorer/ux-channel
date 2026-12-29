@@ -1,0 +1,147 @@
+{
+ "ux_channel.render.html_safe": {
+  "consumers": [],
+  "doc": "HTML escaping helpers (SafeHtml, esc, mark_safe) for channel render paths.",
+  "exported_as": [
+   "ux_channel:SafeHtml",
+   "ux_channel:esc",
+   "ux_channel:mark_safe",
+   "ux_channel:user_content"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges._factory",
+    "ux_channel.host.channel",
+    "ux_channel.host.regions",
+    "ux_channel.render",
+    "ux_channel.render.html",
+    "ux_channel.render.html_document",
+    "ux_channel.render.kit",
+    "ux_channel.render.morph_ir"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "ux-dom": [
+     "ux_dom.dom"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "html",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/html_safe.py",
+  "public": [
+   "SafeHtml",
+   "attr",
+   "attr_keyword",
+   "attr_name",
+   "attr_names",
+   "attr_value",
+   "attr_values",
+   "esc",
+   "mark_safe",
+   "safe_text",
+   "user_content"
+  ],
+  "symbols": {
+   "SafeHtml": {
+    "bases": [
+     "str"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__html__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     }
+    },
+    "public": true
+   },
+   "_html_escape": {
+    "doc": "Prefer ux-dom ``escape``; stdlib ``html.escape`` if ux-dom is absent.",
+    "kind": "function",
+    "public": false,
+    "signature": "(data: Any, *, quote: bool=True) -> str"
+   },
+   "attr": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str, value: Any) -> str"
+   },
+   "attr_keyword": {
+    "doc": "``data_x`` for ``data-x``; a name that ``attr_name`` would not give back stays as it is.",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str) -> str"
+   },
+   "attr_name": {
+    "doc": "The attribute for a Python keyword, by the rule of ux-dom (``clean_attribute``).",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str) -> str"
+   },
+   "attr_names": {
+    "doc": "The attributes of one element under their HTML names. A name given twice is refused.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*given: Mapping[str, Any]) -> dict[str, Any]"
+   },
+   "attr_value": {
+    "doc": "What ``set_attr`` makes of a value: its text, True for present without a text, None for left out.",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str, value: Any) -> str | bool | None"
+   },
+   "attr_values": {
+    "doc": "``attr_names`` with each value as ``attr_value`` gives it, without those that are left out.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*given: Mapping[str, Any]) -> dict[str, str | bool]"
+   },
+   "esc": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any) -> str"
+   },
+   "mark_safe": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(html: str) -> SafeHtml"
+   },
+   "safe_text": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any) -> str"
+   },
+   "user_content": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any, *, tag: str='span', class_name: str='') -> str"
+   }
+  }
+ }
+}

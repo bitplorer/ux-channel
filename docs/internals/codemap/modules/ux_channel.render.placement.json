@@ -1,0 +1,116 @@
+{
+ "ux_channel.render.placement": {
+  "consumers": [],
+  "doc": "Placement — framework-agnostic **data** (one source of truth).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.realtime.media",
+    "ux_channel.render.html_document"
+   ],
+   "module_level": [
+    "ux_channel.bridge.bridge_plane",
+    "ux_channel.bridges._factory",
+    "ux_channel.bridges.chartjs",
+    "ux_channel.realtime.media",
+    "ux_channel.render.kit"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.protocol.serde",
+    "ux_channel.render.html"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/placement.py",
+  "public": [
+   "Placement",
+   "ScriptRef",
+   "scripts_to_urls"
+  ],
+  "symbols": {
+   "Placement": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Single placement bag — **no HTML fields**.",
+    "kind": "class",
+    "methods": {
+     "as_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "attrs_py": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Underscore keys for Python HTML DSLs that map ``_`` → ``-``.",
+      "kind": "function",
+      "signature": "(self) -> dict[str, str]"
+     },
+     "client_json": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "``client`` for a ``<script>`` element; escape it as usual for an attribute.",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "merge_scripts": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *extra: ScriptRef | Iterable[ScriptRef]) -> 'Placement'"
+     }
+    },
+    "public": true
+   },
+   "ScriptRef": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "One client script to load (path or absolute URL).",
+    "kind": "class",
+    "methods": {
+     "as_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_serde": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "()"
+   },
+   "scripts_to_urls": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(scripts: Sequence[ScriptRef]) -> list[str]"
+   }
+  }
+ }
+}

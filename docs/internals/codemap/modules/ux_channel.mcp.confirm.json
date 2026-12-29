@@ -1,0 +1,74 @@
+{
+ "ux_channel.mcp.confirm": {
+  "consumers": [],
+  "doc": "Signed confirmation tokens for MCP / agent high-stakes tools.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.agent_runtime.runner"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "itsdangerous": [
+     "itsdangerous"
+    ],
+    "stdlib": [
+     "__future__",
+     "hashlib",
+     "time",
+     "typing",
+     "uuid"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.nonce",
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "mcp",
+  "path": "python/src/ux_channel/mcp/confirm.py",
+  "public": [
+   "CONFIRM_SALT",
+   "args_hash",
+   "mint_confirm_token",
+   "verify_confirm_token"
+  ],
+  "symbols": {
+   "_ser": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(secret: str) -> URLSafeTimedSerializer"
+   },
+   "args_hash": {
+    "doc": "Stable short hash of tool arguments for confirm-token binding.",
+    "kind": "function",
+    "public": true,
+    "signature": "(arguments: Mapping[str, Any] | None) -> str"
+   },
+   "mint_confirm_token": {
+    "doc": "Return (token, expires_at_unix).",
+    "kind": "function",
+    "public": true,
+    "signature": "(secret: str, *, action: str, arguments: Mapping[str, Any] | None, session_id: str, agent_id: str, ttl_s: float=120) -> tuple[str, float]"
+   },
+   "verify_confirm_token": {
+    "doc": "Verify confirmation token.",
+    "kind": "function",
+    "public": true,
+    "signature": "(secret: str, token: str, *, action: str, arguments: Mapping[str, Any] | None, session_id: str, agent_id: str, max_age_s: float=180, nonce_store: Optional[NonceStore]=None) -> tuple[bool, str]"
+   }
+  }
+ }
+}

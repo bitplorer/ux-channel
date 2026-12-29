@@ -1,0 +1,240 @@
+{
+ "ux_channel.realtime.media": {
+  "consumers": [],
+  "doc": "Media plane bridge — mesh + battle-tested SFU (LiveKit) as one Developer tooling.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.realtime"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "html",
+     "secrets",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.render.kit",
+    "ux_channel.render.placement"
+   ],
+   "module_level": [
+    "ux_channel.realtime.sfu",
+    "ux_channel.realtime.webrtc",
+    "ux_channel.render.html",
+    "ux_channel.render.placement"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "realtime",
+  "path": "python/src/ux_channel/realtime/media.py",
+  "public": [
+   "MEDIA_PUBLIC_API",
+   "MediaPlane",
+   "MediaPlugin",
+   "SfuBridge",
+   "attach_media"
+  ],
+  "symbols": {
+   "MediaPlane": {
+    "bases": [],
+    "doc": "Unified media DX: mesh (built-in) + SFU bridges (LiveKit, …).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any) -> None"
+     },
+     "_mesh_plugin": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, *, sub: str='', inspector: bool=False, **kwargs: Any) -> MediaPlugin"
+     },
+     "diagnose": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "ice": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Mesh ICE helper (``ch.webrtc.ice``); SFU uses provider ICE.",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "mesh": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Built-in mesh plane (``ch.webrtc``).",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "mode": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Resolved default: sfu if configured else mesh.",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "plugin": {
+      "doc": "One call for hosts — mesh or SFU placement bag.",
+      "kind": "function",
+      "signature": "(self, room: str='default', *, sub: str='', mode: MediaMode | str | None='auto', **kwargs: Any) -> MediaPlugin"
+     },
+     "resolve_mode": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, mode: MediaMode | str | None=None) -> str"
+     },
+     "sfu": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> SfuBridge"
+     }
+    },
+    "public": true
+   },
+   "MediaPlugin": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Media placement — **data only** (extends Placement fields).",
+    "kind": "class",
+    "methods": {
+     "as_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "attr_string": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "attrs_py": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, str]"
+     },
+     "client_json": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "scripts_html": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Demo convenience — prefer ``ux_channel.render.kit.script_tags(self)``.",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "to_placement": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> 'Placement'"
+     }
+    },
+    "public": true
+   },
+   "SfuBridge": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Thin bridge to external SFU (LiveKit by default).",
+    "kind": "class",
+    "methods": {
+     "_script_refs": {
+      "doc": "Return (ScriptRef list, demo HTML string). Data list is the truth.",
+      "kind": "function",
+      "signature": "(self, *, cdn: bool, livekit_client_version: str, livekit_client_integrity: str, client: dict[str, Any], inspector: bool) -> tuple[list, str]"
+     },
+     "adapter": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> SfuAdapter"
+     },
+     "configured": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     },
+     "create_token": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str, *, identity: str, name: str='', can_publish: bool=True, can_subscribe: bool=True, ttl_s: int=3600) -> str"
+     },
+     "diagnose": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "plugin": {
+      "doc": "LiveKit (or configured SFU) placement bag.",
+      "kind": "function",
+      "signature": "(self, room: str='default', *, sub: str='', name: str='', can_publish: bool=True, can_subscribe: bool=True, ttl_s: int=3600, cdn: bool=True, livekit_client_version: str=LIVEKIT_CLIENT[0], livekit_client_integrity: str='', inspector: bool=False) -> MediaPlugin"
+     },
+     "provider_name": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "room_url": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, room: str='default') -> str"
+     }
+    },
+    "public": true
+   },
+   "_attrs_to_py": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(attrs: Mapping[str, str]) -> dict[str, str]"
+   },
+   "_esc": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(s: object) -> str"
+   },
+   "attach_media": {
+    "doc": "Attach ``channel.media`` (called from Channel boot).",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> MediaPlane"
+   }
+  }
+ }
+}

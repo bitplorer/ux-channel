@@ -1,0 +1,172 @@
+{
+ "ux_channel.bridge.plugins": {
+  "consumers": [],
+  "doc": "Plugin system — plug-and-play integration points for ux-channel.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.bridge_plane",
+    "ux_channel.host.factory"
+   ],
+   "module_level": [
+    "ux_channel.bridge.bridge_api"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "importlib.metadata"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "logging",
+     "sys",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette",
+    "ux_channel.render.renderers"
+   ],
+   "module_level": [
+    "ux_channel.render.renderers"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridge",
+  "path": "python/src/ux_channel/bridge/plugins.py",
+  "public": [
+   "BridgeManifest",
+   "ENTRY_POINT_GROUP",
+   "HostAdapter",
+   "PluginHub",
+   "RegisterFn",
+   "get_hub",
+   "load_builtin_hosts",
+   "load_builtin_renderers",
+   "logger",
+   "set_hub"
+  ],
+  "symbols": {
+   "BridgeManifest": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Server-side description of an npm bridge package.",
+    "kind": "class",
+    "methods": {
+     "allows_method": {
+      "doc": "True if method is whitelisted (empty whitelist = allow all — use carefully).",
+      "kind": "function",
+      "signature": "(self, method: str) -> bool"
+     }
+    },
+    "public": true
+   },
+   "HostAdapter": {
+    "bases": [
+     "Protocol"
+    ],
+    "decorators": [
+     "runtime_checkable"
+    ],
+    "doc": "Mount Channel HTTP routes onto a web application object.",
+    "kind": "class",
+    "methods": {
+     "mount": {
+      "doc": "Attach action endpoint + static files; return whatever is natural for the host.",
+      "kind": "function",
+      "signature": "(self, app: Any, registry: Any, *, path: str='/ux-channel', **kwargs: Any) -> Any"
+     }
+    },
+    "public": true
+   },
+   "PluginHub": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Central registry for plug-and-play extensions.",
+    "kind": "class",
+    "methods": {
+     "add_bridge_manifest": {
+      "doc": "Declare an npm bridge contract for tooling + optional validation.",
+      "kind": "function",
+      "signature": "(self, manifest: BridgeManifest) -> None"
+     },
+     "add_host_adapter": {
+      "doc": "Register a web-framework host (e.g. name='fastapi').",
+      "kind": "function",
+      "signature": "(self, adapter: HostAdapter) -> None"
+     },
+     "add_renderer": {
+      "doc": "Register an HtmlRenderer.",
+      "kind": "function",
+      "signature": "(self, renderer: HtmlRenderer, *, prepend: bool=False) -> None"
+     },
+     "chain_renderer": {
+      "doc": "Build a ChainRenderer: registered plugins first, then StringRenderer.",
+      "kind": "function",
+      "signature": "(self) -> HtmlRenderer"
+     },
+     "get_bridge": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, package: str) -> Optional[BridgeManifest]"
+     },
+     "load_entry_points": {
+      "doc": "Discover third-party plugins via importlib.metadata entry points.",
+      "kind": "function",
+      "signature": "(self) -> int"
+     },
+     "mount": {
+      "doc": "Plug-and-play mount: hub.mount('fastapi', app, reg).",
+      "kind": "function",
+      "signature": "(self, host: str, app: Any, registry: Any, **kwargs: Any) -> Any"
+     },
+     "validate_bridge_call": {
+      "doc": "Optional server-side check before emitting bridge.call ops.",
+      "kind": "function",
+      "signature": "(self, package: str, method: str) -> None"
+     }
+    },
+    "public": true
+   },
+   "get_hub": {
+    "doc": "Return the process default PluginHub (created lazily).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> PluginHub"
+   },
+   "load_builtin_hosts": {
+    "doc": "Register built-in host adapters that are importable.",
+    "kind": "function",
+    "public": true,
+    "signature": "(hub: Optional[PluginHub]=None) -> PluginHub"
+   },
+   "load_builtin_renderers": {
+    "doc": "Register optional renderers when their libraries are installed.",
+    "kind": "function",
+    "public": true,
+    "signature": "(hub: Optional[PluginHub]=None) -> PluginHub"
+   },
+   "set_hub": {
+    "doc": "Replace the process default hub (tests / multi-app isolation).",
+    "kind": "function",
+    "public": true,
+    "signature": "(hub: PluginHub) -> None"
+   }
+  }
+ }
+}

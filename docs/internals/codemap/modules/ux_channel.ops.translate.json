@@ -1,0 +1,55 @@
+{
+ "ux_channel.ops.translate": {
+  "consumers": [],
+  "doc": "Bidirectional translator: structured Op ↔ classic wire dict.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.cek.project",
+    "ux_channel.enhance.delta",
+    "ux_channel.ops"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.ops.catalog"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "ops",
+  "path": "python/src/ux_channel/ops/translate.py",
+  "public": [
+   "from_classic",
+   "to_classic"
+  ],
+  "symbols": {
+   "from_classic": {
+    "doc": "Classic wire → structured Ops (best-effort).",
+    "kind": "function",
+    "public": true,
+    "signature": "(ops: Sequence[dict[str, Any]]) -> list[Op]"
+   },
+   "to_classic": {
+    "doc": "Emit classic wire ops suitable for Result.ops.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ops: Sequence[Op | dict[str, Any]]) -> list[dict[str, Any]]"
+   }
+  }
+ }
+}

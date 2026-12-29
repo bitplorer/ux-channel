@@ -1,0 +1,102 @@
+{
+ "ux_channel.workplace.ticket": {
+  "consumers": [],
+  "doc": "Workplace tickets — signed membership for policy-shaped rooms.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.workplace",
+    "ux_channel.workplace.mesh",
+    "ux_channel.workplace.room"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "itsdangerous": [
+     "itsdangerous"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "secrets",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.realtime.webrtc"
+   ],
+   "module_level": [
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.foundations.io_channel"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "workplace",
+  "path": "python/src/ux_channel/workplace/ticket.py",
+  "public": [
+   "WORKPLACE_TICKET_SALT",
+   "WorkplaceTicketError",
+   "claim_from_rtc_ticket",
+   "claim_from_workplace_ticket",
+   "sign_workplace_ticket",
+   "verify_workplace_ticket_payload"
+  ],
+  "symbols": {
+   "WorkplaceTicketError": {
+    "bases": [
+     "IoChannelError"
+    ],
+    "doc": "Invalid or expired workplace membership ticket.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "_serializer": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any)"
+   },
+   "_ticket_max_age": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any, max_age: Optional[int]) -> int"
+   },
+   "claim_from_rtc_ticket": {
+    "doc": "Bridge: verified **WebRTC** RTC ticket + server-side scope policy → claim.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, ticket: str, room: str, *, revocations: Any, scopes: Sequence[str], peer_id: Optional[str]=None, max_age: Optional[int]=None) -> IoRoomClaim"
+   },
+   "claim_from_workplace_ticket": {
+    "doc": "Verify ticket → ``IoRoomClaim`` (membership ≠ ambient trust).",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, ticket: str, *, revocations: Any, room: Optional[str]=None, max_age: Optional[int]=None, now: Optional[float]=None) -> IoRoomClaim"
+   },
+   "sign_workplace_ticket": {
+    "doc": "Mint a short-lived workplace membership ticket.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, room: str, *, sub: str='', scopes: Sequence[str]=(), trust: Optional[Mapping[str, str]]=None, max_age: Optional[int]=None) -> str"
+   },
+   "verify_workplace_ticket_payload": {
+    "doc": "Return verified payload dict or raise ``WorkplaceTicketError``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, ticket: str, *, revocations: Any, room: Optional[str]=None, max_age: Optional[int]=None, now: Optional[float]=None) -> dict[str, Any]"
+   }
+  }
+ }
+}

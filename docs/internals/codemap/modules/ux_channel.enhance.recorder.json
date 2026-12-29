@@ -1,0 +1,138 @@
+{
+ "ux_channel.enhance.recorder": {
+  "consumers": [],
+  "doc": "Wave G — Deterministic session recorder / replay.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance",
+    "ux_channel.enhance.attach"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "json",
+     "pathlib",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.trace"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "enhance",
+  "path": "python/src/ux_channel/enhance/recorder.py",
+  "public": [
+   "SessionEvent",
+   "SessionRecorder"
+  ],
+  "symbols": {
+   "SessionEvent": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Mapping[str, Any]) -> 'SessionEvent'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "SessionRecorder": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Mapping[str, Any]) -> 'SessionRecorder'"
+     },
+     "iter_intents": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Iterable[dict[str, Any]]"
+     },
+     "iter_results": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Iterable[dict[str, Any]]"
+     },
+     "load": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, path: str | Path) -> 'SessionRecorder'"
+     },
+     "record": {
+      "doc": "Keep one event, without Caps and other secrets.",
+      "kind": "function",
+      "signature": "(self, kind: str, payload: Mapping[str, Any], *, peer: str | None=None, at: float | None=None) -> None"
+     },
+     "record_intent": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Mapping[str, Any], *, peer: str | None=None) -> None"
+     },
+     "record_result": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, result: Mapping[str, Any], *, peer: str | None=None) -> None"
+     },
+     "save": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, path: str | Path) -> None"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_outline": {
+    "doc": "The names in an Intent, a Result or a hello. The client writes them too, so no other text.",
+    "kind": "function",
+    "public": false,
+    "signature": "(payload: Mapping[str, Any]) -> dict[str, Any]"
+   }
+  }
+ }
+}

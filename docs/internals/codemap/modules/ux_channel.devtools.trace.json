@@ -1,0 +1,245 @@
+{
+ "ux_channel.devtools.trace": {
+  "consumers": [],
+  "doc": "Action & bridge tracing — Wireshark-like Developer tooling for the Channel protocol.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.enhance.recorder",
+    "ux_channel.host.factory",
+    "ux_channel.host.registry"
+   ],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette",
+    "ux_channel.devtools.otel"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "logging",
+     "random"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "collections",
+     "dataclasses",
+     "enum",
+     "itertools",
+     "re",
+     "threading",
+     "time",
+     "typing",
+     "uuid"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/trace.py",
+  "public": [
+   "ChannelTracer",
+   "FrameKind",
+   "MAX_NAME",
+   "MAX_SUMMARY",
+   "TraceConfig",
+   "TraceFrame",
+   "enable_tracing",
+   "get_tracer",
+   "hide_tokens",
+   "new_trace_id",
+   "set_tracer"
+  ],
+  "symbols": {
+   "ChannelTracer": {
+    "bases": [],
+    "doc": "Process-local ring buffer of TraceFrames + subscriber callbacks.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, config: Optional[TraceConfig]=None)"
+     },
+     "_prepare_detail": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, detail: dict[str, Any]) -> dict[str, Any]"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "config": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> TraceConfig"
+     },
+     "configure": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, config: TraceConfig) -> None"
+     },
+     "conversations": {
+      "doc": "Group frames by request_id into conversation summaries (Wireshark streams).",
+      "kind": "function",
+      "signature": "(self) -> list[dict[str, Any]]"
+     },
+     "emit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, kind: str | FrameKind, summary: str, *, request_id: Optional[str]=None, trace_id: Optional[str]=None, action: Optional[str]=None, duration_ms: Optional[float]=None, ok: Optional[bool]=None, detail: Optional[dict[str, Any]]=None) -> Optional[TraceFrame]"
+     },
+     "enabled": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     },
+     "export_json": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, include_detail: bool=True) -> str"
+     },
+     "frames": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, request_id: Optional[str]=None, action: Optional[str]=None, kind_prefix: Optional[str]=None, limit: Optional[int]=None) -> list[TraceFrame]"
+     },
+     "record_result_ops": {
+      "doc": "Expand Result.ops into per-op frames (document vs bridge planes).",
+      "kind": "function",
+      "signature": "(self, result: Any, *, request_id: Optional[str], action: Optional[str], trace_id: Optional[str]=None) -> None"
+     },
+     "subscribe": {
+      "doc": "Live tail callback (e.g. SSE push).",
+      "kind": "function",
+      "signature": "(self, fn: Callable[[TraceFrame], None]) -> Callable[[TraceFrame], None]"
+     },
+     "unsubscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, fn: Callable[[TraceFrame], None]) -> None"
+     }
+    },
+    "public": true
+   },
+   "FrameKind": {
+    "bases": [
+     "str",
+     "Enum"
+    ],
+    "doc": "Frame types — analogous to protocol layers in a capture.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "TraceConfig": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Tracer knobs — keep disabled in public production unless debugging.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "TraceFrame": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "One capture frame (one \"packet\" in the Channel conversation).",
+    "kind": "class",
+    "methods": {
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, include_detail: bool=True) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_bare": {
+    "doc": "``api_key``, ``apiKey`` and ``X-Api-Key`` hold the same word.",
+    "kind": "function",
+    "public": false,
+    "signature": "(key: Any) -> str"
+   },
+   "_cut": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any, most: int) -> Any"
+   },
+   "_name": {
+    "doc": "``value`` if it is a short name, such as an action or an id, else None.",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any) -> Optional[str]"
+   },
+   "_redact": {
+    "doc": "A copy with plain JSON values only. Anything else is the name of its type: its text could hold a secret.",
+    "kind": "function",
+    "public": false,
+    "signature": "(obj: Any, keys: Sequence[str]) -> Any"
+   },
+   "_shown": {
+    "doc": "Hidden first: of a token that is cut nobody can tell any more that it is one.",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any, most: int) -> Any"
+   },
+   "enable_tracing": {
+    "doc": "Convenience for dev: turn on the global tracer.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, retain: int=500, capture_payloads: bool=True) -> ChannelTracer"
+   },
+   "get_tracer": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> ChannelTracer"
+   },
+   "hide_tokens": {
+    "doc": "``text`` with ``***`` in place of each signed token, such as a Cap. For a log or a page of your own.",
+    "kind": "function",
+    "public": true,
+    "signature": "(text: str) -> str"
+   },
+   "new_trace_id": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> str"
+   },
+   "set_tracer": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(tracer: ChannelTracer) -> None"
+   }
+  }
+ }
+}

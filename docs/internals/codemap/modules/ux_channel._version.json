@@ -1,0 +1,39 @@
+{
+ "ux_channel._version": {
+  "consumers": [],
+  "doc": "Library semver (PEP 440). Product line: **ux-channel** 0.1 / CLI ``uxchannel``.",
+  "exported_as": [
+   "ux_channel:__version__",
+   "ux_channel:__version_info__"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.host.registry"
+   ],
+   "module_level": [
+    "ux_channel",
+    "ux_channel.api",
+    "ux_channel.devtools.info",
+    "ux_channel.transport.ws_protocol"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {},
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": false,
+  "layer": "_version",
+  "path": "python/src/ux_channel/_version.py",
+  "public": [],
+  "symbols": {}
+ }
+}

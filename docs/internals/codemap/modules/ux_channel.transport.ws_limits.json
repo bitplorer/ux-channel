@@ -1,0 +1,86 @@
+{
+ "ux_channel.transport.ws_limits": {
+  "consumers": [],
+  "doc": "WebSocket connection / message rate limits (Wave 1).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [
+    "ux_channel.asgi.routes"
+   ],
+   "type_checking": [
+    "ux_channel.host.registry"
+   ]
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "time"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.host.factory",
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [
+    "ux_channel.security.ratelimit"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/ws_limits.py",
+  "public": [
+   "WsRateLimiter",
+   "ws_limiter_from_config"
+  ],
+  "symbols": {
+   "WsRateLimiter": {
+    "bases": [],
+    "doc": "Limits per key and minute, for connections and for messages.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, max_connect_per_minute: int=60, max_messages_per_minute: int=600, redis_url: Optional[str]=None, prefix: str='uidch:wsrl:') -> None"
+     },
+     "_redis_allow": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, limit: int) -> Tuple[bool, str]"
+     },
+     "allow_connect": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> Tuple[bool, str]"
+     },
+     "allow_message": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> Tuple[bool, str]"
+     }
+    },
+    "public": true
+   },
+   "ws_limiter_from_config": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, *, redis_url: Optional[str]=None) -> WsRateLimiter"
+   }
+  }
+ }
+}

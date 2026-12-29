@@ -1,0 +1,60 @@
+{
+ "ux_channel.host.actions_file": {
+  "consumers": [],
+  "doc": "File-based action discovery — plug-and-play action modules.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "importlib",
+     "inspect",
+     "pkgutil",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.registry"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/actions_file.py",
+  "public": [
+   "action",
+   "load_actions_from_package"
+  ],
+  "symbols": {
+   "_register_module": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(registry: ActionRegistry, mod: Any, prefix: str) -> list[str]"
+   },
+   "action": {
+    "doc": "Mark a function as a Channel action for file discovery.",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str | None=None) -> Callable"
+   },
+   "load_actions_from_package": {
+    "doc": "Import package (and submodules if package) and register @action-marked callables.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, package: str, *, prefix: str='') -> list[str]"
+   }
+  }
+ }
+}

@@ -1,0 +1,41 @@
+{
+ "ux_channel.scaffold": {
+  "consumers": [],
+  "doc": "Lab FastAPI scaffolding for ux-channel.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.scaffold.create"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "scaffold",
+  "path": "python/src/ux_channel/scaffold/__init__.py",
+  "public": [
+   "ScaffoldOptions",
+   "available_templates",
+   "create_app",
+   "validate_scaffold"
+  ],
+  "symbols": {}
+ }
+}

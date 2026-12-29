@@ -1,0 +1,15 @@
+{
+ "ux_channel/static/adapters/builtins.js": {
+  "consumers": [],
+  "features": [],
+  "layer": "static",
+  "path": "python/src/ux_channel/static/adapters/builtins.js",
+  "referenced_by": [
+   "ux_channel.bridge.bridge_preset_gen",
+   "ux_channel.bridge.bridge_scaffold",
+   "ux_channel.bridges",
+   "ux_channel.render.kit",
+   "ux_channel.scaffold.create"
+  ]
+ }
+}

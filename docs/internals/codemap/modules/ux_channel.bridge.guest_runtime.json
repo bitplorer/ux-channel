@@ -1,0 +1,133 @@
+{
+ "ux_channel.bridge.guest_runtime": {
+  "consumers": [],
+  "doc": "Sealed guest runtime — islands may paint, not invent durable quantities.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.foundations.io_channel"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.foundations.quantity"
+   ],
+   "module_level": [
+    "ux_channel.bridge.bridge_protocol",
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridge",
+  "path": "python/src/ux_channel/bridge/guest_runtime.py",
+  "public": [
+   "GuestBudget",
+   "GuestMount",
+   "GuestRuntime",
+   "GuestRuntimeError",
+   "event_to_intent_args"
+  ],
+  "symbols": {
+   "GuestBudget": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Resource budget for one island mount.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "GuestMount": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "check_call": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, method: str, args: Any=None) -> list[Any]"
+     },
+     "check_event": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, event: str, payload: Any=None) -> None"
+     }
+    },
+    "public": true
+   },
+   "GuestRuntime": {
+    "bases": [],
+    "doc": "Registry of active guest mounts for a channel process.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "call": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, bridge_id: str, method: str, args: Any=None) -> list[Any]"
+     },
+     "event": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, bridge_id: str, event: str, payload: Any=None) -> None"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, bridge_id: str) -> Optional[GuestMount]"
+     },
+     "mount": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, bridge_id: str, package: str, *, budget: Optional[GuestBudget]=None) -> GuestMount"
+     }
+    },
+    "public": true
+   },
+   "GuestRuntimeError": {
+    "bases": [
+     "BridgeFirewallError"
+    ],
+    "doc": "Guest violated sealed policy.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "event_to_intent_args": {
+    "doc": "Guest events → Intent args. Only keys in ``allow_keys`` pass; without that list all",
+    "kind": "function",
+    "public": true,
+    "signature": "(event: str, payload: Mapping[str, Any] | None=None, *, allow_keys: Optional[Sequence[str]]=None) -> dict[str, Any]"
+   },
+   "json_size": {
+    "doc": "Byte size via process serde codec (best available backend).",
+    "kind": "function",
+    "public": false,
+    "signature": "(obj: Any) -> int"
+   }
+  }
+ }
+}

@@ -1,0 +1,84 @@
+{
+ "ux_channel.security.attenuate": {
+  "consumers": [],
+  "doc": "Cap attenuation — child capabilities may only narrow parent authority.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.security",
+    "ux_channel.security.tree_cap",
+    "ux_channel_ux_dom.tree"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "hashlib",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.capability"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/attenuate.py",
+  "public": [
+   "AttenuationError",
+   "CapEnvelope",
+   "attenuate",
+   "verify_attenuated"
+  ],
+  "symbols": {
+   "AttenuationError": {
+    "bases": [
+     "CapError"
+    ],
+    "doc": "Child cap would widen parent authority.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "CapEnvelope": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Structured view of a capability after verify.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "attenuate": {
+    "doc": "Mint a cap that is **at most as powerful** as ``parent_token``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(caps: CapService, action: str, args: Optional[Mapping[str, Any]]=None, *, parent_token: Optional[str]=None, caveats: Optional[Sequence[str]]=None, sub: Optional[str]=None, once: bool=False, extra: Optional[Mapping[str, Any]]=None) -> str"
+   },
+   "fingerprint_token": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(token: str) -> str"
+   },
+   "verify_attenuated": {
+    "doc": "Verify cap and optional parent linkage + required caveats.",
+    "kind": "function",
+    "public": true,
+    "signature": "(caps: CapService, token: str, action: str, args: Optional[Mapping[str, Any]]=None, *, parent_token: Optional[str]=None, required_caveats: Optional[Sequence[str]]=None, expected_sub: Optional[str]=None) -> CapEnvelope"
+   }
+  }
+ }
+}

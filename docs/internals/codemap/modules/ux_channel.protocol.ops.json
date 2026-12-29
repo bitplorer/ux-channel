@@ -1,0 +1,247 @@
+{
+ "ux_channel.protocol.ops": {
+  "consumers": [],
+  "doc": "Ops — client apply instructions inside a Result.",
+  "exported_as": [
+   "ux_channel:Op",
+   "ux_channel:clear_errors",
+   "ux_channel:focus",
+   "ux_channel:morph",
+   "ux_channel:navigate",
+   "ux_channel:noop",
+   "ux_channel:push_url",
+   "ux_channel:reload",
+   "ux_channel:remove",
+   "ux_channel:scroll",
+   "ux_channel:set_attr",
+   "ux_channel:set_text",
+   "ux_channel:signal_set",
+   "ux_channel:swap",
+   "ux_channel:toast"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.bridge_plane",
+    "ux_channel.host.live",
+    "ux_channel.host.outcomes",
+    "ux_channel.host.regions"
+   ],
+   "module_level": [
+    "ux_channel.bridge.bridge_api",
+    "ux_channel.host.channel",
+    "ux_channel.host.state_planes",
+    "ux_channel.ops.catalog",
+    "ux_channel.protocol",
+    "ux_channel.protocol.encode",
+    "ux_channel.render.morph_ir",
+    "ux_channel.render.projections"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.security.security"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/ops.py",
+  "public": [
+   "Op",
+   "bridge_call",
+   "bridge_destroy",
+   "bridge_mount",
+   "bridge_update",
+   "clear_errors",
+   "dispatch",
+   "focus",
+   "invoke",
+   "morph",
+   "navigate",
+   "noop",
+   "push_url",
+   "reload",
+   "remove",
+   "scroll",
+   "seq",
+   "set_attr",
+   "set_text",
+   "signal_set",
+   "swap",
+   "timer_clear",
+   "timer_set",
+   "toast"
+  ],
+  "symbols": {
+   "_href": {
+    "doc": "Return safe href or None (caller should drop to noop — do not raise).",
+    "kind": "function",
+    "public": false,
+    "signature": "(href: str) -> str | None"
+   },
+   "_op": {
+    "doc": "Build an op dict. First arg is the op kind (must not be named ``name`` —",
+    "kind": "function",
+    "public": false,
+    "signature": "(op_type: str, **fields: Any) -> Op"
+   },
+   "_signal_path": {
+    "doc": "``path``, or ValueError if a part of it leads out of the browser's signals.",
+    "kind": "function",
+    "public": false,
+    "signature": "(path: str) -> str"
+   },
+   "bridge_call": {
+    "doc": "Client invokes adapter method by **string name** (not Python binding).",
+    "kind": "function",
+    "public": true,
+    "signature": "(id: str, method: str, args: Optional[Sequence[Any]]=None, *, package: Optional[str]=None, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "bridge_destroy": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(id: str, *, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "bridge_mount": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(id: str, package: str, *, props: Any=None, target: Optional[str]=None, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "bridge_update": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(id: str, props: Any, *, replace: bool=False, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "clear_errors": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(target: Optional[str]=None, *, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "dispatch": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str, *, target: Optional[str]=None, detail: Any=None, bubbles: bool=True, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "focus": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(target: str, *, select: bool=False, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "invoke": {
+    "doc": "Host-stamped surface call. Peer checks stamp; classic project drops the wrapper.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ref: str, method: str, args: Optional[Mapping[str, Any]]=None, *ops: Mapping[str, Any], meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "morph": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(target: str, html: str, *, morph: str='idiomorph', meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "navigate": {
+    "doc": "Full page navigation (should usually be last op). Blocks javascript:/data:.",
+    "kind": "function",
+    "public": true,
+    "signature": "(href: str, *, replace: bool=False, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "noop": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "push_url": {
+    "doc": "Update history without reload. Blocks javascript:/data:.",
+    "kind": "function",
+    "public": true,
+    "signature": "(href: str, *, replace: bool=False, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "reload": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "remove": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(target: str, *, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "scroll": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, target: Optional[str]=None, top: Optional[float]=None, left: Optional[float]=None, behavior: str='auto', meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "seq": {
+    "doc": "Ordered nested apply. Classic floor: host project() flattens when peer lacks seq.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*ops: Mapping[str, Any], meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "set_attr": {
+    "doc": "Set attributes. URL attributes are checked with ``safe_href``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(target: str, attrs: Mapping[str, Any], *, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "set_text": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(target: str, text: str, *, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "signal_set": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: str, value: Any, *, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "swap": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(target: str, html: str, *, swap: str='outerHTML', settle_ms: int=0, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "timer_clear": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(timer_id: str, *, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "timer_set": {
+    "doc": "Schedule nested ops. Dropped by project() for classic-only peers when ms > 0.",
+    "kind": "function",
+    "public": true,
+    "signature": "(timer_id: str, ms: int, *ops: Mapping[str, Any], meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "toast": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(message: str, *, level: str='info', duration_ms: Optional[int]=None, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   }
+  }
+ }
+}

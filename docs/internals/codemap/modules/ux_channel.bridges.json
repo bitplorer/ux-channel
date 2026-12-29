@@ -1,0 +1,67 @@
+{
+ "ux_channel.bridges": {
+  "consumers": [],
+  "doc": "Bridge **presets** — data + ops for first-party builtins / vendor widgets.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.bridge_scaffold"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {},
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges.aurora",
+    "ux_channel.bridges.chartjs",
+    "ux_channel.bridges.codemirror",
+    "ux_channel.bridges.confetti",
+    "ux_channel.bridges.countup",
+    "ux_channel.bridges.datepicker",
+    "ux_channel.bridges.generic",
+    "ux_channel.bridges.leaflet",
+    "ux_channel.bridges.lottie",
+    "ux_channel.bridges.mermaid",
+    "ux_channel.bridges.particles",
+    "ux_channel.bridges.quill",
+    "ux_channel.bridges.select",
+    "ux_channel.bridges.sortable",
+    "ux_channel.bridges.spotlight",
+    "ux_channel.bridges.swiper"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/__init__.py",
+  "public": [
+   "AuroraBridge",
+   "BUILTINS_SCRIPT",
+   "ChartBridge",
+   "ChartSeries",
+   "CodeMirrorBridge",
+   "ConfettiBridge",
+   "CountUpBridge",
+   "DatePickerBridge",
+   "GenericBridge",
+   "LeafletBridge",
+   "LottieBridge",
+   "MermaidBridge",
+   "ParticlesBridge",
+   "QuillBridge",
+   "SelectBridge",
+   "SortableBridge",
+   "SpotlightBridge",
+   "SwiperBridge",
+   "WIDGETS_SCRIPT"
+  ],
+  "symbols": {}
+ }
+}

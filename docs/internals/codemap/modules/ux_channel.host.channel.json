@@ -1,0 +1,462 @@
+{
+ "ux_channel.host.channel": {
+  "consumers": [],
+  "doc": "Channel — the app-facing façade for ux-channel.",
+  "exported_as": [
+   "ux_channel:Channel"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.render.kit"
+   ],
+   "module_level": [
+    "ux_channel.host"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "redis": [
+     "redis"
+    ],
+    "stdlib": [
+     "importlib"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "functools",
+     "logging",
+     "os",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.asgi.starlette",
+    "ux_channel.bridge.bridge_scaffold",
+    "ux_channel.cek.runtime_host",
+    "ux_channel.devtools.agents_api",
+    "ux_channel.devtools.audit",
+    "ux_channel.devtools.doctor",
+    "ux_channel.devtools.enterprise",
+    "ux_channel.devtools.explain",
+    "ux_channel.devtools.inspect_api",
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.enhance.attach",
+    "ux_channel.host.live",
+    "ux_channel.host.nonce",
+    "ux_channel.host.outcomes",
+    "ux_channel.host.patterns",
+    "ux_channel.host.region_component",
+    "ux_channel.host.region_directory",
+    "ux_channel.host.regions",
+    "ux_channel.host.stores",
+    "ux_channel.redis_extra",
+    "ux_channel.render.html_document",
+    "ux_channel.security.push_security",
+    "ux_channel.security.security_events",
+    "ux_channel.transport.concurrency",
+    "ux_channel.transport.push"
+   ],
+   "module_level": [
+    "ux_channel.host.config",
+    "ux_channel.host.factory",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.navigate_markers",
+    "ux_channel.protocol.ops",
+    "ux_channel.protocol.types",
+    "ux_channel.render.html",
+    "ux_channel.render.html_safe"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/channel.py",
+  "public": [
+   "CHANNEL_PUBLIC_API",
+   "Channel",
+   "Handler",
+   "UI",
+   "UiBuilder",
+   "WEBRTC_PUBLIC_API",
+   "sel",
+   "uid_attr"
+  ],
+  "symbols": {
+   "Channel": {
+    "bases": [],
+    "doc": "Application façade — **one object** for control + trust + regions.",
+    "kind": "class",
+    "methods": {
+     "__getattr__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str) -> Any"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, registry: ActionRegistry, *, config: Any=None, hub: Any=None, path: str='/ux-channel', state: Any=None)"
+     },
+     "_apply_config": {
+      "doc": "Audit trail and region package: once per registry, on its first Channel.",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_protocol_attrs": {
+      "doc": "Low-level protocol attrs. Prefer :meth:`control`.",
+      "kind": "function",
+      "signature": "(self, action: Any, *, trust: Optional[Mapping[str, Any]]=None, target: Optional[str]=None, cap: Optional[str]=None, mint_cap: bool=True, sub: Optional[str]=None, once: bool=False, scopes: Optional[Sequence[str]]=None, extra: Optional[Mapping[str, str]]=None, cap_extra: Optional[Mapping[str, Any]]=None, **trust_fields: Any) -> Any"
+     },
+     "_resolve_action_target": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: Any, target: Optional[str]) -> tuple[str, Optional[str]]"
+     },
+     "_trusted_params": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "Collect **trusted** (immutable) parameters sealed into the capability.",
+      "kind": "function",
+      "signature": "(trust: Optional[Mapping[str, Any]]=None, **field_kw: Any) -> dict[str, Any]"
+     },
+     "action": {
+      "doc": "Low-level registry decorator (``@reg.action``).",
+      "kind": "function",
+      "signature": "(self, name: str, **kwargs: Any) -> Callable[[Handler], Handler]"
+     },
+     "after": {
+      "doc": "Register ``fn(intent, result)``, which may return a new Result.",
+      "kind": "function",
+      "signature": "(self, fn: Handler) -> Handler"
+     },
+     "audit_log": {
+      "decorators": [
+       "audit_log.setter"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, log: Any) -> None"
+     },
+     "before": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, fn: Handler) -> Handler"
+     },
+     "boot": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "One-call bootstrap: registry + mount + Channel façade.",
+      "kind": "function",
+      "signature": "(cls, app: Any=None, *, secret: str | None=None, config: ChannelConfig | None=None, host: str='fastapi', path: str | None=None, environment: str | None=None, redis_url: str | None=None, require_cap: bool | None=None, state: Any=None, **kwargs: Any) -> 'Channel'"
+     },
+     "config": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "The one config of this Channel's registry.",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "control": {
+      "doc": "Wire **your** UI control to a channel action (attrs only, no widget).",
+      "kind": "function",
+      "signature": "(self, action: Any, *, trust: Optional[Mapping[str, Any]]=None, target: Optional[str]=None, cap: Optional[str]=None, mint_cap: bool=True, sub: Optional[str]=None, once: bool=False, scopes: Optional[Sequence[str]]=None, extra: Optional[Mapping[str, str]]=None, cap_extra: Optional[Mapping[str, Any]]=None, **trust_fields: Any) -> Any"
+     },
+     "csrf_guard": {
+      "decorators": [
+       "cached_property"
+      ],
+      "doc": "Refuses (403) a request that another site may have sent, on a route of your own.",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "describe": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "One source of truth: control plane data — not HTML, not alias soup.",
+      "kind": "function",
+      "signature": "(cls) -> str"
+     },
+     "diagnose": {
+      "doc": "Low-noise health snapshot for DX (no secrets).",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "dispatch_parallel": {
+      "doc": "Parallel sync dispatch — see :func:`ux_channel.concurrency.dispatch_parallel`.",
+      "kind": "function",
+      "signature": "(self, intents: Any, *, max_workers: int | None=None, principal: Any=None, parallel: bool | None=None) -> list"
+     },
+     "dispatch_parallel_async": {
+      "doc": "Concurrent async dispatch — see :func:`ux_channel.concurrency.dispatch_parallel_async`.",
+      "kind": "async function",
+      "signature": "(self, intents: Any, *, limit: int | None=None, principal: Any=None, parallel: bool | None=None) -> list"
+     },
+     "doctor": {
+      "doc": "Health check: diagnose + actionable hints.",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "explain": {
+      "doc": "Map a Result/error code to a teachable fix + recipe link.",
+      "kind": "function",
+      "signature": "(self, result_or_code: Any, message: str='') -> dict[str, Any]"
+     },
+     "form_page": {
+      "doc": "Register ``fn(request, page, result, form)``, which paints a page again after a refused form.",
+      "kind": "function",
+      "signature": "(self, fn: Handler) -> Handler"
+     },
+     "from_registry": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, registry: ActionRegistry, **kwargs: Any) -> 'Channel'"
+     },
+     "help": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Progressive disclosure help.",
+      "kind": "function",
+      "signature": "(cls, topic: str | None=None) -> str"
+     },
+     "map_dispatch": {
+      "doc": "Map one action over many arg dicts in parallel.",
+      "kind": "function",
+      "signature": "(self, action: str, args_list: Any, *, max_workers: int | None=None, principal: Any=None, parallel: bool | None=None) -> list"
+     },
+     "mint": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, args: Optional[Mapping[str, Any]]=None, **kwargs: Any) -> str"
+     },
+     "patch": {
+      "doc": "Morph explicit HTML into region(s).",
+      "kind": "function",
+      "signature": "(self, uid_id: str | Mapping[str, str], html: str | None=None, *extra_ops: Op, notice: Optional[str]=None, notice_level: str='info') -> Result"
+     },
+     "public_api_names": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Application façade verbs (boot/on/region/control/…).",
+      "kind": "function",
+      "signature": "(cls) -> tuple[str, ...]"
+     },
+     "push_bus": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Pushes of this Channel: ``ch.push_bus.publish(topic, result)``.",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "redirect": {
+      "doc": "Full-page navigation after success (Login → /app).",
+      "kind": "function",
+      "signature": "(self, href: str) -> Union[Go, Result]"
+     },
+     "register": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, fn: Handler, **kwargs: Any) -> Handler"
+     },
+     "revoke_subject": {
+      "doc": "Sign ``sub`` out: end its streams, sockets, rooms and MCP sessions, and refuse its tickets.",
+      "kind": "function",
+      "signature": "(self, sub: str, *, for_good: bool=False) -> None"
+     },
+     "revoke_ticket": {
+      "doc": "Revoke a ticket of this Channel or of an add-on (logout / ban).",
+      "kind": "function",
+      "signature": "(self, ticket: str, *, ttl_s: float | None=None) -> None"
+     },
+     "security_events": {
+      "doc": "Recent security events (cap fail, origin, rate, ticket…).",
+      "kind": "function",
+      "signature": "(self, n: int=50, *, kind: str | None=None) -> list"
+     },
+     "sel": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(uid_id: str) -> str"
+     },
+     "sign_push": {
+      "doc": "Mint short-lived SSE subscribe ticket for ``topic`` (production push auth).",
+      "kind": "function",
+      "signature": "(self, topic: str, *, sub: Optional[str]=None, max_age: Optional[int]=None, **kwargs: Any) -> str"
+     },
+     "sign_ws": {
+      "doc": "Alias of ``sign_push`` — same ticket authorizes SSE and WebSocket.",
+      "kind": "function",
+      "signature": "(self, topic: str, *, sub: Optional[str]=None, max_age: Optional[int]=None, **kwargs: Any) -> str"
+     },
+     "ui": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Fresh fluent Result builder.",
+      "kind": "function",
+      "signature": "(self) -> UiBuilder"
+     },
+     "uid_attr": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(uid_id: str) -> str"
+     },
+     "wrap": {
+      "doc": "Wrap content in a stable ``data-channel-id`` root. ``class_=`` and the like as in ux-dom.",
+      "kind": "function",
+      "signature": "(self, uid_id: str, inner: str, *, tag: str='div', **attrs: Any) -> str"
+     }
+    },
+    "public": true
+   },
+   "UiBuilder": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Fluent Result builder for the morph/toast/focus loop.",
+    "kind": "class",
+    "methods": {
+     "clear_errors": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid_id: Optional[str]=None) -> 'UiBuilder'"
+     },
+     "dispatch_event": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, **kwargs: Any) -> 'UiBuilder'"
+     },
+     "fail": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, code: str, message: str, *, fields: Optional[dict[str, list[str]]]=None, retryable: Optional[bool]=None, **meta: Any) -> Result"
+     },
+     "fail_validation": {
+      "doc": "Standard form failure: optional re-morph + focus + error toast.",
+      "kind": "function",
+      "signature": "(self, fields: dict[str, list[str]], *, message: str='Please fix the highlighted fields', region: Optional[str]=None, html: Optional[str]=None, focus_target: Optional[str]=None) -> Result"
+     },
+     "focus": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, target: str, *, select: bool=False) -> 'UiBuilder'"
+     },
+     "go": {
+      "doc": "Full navigation as the only outcome (encode path). Prefer ``ok`` after navigate.",
+      "kind": "function",
+      "signature": "(self, href: str) -> 'UiBuilder'"
+     },
+     "meta": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> 'UiBuilder'"
+     },
+     "morph_target": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, target: str, html: str, *, mode: str='idiomorph') -> 'UiBuilder'"
+     },
+     "navigate": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, href: str, *, replace: bool=False) -> 'UiBuilder'"
+     },
+     "ok": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **meta: Any) -> Result"
+     },
+     "op": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *ops: Op | Sequence[Op]) -> 'UiBuilder'"
+     },
+     "push_url": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, href: str) -> 'UiBuilder'"
+     },
+     "region": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid_id: str, html: str, *, mode: str='idiomorph') -> 'UiBuilder'"
+     },
+     "remove": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid_id: str) -> 'UiBuilder'"
+     },
+     "scroll": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, target: Optional[str]=None, **kwargs: Any) -> 'UiBuilder'"
+     },
+     "set_attr": {
+      "doc": "Set attributes. ``class_=``, ``for_=`` and ``aria_label=`` are named as in ux-dom.",
+      "kind": "function",
+      "signature": "(self, uid_id: str, **attrs: Any) -> 'UiBuilder'"
+     },
+     "set_text": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid_id: str, text: str) -> 'UiBuilder'"
+     },
+     "toast": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str, *, level: str='info') -> 'UiBuilder'"
+     }
+    },
+    "public": true
+   },
+   "_ping_redis": {
+    "doc": "Production boot: Redis must answer now, not on the first request.",
+    "kind": "function",
+    "public": false,
+    "signature": "(redis_url: str) -> None"
+   },
+   "_redis_state": {
+    "doc": "``RedisStateStore`` on *redis_url*. Production also pings, to fail at boot.",
+    "kind": "function",
+    "public": false,
+    "signature": "(redis_url: str, *, prefix: str, production: bool) -> Any"
+   },
+   "sel": {
+    "doc": "CSS selector for a stable region: ``[data-channel-id=\"Counter:root\"]``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(uid_id: str) -> str"
+   },
+   "uid_attr": {
+    "doc": "``data-channel-id=\"…\"`` attribute fragment.",
+    "kind": "function",
+    "public": true,
+    "signature": "(uid_id: str) -> str"
+   }
+  }
+ }
+}

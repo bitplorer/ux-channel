@@ -1,0 +1,63 @@
+{
+ "ux_channel_ux_dom.control": {
+  "consumers": [],
+  "doc": "Wire channel controls to ux-dom kwargs (data_channel_*).",
+  "exported_as": [
+   "ux_channel_ux_dom:bind_action",
+   "ux_channel_ux_dom:control_ux_dom"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel_ux_dom"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.render.html"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "glue",
+  "path": "python/src/ux_channel_ux_dom/control.py",
+  "public": [
+   "bind_action",
+   "control_attrs",
+   "control_ux_dom"
+  ],
+  "symbols": {
+   "bind_action": {
+    "doc": "Alias of control_ux_dom for st-like speech.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, action: Any, **trust: Any) -> dict[str, str]"
+   },
+   "control_attrs": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, action: Any, **trust: Any) -> ControlAttrs"
+   },
+   "control_ux_dom": {
+    "doc": "``button(..., **control_ux_dom(ch, pay, trust_order_id=oid))``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, action: Any, **trust: Any) -> dict[str, str]"
+   }
+  }
+ }
+}

@@ -1,0 +1,686 @@
+{
+ "ux_channel.host.registry": {
+  "consumers": [],
+  "doc": "ActionRegistry — Intent → handler → Result.",
+  "exported_as": [
+   "ux_channel:ActionRegistry"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.devtools.dashboard"
+   ],
+   "module_level": [
+    "ux_channel.agent_runtime.runner",
+    "ux_channel.agent_runtime.tools",
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette",
+    "ux_channel.devtools.codegen",
+    "ux_channel.devtools.pydantic_actions",
+    "ux_channel.host",
+    "ux_channel.host.action_catalog",
+    "ux_channel.host.actions_file",
+    "ux_channel.host.channel",
+    "ux_channel.host.factory",
+    "ux_channel.mcp.asgi_routes",
+    "ux_channel.transport.batch"
+   ],
+   "type_checking": [
+    "ux_channel.devtools.info"
+   ]
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "concurrent.futures",
+     "contextvars"
+    ]
+   },
+   "module_level": {
+    "redis": [
+     "redis.exceptions"
+    ],
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "contextlib",
+     "contextvars",
+     "copy",
+     "dataclasses",
+     "functools",
+     "hashlib",
+     "inspect",
+     "json",
+     "logging",
+     "math",
+     "threading",
+     "time",
+     "typing",
+     "weakref"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel._version",
+    "ux_channel.cek.config",
+    "ux_channel.cek.host_adapter",
+    "ux_channel.devtools.doctor",
+    "ux_channel.devtools.enterprise",
+    "ux_channel.devtools.observability",
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.devtools.trace",
+    "ux_channel.host.factory",
+    "ux_channel.host.regions",
+    "ux_channel.protocol.encode",
+    "ux_channel.protocol.error_map",
+    "ux_channel.render.renderers",
+    "ux_channel.security.policy",
+    "ux_channel.security.security_events"
+   ],
+   "module_level": [
+    "ux_channel.host.arguments",
+    "ux_channel.host.context",
+    "ux_channel.host.hooks",
+    "ux_channel.host.idempotency",
+    "ux_channel.host.nonce",
+    "ux_channel.host.off_loop",
+    "ux_channel.protocol.capability",
+    "ux_channel.protocol.errors",
+    "ux_channel.protocol.json_codec",
+    "ux_channel.protocol.navigate_markers",
+    "ux_channel.protocol.types",
+    "ux_channel.security.limits",
+    "ux_channel.security.ratelimit",
+    "ux_channel.security.security"
+   ],
+   "type_checking": [
+    "ux_channel.devtools.enterprise",
+    "ux_channel.host.config",
+    "ux_channel.transport.ws_limits"
+   ]
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/registry.py",
+  "public": [
+   "ActionHandler",
+   "ActionRegistry",
+   "Navigate"
+  ],
+  "symbols": {
+   "ActionRegistry": {
+    "bases": [],
+    "doc": "Named action table + capability service + hook pipeline.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, secret: str, *, renderer: Any=None, require_cap: Optional[bool]=None, max_cap_age: Optional[int]=None, max_html_bytes: Optional[int]=None, max_ops: Optional[int]=None, max_result_bytes: Optional[int]=None, verify_form_in_cap: bool=False, expose_internal_errors: Optional[bool]=None, action_timeout_s: Optional[float]=None, config: Optional['ChannelConfig']=None, nonce_store: Optional[NonceStore]=None, idempotency_store: Optional[IdempotencyStore]=None, auth_resolver: Optional[AuthResolver]=None, require_principal: Optional[bool]=None, previous_secrets: Optional[Sequence[str]]=None)"
+     },
+     "_admit_after_hooks": {
+      "doc": "Before-hooks, then policy, then idempotency reserve.",
+      "kind": "function",
+      "signature": "(self, intent: Intent, args: dict[str, Any], principal: Optional[Principal], cap_data: Optional[dict], early: Optional[Result]) -> tuple[Optional[Result], Optional[_IdemSlot]]"
+     },
+     "_after_hook_result": {
+      "doc": "The hook's Result, unless it is not a Result or it flips a failure to ok.",
+      "kind": "function",
+      "signature": "(self, intent: Intent, hook: AfterHook, result: Result, out: Any, refusal: Optional[Result]) -> Result"
+     },
+     "_async_dispatch": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, intent_in: Intent | Mapping[str, Any]) -> Result"
+     },
+     "_audit": {
+      "doc": "Record a call whose handler started, and how it ended.",
+      "kind": "function",
+      "signature": "(self, action: str, principal: Optional[Principal], status: str) -> None"
+     },
+     "_audited": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str) -> bool"
+     },
+     "_await_with_timeout": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, value: Any) -> Any"
+     },
+     "_bind_args": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, handler: ActionHandler, args: Mapping[str, Any], ctx: Optional[ActionContext]=None) -> dict[str, Any]"
+     },
+     "_build_ctx": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent, principal: Optional[Principal], t0: float, cap_data: Optional[Mapping[str, Any]]=None) -> ActionContext"
+     },
+     "_call_sync_handler": {
+      "doc": "Run sync handler; apply timeout; never drop awaitables silently.",
+      "kind": "function",
+      "signature": "(self, handler: ActionHandler, bound: dict[str, Any], ran: list[str], claim: Callable[[], None]) -> Any"
+     },
+     "_cap_expected_sub": {
+      "doc": "Caller id the verifier checks a Cap subject against.",
+      "kind": "function",
+      "signature": "(self, principal: Optional[Principal]) -> Optional[str]"
+     },
+     "_consume_presented_once": {
+      "doc": "Burn a once-cap, or raise. Call only when nothing but the action itself can refuse.",
+      "kind": "function",
+      "signature": "(self, intent: Intent, args: dict[str, Any], principal: Optional[Principal], cap_data: Optional[dict]) -> None"
+     },
+     "_dispatch_sync": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent_in: Intent | Mapping[str, Any]) -> Result"
+     },
+     "_dispatch_whole": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, intent: Intent | Mapping[str, Any], principal: Any, request: Any, client: Any) -> Result"
+     },
+     "_dispatching": {
+      "decorators": [
+       "contextmanager"
+      ],
+      "doc": "One dispatch, and who it is for. All of it ends here, before the host sends the answer.",
+      "kind": "function",
+      "signature": "(self, principal: Optional[Principal], request: Any, client: Optional[str]) -> Iterator[ClientOps]"
+     },
+     "_encode": {
+      "doc": "Encode what the handler returned, and keep the claim unless it says that it failed.",
+      "kind": "function",
+      "signature": "(self, value: Any, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot], ran: list[str]) -> Result"
+     },
+     "_finalize": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent, result: Result, t0: float, slot: Optional[_IdemSlot]=None, handler_ran: bool=False) -> Result"
+     },
+     "_finalize_async": {
+      "doc": "Finalize a Result even if this task is cancelled meanwhile.",
+      "kind": "async function",
+      "signature": "(self, intent: Intent, result: Result, t0: float, slot: Optional[_IdemSlot]=None, handler_ran: bool=False, refused: bool=False) -> Result"
+     },
+     "_finish": {
+      "doc": "``_finalize`` for ``async_dispatch``. Call it through ``_finalize_async``.",
+      "kind": "async function",
+      "signature": "(self, intent: Intent, result: Result, t0: float, slot: Optional[_IdemSlot]=None, handler_ran: bool=False, refused: bool=False) -> Result"
+     },
+     "_idem_begin": {
+      "doc": "Reserve an idempotency slot before the handler.",
+      "kind": "function",
+      "signature": "(self, intent: Intent, principal: Optional[Principal], cap_data: Optional[dict]) -> tuple[Optional[Result], Optional[_IdemSlot]]"
+     },
+     "_idem_release": {
+      "doc": "Release only the reservation this dispatch holds.",
+      "kind": "function",
+      "signature": "(self, slot: _IdemSlot) -> None"
+     },
+     "_idem_store": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent, result: Result, slot: Optional[_IdemSlot], handler_ran: bool) -> None"
+     },
+     "_internal_message": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, exc: BaseException) -> str"
+     },
+     "_late_result": {
+      "doc": "The Result of a sync handler that ended after its timeout; None if it has none.",
+      "kind": "function",
+      "signature": "(self, exc: BaseException, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot], ran: list[str]) -> Optional[Result]"
+     },
+     "_lock_for_key": {
+      "doc": "Return the lock for ``key``, or None when ``key`` cannot be weak.",
+      "kind": "function",
+      "signature": "(self, key: Any) -> Optional[threading.RLock]"
+     },
+     "_once_store": {
+      "doc": "What ``_consume_presented_once`` writes to; None is the memory of the Host.",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "_outbound": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent, result: Result, tid: Any) -> Result"
+     },
+     "_over_budget": {
+      "doc": "Count the call for its visitor; the refusal if it is one too many.",
+      "kind": "function",
+      "signature": "(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]"
+     },
+     "_over_limits": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent, result: Result) -> Optional[Result]"
+     },
+     "_owner_lock": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, handler: ActionHandler) -> threading.RLock"
+     },
+     "_policy_refusal": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent, principal: Optional[Principal], cap_data: Optional[dict]) -> Optional[Result]"
+     },
+     "_prepare": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent | Mapping[str, Any]) -> tuple[Intent, dict[str, Any], Optional[Result], Optional[Principal], Optional[dict]]"
+     },
+     "_resolve_principal": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Optional[Principal]"
+     },
+     "_run_before_hooks_async": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, intent: Intent, args: dict[str, Any], principal: Optional[Principal], cap_data: Optional[dict]) -> Optional[Result]"
+     },
+     "_run_before_hooks_sync": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent, args: dict[str, Any], principal: Optional[Principal], cap_data: Optional[dict]) -> Optional[Result]"
+     },
+     "_run_sync_handler": {
+      "doc": "Run one sync handler under its owner's lock.",
+      "kind": "function",
+      "signature": "(self, handler: ActionHandler, bound: dict[str, Any], ran: list[str], claim: Callable[[], None]) -> Any"
+     },
+     "_run_with_timeout": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, handler: ActionHandler, bound: dict[str, Any]) -> Any"
+     },
+     "_seal": {
+      "doc": "Limits, idempotency store, outbound op filter and trace, after the hooks.",
+      "kind": "function",
+      "signature": "(self, intent: Intent, result: Result, tid: Any, slot: Optional[_IdemSlot], handler_ran: bool) -> Result"
+     },
+     "_stamp_meta": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent, result: Result, t0: float) -> Any"
+     },
+     "_sync_result_after_cancel": {
+      "doc": "The Result of a worker that ran on after the cancel; None if it did not succeed.",
+      "kind": "async function",
+      "signature": "(self, work: 'asyncio.Future[Any]', intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot], ran: list[str]) -> Optional[Result]"
+     },
+     "_take_config": {
+      "doc": "Run by ``config`` from now on. What can refuse it comes first, the Cap host last of it.",
+      "kind": "function",
+      "signature": "(self, config: Any) -> None"
+     },
+     "_unknown_action": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Intent) -> Result"
+     },
+     "_wait_alone": {
+      "doc": "Note that a call with this once-Cap goes to wait for its action's lock.",
+      "kind": "function",
+      "signature": "(self, cap_data: Optional[dict]) -> Optional[str]"
+     },
+     "_with_new_cap": {
+      "doc": "``result``; refused values that used up a once-Cap bring a new one, for the corrected call.",
+      "kind": "function",
+      "signature": "(self, result: Result, ops: ClientOps) -> Result"
+     },
+     "action": {
+      "doc": "Register an action.",
+      "kind": "function",
+      "signature": "(self, name: str | None=None, *, idempotent: bool=False, policy: Optional['ActionPolicy']=None, replace: bool=False) -> Callable[[ActionHandler], ActionHandler]"
+     },
+     "action_meta": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str) -> dict[str, Any]"
+     },
+     "actions_running": {
+      "doc": "How many calls of this registry run in this process now, also those whose request has ended.",
+      "kind": "function",
+      "signature": "(self) -> int"
+     },
+     "after": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, fn: AfterHook) -> AfterHook"
+     },
+     "async_dispatch": {
+      "doc": "Awaitable dispatch. Same law as dispatch. Runs sync and async handlers.",
+      "kind": "async function",
+      "signature": "(self, intent: Intent | Mapping[str, Any], *, principal: Optional[Principal]=NOT_GIVEN, request: Any=NOT_GIVEN, client: Optional[str]=NOT_GIVEN) -> Result"
+     },
+     "before": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, fn: BeforeHook) -> BeforeHook"
+     },
+     "config": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "The one config of this registry; ``connect_stores`` settles it.",
+      "kind": "function",
+      "signature": "(self) -> Optional['ChannelConfig']"
+     },
+     "dispatch": {
+      "doc": "Run an Intent. ``request`` is what ``auth_resolver`` reads, if there is no ``principal``.",
+      "kind": "function",
+      "signature": "(self, intent: Intent | Mapping[str, Any], *, principal: Optional[Principal]=NOT_GIVEN, request: Any=NOT_GIVEN, client: Optional[str]=NOT_GIVEN) -> Result"
+     },
+     "emit_audit": {
+      "doc": "Write one record to ``audit_log``; report one that is lost, and raise.",
+      "kind": "function",
+      "signature": "(self, action: str, actor: Any, detail: Callable[[], Mapping[str, Any]]) -> Any"
+     },
+     "from_config": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, config: 'ChannelConfig', *, renderer: Any=None, nonce_store: Optional[NonceStore]=None, idempotency_store: Optional[IdempotencyStore]=None, auth_resolver: Optional[AuthResolver]=None) -> 'ActionRegistry'"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str) -> Optional[ActionHandler]"
+     },
+     "is_idempotent": {
+      "doc": "True if action was registered with idempotent=True.",
+      "kind": "function",
+      "signature": "(self, name: str) -> bool"
+     },
+     "join_actions": {
+      "doc": "Wait for the actions of this loop that still run, at most ``timeout`` seconds.",
+      "kind": "async function",
+      "signature": "(self, timeout: float) -> None"
+     },
+     "keep": {
+      "doc": "Close ``store`` when the app stops, and return it. For what an add-on opens.",
+      "kind": "function",
+      "signature": "(self, name: str, store: Any, *, shared: bool) -> Any"
+     },
+     "mint": {
+      "doc": "Sign a capability. ``extra`` is signed but opaque: no Cap check reads it.",
+      "kind": "function",
+      "signature": "(self, action: str, args: Optional[Mapping[str, Any]]=None, *, sub: Optional[str]=None, scopes: Optional[Sequence[str]]=None, once: bool=False, jti: Optional[str]=None, not_after: Optional[float]=None, extra: Optional[Mapping[str, Any]]=None) -> str"
+     },
+     "mint_loose": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, **claims: Any) -> str"
+     },
+     "names": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[str]"
+     },
+     "needs_cap": {
+      "doc": "Whether dispatch refuses ``action`` without a Cap.",
+      "kind": "function",
+      "signature": "(self, action: str) -> bool"
+     },
+     "nonce_store": {
+      "decorators": [
+       "nonce_store.setter"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, store: Optional[NonceStore]) -> None"
+     },
+     "once_jti_enforced": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Host consumes once on require; Channel nonce_store on classic off.",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     },
+     "refuse_other_config": {
+      "doc": "``ValueError`` if ``config`` cannot be, or is not, the one of this registry.",
+      "kind": "function",
+      "signature": "(self, config: Any) -> None"
+     },
+     "register": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, fn: ActionHandler, *, idempotent: bool=False, **extra_meta: Any) -> None"
+     },
+     "replace": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, fn: ActionHandler, *, idempotent: bool | None=None, **extra_meta: Any) -> None"
+     },
+     "unregister": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str) -> None"
+     },
+     "update_action_meta": {
+      "doc": "Merge optional AX/region metadata onto an existing action.",
+      "kind": "function",
+      "signature": "(self, name: str, **extra: Any) -> None"
+     },
+     "uses_cap_host": {
+      "doc": "True if the Cap Host mints and checks the Caps (``cek=\"require\"``), False for ``CapService``.",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     }
+    },
+    "public": true
+   },
+   "AsyncDispatchRequired": {
+    "bases": [
+     "TypeError"
+    ],
+    "doc": "Raised when sync dispatch meets an async handler or hook.",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   },
+   "AuthResolverFailed": {
+    "bases": [
+     "RuntimeError"
+    ],
+    "doc": "auth_resolver raised — fail closed (not anonymous).",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   },
+   "SyncLockTimeout": {
+    "bases": [
+     "TimeoutError"
+    ],
+    "doc": "Another thread still holds this action owner's sync lock.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, timeout_s: float) -> None"
+     }
+    },
+    "public": false
+   },
+   "_CapRefused": {
+    "bases": [
+     "ActionError"
+    ],
+    "doc": "A Cap this dispatch refused itself, before its action.",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   },
+   "_EndedLate": {
+    "bases": [
+     "TimeoutError"
+    ],
+    "doc": "A sync handler ended, but after ``action_timeout_s``. ``ended`` is its finished future.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ended: Any) -> None"
+     }
+    },
+    "public": false
+   },
+   "_IdemSlot": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "The idempotency reservation one dispatch holds.",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   },
+   "_RedisStoreError": {
+    "bases": [
+     "Exception"
+    ],
+    "doc": "Stand-in when the redis package is not installed.",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   },
+   "_bound_origin_host": {
+    "doc": "``Host`` header of the request bound for this dispatch, if any.",
+    "kind": "function",
+    "public": false,
+    "signature": "(request: Any) -> str | None"
+   },
+   "_call_encode_result": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(*args, **kwargs)"
+   },
+   "_cancelled": {
+    "doc": "What the after-hooks see of an action that was cancelled. The caller gets the cancel.",
+    "kind": "function",
+    "public": false,
+    "signature": "(intent: Intent) -> Result"
+   },
+   "_cap_refusal": {
+    "doc": "The answer to a refused Cap. The action has not run in this call.",
+    "kind": "function",
+    "public": false,
+    "signature": "(exc: CapError) -> ActionError"
+   },
+   "_checked_meta": {
+    "doc": "The given metadata without its None values; refuses a policy it cannot check.",
+    "kind": "function",
+    "public": false,
+    "signature": "(meta: Mapping[str, Any]) -> dict[str, Any]"
+   },
+   "_digest": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any) -> str"
+   },
+   "_expired": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(result: Result) -> bool"
+   },
+   "_hook_failed": {
+    "doc": "Log the error of an after-hook. The action has run, so the Result stays and the other hooks run.",
+    "kind": "function",
+    "public": false,
+    "signature": "(intent: Intent, hook: Any) -> None"
+   },
+   "_log_unseen": {
+    "doc": "The error of a dispatch whose caller is gone.",
+    "kind": "function",
+    "public": false,
+    "signature": "(task: 'asyncio.Task[Result]') -> None"
+   },
+   "_may_run_again": {
+    "doc": "Whether to give the key back: no if the handler succeeded, whatever failed after it.",
+    "kind": "function",
+    "public": false,
+    "signature": "(slot: Optional[_IdemSlot], ran: list[str]) -> bool"
+   },
+   "_not_renewable": {
+    "doc": "``cap_expired`` makes the page repeat the call. Only the dispatch that refused the",
+    "kind": "function",
+    "public": false,
+    "signature": "(result: Result) -> Result"
+   },
+   "_policy_before": {
+    "doc": "The process-wide policy engine, once rules are registered.",
+    "kind": "function",
+    "public": false,
+    "signature": "(intent: Intent, args: Any=None) -> Optional[Result]"
+   },
+   "_recorded": {
+    "doc": "Await an async handler and append to ``ran`` how it ended.",
+    "kind": "async function",
+    "public": false,
+    "signature": "(work: Awaitable[Any], ran: list[str]) -> Any"
+   },
+   "_refusal_snapshot": {
+    "doc": "Shallow copy of a failed Result that an after-hook cannot reach.",
+    "kind": "function",
+    "public": false,
+    "signature": "(result: Result) -> Optional[Result]"
+   },
+   "_sec": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(kind: str, **kw) -> None"
+   },
+   "_status": {
+    "doc": "How a handler ended, for the audit record: what it returned, or raised.",
+    "kind": "function",
+    "public": false,
+    "signature": "(end: Any) -> str"
+   },
+   "_sync_owner": {
+    "doc": "Component instance for a bound method, otherwise the function itself.",
+    "kind": "function",
+    "public": false,
+    "signature": "(handler: ActionHandler) -> Any"
+   },
+   "_trace_api": {
+    "doc": "Lazy L5 tooling — keep host registry free of eager devtools import.",
+    "kind": "function",
+    "public": false,
+    "signature": "()"
+   },
+   "_with_client_ops": {
+    "doc": "Append the ``st.client`` ops this dispatch queued and nothing took.",
+    "kind": "function",
+    "public": false,
+    "signature": "(result: Result) -> Result"
+   },
+   "cap_key": {
+    "doc": "The idempotency key of a form post: a second click sends the same Cap again.",
+    "kind": "function",
+    "public": false,
+    "signature": "(cap: str) -> str"
+   }
+  }
+ }
+}

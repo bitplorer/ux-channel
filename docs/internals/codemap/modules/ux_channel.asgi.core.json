@@ -1,0 +1,106 @@
+{
+ "ux_channel.asgi.core": {
+  "consumers": [],
+  "doc": "Pure ASGI Channel endpoint — framework-agnostic host core.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.asgi.enhance_routes",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.routes",
+    "ux_channel.asgi.starlette"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "types",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.protocol.error_map"
+   ],
+   "module_level": [
+    "ux_channel.asgi.pipeline",
+    "ux_channel.devtools.trace",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.types",
+    "ux_channel.security.ratelimit",
+    "ux_channel.transport.push",
+    "ux_channel.transport.stream",
+    "ux_channel.wire.core",
+    "ux_channel.wire.negotiate"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "asgi",
+  "path": "python/src/ux_channel/asgi/core.py",
+  "public": [
+   "CHANNEL_JSON",
+   "handle_action_asgi",
+   "limited_body",
+   "read_body",
+   "status_for"
+  ],
+  "symbols": {
+   "_ScopeHeaders": {
+    "bases": [],
+    "doc": "``headers.get`` for a raw ASGI scope, so strict navigate sees ``Host``.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, headers: dict[str, str]) -> None"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, default: str | None=None) -> str | None"
+     }
+    },
+    "public": false
+   },
+   "_send_result": {
+    "doc": "Encode Result with negotiated wire format (JSON default; msgpack/cbor opt-in).",
+    "kind": "async function",
+    "public": false,
+    "signature": "(send: Callable, result: Result, status: int, request_headers: Optional[dict]=None, extra_headers: Optional[list]=None) -> None"
+   },
+   "handle_action_asgi": {
+    "doc": "ASGI HTTP handler for POST /action (and path already matched by router).",
+    "kind": "async function",
+    "public": true,
+    "signature": "(scope: dict, receive: Callable, send: Callable, registry: ActionRegistry, *, ip_limiter: Any=None, trusted_proxy: bool=False) -> None"
+   },
+   "limited_body": {
+    "doc": "``read_body`` for a Starlette request, whose ``body()``, ``json()`` and ``form()`` work after it.",
+    "kind": "async function",
+    "public": true,
+    "signature": "(request: Any, max_bytes: int) -> bytes"
+   },
+   "read_body": {
+    "doc": "A request body, counted while it arrives: Content-Length may be absent or wrong.",
+    "kind": "async function",
+    "public": true,
+    "signature": "(receive: Callable, max_bytes: int) -> bytes"
+   },
+   "status_for": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(result: Result) -> int"
+   }
+  }
+ }
+}

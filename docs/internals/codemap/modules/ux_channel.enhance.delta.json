@@ -1,0 +1,64 @@
+{
+ "ux_channel.enhance.delta": {
+  "consumers": [],
+  "doc": "Wave F — Differential ops helpers + region hash policy.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance",
+    "ux_channel.enhance.attach"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "hashlib",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance.negotiation",
+    "ux_channel.ops.catalog",
+    "ux_channel.ops.translate"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "enhance",
+  "path": "python/src/ux_channel/enhance/delta.py",
+  "public": [
+   "peer_wants_deltas",
+   "prefer_delta",
+   "region_hash"
+  ],
+  "symbols": {
+   "peer_wants_deltas": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(peer: SurfaceSet | None) -> bool"
+   },
+   "prefer_delta": {
+    "doc": "Emit delta.patch when peer supports it and we have a patch; else morph.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, target: str, full_html: str, patch: Any | None, last_hash: str | None, peer: SurfaceSet | None, force_full: bool=False) -> list[dict[str, Any]]"
+   },
+   "region_hash": {
+    "doc": "Stable short hash for last-known region state.",
+    "kind": "function",
+    "public": true,
+    "signature": "(html_or_state: Any) -> str"
+   }
+  }
+ }
+}

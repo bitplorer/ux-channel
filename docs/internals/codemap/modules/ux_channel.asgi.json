@@ -1,0 +1,46 @@
+{
+ "ux_channel.asgi": {
+  "consumers": [],
+  "doc": "ASGI adapters — FastAPI / Starlette host mounting (L3).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.asgi.enhance_routes",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.routes",
+    "ux_channel.asgi.starlette",
+    "ux_channel.host.off_loop"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "asgi",
+  "path": "python/src/ux_channel/asgi/__init__.py",
+  "public": [
+   "add_route",
+   "add_socket",
+   "mount_channel",
+   "mount_enhance_routes",
+   "off_loop",
+   "project_result_for_request",
+   "trace_authorized"
+  ],
+  "symbols": {}
+ }
+}

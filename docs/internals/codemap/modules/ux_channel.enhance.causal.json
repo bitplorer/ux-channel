@@ -1,0 +1,116 @@
+{
+ "ux_channel.enhance.causal": {
+  "consumers": [],
+  "doc": "Wave E — Causal spine (optional Result.trace).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance",
+    "ux_channel.enhance.envelopes"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "hashlib",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "enhance",
+  "path": "python/src/ux_channel/enhance/causal.py",
+  "public": [
+   "Hop",
+   "Trace",
+   "attach_trace",
+   "new_trace"
+  ],
+  "symbols": {
+   "Hop": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Mapping[str, Any]) -> 'Hop'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "Trace": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "append_hop": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, peer: str, cap: str | None=None, *, signature: str='', note: str | None=None) -> 'Trace'"
+     },
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Mapping[str, Any]) -> 'Trace'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_fingerprint": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(cap: str) -> str"
+   },
+   "attach_trace": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(result_dict: dict[str, Any], trace: Trace | Mapping[str, Any]) -> dict[str, Any]"
+   },
+   "new_trace": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(intent_id: str | None=None, *, caused_by: str | None=None) -> Trace"
+   }
+  }
+ }
+}

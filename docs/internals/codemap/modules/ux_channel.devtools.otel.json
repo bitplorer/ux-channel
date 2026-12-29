@@ -1,0 +1,126 @@
+{
+ "ux_channel.devtools.otel": {
+  "consumers": [],
+  "doc": "OpenTelemetry integration for **ux-channel** (optional soft dependency).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.dashboard",
+    "ux_channel.host.factory"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "opentelemetry": [
+     "opentelemetry",
+     "opentelemetry.sdk.resources",
+     "opentelemetry.sdk.trace",
+     "opentelemetry.sdk.trace.export",
+     "opentelemetry.trace"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "contextvars",
+     "logging",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.log",
+    "ux_channel.host.context"
+   ],
+   "module_level": [
+    "ux_channel.devtools.trace"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/otel.py",
+  "public": [
+   "attach_otel",
+   "dashboard_snapshot",
+   "detach_otel",
+   "otel_available",
+   "setup_otel",
+   "status"
+  ],
+  "symbols": {
+   "_RequestSpan": {
+    "bases": [],
+    "doc": "The span of one dispatch, current while it runs.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, span: Any, ops: Any) -> None"
+     },
+     "end": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     }
+    },
+    "public": false
+   },
+   "_guidance": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(st: dict[str, Any], enabled: bool) -> list[str]"
+   },
+   "_set_attrs": {
+    "doc": "Scalar attributes only — integrity: no nested payloads / secrets.",
+    "kind": "function",
+    "public": false,
+    "signature": "(span: Any, frame: TraceFrame) -> None"
+   },
+   "attach_otel": {
+    "doc": "Subscribe ChannelTracer frames → OpenTelemetry spans (idempotent).",
+    "kind": "function",
+    "public": true,
+    "signature": "(tracer: Optional[ChannelTracer]=None) -> bool"
+   },
+   "dashboard_snapshot": {
+    "doc": "Observe-only observability digest for the DX dashboard.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, frame_limit: int=12) -> dict[str, Any]"
+   },
+   "detach_otel": {
+    "doc": "Unsubscribe OTel sink (tests). A running dispatch still ends its own span.",
+    "kind": "function",
+    "public": true,
+    "signature": "(tracer: Optional[ChannelTracer]=None) -> None"
+   },
+   "otel_available": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> bool"
+   },
+   "setup_otel": {
+    "doc": "Install a TracerProvider only if the host has not set one.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, service_name: str='ux_channel', use_console_exporter: bool=False) -> bool"
+   },
+   "status": {
+    "doc": "Compact OTel process status (safe for diagnose / dashboard).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> dict[str, Any]"
+   }
+  }
+ }
+}

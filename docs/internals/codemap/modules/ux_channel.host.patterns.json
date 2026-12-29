@@ -1,0 +1,60 @@
+{
+ "ux_channel.host.patterns": {
+  "consumers": [],
+  "doc": "Named recipes — copy-paste application patterns (low cognitive load).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.host.channel"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/patterns.py",
+  "public": [
+   "RECIPE_NAMES",
+   "decision_tree",
+   "recipe",
+   "recipe_text"
+  ],
+  "symbols": {
+   "decision_tree": {
+    "doc": "Single-screen: which API for which job.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> str"
+   },
+   "recipe": {
+    "doc": "Structured recipe: name, summary, code, avoid.",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str) -> dict[str, Any]"
+   },
+   "recipe_text": {
+    "doc": "Return a complete, teachable snippet for *name*.",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str) -> str"
+   }
+  }
+ }
+}

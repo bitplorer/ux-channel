@@ -1,0 +1,83 @@
+{
+ "ux_channel.render.response": {
+  "consumers": [],
+  "doc": "Leftover HTML response helpers. Owner is ux_dom.response.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "asyncio",
+     "functools"
+    ],
+    "ux-dom": [
+     "ux_dom.response.serialize"
+    ]
+   },
+   "module_level": {
+    "starlette": [
+     "starlette.responses"
+    ],
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/response.py",
+  "public": [
+   "F",
+   "HTMLResponse",
+   "html_response",
+   "render_content"
+  ],
+  "symbols": {
+   "HTMLResponse": {
+    "bases": [
+     "_StarletteHTMLResponse"
+    ],
+    "doc": "Leftover wrapper. Owner is ux_dom.response.HTMLResponse when present.",
+    "kind": "class",
+    "methods": {
+     "render": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, content: Any) -> bytes"
+     }
+    },
+    "public": true
+   },
+   "_owner_html": {
+    "doc": "Owner serialize via ux_dom.response when present. None if absent/n/a.",
+    "kind": "function",
+    "public": false,
+    "signature": "(content: Any) -> str | None"
+   },
+   "html_response": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(endpoint=None)"
+   },
+   "render_content": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(content: Any) -> str"
+   }
+  }
+ }
+}

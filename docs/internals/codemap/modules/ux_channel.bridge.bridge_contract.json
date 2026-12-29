@@ -1,0 +1,178 @@
+{
+ "ux_channel.bridge.bridge_contract": {
+  "consumers": [],
+  "doc": "Bridge contracts — how unknown npm APIs become knowable without FFI.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.bridge_plane"
+   ],
+   "module_level": [
+    "ux_channel.bridge.bridge_protocol",
+    "ux_channel.foundations.io_channel"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "pathlib",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridge",
+  "path": "python/src/ux_channel/bridge/bridge_contract.py",
+  "public": [
+   "BridgeContract",
+   "ContractRegistry",
+   "MethodSpec",
+   "ValidationError",
+   "contract_from_mapping",
+   "load_contract"
+  ],
+  "symbols": {
+   "BridgeContract": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Adapter contract — the anti-corruption layer for one npm package key.",
+    "kind": "class",
+    "methods": {
+     "allows": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, method: str) -> bool"
+     },
+     "as_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "method_names": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> tuple[str, ...]"
+     },
+     "to_json": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, indent: int=2) -> str"
+     },
+     "validate_call": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, method: str, args: Any=None) -> list[Any]"
+     },
+     "validate_mount_props": {
+      "doc": "Light check: object type + required keys from mount_props.required.",
+      "kind": "function",
+      "signature": "(self, props: Any) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "ContractRegistry": {
+    "bases": [],
+    "doc": "In-process contracts keyed by package name.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "add": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, contract: BridgeContract) -> BridgeContract"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, package: str) -> Optional[BridgeContract]"
+     },
+     "packages": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[str]"
+     },
+     "validate_call": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, package: str, method: str, args: Any=None, *, strict: bool=True) -> list[Any]"
+     }
+    },
+    "public": true
+   },
+   "MethodSpec": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "One callable surface on the **adapter** (not every npm method).",
+    "kind": "class",
+    "methods": {
+     "as_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "validate_args": {
+      "doc": "Normalize to a JSON list for the wire; raise ValidationError.",
+      "kind": "function",
+      "signature": "(self, args: Any) -> list[Any]"
+     }
+    },
+    "public": true
+   },
+   "ValidationError": {
+    "bases": [
+     "ValueError"
+    ],
+    "doc": "Contract validation failed (method or args).",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "contract_from_mapping": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: Mapping[str, Any]) -> BridgeContract"
+   },
+   "get_contract_registry": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> ContractRegistry"
+   },
+   "load_contract": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: Path | str) -> BridgeContract"
+   },
+   "set_contract_registry": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(reg: ContractRegistry) -> None"
+   }
+  }
+ }
+}

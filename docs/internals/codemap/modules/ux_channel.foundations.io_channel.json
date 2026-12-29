@@ -1,0 +1,348 @@
+{
+ "ux_channel.foundations.io_channel": {
+  "consumers": [],
+  "doc": "I/O channel — authorize and record I/O intents; never own device buses.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.io_adapters.lab_dut",
+    "ux_channel.io_adapters.lights",
+    "ux_channel.io_adapters.scanner",
+    "ux_channel.workplace.mesh",
+    "ux_channel.workplace.room",
+    "ux_channel.workplace.ticket"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "pathlib",
+     "time"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "decimal",
+     "enum",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridge.bridge_contract",
+    "ux_channel.bridge.bridge_protocol",
+    "ux_channel.bridge.guest_runtime",
+    "ux_channel.foundations.quantity",
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "foundations",
+  "path": "python/src/ux_channel/foundations/io_channel.py",
+  "public": [
+   "IO_CONSTITUTION",
+   "IO_LAWS",
+   "IoAdapter",
+   "IoAuditLog",
+   "IoAuditRecord",
+   "IoChannelError",
+   "IoGate",
+   "IoInvocation",
+   "IoKind",
+   "IoMethodSpec",
+   "IoProtocol",
+   "IoRoomClaim",
+   "attach_io_audit",
+   "attach_io_gate",
+   "claim_from_mapping",
+   "claim_from_ticket_claims",
+   "command_budget_allows",
+   "event_args_for_intent",
+   "get_io_audit",
+   "get_io_gate",
+   "load_protocol_json",
+   "protocol_from_mapping",
+   "reading_to_quantity",
+   "run_checked"
+  ],
+  "symbols": {
+   "IoAdapter": {
+    "bases": [
+     "Protocol"
+    ],
+    "decorators": [
+     "runtime_checkable"
+    ],
+    "doc": "Host-owned adapter port — **you** implement drivers here.",
+    "kind": "class",
+    "methods": {
+     "call": {
+      "doc": "Perform I/O only after ``IoGate.check`` (caller's duty).",
+      "kind": "function",
+      "signature": "(self, method: str, args: Sequence[Any], *, claim: IoRoomClaim, quantity: Optional[Quantity]=None) -> Any"
+     },
+     "describe": {
+      "doc": "Sealed methods/events this adapter exposes.",
+      "kind": "function",
+      "signature": "(self) -> IoProtocol"
+     }
+    },
+    "public": true
+   },
+   "IoAuditLog": {
+    "bases": [],
+    "doc": "In-process I/O audit tape (pair with attach_audit for Intent trail).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, maxlen: int=2000) -> None"
+     },
+     "export": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[dict[str, Any]]"
+     },
+     "record": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, row: IoAuditRecord) -> None"
+     },
+     "since": {
+      "doc": "What came after the first ``n`` records ever made, as far as it is still kept.",
+      "kind": "function",
+      "signature": "(self, n: int=0) -> list[IoAuditRecord]"
+     }
+    },
+    "public": true
+   },
+   "IoAuditRecord": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "One checked I/O attempt (policy layer — not device telemetry).",
+    "kind": "class",
+    "methods": {
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "IoChannelError": {
+    "bases": [
+     "ValueError"
+    ],
+    "doc": "I/O channel policy violation (not a device error).",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "IoGate": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Policy gate: room claim + sealed protocol + optional Quantity budget.",
+    "kind": "class",
+    "methods": {
+     "check": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, protocol_name: str, method: str, args: Sequence[Any]=(), *, claim: IoRoomClaim, quantity: Optional[Quantity]=None) -> IoInvocation"
+     },
+     "check_event": {
+      "doc": "Validate sealed event + build Intent args (quantity keys stripped).",
+      "kind": "function",
+      "signature": "(self, protocol_name: str, event: str, payload: Mapping[str, Any] | None=None, *, claim: IoRoomClaim, method_for_keys: Optional[str]=None) -> dict[str, Any]"
+     },
+     "register": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, protocol: IoProtocol) -> 'IoGate'"
+     }
+    },
+    "public": true
+   },
+   "IoInvocation": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Checked request ready for an adapter (still not a driver call).",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "IoKind": {
+    "bases": [
+     "str",
+     "Enum"
+    ],
+    "doc": "Effect class — decides how strictly the channel treats a method.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "IoMethodSpec": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "One sealed adapter method.",
+    "kind": "class",
+    "methods": {
+     "budget": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Optional[QuantityBudget]"
+     }
+    },
+    "public": true
+   },
+   "IoProtocol": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Sealed I/O contract for one adapter package (fail closed).",
+    "kind": "class",
+    "methods": {
+     "allow_event": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, event: str) -> None"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, method: str) -> IoMethodSpec"
+     },
+     "to_sealed_bridge": {
+      "doc": "Project to existing sealed guest contract (methods + events only).",
+      "kind": "function",
+      "signature": "(self) -> SealedBridgeProtocol"
+     }
+    },
+    "public": true
+   },
+   "IoRoomClaim": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Mesh membership claim — **not** ambient trust.",
+    "kind": "class",
+    "methods": {
+     "alive": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, now: Optional[float]=None) -> bool"
+     },
+     "allows_method": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, method: IoMethodSpec) -> bool"
+     },
+     "allows_scope": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, scope: str) -> bool"
+     },
+     "narrow": {
+      "doc": "Attenuate only — child scopes must be ⊆ parent, and not empty.",
+      "kind": "function",
+      "signature": "(self, scopes: frozenset[str]) -> 'IoRoomClaim'"
+     }
+    },
+    "public": true
+   },
+   "attach_io_audit": {
+    "doc": "Attach (or reuse) an IoAuditLog on ``channel``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, log: Optional[IoAuditLog]=None) -> IoAuditLog"
+   },
+   "attach_io_gate": {
+    "doc": "Attach an ``IoGate`` to a Channel process (optional power helper).",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, gate: Optional[IoGate]=None) -> IoGate"
+   },
+   "claim_from_mapping": {
+    "doc": "Build ``IoRoomClaim`` from a plain mapping (JWT claims, ticket dict, session).",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: Mapping[str, Any], *, default_room: str='', default_peer: str='anonymous') -> IoRoomClaim"
+   },
+   "claim_from_ticket_claims": {
+    "doc": "Alias of ``claim_from_mapping`` for WebRTC / push ticket payloads.",
+    "kind": "function",
+    "public": true,
+    "signature": "(claims: Mapping[str, Any], *, default_room: str='', default_peer: str='anonymous') -> IoRoomClaim"
+   },
+   "command_budget_allows": {
+    "doc": "True if COMMAND method's optional QuantityBudget accepts quantity.",
+    "kind": "function",
+    "public": true,
+    "signature": "(method: IoMethodSpec, quantity: Optional[Quantity]) -> bool"
+   },
+   "event_args_for_intent": {
+    "doc": "Adapter/guest event → Intent args (allowlist + drop quantity-ish keys).",
+    "kind": "function",
+    "public": true,
+    "signature": "(event: str, payload: Mapping[str, Any] | None=None, *, allow_keys: Optional[Sequence[str]]=None) -> dict[str, Any]"
+   },
+   "get_io_audit": {
+    "doc": "Return the IoAuditLog attached to ``channel``, if any.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> Optional[IoAuditLog]"
+   },
+   "get_io_gate": {
+    "doc": "Return the IoGate attached to ``channel``, if any.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> Optional[IoGate]"
+   },
+   "load_protocol_json": {
+    "doc": "Load protocol contract from a JSON file path.",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: Union[str, Any]) -> IoProtocol"
+   },
+   "protocol_from_mapping": {
+    "doc": "Load ``IoProtocol`` from a JSON-serializable dict (contract file).",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: Mapping[str, Any]) -> IoProtocol"
+   },
+   "reading_to_quantity": {
+    "doc": "Stamp a READING as store/adapter-grounded Quantity.",
+    "kind": "function",
+    "public": true,
+    "signature": "(magnitude: Any, unit: str, *, source: str, revision: Union[str, int]=0, principal: Optional[str]=None) -> Quantity"
+   },
+   "run_checked": {
+    "doc": "Fail-closed path: describe → check → call → audit.",
+    "kind": "function",
+    "public": true,
+    "signature": "(gate: IoGate, adapter: IoAdapter, method: str, args: Sequence[Any]=(), *, claim: IoRoomClaim, quantity: Optional[Quantity]=None, audit: Optional[IoAuditLog]=None, protocol_name: Optional[str]=None) -> Any"
+   }
+  }
+ }
+}

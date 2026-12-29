@@ -1,0 +1,88 @@
+{
+ "ux_channel.bridges.particles": {
+  "consumers": [],
+  "doc": "Particle field bridge — ambient interactive particles for hero UIs.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges._factory"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/particles.py",
+  "public": [
+   "PARTICLES_PACKAGE",
+   "PARTICLE_THEMES",
+   "ParticlesBridge"
+  ],
+  "symbols": {
+   "ParticlesBridge": {
+    "bases": [
+     "BridgeFactoryMixin"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ch: Any, id: str | None=None, *, count: int=55, theme: str='aurora', speed: float=0.45, size: float=2.2, link_distance: float=120.0, interactive: bool=True, opacity: float=0.85, auto_register: bool=True) -> None"
+     },
+     "_build_props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "_new_state": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> _State"
+     },
+     "burst": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, x: float=0.5, y: float=0.5) -> Any"
+     },
+     "pulse": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     }
+    },
+    "public": true
+   },
+   "_State": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   }
+  }
+ }
+}

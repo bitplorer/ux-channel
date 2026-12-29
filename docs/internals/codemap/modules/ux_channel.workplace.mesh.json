@@ -1,0 +1,103 @@
+{
+ "ux_channel.workplace.mesh": {
+  "consumers": [],
+  "doc": "Mesh membership — WebRTC door + Workplace policy as one issuance.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.workplace"
+   ],
+   "module_level": [
+    "ux_channel.workplace"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.realtime.webrtc",
+    "ux_channel.workplace.room"
+   ],
+   "module_level": [
+    "ux_channel.foundations.io_channel",
+    "ux_channel.workplace.ticket"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "workplace",
+  "path": "python/src/ux_channel/workplace/mesh.py",
+  "public": [
+   "MeshMembership",
+   "claim_from_mesh_rtc",
+   "issue_mesh_membership",
+   "revoke_mesh_membership",
+   "workplace_from_membership",
+   "workplace_from_rtc"
+  ],
+  "symbols": {
+   "MeshMembership": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "One server-issued join for a policy-shaped room.",
+    "kind": "class",
+    "methods": {
+     "claim": {
+      "doc": "Verify workplace ticket → claim (preferred).",
+      "kind": "function",
+      "signature": "(self, channel: Any) -> IoRoomClaim"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "claim_from_mesh_rtc": {
+    "doc": "RTC ticket + **server** scopes → claim (browser cannot invent scopes).",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, rtc_ticket: str, room: str, *, scopes: Sequence[str], peer_id: Optional[str]=None, max_age: Optional[int]=None) -> IoRoomClaim"
+   },
+   "issue_mesh_membership": {
+    "doc": "Mint **both** RTC and workplace tickets for the same room/sub.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, room: str, *, sub: str='', scopes: Sequence[str]=(), trust: Optional[Mapping[str, str]]=None, max_age: Optional[int]=None) -> MeshMembership"
+   },
+   "revoke_mesh_membership": {
+    "doc": "Revoke both workplace and RTC tickets on the Channel that issued them (logout / ban).",
+    "kind": "function",
+    "public": true,
+    "signature": "(membership: MeshMembership, *, channel: Any, ttl_s: float | None=None) -> None"
+   },
+   "workplace_from_membership": {
+    "doc": "Bind a Workplace from ``issue_mesh_membership`` output.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, membership: MeshMembership, *, prefer: str='workplace_ticket', **workplace_kwargs: Any) -> Any"
+   },
+   "workplace_from_rtc": {
+    "doc": "Build ``Workplace`` from a verified RTC ticket + server scope policy.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, rtc_ticket: str, room: str, *, scopes: Sequence[str], peer_id: Optional[str]=None, max_age: Optional[int]=None, **workplace_kwargs: Any) -> Any"
+   }
+  }
+ }
+}

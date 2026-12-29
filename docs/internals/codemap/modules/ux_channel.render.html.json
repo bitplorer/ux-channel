@@ -1,0 +1,192 @@
+{
+ "ux_channel.render.html": {
+  "consumers": [],
+  "doc": "HTML wiring helpers — attributes and demo tags, not a design system.",
+  "exported_as": [
+   "ux_channel:ControlAttrs",
+   "ux_channel:action_attrs"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.render.placement"
+   ],
+   "module_level": [
+    "ux_channel.host.channel",
+    "ux_channel.realtime.media",
+    "ux_channel.realtime.webrtc_ui",
+    "ux_channel.render",
+    "ux_channel.render.kit",
+    "ux_channel_ux_dom.control"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "html",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.protocol.serde"
+   ],
+   "module_level": [
+    "ux_channel.render.html_safe"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/html.py",
+  "public": [
+   "ControlAttrs",
+   "action_attrs",
+   "attr_escape",
+   "attrs_html",
+   "button",
+   "form_open",
+   "json_attr",
+   "json_script"
+  ],
+  "symbols": {
+   "ControlAttrs": {
+    "bases": [],
+    "doc": "Ingestible control binding for any UI library.",
+    "kind": "class",
+    "methods": {
+     "__add__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, other: Any) -> str"
+     },
+     "__html__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, action: str, trust: Optional[Mapping[str, Any]]=None, cap: Optional[str]=None, target: Optional[str]=None, extra: Optional[Mapping[str, Any]]=None) -> None"
+     },
+     "__radd__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, other: Any) -> str"
+     },
+     "__render__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *a: Any, **k: Any) -> str"
+     },
+     "__str__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "action": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Action name bound on this control.",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "as_dict": {
+      "doc": "Raw attribute map for **kwargs** (ux-dom / builders that HTML-escape).",
+      "kind": "function",
+      "signature": "(self) -> dict[str, str | bool]"
+     },
+     "as_html": {
+      "doc": "Escaped ``data-channel-*=…`` string for raw HTML templates.",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "as_ux_dom": {
+      "doc": "Underscore form: ``data_channel_action`` (if your tag lib maps _ → -).",
+      "kind": "function",
+      "signature": "(self) -> dict[str, str | bool]"
+     },
+     "attr_string": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Same as ``str(self)`` — ready for HTML attribute dump.",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "cap": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Signed capability token if minted.",
+      "kind": "function",
+      "signature": "(self) -> str | None"
+     }
+    },
+    "public": true
+   },
+   "_serde": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "()"
+   },
+   "_written": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(values: Mapping[str, str | bool]) -> str"
+   },
+   "action_attrs": {
+    "doc": "String form of control attrs (for f-strings). Prefer ``ControlAttrs``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(action: str, *, trust: Optional[Mapping[str, Any]]=None, cap: Optional[str]=None, target: Optional[str]=None, extra: Optional[Mapping[str, Any]]=None) -> str"
+   },
+   "attr_escape": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: str) -> str"
+   },
+   "attrs_html": {
+    "doc": "``name=\"value\"`` for each attribute, with the names and values of ``attr_values``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*given: Mapping[str, Any]) -> str"
+   },
+   "button": {
+    "doc": "Demo-only HTML button. Real apps: ux-dom/your button + ``ch.control(...)``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(label: str, action: str, *, trust: Optional[Mapping[str, Any]]=None, cap: Optional[str]=None, target: Optional[str]=None, type: str='button', class_name: str='', **attrs: Any) -> str"
+   },
+   "form_open": {
+    "doc": "Open form tag with protocol attrs — still not a full form widget.",
+    "kind": "function",
+    "public": true,
+    "signature": "(action: str, *, cap: Optional[str]=None, target: Optional[str]=None, method: str='post', class_name: str='', uid_id: Optional[str]=None, **attrs: Any) -> str"
+   },
+   "json_attr": {
+    "doc": "JSON for embedding in a double-quoted HTML attribute.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any) -> str"
+   },
+   "json_script": {
+    "doc": "JSON for embedding in a ``<script>`` element, as data or as a JavaScript value.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any) -> str"
+   }
+  }
+ }
+}

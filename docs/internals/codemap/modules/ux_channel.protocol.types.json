@@ -1,0 +1,231 @@
+{
+ "ux_channel.protocol.types": {
+  "consumers": [],
+  "doc": "Protocol types: Intent (request) and Result (response).",
+  "exported_as": [
+   "ux_channel:ErrorObject",
+   "ux_channel:Intent",
+   "ux_channel:Result"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.enhance_routes",
+    "ux_channel.bridges._factory",
+    "ux_channel.bridges.chartjs",
+    "ux_channel.devtools.cli",
+    "ux_channel.devtools.dashboard",
+    "ux_channel.host.live",
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [
+    "ux_channel.agent_runtime.peer",
+    "ux_channel.agent_runtime.runner",
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.enhance_routes",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.asgi.routes",
+    "ux_channel.asgi.starlette",
+    "ux_channel.cek.host_adapter",
+    "ux_channel.devtools.agents_api",
+    "ux_channel.devtools.enterprise",
+    "ux_channel.devtools.forensics",
+    "ux_channel.devtools.intent_log",
+    "ux_channel.devtools.observability",
+    "ux_channel.enhance.negotiation",
+    "ux_channel.host.channel",
+    "ux_channel.host.hooks",
+    "ux_channel.host.outcomes",
+    "ux_channel.host.regions",
+    "ux_channel.host.registry",
+    "ux_channel.host.ssr_state",
+    "ux_channel.host.state_api",
+    "ux_channel.host.state_planes",
+    "ux_channel.host.testing",
+    "ux_channel.mcp.adapter",
+    "ux_channel.mcp.effects",
+    "ux_channel.protocol",
+    "ux_channel.protocol.encode",
+    "ux_channel.protocol.error_map",
+    "ux_channel.realtime.sfu",
+    "ux_channel.realtime.webrtc_http",
+    "ux_channel.render.morph_policy",
+    "ux_channel.security.bulkhead",
+    "ux_channel.security.limits",
+    "ux_channel.security.security",
+    "ux_channel.transport.batch",
+    "ux_channel.transport.concurrency",
+    "ux_channel.transport.intent_sync",
+    "ux_channel.transport.push",
+    "ux_channel.transport.stream",
+    "ux_channel.workplace.room"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "enum",
+     "logging",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/types.py",
+  "public": [
+   "ErrorObject",
+   "Intent",
+   "PROTOCOL_VERSION",
+   "Result",
+   "logger",
+   "map_ops",
+   "plain_id",
+   "typed"
+  ],
+  "symbols": {
+   "ErrorObject": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Structured action failure carried alongside optional UI ops.",
+    "kind": "class",
+    "methods": {
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Mapping[str, Any]) -> 'ErrorObject'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "Intent": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Client → server invocation of a named action.",
+    "kind": "class",
+    "methods": {
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Mapping[str, Any]) -> 'Intent'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "Result": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Server → client apply payload (the unit of UI truth after an action).",
+    "kind": "class",
+    "methods": {
+     "failure": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Build ok=false Result; ops may still update UI (e.g. re-render form).",
+      "kind": "function",
+      "signature": "(cls, code: str, message: str, *ops: Mapping[str, Any], **meta: Any) -> 'Result'"
+     },
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Mapping[str, Any]) -> 'Result'"
+     },
+     "success": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Build a successful Result from one or more op dicts.",
+      "kind": "function",
+      "signature": "(cls, *ops: Mapping[str, Any] | Sequence[Mapping[str, Any]], **meta: Any) -> 'Result'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_ops_list": {
+    "doc": "Only a list or a tuple: a generator would be empty for whoever reads it second.",
+    "kind": "function",
+    "public": false,
+    "signature": "(ops: Any) -> list[Any]"
+   },
+   "_own_op": {
+    "doc": "The op as a dict of our own. An object may have a ``to_dict``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(op: Any) -> dict[str, Any]"
+   },
+   "_sent": {
+    "doc": "A name as it is sent: ``str()`` of an enum member gives another text than JSON does.",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any) -> Any"
+   },
+   "_strip_none": {
+    "doc": "Omit null optional fields for compact JSON (matches python/docs/core/RESULT.md).",
+    "kind": "function",
+    "public": false,
+    "signature": "(data: Mapping[str, Any]) -> dict[str, Any]"
+   },
+   "map_ops": {
+    "doc": "``each`` on a copy of every op, also on those inside a ``seq``, a timer or another op.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ops: Any, each: Callable[[dict[str, Any]], Optional[dict[str, Any]]]=lambda op: op) -> list[dict[str, Any]]"
+   },
+   "plain_id": {
+    "doc": "A caller's ``request_id``, or None if it is anything but the plain characters of an id.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any) -> Optional[str]"
+   },
+   "typed": {
+    "doc": "The first of *names* that *data* has, else *default*. Null counts as left out.",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: Mapping[str, Any], kind: Any, *names: str, default: Any=None) -> Any"
+   }
+  }
+ }
+}

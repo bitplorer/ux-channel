@@ -1,0 +1,83 @@
+{
+ "ux_channel.agent_runtime.tools": {
+  "consumers": [],
+  "doc": "Map Channel actions → agent/MCP tool definitions (JSON Schema-ish).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.agent_runtime.runner"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "functools",
+     "inspect",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.action_catalog",
+    "ux_channel.host.arguments",
+    "ux_channel.host.context",
+    "ux_channel.host.registry"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "agent_runtime",
+  "path": "python/src/ux_channel/agent_runtime/tools.py",
+  "public": [
+   "ToolMeta",
+   "agent_tool",
+   "tool_meta",
+   "tools_from_registry"
+  ],
+  "symbols": {
+   "ToolMeta": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Optional decorator metadata for agent-facing actions.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "_schema_from_signature": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(fn: Callable[..., Any]) -> dict[str, Any]"
+   },
+   "agent_tool": {
+    "doc": "Mark an action as agent/MCP-visible with richer metadata.",
+    "kind": "function",
+    "public": true,
+    "signature": "(description: str='', *, read_only: bool=False, dangerous: bool=False, tags: tuple[str, ...]=(), input_schema: Optional[dict[str, Any]]=None) -> Callable[[Callable[..., Any]], Callable[..., Any]]"
+   },
+   "tool_meta": {
+    "doc": "The ``@agent_tool`` mark of a handler, also inside a decorator or a partial.",
+    "kind": "function",
+    "public": true,
+    "signature": "(fn: Any) -> Optional[ToolMeta]"
+   },
+   "tools_from_registry": {
+    "doc": "Build MCP-compatible tool list entries.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, *, include: Optional[set[str]]=None, only_marked: bool=False) -> list[dict[str, Any]]"
+   }
+  }
+ }
+}

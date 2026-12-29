@@ -1,0 +1,215 @@
+{
+ "ux_channel.transport.push": {
+  "consumers": [],
+  "doc": "Server push bus — server-initiated Results.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel",
+    "ux_channel.host.factory",
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette",
+    "ux_channel.mcp.adapter",
+    "ux_channel.mcp.subscribe",
+    "ux_channel.redis_extra",
+    "ux_channel.transport"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "collections",
+     "contextlib",
+     "logging",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.doctor",
+    "ux_channel.host.factory",
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [
+    "ux_channel.protocol.types",
+    "ux_channel.security.security"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/push.py",
+  "public": [
+   "MemoryPushBackend",
+   "PushBackend",
+   "PushBus",
+   "close_channel_at_shutdown",
+   "deliver",
+   "put_latest",
+   "registry_push_bus",
+   "stream_filter_args",
+   "subscriber_loop"
+  ],
+  "symbols": {
+   "MemoryPushBackend": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "publish": {
+      "doc": "Fan-out to local SSE/WS queues.",
+      "kind": "function",
+      "signature": "(self, topic: str, payload: dict) -> int"
+     },
+     "subscribe_local": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, queue: asyncio.Queue) -> None"
+     },
+     "topics": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[str]"
+     },
+     "unsubscribe_local": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, queue: asyncio.Queue) -> None"
+     }
+    },
+    "public": true
+   },
+   "PushBackend": {
+    "bases": [
+     "Protocol"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "publish": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, payload: dict) -> int"
+     },
+     "subscribe_local": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, queue: asyncio.Queue) -> asyncio.Future | None"
+     },
+     "unsubscribe_local": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, queue: asyncio.Queue) -> None"
+     }
+    },
+    "public": true
+   },
+   "PushBus": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, backend: Optional[PushBackend]=None) -> None"
+     },
+     "close": {
+      "doc": "Let the backend send what waits and end its threads, if it has any.",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "filter_payload": {
+      "doc": "Same outbound filter local ``publish`` uses, for a Redis echo.",
+      "kind": "function",
+      "signature": "(self, body: dict) -> dict"
+     },
+     "outbound_policy": {
+      "doc": "Policy for this bus.",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "publish": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, result: Result | dict) -> int"
+     },
+     "publish_soon": {
+      "doc": "``publish`` without waiting for Redis, also in a thread. A push that fails is logged.",
+      "kind": "function",
+      "signature": "(self, topic: str, result: Result | dict) -> int"
+     },
+     "subscribe": {
+      "doc": "A future, if any, is done once pushes of other workers arrive too.",
+      "kind": "function",
+      "signature": "(self, topic: str, queue: asyncio.Queue) -> asyncio.Future | None"
+     },
+     "topics": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[str]"
+     },
+     "unsubscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, queue: asyncio.Queue) -> None"
+     }
+    },
+    "public": true
+   },
+   "close_channel_at_shutdown": {
+    "doc": "Close the registry's bus, its RTC store and what add-ons keep when *app* shuts down, after its own lifespan.",
+    "kind": "function",
+    "public": true,
+    "signature": "(app: Any, registry: Any) -> None"
+   },
+   "deliver": {
+    "doc": "``put_latest`` on the subscriber's loop, from any thread.",
+    "kind": "function",
+    "public": true,
+    "signature": "(loop: asyncio.AbstractEventLoop | None, q: asyncio.Queue, payload: Any) -> bool"
+   },
+   "put_latest": {
+    "doc": "Put ``payload``; on ``QueueFull`` drop the oldest item and retry once.",
+    "kind": "function",
+    "public": true,
+    "signature": "(q: asyncio.Queue, payload: Any) -> bool"
+   },
+   "registry_push_bus": {
+    "doc": "The one bus of this registry, built on first use: on its Redis and prefix, else in this process.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any) -> PushBus"
+   },
+   "stream_filter_args": {
+    "doc": "Policy and navigate hosts of this channel's config. Without a config the policy is strict.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any) -> tuple[str, tuple[str, ...]]"
+   },
+   "subscriber_loop": {
+    "doc": "The loop a subscriber reads on, or None outside one.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> asyncio.AbstractEventLoop | None"
+   }
+  }
+ }
+}

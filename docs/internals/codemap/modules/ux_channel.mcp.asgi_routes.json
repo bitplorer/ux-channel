@@ -1,0 +1,100 @@
+{
+ "ux_channel.mcp.asgi_routes": {
+  "consumers": [],
+  "doc": "HTTP routes for agent/MCP tool access (modular mount).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "itsdangerous": [
+     "itsdangerous"
+    ],
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "hmac",
+     "math",
+     "secrets",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.agent_runtime.policy",
+    "ux_channel.agent_runtime.runner",
+    "ux_channel.agent_runtime.session",
+    "ux_channel.agent_runtime.tool_audit",
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.host.context",
+    "ux_channel.host.registry",
+    "ux_channel.mcp.adapter",
+    "ux_channel.mcp.sessions"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "mcp",
+  "path": "python/src/ux_channel/mcp/asgi_routes.py",
+  "public": [
+   "build_agent_session",
+   "create_mcp_adapter",
+   "open_session",
+   "resolve_mcp_auth"
+  ],
+  "symbols": {
+   "_names": {
+    "doc": "A list of names, or one comma-separated string; None when left out.",
+    "kind": "function",
+    "public": false,
+    "signature": "(body: Mapping[str, Any], key: str) -> Optional[tuple[str, ...]]"
+   },
+   "_narrow": {
+    "doc": "``sess`` within what the config grants now, which may be less than at mint.",
+    "kind": "function",
+    "public": false,
+    "signature": "(sess: McpSession, config: Any) -> Optional[McpSession]"
+   },
+   "_same": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(given: str, token: str) -> bool"
+   },
+   "build_agent_session": {
+    "doc": "Construct an AgentSession (optional fixed session_id for claim-bound MCP).",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, agent_id: str, policy: AgentPolicy, session_id: Optional[str]=None) -> AgentSession"
+   },
+   "create_mcp_adapter": {
+    "doc": "Wire AgentRunner + McpToolAdapter for one HTTP request / session.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, *, policy: AgentPolicy, principal: Principal, budget: CallBudget, audit: Any=None, confirmation_secret: Optional[str]=None, only_marked: bool=True, verticals: Sequence[str]=(), resource_regions: Sequence[str]=(), rooms: Sequence[str]=(), room: str='', channel: Any=None, session_id: Optional[str]=None) -> McpToolAdapter"
+   },
+   "open_session": {
+    "doc": "Mint a session for the holder of ``config.agent_token``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(body: Any, *, config: Any, sessions: Any, revocations: Any) -> McpSession"
+   },
+   "resolve_mcp_auth": {
+    "doc": "Returns (ok, session_or_none, mode). ``sessions`` is the Channel's own",
+    "kind": "function",
+    "public": true,
+    "signature": "(request: Any, *, config: Any, sessions: Any, revocations: Any=None) -> tuple[bool, Optional[McpSession], str]"
+   }
+  }
+ }
+}

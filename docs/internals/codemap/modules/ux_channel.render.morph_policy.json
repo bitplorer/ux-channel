@@ -1,0 +1,210 @@
+{
+ "ux_channel.render.morph_policy": {
+  "consumers": [],
+  "doc": "HTML policy for morph, swap and toast.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.security.security"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "html5lib": [
+     "html5lib",
+     "html5lib.serializer",
+     "html5lib.treebuilders",
+     "html5lib.treewalkers"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "json",
+     "logging",
+     "pathlib",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.security.security"
+   ],
+   "module_level": [
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/morph_policy.py",
+  "public": [
+   "apply_morph_policy",
+   "strip_dangerous_html"
+  ],
+  "symbols": {
+   "_anim_target": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(named: list[tuple[str, str | None]]) -> str"
+   },
+   "_anim_url_dangerous": {
+    "doc": "True when any ``;``-separated part is a dangerous URL.",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: str | None) -> bool"
+   },
+   "_attr_url_refused": {
+    "doc": "Script-scheme URL attributes. Entities are decoded before the check.",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str, value: str | None) -> bool"
+   },
+   "_checked_fragment": {
+    "doc": "Return cleaned HTML, or ``\"\"`` when the check cannot finish.",
+    "kind": "function",
+    "public": false,
+    "signature": "(html: str, *, drop_elements: bool) -> str"
+   },
+   "_container": {
+    "doc": "The element in which the first tag of ``html`` is allowed.",
+    "kind": "function",
+    "public": false,
+    "signature": "(html: str) -> str"
+   },
+   "_drop_animation": {
+    "doc": "Drop animate/set when it targets a URL or handler, or carries one.",
+    "kind": "function",
+    "public": false,
+    "signature": "(local: str, named: list[tuple[str, str | None]]) -> bool"
+   },
+   "_drop_elements": {
+    "doc": "Remove these children and keep the text that followed each. One pass, for a long list.",
+    "kind": "function",
+    "public": false,
+    "signature": "(parent: Any, dropped: list[Any]) -> None"
+   },
+   "_event_handler": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str) -> bool"
+   },
+   "_hides_member": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(tag: str, name: str, value: str | None) -> bool"
+   },
+   "_import_html5lib": {
+    "doc": "Load html5lib. Raises when the package is missing.",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> tuple[Any, Any, Any, Any]"
+   },
+   "_local_name": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(tag: str) -> str"
+   },
+   "_named": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(attrs: list[tuple[str, str | None]]) -> list[tuple[str, str | None]]"
+   },
+   "_namespace": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(tag: str) -> str"
+   },
+   "_nesting_depth": {
+    "doc": "Rough open-tag depth, before the parse: its time grows with the square of the depth.",
+    "kind": "function",
+    "public": false,
+    "signature": "(html: str) -> int"
+   },
+   "_parse_fragment": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(html: str, html_parser: Any, get_tree_builder: Any, container: str) -> Any"
+   },
+   "_refused_attr": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str, value: str | None) -> bool"
+   },
+   "_render": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(fragment: Any, html_serializer: Any, get_tree_walker: Any) -> str"
+   },
+   "_same_tree": {
+    "doc": "Equal elements, attributes and text. Two different trees can have the same HTML.",
+    "kind": "function",
+    "public": false,
+    "signature": "(left: Any, right: Any) -> bool"
+   },
+   "_scrub": {
+    "doc": "Drop dangerous elements and attributes in an html5lib tree. True if there were any.",
+    "kind": "function",
+    "public": false,
+    "signature": "(node: Any) -> bool"
+   },
+   "_scrub_attrs": {
+    "doc": "Remove on*, srcdoc, dangerous URLs and noscript. Keep script and other elements.",
+    "kind": "function",
+    "public": false,
+    "signature": "(node: Any) -> None"
+   },
+   "_serialize": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(fragment: Any, *, html_serializer: Callable[..., Any], get_tree_walker: Callable[..., Any]) -> str"
+   },
+   "_style_refused": {
+    "doc": "A style in svg or math, or one with the start of a tag, a comment or CDATA in it.",
+    "kind": "function",
+    "public": false,
+    "signature": "(style: Any) -> bool"
+   },
+   "_too_deep": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(root: Any) -> bool"
+   },
+   "apply_morph_policy": {
+    "doc": "Remove refused vectors from morph, swap, and toast in both modes.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ops: list[Any], *, policy: str='strict') -> list[Any]"
+   },
+   "strip_dangerous_html": {
+    "doc": "Remove script-shaped markup. Leaves ux-dom data-* and custom tags.",
+    "kind": "function",
+    "public": true,
+    "signature": "(html: str) -> str"
+   },
+   "strip_off_html": {
+    "doc": "Remove on*, srcdoc, dangerous URLs and noscript. Keep script and other markup.",
+    "kind": "function",
+    "public": false,
+    "signature": "(html: str) -> str"
+   }
+  }
+ }
+}

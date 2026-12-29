@@ -1,0 +1,102 @@
+{
+ "ux_channel.agent_runtime.session": {
+  "consumers": [],
+  "doc": "AgentSession — scoped identity + budgets for agent/MCP callers.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [
+    "ux_channel.agent_runtime.runner",
+    "ux_channel.mcp.adapter",
+    "ux_channel.mcp.asgi_routes",
+    "ux_channel.mcp.sessions"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "math",
+     "threading",
+     "time",
+     "typing",
+     "uuid"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.agent_runtime.policy",
+    "ux_channel.host.context"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "agent_runtime",
+  "path": "python/src/ux_channel/agent_runtime/session.py",
+  "public": [
+   "AgentSession",
+   "CallBudget",
+   "CallCounter"
+  ],
+  "symbols": {
+   "AgentSession": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "One agent conversation / MCP client connection.",
+    "kind": "class",
+    "methods": {
+     "__post_init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "take_call": {
+      "doc": "Count one call before it runs; the error code when it is over budget.",
+      "kind": "function",
+      "signature": "(self) -> Optional[str]"
+     }
+    },
+    "public": true
+   },
+   "CallBudget": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Where the calls of one caller are counted, and for how long.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "CallCounter": {
+    "bases": [],
+    "doc": "Counts per key in this process; a key starts again ``ttl_s`` after its first count.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "count": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, ttl_s: float) -> int"
+     }
+    },
+    "public": true
+   }
+  }
+ }
+}

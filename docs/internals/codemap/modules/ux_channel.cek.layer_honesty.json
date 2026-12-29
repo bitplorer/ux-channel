@@ -1,0 +1,84 @@
+{
+ "ux_channel.cek.layer_honesty": {
+  "consumers": [],
+  "doc": "Import-graph assertions — D4 + no second Cap + no vendor-copy.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "cek-surface": [
+     "cek_surface"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "ast",
+     "pathlib",
+     "sys",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "cek",
+  "path": "python/src/ux_channel/cek/layer_honesty.py",
+  "public": [
+   "CHANNEL_ROOT",
+   "cap_machine_is_cek_runtime",
+   "cek_surface_imports_ux_channel",
+   "channel_vendor_copy_hits",
+   "imported_names",
+   "second_cap_owners"
+  ],
+  "symbols": {
+   "_iter_py": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(root: Path) -> Iterable[Path]"
+   },
+   "cap_machine_is_cek_runtime": {
+    "doc": "require Cap machine identity is cek-runtime Host, not a second kernel.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any) -> bool"
+   },
+   "cek_surface_imports_ux_channel": {
+    "doc": "D4: if cek_surface is importable, its module graph must not include ux_channel.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[str]"
+   },
+   "channel_vendor_copy_hits": {
+    "doc": "Fail if this tree vendors cek_host / cek_surface source.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[str]"
+   },
+   "imported_names": {
+    "doc": "Top-level imported module names in a file (best-effort ast).",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: Path) -> set[str]"
+   },
+   "second_cap_owners": {
+    "doc": "On cek=require the only Cap machine on the registry is the adapter.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any) -> list[str]"
+   }
+  }
+ }
+}

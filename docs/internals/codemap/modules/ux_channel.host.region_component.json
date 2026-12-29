@@ -1,0 +1,209 @@
+{
+ "ux_channel.host.region_component": {
+  "consumers": [],
+  "doc": "Class-style Region components — ux-dom-adjacent, low ceremony.",
+  "exported_as": [
+   "ux_channel:Region"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel"
+   ],
+   "module_level": [
+    "ux_channel.host",
+    "ux_channel.host.region_directory"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "contextvars",
+     "copy",
+     "inspect",
+     "logging",
+     "re",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.render.kit"
+   ],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.host.off_loop",
+    "ux_channel.security.limits"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/region_component.py",
+  "public": [
+   "Handler",
+   "Region",
+   "action",
+   "attach_region_classes",
+   "class_to_uid",
+   "log",
+   "use"
+  ],
+  "symbols": {
+   "Region": {
+    "bases": [],
+    "doc": "Class-style morphable region + optional action methods.",
+    "kind": "class",
+    "methods": {
+     "__call__": {
+      "doc": "SSR string paint — same as ``.html(**scope)``.",
+      "kind": "function",
+      "signature": "(self, ctx: Any=None, **scope: Any) -> str"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any=None, *, uid: Optional[str]=None, **scope: Any) -> None"
+     },
+     "__repr__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "_fanout_broadcast": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, refresh_uids: list[str]) -> None"
+     },
+     "_register_action": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, method_name: str, unbound: Handler, meta: dict[str, Any]) -> None"
+     },
+     "broadcast_on": {
+      "doc": "After actions, publish these live topics (multi-tab fan-out).",
+      "kind": "function",
+      "signature": "(self, *topics: str) -> 'Region'"
+     },
+     "button": {
+      "doc": "Demo-only HTML button. Prefer ``bind`` + your ux-dom control.",
+      "kind": "function",
+      "signature": "(self, label: str, method: Union[str, Handler], **kwargs: Any) -> str"
+     },
+     "control": {
+      "doc": "Protocol attrs for one of this region's actions (no UI)::",
+      "kind": "function",
+      "signature": "(self, method: Union[str, Handler], **kwargs: Any) -> Any"
+     },
+     "controls": {
+      "doc": "Concatenate several buttons::",
+      "kind": "function",
+      "signature": "(self, *specs: tuple[str, str] | tuple[str, str, dict], **btn_kwargs: Any) -> str"
+     },
+     "default_uid": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls) -> str"
+     },
+     "facts": {
+      "doc": "Optional principal-safe facts for situation/inspect (override).",
+      "kind": "function",
+      "signature": "(self, principal: Any=None) -> dict[str, Any]"
+     },
+     "html": {
+      "doc": "SSR paint this region → **str** (mounted). ``badge()`` is the same.",
+      "kind": "function",
+      "signature": "(self, **scope: Any) -> str"
+     },
+     "make": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Keyed instance: uid = ``{base}:{key}`` (key must not contain ':').",
+      "kind": "function",
+      "signature": "(cls, channel: Any, key: str, **kw: Any) -> 'Region'"
+     },
+     "mount": {
+      "doc": "Register this region + all ``@Region.action`` methods on the channel.",
+      "kind": "function",
+      "signature": "(self, channel: Any=None) -> 'Region'"
+     },
+     "render": {
+      "doc": "Return markup (str / ux-dom / SafeHtml). Override this.",
+      "kind": "function",
+      "signature": "(self, ctx: Any) -> Any"
+     },
+     "state_change": {
+      "doc": "Atomic. ``mutator`` must only return the new value.",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Any, *, default: Any=None) -> Any"
+     },
+     "state_get": {
+      "doc": "Read namespaced draft value (``region:{uid}:{key}``), one for every visitor.",
+      "kind": "function",
+      "signature": "(self, key: str='value', default: Any=None) -> Any"
+     },
+     "state_key": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Draft/state namespace for this region instance.",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "state_set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any) -> None"
+     }
+    },
+    "public": true
+   },
+   "_publish_refresh": {
+    "doc": "Repaint ``uids`` for everyone on ``topic``: nothing of the visitor who acted.",
+    "kind": "function",
+    "public": false,
+    "signature": "(ch: Any, topic: str, uids: list[str]) -> None"
+   },
+   "_resolve_refresh_spec": {
+    "doc": "Decide which region uids an action refreshes.",
+    "kind": "function",
+    "public": false,
+    "signature": "(owner: 'Region', refresh: Any) -> list[str]"
+   },
+   "action": {
+    "doc": "Mark a Region method as a channel action.",
+    "kind": "function",
+    "public": true,
+    "signature": "(fn: Optional[Handler]=None, *, refresh: Any=True, name: Optional[str]=None, auth: bool=False, once: bool=False, roles: Sequence[str]=(), audit: bool=False, notice: Optional[str]=None, broadcast: Any=None, summary: Optional[str]=None, ax: bool=True)"
+   },
+   "attach_region_classes": {
+    "doc": "Attach ``ch.use`` and ``ch.Region`` for discovery.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> None"
+   },
+   "class_to_uid": {
+    "doc": "CartBadge -> cart.badge; Already.dotted -> already.dotted.",
+    "kind": "function",
+    "public": true,
+    "signature": "(cls_or_name: Any) -> str"
+   },
+   "use": {
+    "doc": "``ch.use(CartBadge)`` → mounted instance.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, cls: type[Region], **scope: Any) -> Region"
+   }
+  }
+ }
+}

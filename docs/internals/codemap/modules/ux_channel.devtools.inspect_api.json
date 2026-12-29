@@ -1,0 +1,56 @@
+{
+ "ux_channel.devtools.inspect_api": {
+  "consumers": [],
+  "doc": "Live UX · AX · Developer tooling inspect — read-only, principal-scoped, prod-closed by default.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel"
+   ],
+   "module_level": [
+    "ux_channel.devtools"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "inspect",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.agents_api"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/inspect_api.py",
+  "public": [
+   "inspect_channel",
+   "inspect_enabled"
+  ],
+  "symbols": {
+   "inspect_channel": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, region: Optional[str]=None, *, principal: Any=None, role: Optional[str]=None, sections: Sequence[str]=('ux', 'ax', 'dx')) -> dict[str, Any]"
+   },
+   "inspect_enabled": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> bool"
+   }
+  }
+ }
+}

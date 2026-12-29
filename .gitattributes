@@ -1,0 +1,3 @@
+# The code map records the hash of its script, so both have the same line ends everywhere.
+scripts/codemap.py text eol=lf
+docs/internals/codemap/** text eol=lf linguist-generated=true

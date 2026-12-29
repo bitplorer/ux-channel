@@ -1,0 +1,136 @@
+{
+ "ux_channel.redis_extra.resilience": {
+  "consumers": [],
+  "doc": "Redis connection resilience — soft-fail, reconnect, circuit breaker.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.redis_extra",
+    "ux_channel.transport.intent_sync"
+   ],
+   "module_level": [
+    "ux_channel.redis_extra"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "logging",
+     "os",
+     "threading",
+     "time",
+     "typing",
+     "weakref"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "redis_extra",
+  "path": "python/src/ux_channel/redis_extra/resilience.py",
+  "public": [
+   "RedisUnavailable",
+   "ResilientRedis",
+   "resilient_client",
+   "with_redis"
+  ],
+  "symbols": {
+   "RedisUnavailable": {
+    "bases": [
+     "RuntimeError"
+    ],
+    "doc": "Redis is down or circuit is open. Callers should soft-fail.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "ResilientRedis": {
+    "bases": [],
+    "doc": "Thin wrapper around a redis client (or URL).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, cooldown_s: float=2.0, max_failures: int=3, soft_fail: bool=True) -> None"
+     },
+     "_connect": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "_mend": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, what: str) -> None"
+     },
+     "_trip": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, exc: BaseException, what: str) -> None"
+     },
+     "client": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "close": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "execute": {
+      "doc": "Run ``fn(redis_client)``. Soft-fail → ``default`` when configured.",
+      "kind": "function",
+      "signature": "(self, fn: Callable[[Any], Any], *, default: Any=None) -> Any"
+     },
+     "failed": {
+      "doc": "For a listener whose own connection broke: the next use connects again.",
+      "kind": "function",
+      "signature": "(self, exc: BaseException) -> None"
+     },
+     "ping": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     },
+     "works": {
+      "doc": "For a listener that got a message from Redis.",
+      "kind": "function",
+      "signature": "(self) -> None"
+     }
+    },
+    "public": true
+   },
+   "resilient_client": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(redis_url: str | Any, **kwargs: Any) -> ResilientRedis"
+   },
+   "run_in_forked_child": {
+    "doc": "Call *method* in each child after a fork, which copies no thread but copies held locks.",
+    "kind": "function",
+    "public": false,
+    "signature": "(method: Callable[[], Any]) -> None"
+   },
+   "with_redis": {
+    "doc": "One-shot execute with resilience.",
+    "kind": "function",
+    "public": true,
+    "signature": "(redis_url: str | Any, fn: Callable[[Any], Any], *, default: Any=None, soft_fail: bool=True) -> Any"
+   }
+  }
+ }
+}

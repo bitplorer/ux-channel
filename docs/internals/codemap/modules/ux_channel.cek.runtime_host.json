@@ -1,0 +1,162 @@
+{
+ "ux_channel.cek.runtime_host": {
+  "consumers": [],
+  "doc": "Bind Channel's Cap façade to the cek-runtime Host path (cut #3).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel",
+    "ux_channel.host.config"
+   ],
+   "module_level": [
+    "ux_channel.cek.host_adapter"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "cek-host": [
+     "cek_host",
+     "cek_host.rust_wrap"
+    ],
+    "stdlib": [
+     "shutil"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "logging",
+     "os",
+     "pathlib",
+     "subprocess",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.cek.config"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "cek",
+  "path": "python/src/ux_channel/cek/runtime_host.py",
+  "public": [
+   "KERNEL_SSOT",
+   "KERNEL_SSOT_ADR",
+   "PREVIOUS_SECRETS_REQUIRE_MSG",
+   "RuntimeHostBind",
+   "StateStoreOnceBackend",
+   "bind_runtime_host",
+   "diagnose_previous_secrets",
+   "find_runtime_cek_bin",
+   "is_runtime_cek_bin",
+   "log",
+   "port_host",
+   "previous_secrets_nonempty",
+   "refuse_previous_secrets_on_require",
+   "runtime_wrap_available"
+  ],
+  "symbols": {
+   "RuntimeHostBind": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "cek-runtime Host wrap bound for Channel's Cap façade.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "StateStoreOnceBackend": {
+    "bases": [],
+    "doc": "cek_host ``OnceBackend`` over a shared StateStore (File sqlite / Redis).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, store: Any, *, ttl_s: int) -> None"
+     },
+     "commit": {
+      "doc": "Record *jti* until the Cap's own ``not_after`` plus ``SKEW_S``.",
+      "kind": "function",
+      "signature": "(self, jti: str, *, not_after: float | None=None) -> None"
+     },
+     "ensure_available": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, jti: str) -> None"
+     },
+     "label": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     }
+    },
+    "public": true
+   },
+   "_which_cek": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> Optional[str]"
+   },
+   "bind_runtime_host": {
+    "doc": "Open the one mint/verify owner: documented port Host.",
+    "kind": "function",
+    "public": true,
+    "signature": "(secret: str, *, max_age: int=3600, previous_secrets: Optional[Sequence[str]]=None) -> RuntimeHostBind"
+   },
+   "diagnose_previous_secrets": {
+    "doc": "Honest rotation snapshot (no secrets). Host does not verify previous_secrets.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any=None, registry: Any=None) -> dict[str, Any]"
+   },
+   "find_runtime_cek_bin": {
+    "doc": "CEK_BIN or a probed ``cek`` that actually wraps cek-host-kernel.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> Optional[str]"
+   },
+   "is_runtime_cek_bin": {
+    "doc": "True when ``path`` is cek-runtime ``cek`` (supports ``host-json``).",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: str | os.PathLike[str] | None) -> bool"
+   },
+   "port_host": {
+    "doc": "The documented port Host. ``once`` defaults to a per-process memory set.",
+    "kind": "function",
+    "public": true,
+    "signature": "(secret: str | bytes, *, max_age: int=3600, once: Any=None) -> Any"
+   },
+   "previous_secrets_nonempty": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(previous_secrets: Optional[Sequence[str]]=None) -> bool"
+   },
+   "refuse_previous_secrets_on_require": {
+    "doc": "Loud fail when a rotation window is asked of Host (no second Cap machine).",
+    "kind": "function",
+    "public": true,
+    "signature": "(previous_secrets: Optional[Sequence[str]]=None, *, mode: str='require') -> None"
+   },
+   "runtime_wrap_available": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> bool"
+   }
+  }
+ }
+}

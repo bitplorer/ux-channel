@@ -1,0 +1,23 @@
+{
+ "ux_channel/static/ux-channel.js": {
+  "consumers": [],
+  "features": [],
+  "layer": "static",
+  "path": "python/src/ux_channel/static/ux-channel.js",
+  "referenced_by": [
+   "ux_channel.asgi.starlette",
+   "ux_channel.devtools.explain",
+   "ux_channel.host.channel",
+   "ux_channel.host.config",
+   "ux_channel.protocol.types",
+   "ux_channel.realtime.media",
+   "ux_channel.render.html",
+   "ux_channel.render.html_document",
+   "ux_channel.render.html_safe",
+   "ux_channel.scaffold.create",
+   "ux_channel.security.host_csrf",
+   "ux_channel.transport.cors",
+   "ux_channel_ux_dom"
+  ]
+ }
+}

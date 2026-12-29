@@ -1,0 +1,125 @@
+{
+ "ux_channel.host.region_directory": {
+  "consumers": [],
+  "doc": "RegionDirectory — opt-in file/package discovery for Region workplaces.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "importlib",
+     "inspect",
+     "logging",
+     "pkgutil",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.region_component"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/region_directory.py",
+  "public": [
+   "RegionDirectory",
+   "attach_region_directory",
+   "discover_region_classes",
+   "path_to_uid"
+  ],
+  "symbols": {
+   "RegionDirectory": {
+    "bases": [],
+    "doc": "In-memory map of uid → Region class / instance.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any) -> None"
+     },
+     "bind": {
+      "doc": "DI: how to construct a Region when loading/singleton.",
+      "kind": "function",
+      "signature": "(self, cls: Type[Region], factory: Callable[[Any], Region]) -> None"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid: str) -> Optional[Region]"
+     },
+     "list_dx": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[dict[str, Any]]"
+     },
+     "load": {
+      "doc": "Discover package and optionally mount singleton=True classes.",
+      "kind": "function",
+      "signature": "(self, package: str, *, mount_singletons: bool=True, strict: bool=True) -> 'RegionDirectory'"
+     },
+     "make": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, base_uid: str, key: str, **kw: Any) -> Region"
+     },
+     "mount": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid: str, **scope: Any) -> Region"
+     },
+     "uids": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[str]"
+     }
+    },
+    "public": true
+   },
+   "_iter_modules": {
+    "doc": "Yield (module_name, relative_path_under_package).",
+    "kind": "function",
+    "public": false,
+    "signature": "(package_name: str) -> Iterator[tuple[str, str]]"
+   },
+   "attach_region_directory": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> RegionDirectory"
+   },
+   "boot_load_regions": {
+    "doc": "Called from Channel — no-op if regions not configured.",
+    "kind": "function",
+    "public": false,
+    "signature": "(channel: Any, config: Any=None) -> None"
+   },
+   "discover_region_classes": {
+    "doc": "Return list of (cls, uid, module_name).",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str) -> list[tuple[Type[Region], str, str]]"
+   },
+   "path_to_uid": {
+    "doc": "pay/desk.py or pay/desk → pay.desk",
+    "kind": "function",
+    "public": true,
+    "signature": "(relative_posix: str) -> str"
+   }
+  }
+ }
+}

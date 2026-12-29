@@ -1,0 +1,200 @@
+{
+ "ux_channel.workplace.room": {
+  "consumers": [],
+  "doc": "Workplace room façade — claim · gate · AX · I/O (package-private module).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.workplace.mesh"
+   ],
+   "module_level": [
+    "ux_channel.workplace"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "time"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.devtools.agents_api",
+    "ux_channel.foundations.io_channel",
+    "ux_channel.foundations.quantity",
+    "ux_channel.protocol.types",
+    "ux_channel.workplace.ticket"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "workplace",
+  "path": "python/src/ux_channel/workplace/room.py",
+  "public": [
+   "Workplace",
+   "WorkplaceError",
+   "workplace"
+  ],
+  "symbols": {
+   "Workplace": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "One policy-shaped room bound to a Channel.",
+    "kind": "class",
+    "methods": {
+     "_agents": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Agents"
+     },
+     "adapter": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, protocol_name: str) -> IoAdapter"
+     },
+     "allow": {
+      "doc": "Register adapter protocols on the gate (fail-closed methods).",
+      "kind": "function",
+      "signature": "(self, *adapters: IoAdapter) -> 'Workplace'"
+     },
+     "allow_actions": {
+      "doc": "Optional explicit action allow/deny lists (intersected with claim).",
+      "kind": "function",
+      "signature": "(self, names: Optional[Sequence[str]]=None, *, deny: Sequence[str]=()) -> 'Workplace'"
+     },
+     "allows_action": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str) -> bool"
+     },
+     "async_dispatch": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, action: str, args: Optional[Mapping[str, Any]]=None, *, peer: Any=None, **kwargs: Any) -> Result"
+     },
+     "check_event": {
+      "doc": "Sealed event → Intent args (quantity keys stripped).",
+      "kind": "function",
+      "signature": "(self, protocol: str, event: str, payload: Mapping[str, Any] | None=None, *, method_for_keys: Optional[str]=None, claim: Optional[IoRoomClaim]=None) -> dict[str, Any]"
+     },
+     "check_io": {
+      "doc": "Policy check only (no adapter call).",
+      "kind": "function",
+      "signature": "(self, protocol: str, method: str, args: Sequence[Any]=(), *, quantity: Optional[Quantity]=None, claim: Optional[IoRoomClaim]=None) -> IoInvocation"
+     },
+     "control": {
+      "doc": "Mint control attrs under this room claim.",
+      "kind": "function",
+      "signature": "(self, action: Any, *, trust: Optional[Mapping[str, Any]]=None, target: Optional[str]=None, cap: Optional[str]=None, mint_cap: bool=True, sub: Optional[str]=None, once: bool=False, scopes: Optional[Sequence[str]]=None, extra: Optional[Mapping[str, str]]=None, enforce: bool=True, **trust_fields: Any) -> Any"
+     },
+     "dispatch": {
+      "doc": "Same Intent path as buttons/agents; refuse if claim denies action.",
+      "kind": "function",
+      "signature": "(self, action: str, args: Optional[Mapping[str, Any]]=None, *, peer: Any=None, **kwargs: Any) -> Result"
+     },
+     "ensure_action": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str) -> None"
+     },
+     "export_io_audit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[dict[str, Any]]"
+     },
+     "mint_ticket": {
+      "doc": "Re-mint a workplace ticket for this claim (refresh / handoff).",
+      "kind": "function",
+      "signature": "(self, *, scopes: Optional[Sequence[str]]=None, trust: Optional[Mapping[str, str]]=None, max_age: Optional[int]=None, sub: Optional[str]=None) -> str"
+     },
+     "narrow": {
+      "doc": "Attenuate claim scopes only (fail if widen, or if none would be left).",
+      "kind": "function",
+      "signature": "(self, scopes: Sequence[str]) -> 'Workplace'"
+     },
+     "peer": {
+      "doc": "Agent peer attributed to this room; scopes default to claim scopes.",
+      "kind": "function",
+      "signature": "(self, id: Optional[str]=None, *, scopes: Optional[Sequence[str]]=None)"
+     },
+     "put_facts": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **facts: Any) -> 'Workplace'"
+     },
+     "rebind": {
+      "doc": "Replace membership claim (ticket refresh / room hop).",
+      "kind": "function",
+      "signature": "(self, claim: Optional[IoRoomClaim]=None, *, ticket: Optional[Mapping[str, Any]]=None, ticket_token: Optional[str]=None, room: Optional[str]=None) -> 'Workplace'"
+     },
+     "require_alive": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "revoke_membership": {
+      "doc": "Revoke ``membership_ticket`` if known (logout this room).",
+      "kind": "function",
+      "signature": "(self, *, ttl_s: float | None=None) -> None"
+     },
+     "run_io": {
+      "doc": "``run_checked`` under this workplace's claim (or override).",
+      "kind": "function",
+      "signature": "(self, protocol: str, method: str, args: Sequence[Any]=(), *, quantity: Optional[Quantity]=None, claim: Optional[IoRoomClaim]=None) -> Any"
+     },
+     "situation": {
+      "doc": "AX situation plus workplace membership metadata.",
+      "kind": "function",
+      "signature": "(self, facts: Optional[Mapping[str, Any]]=None, **kwargs: Any) -> dict[str, Any]"
+     },
+     "snapshot": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "tools_for": {
+      "doc": "Registry tools filtered to actions this claim may invoke.",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> list[dict[str, Any]]"
+     }
+    },
+    "public": true
+   },
+   "WorkplaceError": {
+    "bases": [
+     "IoChannelError"
+    ],
+    "doc": "Workplace policy or lifecycle error.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "_action_allowed_by_claim": {
+    "doc": "True if claim may intent this action name.",
+    "kind": "function",
+    "public": false,
+    "signature": "(action: str, claim: IoRoomClaim) -> bool"
+   },
+   "workplace": {
+    "doc": "Build a Workplace for ``channel``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, *, claim: Optional[IoRoomClaim]=None, ticket: Optional[Mapping[str, Any]]=None, ticket_token: Optional[str]=None, room: Optional[str]=None, gate: Optional[IoGate]=None, io_audit: Optional[IoAuditLog]=None) -> Workplace"
+   }
+  }
+ }
+}

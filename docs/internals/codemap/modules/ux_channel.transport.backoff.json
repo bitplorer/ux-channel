@@ -1,0 +1,128 @@
+{
+ "ux_channel.transport.backoff": {
+  "consumers": [],
+  "doc": "Backoff strategies for retries (batch, clients, workers).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette"
+   ],
+   "module_level": [
+    "ux_channel.transport.batch"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "datetime",
+     "email.utils",
+     "math",
+     "random",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/backoff.py",
+  "public": [
+   "BackoffPolicy",
+   "BackoffStrategy",
+   "DEFAULT_BASE_MS",
+   "DEFAULT_FACTOR",
+   "DEFAULT_MAX_MS",
+   "DEFAULT_STRATEGY",
+   "STRATEGY_ALIASES",
+   "apply_retry_after_override",
+   "compute_backoff_ms",
+   "delay_with_retry_after",
+   "extract_retry_after_s",
+   "normalize_strategy",
+   "parse_retry_after"
+  ],
+  "symbols": {
+   "BackoffPolicy": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Reusable policy object for batch / workers / tests.",
+    "kind": "class",
+    "methods": {
+     "delay_ms": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, attempt: int) -> float"
+     },
+     "delay_s": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, attempt: int) -> float"
+     },
+     "from_mapping": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Optional[Mapping[str, Any]]=None, **kwargs: Any) -> 'BackoffPolicy'"
+     },
+     "to_meta": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "apply_retry_after_override": {
+    "doc": "Combine computed backoff with Retry-After seconds.",
+    "kind": "function",
+    "public": true,
+    "signature": "(computed_ms: float, retry_after_s: Optional[float], *, mode: str='max') -> tuple[float, bool]"
+   },
+   "compute_backoff_ms": {
+    "doc": "Milliseconds to wait **before** the next try.",
+    "kind": "function",
+    "public": true,
+    "signature": "(attempt: int, *, strategy: str | BackoffStrategy=DEFAULT_STRATEGY, base_ms: float=DEFAULT_BASE_MS, max_ms: float=DEFAULT_MAX_MS, factor: float=DEFAULT_FACTOR, rng: Optional[random.Random]=None) -> float"
+   },
+   "delay_with_retry_after": {
+    "doc": "Full wait decision for one retry step.",
+    "kind": "function",
+    "public": true,
+    "signature": "(attempt: int, result: Any=None, *, policy: Optional[BackoffPolicy]=None, strategy: str=DEFAULT_STRATEGY, base_ms: float=DEFAULT_BASE_MS, max_ms: float=DEFAULT_MAX_MS, factor: float=DEFAULT_FACTOR, retry_after_mode: str='max', rng: Optional[random.Random]=None) -> dict[str, Any]"
+   },
+   "extract_retry_after_s": {
+    "doc": "Pull retry-after seconds from a Result / Result-dict.",
+    "kind": "function",
+    "public": true,
+    "signature": "(result: Any) -> Optional[float]"
+   },
+   "normalize_strategy": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str | None) -> BackoffStrategy"
+   },
+   "parse_retry_after": {
+    "doc": "Parse Retry-After header or meta value → seconds (≥ 0), or None.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any) -> Optional[float]"
+   }
+  }
+ }
+}

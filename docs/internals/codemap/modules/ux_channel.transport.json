@@ -1,0 +1,40 @@
+{
+ "ux_channel.transport": {
+  "consumers": [],
+  "doc": "Transport helpers — batch, push, streams, outbox (L3).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.transport.batch",
+    "ux_channel.transport.outbox",
+    "ux_channel.transport.push"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/__init__.py",
+  "public": [
+   "batch",
+   "outbox",
+   "push"
+  ],
+  "symbols": {}
+ }
+}

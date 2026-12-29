@@ -1,0 +1,50 @@
+{
+ "ux_channel.render.html_document": {
+  "consumers": [],
+  "doc": "Document / runtime **Placement** for Channel (no HTML strings).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "json",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.render.placement"
+   ],
+   "module_level": [
+    "ux_channel.protocol.serde",
+    "ux_channel.render.html_safe"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/html_document.py",
+  "public": [
+   "attach_document"
+  ],
+  "symbols": {
+   "attach_document": {
+    "doc": "Attach ``runtime`` + ``body_attrs`` (data only). Do not touch ``ch.html`` (region SSR).",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> None"
+   }
+  }
+ }
+}

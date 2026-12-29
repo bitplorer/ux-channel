@@ -1,0 +1,43 @@
+{
+ "ux_channel.security": {
+  "consumers": [],
+  "doc": "Security package — CSRF, limits, attenuation, rate limits (L2/L3).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.security.attenuate",
+    "ux_channel.security.host_csrf",
+    "ux_channel.security.ratelimit",
+    "ux_channel.security.security"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/__init__.py",
+  "public": [
+   "attenuate",
+   "client_ip_from_scope",
+   "intent_headers",
+   "rate_limiter",
+   "safe_href"
+  ],
+  "symbols": {}
+ }
+}

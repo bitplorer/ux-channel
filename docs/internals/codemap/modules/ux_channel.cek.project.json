@@ -1,0 +1,55 @@
+{
+ "ux_channel.cek.project": {
+  "consumers": [],
+  "doc": "Classic Channel ops → declared-catalog pairs for Host.project_wire.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "cek-host": [
+     "cek_host.catalog"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.ops.translate"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "cek",
+  "path": "python/src/ux_channel/cek/project.py",
+  "public": [
+   "project_catalog",
+   "to_catalog"
+  ],
+  "symbols": {
+   "project_catalog": {
+    "doc": "Fail closed on pairs outside the session stamp. Channel-only ops are dropped first.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ops: Sequence[dict[str, Any]], stamp: frozenset | None=None) -> list[dict[str, Any]]"
+   },
+   "to_catalog": {
+    "doc": "Keep declared-catalog pairs. ``ui.dom.morph`` payload becomes {target, patch}.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ops: Sequence[dict[str, Any]]) -> list[dict[str, Any]]"
+   }
+  }
+ }
+}

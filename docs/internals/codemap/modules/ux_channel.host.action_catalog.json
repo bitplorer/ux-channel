@@ -1,0 +1,50 @@
+{
+ "ux_channel.host.action_catalog": {
+  "consumers": [],
+  "doc": "Action catalog — machine-readable registry metadata for docs / codegen / OpenAPI.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [
+    "ux_channel.agent_runtime.tools"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "inspect",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.host.registry"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/action_catalog.py",
+  "public": [
+   "action_catalog"
+  ],
+  "symbols": {
+   "action_catalog": {
+    "doc": "Describe registered actions: name, sync/async, parameter names (no defaults secrets).",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry) -> list[dict[str, Any]]"
+   }
+  }
+ }
+}

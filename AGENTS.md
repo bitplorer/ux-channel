@@ -43,6 +43,10 @@ or designing public API / trust. Everything boring stays regenerated.
 | Inventory packages from disk | `make sync-map` |
 | Full green | `make verify` |
 | CXB expected blobs | `make cxb-regen` |
+| Code map (owners, public names, imports, routes) | `python scripts/codemap.py --write-changed` |
+
+Read [the code map](docs/internals/CODEMAP.md) before you change code, and commit it regenerated
+with the change. On a merge conflict in it, take either side and run the command again.
 
 Never hand-edit `catalog/catalog.json` or `PACKAGE_MAP.json` → `modules` / `module_count`.
 Package `__init__.py` export lists **are** hand design (public API).

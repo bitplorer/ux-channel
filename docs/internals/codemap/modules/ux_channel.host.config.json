@@ -1,0 +1,188 @@
+{
+ "ux_channel.host.config": {
+  "consumers": [],
+  "doc": "ChannelConfig — environment-shaped security and limits (**ux-channel** 0.1).",
+  "exported_as": [
+   "ux_channel:ChannelConfig"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.devtools.doctor",
+    "ux_channel.host.factory"
+   ],
+   "module_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.routes",
+    "ux_channel.asgi.starlette",
+    "ux_channel.host",
+    "ux_channel.host.channel"
+   ],
+   "type_checking": [
+    "ux_channel.host.registry"
+   ]
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "os",
+     "urllib.parse"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "logging",
+     "os",
+     "secrets",
+     "typing",
+     "warnings"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.cek.config",
+    "ux_channel.cek.runtime_host",
+    "ux_channel.host.context",
+    "ux_channel.security.ratelimit"
+   ],
+   "module_level": [
+    "ux_channel.security.limits"
+   ],
+   "type_checking": [
+    "ux_channel.host.context"
+   ]
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/config.py",
+  "public": [
+   "ChannelConfig",
+   "check_environment",
+   "environment_name",
+   "environment_or_development",
+   "mount_path",
+   "weak_secret"
+  ],
+  "symbols": {
+   "ChannelConfig": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Immutable production settings for registry + HTTP host.",
+    "kind": "class",
+    "methods": {
+     "__post_init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "development": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Local DX defaults; generates a secret if omitted.",
+      "kind": "function",
+      "signature": "(cls, secret: str='', **kwargs) -> 'ChannelConfig'"
+     },
+     "from_env": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Load from environment variables.",
+      "kind": "function",
+      "signature": "(cls, prefix: str | None=None) -> 'ChannelConfig'"
+     },
+     "production": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Fail-closed production defaults.",
+      "kind": "function",
+      "signature": "(cls, secret: str, **kwargs) -> 'ChannelConfig'"
+     },
+     "validate": {
+      "doc": "Raise ValueError if config is unsafe for declared environment.",
+      "kind": "function",
+      "signature": "(self) -> 'ChannelConfig'"
+     },
+     "with_navigate_hosts": {
+      "doc": "Allow only these hosts for absolute http(s) navigate/push_url.",
+      "kind": "function",
+      "signature": "(self, *hosts: str) -> 'ChannelConfig'"
+     },
+     "with_redis": {
+      "doc": "Attach Redis URL and force durable stores (allow_memory_stores=False).",
+      "kind": "function",
+      "signature": "(self, redis_url: str | None=None) -> 'ChannelConfig'"
+     },
+     "with_secret": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, secret: str) -> 'ChannelConfig'"
+     }
+    },
+    "public": true
+   },
+   "_flag": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(raw: str) -> bool"
+   },
+   "_hosts": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(raw: str) -> tuple[str, ...]"
+   },
+   "_names": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(raw: str) -> tuple[str, ...]"
+   },
+   "_observe": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: object) -> str"
+   },
+   "check_environment": {
+    "doc": "``ValueError`` for an unknown name: a misspelt \"prod\" must not run as development.",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str) -> None"
+   },
+   "environment_name": {
+    "doc": "``given``, else what ``UX_CHANNEL_ENV`` says, else ``None``: nobody chose one.",
+    "kind": "function",
+    "public": true,
+    "signature": "(given: str | None=None, prefix: str='UX_CHANNEL_') -> str | None"
+   },
+   "environment_or_development": {
+    "doc": "``environment_name``, else ``development`` with a line in the log.",
+    "kind": "function",
+    "public": true,
+    "signature": "(given: str | None=None) -> str"
+   },
+   "mount_path": {
+    "doc": "Where to mount: ``path``, else the config's.",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: Optional[str], config: object) -> str"
+   },
+   "weak_secret": {
+    "doc": "True when ``secret`` can be guessed: short, few different characters, or a repeated pattern.",
+    "kind": "function",
+    "public": true,
+    "signature": "(secret: str) -> bool"
+   }
+  }
+ }
+}

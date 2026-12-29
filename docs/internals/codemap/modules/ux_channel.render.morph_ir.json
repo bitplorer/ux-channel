@@ -1,0 +1,128 @@
+{
+ "ux_channel.render.morph_ir": {
+  "consumers": [],
+  "doc": "Morph IR — host-agnostic UI structure for multi-surface projection.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.devtools.forensics",
+    "ux_channel.render.projections",
+    "ux_channel_ux_dom.morph"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.ops",
+    "ux_channel.render.html_safe"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/morph_ir.py",
+  "public": [
+   "MorphNode",
+   "elem",
+   "list_node",
+   "lower_html",
+   "morph_ops",
+   "project_agent",
+   "project_json",
+   "region",
+   "text_node"
+  ],
+  "symbols": {
+   "MorphNode": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Structural node (power public).",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "_as_children": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(children: Sequence[Union['MorphNode', str, None]]) -> list[MorphNode]"
+   },
+   "_attr_string": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(attrs: dict[str, Any]) -> str"
+   },
+   "_is_region": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(node: MorphNode) -> bool"
+   },
+   "elem": {
+    "doc": "Tree node. String children become text. ``class_`` → ``class``, as in ux-dom.",
+    "kind": "function",
+    "public": true,
+    "signature": "(tag: str, *children: Union[MorphNode, str, None], uid: Optional[str]=None, **attrs: Any) -> MorphNode"
+   },
+   "list_node": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(*children: Union[MorphNode, str, None], key: Optional[str]=None) -> MorphNode"
+   },
+   "lower_html": {
+    "doc": "Project IR to an HTML string (one skin). Prefers ux-dom escape.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: MorphNode) -> str"
+   },
+   "morph_ops": {
+    "doc": "Lower IR to morph op(s). Region nodes morph inner HTML into their uid.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: MorphNode, *, target: Optional[str]=None) -> list[dict[str, Any]]"
+   },
+   "project_agent": {
+    "doc": "IR → compact dict for machines.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: MorphNode) -> dict[str, Any]"
+   },
+   "project_json": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: MorphNode) -> dict[str, Any]"
+   },
+   "region": {
+    "doc": "Morph target with stable uid — same intent as ``@ch.region(uid)``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(uid: str, *children: Union[MorphNode, str, None], **attrs: Any) -> MorphNode"
+   },
+   "text_node": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(text: str) -> MorphNode"
+   }
+  }
+ }
+}

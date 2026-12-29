@@ -1,0 +1,118 @@
+{
+ "ux_channel.protocol.error_map": {
+  "consumers": [],
+  "doc": "Error plane — codes → HTTP status, client kind, batch envelope status.",
+  "exported_as": [
+   "ux_channel:ERROR_HTTP_STATUS",
+   "ux_channel:http_status_for"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette",
+    "ux_channel.host.registry"
+   ],
+   "module_level": [
+    "ux_channel",
+    "ux_channel.transport.batch"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "copy"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/error_map.py",
+  "public": [
+   "CODE_TO_KIND",
+   "DEFAULT_ERROR_STATUS",
+   "ERROR_HTTP_STATUS",
+   "RETRYABLE_CODES",
+   "batch_http_status",
+   "catalog",
+   "enrich_batch_envelope",
+   "ensure_error_meta",
+   "http_status_for",
+   "kind_for_code",
+   "map_batch_error_codes",
+   "should_retry"
+  ],
+  "symbols": {
+   "_severity_rank": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(status: int) -> int"
+   },
+   "batch_http_status": {
+    "doc": "HTTP status for a batch response body.",
+    "kind": "function",
+    "public": true,
+    "signature": "(envelope: Mapping[str, Any]) -> int"
+   },
+   "catalog": {
+    "doc": "Documentable list of codes (for /ux-channel/catalog or docs).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[dict[str, Any]]"
+   },
+   "enrich_batch_envelope": {
+    "doc": "Add ``meta`` batch status details and ensure each item has error meta.",
+    "kind": "function",
+    "public": true,
+    "signature": "(envelope: dict[str, Any]) -> dict[str, Any]"
+   },
+   "ensure_error_meta": {
+    "doc": "Normalize failure Results: fill retryable + client kind in meta when missing.",
+    "kind": "function",
+    "public": true,
+    "signature": "(result: Result) -> Result"
+   },
+   "http_status_for": {
+    "doc": "Map a Result to an HTTP status code.",
+    "kind": "function",
+    "public": true,
+    "signature": "(result: Result | Mapping[str, Any], *, default_ok: int=200, default_err: int=DEFAULT_ERROR_STATUS) -> int"
+   },
+   "kind_for_code": {
+    "doc": "Client-plane kind for an error code.",
+    "kind": "function",
+    "public": true,
+    "signature": "(code: str | None) -> str"
+   },
+   "map_batch_error_codes": {
+    "doc": "Pure summary of error-code mapping for a batch envelope (read-only).",
+    "kind": "function",
+    "public": true,
+    "signature": "(envelope: Mapping[str, Any]) -> dict[str, Any]"
+   },
+   "should_retry": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(code: str | None, *, explicit: Optional[bool]=None) -> bool"
+   }
+  }
+ }
+}

@@ -1,0 +1,448 @@
+{
+ "ux_channel.host.stores": {
+  "consumers": [],
+  "doc": "State / draft stores — ephemeral UI memory, not your database.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel",
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [
+    "ux_channel.redis_extra"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "contextlib",
+     "copy",
+     "dataclasses",
+     "json",
+     "os",
+     "pathlib",
+     "sqlite3",
+     "threading",
+     "time",
+     "typing",
+     "weakref"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/stores.py",
+  "public": [
+   "EditSlot",
+   "FileStateStore",
+   "MemoryStateStore",
+   "Mutator",
+   "NullStateStore",
+   "StateConflict",
+   "StateStore",
+   "TtlFor",
+   "dump_value"
+  ],
+  "symbols": {
+   "EditSlot": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Mutable view from ``edit(key)``.",
+    "kind": "class",
+    "methods": {
+     "__aenter__": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self) -> 'EditSlot'"
+     },
+     "__aexit__": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, exc_type, exc, tb) -> None"
+     },
+     "__enter__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> 'EditSlot'"
+     },
+     "__exit__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, exc_type, exc, tb) -> None"
+     },
+     "_commit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     }
+    },
+    "public": true
+   },
+   "FileStateStore": {
+    "bases": [],
+    "doc": "Sqlite StateStore for multi-process serve-dev (no Redis).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, path: str | Path) -> None"
+     },
+     "_after_fork": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, child: bool=False) -> None"
+     },
+     "_before_fork": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_cas_set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, expected_ver: int, value: Any) -> None"
+     },
+     "_conn": {
+      "decorators": [
+       "_conn.setter"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, conn: Any) -> None"
+     },
+     "_open": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_put": {
+      "doc": "Write ``payload`` and its expiry at the next version. Call inside ``_tx``.",
+      "kind": "function",
+      "signature": "(self, key: str, payload: str, ttl_s: float | None=None) -> None"
+     },
+     "_snapshot": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any) -> tuple[Any, int]"
+     },
+     "_tx": {
+      "decorators": [
+       "contextmanager"
+      ],
+      "doc": "One write transaction; ``BEGIN IMMEDIATE`` serializes processes.",
+      "kind": "function",
+      "signature": "(self) -> Iterator[None]"
+     },
+     "change": {
+      "doc": "Hold a sqlite write lock for ``mutator(current)`` → store.",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Mutator, *, default: Any=None, ttl_s: TtlFor=None) -> Any"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "close": {
+      "doc": "Release the sqlite connection. Safe to call more than once.",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "delete": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "edit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, *, default: Any=None) -> EditSlot"
+     },
+     "edit_retry": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, fn: Mutator, *, default: Any=None, retries: int=32) -> Any"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None) -> Any"
+     },
+     "incr": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, delta: float=1, *, default: float=0) -> float"
+     },
+     "keys": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[str]"
+     },
+     "merge": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, updates: Mapping[str, Any], *, default: Any=None) -> Any"
+     },
+     "patch": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, updates: Mapping[str, Any], *, default: Any=None) -> Any"
+     },
+     "set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any, *, ttl_s: float | None=None) -> None"
+     },
+     "set_if_absent": {
+      "doc": "Write *key* expiring in ``ttl_s`` only if it is missing or expired.",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any, *, ttl_s: float) -> bool"
+     },
+     "update": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Mutator, *, default: Any=None) -> Any"
+     }
+    },
+    "public": true
+   },
+   "MemoryStateStore": {
+    "bases": [],
+    "doc": "Process-local state (dev / single worker).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_cas_set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, expected_ver: int, value: Any) -> None"
+     },
+     "_drop": {
+      "doc": "Forget *key* entirely (value, version, expiry). Call under the lock.",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "_live": {
+      "doc": "Is *key* stored and unexpired? Drops it when expired. Call under the lock.",
+      "kind": "function",
+      "signature": "(self, key: str) -> bool"
+     },
+     "_put": {
+      "doc": "Every write lands here: value, new version and expiry. Call under the lock.",
+      "kind": "function",
+      "signature": "(self, key: str, payload: str, ttl_s: float | None=None) -> None"
+     },
+     "_snapshot": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any) -> tuple[Any, int]"
+     },
+     "change": {
+      "doc": "Hold lock for entire ``mutator(current)`` → store (best for pure transforms).",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Mutator, *, default: Any=None, ttl_s: TtlFor=None) -> Any"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "delete": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "edit": {
+      "doc": "Feels like get/set, but commits atomically::",
+      "kind": "function",
+      "signature": "(self, key: str, *, default: Any=None) -> EditSlot"
+     },
+     "edit_retry": {
+      "doc": "Apply ``fn(current) -> new`` with CAS retries.",
+      "kind": "function",
+      "signature": "(self, key: str, fn: Mutator, *, default: Any=None, retries: int=32) -> Any"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None) -> Any"
+     },
+     "incr": {
+      "doc": "Optional sugar for counters — equivalent to change(+delta).",
+      "kind": "function",
+      "signature": "(self, key: str, delta: float=1, *, default: float=0) -> float"
+     },
+     "keys": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[str]"
+     },
+     "merge": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, updates: Mapping[str, Any], *, default: Any=None) -> Any"
+     },
+     "patch": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, updates: Mapping[str, Any], *, default: Any=None) -> Any"
+     },
+     "set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any, *, ttl_s: float | None=None) -> None"
+     },
+     "update": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Mutator, *, default: Any=None) -> Any"
+     }
+    },
+    "public": true
+   },
+   "NullStateStore": {
+    "bases": [],
+    "doc": "Explicit no-op store (tests that must not persist).",
+    "kind": "class",
+    "methods": {
+     "change": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Mutator, *, default: Any=None, ttl_s: TtlFor=None) -> Any"
+     },
+     "delete": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "edit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, *, default: Any=None) -> EditSlot"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None) -> Any"
+     },
+     "incr": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, delta: float=1, *, default: float=0) -> float"
+     },
+     "merge": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, updates: Mapping[str, Any], *, default: Any=None) -> Any"
+     },
+     "patch": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, updates: Mapping[str, Any], *, default: Any=None) -> Any"
+     },
+     "set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any, *, ttl_s: float | None=None) -> None"
+     },
+     "update": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Mutator, *, default: Any=None) -> Any"
+     }
+    },
+    "public": true
+   },
+   "StateConflict": {
+    "bases": [
+     "RuntimeError"
+    ],
+    "doc": "CAS commit failed — another writer changed the key during ``edit``.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "StateStore": {
+    "bases": [
+     "Protocol"
+    ],
+    "decorators": [
+     "runtime_checkable"
+    ],
+    "doc": "Minimal durable-enough state port for channel regions / drafts.",
+    "kind": "class",
+    "methods": {
+     "change": {
+      "doc": "Atomic transform under the store lock: ``new = mutator(current_or_default)``.",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Mutator, *, default: Any=None, ttl_s: TtlFor=None) -> Any"
+     },
+     "delete": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "edit": {
+      "doc": "Context manager: mutate ``slot.value``, CAS-commit on exit.",
+      "kind": "function",
+      "signature": "(self, key: str, *, default: Any=None) -> 'EditSlot'"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None) -> Any"
+     },
+     "incr": {
+      "doc": "Sugar: ``change(key, lambda n: n + delta)`` for numeric counters.",
+      "kind": "function",
+      "signature": "(self, key: str, delta: float=1, *, default: float=0) -> float"
+     },
+     "merge": {
+      "doc": "Atomic dict merge; return new mapping.",
+      "kind": "function",
+      "signature": "(self, key: str, updates: Mapping[str, Any], *, default: Any=None) -> Any"
+     },
+     "patch": {
+      "doc": "Alias of ``merge``.",
+      "kind": "function",
+      "signature": "(self, key: str, updates: Mapping[str, Any], *, default: Any=None) -> Any"
+     },
+     "set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any, *, ttl_s: float | None=None) -> None"
+     },
+     "update": {
+      "doc": "Alias of ``change``.",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Mutator, *, default: Any=None) -> Any"
+     }
+    },
+    "public": true
+   },
+   "dump_value": {
+    "doc": "``value`` as the JSON text that a store keeps, ``json.loads`` reads it.",
+    "kind": "function",
+    "public": true,
+    "signature": "(key: str, value: Any) -> str"
+   }
+  }
+ }
+}

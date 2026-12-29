@@ -1,0 +1,174 @@
+{
+ "ux_channel.host.live": {
+  "consumers": [],
+  "doc": "Live plane — in-process topic → region bindings.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.host.channel"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "collections",
+     "contextvars",
+     "itertools",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.protocol.ops",
+    "ux_channel.protocol.types"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/live.py",
+  "public": [
+   "LivePlane",
+   "attach_live",
+   "presence_count",
+   "presence_snapshot",
+   "touch_presence"
+  ],
+  "symbols": {
+   "LivePlane": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any) -> None"
+     },
+     "_paint": {
+      "doc": "The bound regions and ``extra_uids``, as for nobody.",
+      "kind": "function",
+      "signature": "(self, topic: str, extra_uids: Iterable[Any], scope: Optional[Mapping[str, Any]]=None) -> Any"
+     },
+     "bind": {
+      "doc": "Declare regions that refresh when ``topic`` is published.",
+      "kind": "function",
+      "signature": "(self, topic: str, *uids: Any) -> 'LivePlane'"
+     },
+     "bindings": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, list[str]]"
+     },
+     "next_seq": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str) -> int"
+     },
+     "presence_count": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str) -> int"
+     },
+     "presence_snapshot": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, int]"
+     },
+     "presence_touch": {
+      "doc": "Record a subscriber heartbeat; returns approx live count.",
+      "kind": "function",
+      "signature": "(self, topic: str, client_id: str, *, ttl_s: float=60) -> int"
+     },
+     "publish": {
+      "doc": "Publish a Result to ``topic``.",
+      "kind": "function",
+      "signature": "(self, topic: str, *extra_uids: Any, result: Any=None, notice: Optional[str]=None, scope: Optional[Mapping[str, Any]]=None, wait: bool=True) -> int"
+     },
+     "publish_newest": {
+      "doc": "The push of an action: an older painting of a region does not replace a newer one.",
+      "kind": "function",
+      "signature": "(self, topic: str, *uids: Any) -> None"
+     },
+     "regions_for": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str) -> list[str]"
+     },
+     "unbind": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, *uids: str) -> None"
+     }
+    },
+    "public": true
+   },
+   "_Order": {
+    "bases": [],
+    "doc": "What went out on a topic while something is painted for it.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     }
+    },
+    "public": false
+   },
+   "_presence_ttl": {
+    "doc": "Honor the caller TTL. Zero or negative expires on the next read.",
+    "kind": "function",
+    "public": false,
+    "signature": "(ttl_s: float) -> float"
+   },
+   "_purge_expired": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(bucket: Dict[str, float], now: float) -> None"
+   },
+   "_purge_topics": {
+    "doc": "Forget the topics nobody is on any more. Caller holds the lock.",
+    "kind": "function",
+    "public": false,
+    "signature": "(now: float) -> None"
+   },
+   "attach_live": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> LivePlane"
+   },
+   "presence_count": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(topic: str) -> int"
+   },
+   "presence_snapshot": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> dict[str, int]"
+   },
+   "touch_presence": {
+    "doc": "Record a live subscriber; returns approximate count for topic.",
+    "kind": "function",
+    "public": true,
+    "signature": "(topic: str, client_id: str, *, ttl_s: float=60) -> int"
+   }
+  }
+ }
+}

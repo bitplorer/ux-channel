@@ -1,0 +1,68 @@
+{
+ "ux_channel.devtools.audit": {
+  "consumers": [],
+  "doc": "Audit — intent log + forensics as one attach.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel"
+   ],
+   "module_level": [
+    "ux_channel.devtools"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.forensics",
+    "ux_channel.devtools.intent_log"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/audit.py",
+  "public": [
+   "AuditBundle",
+   "attach_audit"
+  ],
+  "symbols": {
+   "AuditBundle": {
+    "bases": [],
+    "doc": "Paired intent log + forensic store (public).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, log: Any, forensics: Any) -> None"
+     },
+     "export": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, since: int=0) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "attach_audit": {
+    "doc": "Wire intent log + forensic morph capture on one channel (public).",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, *, redis_url: Optional[str]=None, intent_log: Any=None, forensics: Any=None) -> AuditBundle"
+   }
+  }
+ }
+}

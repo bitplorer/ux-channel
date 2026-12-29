@@ -1,0 +1,90 @@
+{
+ "ux_channel.devtools.upgrade_check": {
+  "consumers": [],
+  "doc": "Scan a project tree for outdated / high-cognitive-load patterns.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "pathlib",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/upgrade_check.py",
+  "public": [
+   "Finding",
+   "format_report",
+   "scan_path"
+  ],
+  "symbols": {
+   "Finding": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "Report": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "ok": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     }
+    },
+    "public": false
+   },
+   "_iter_py": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(root: Path) -> Iterable[Path]"
+   },
+   "format_report": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(report: Report) -> str"
+   },
+   "scan_path": {
+    "doc": "Scan *root* for upgrade findings.",
+    "kind": "function",
+    "public": true,
+    "signature": "(root: Path | str, *, strict: bool=False) -> Report"
+   }
+  }
+ }
+}

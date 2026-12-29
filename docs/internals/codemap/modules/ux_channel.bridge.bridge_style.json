@@ -1,0 +1,51 @@
+{
+ "ux_channel.bridge.bridge_style": {
+  "consumers": [],
+  "doc": "Host chrome for bridge islands — class / style / CSS variables.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.bridge_plane"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridge",
+  "path": "python/src/ux_channel/bridge/bridge_style.py",
+  "public": [
+   "merge_host_style",
+   "normalize_css_vars"
+  ],
+  "symbols": {
+   "merge_host_style": {
+    "doc": "Build a single ``style`` attribute value: css variables + optional style.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, style: str='', css: CssInput=None) -> str"
+   },
+   "normalize_css_vars": {
+    "doc": "Accept::",
+    "kind": "function",
+    "public": true,
+    "signature": "(css: CssInput) -> dict[str, str]"
+   }
+  }
+ }
+}
