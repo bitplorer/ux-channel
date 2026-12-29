@@ -1623,7 +1623,7 @@ class ActionRegistry:
                 raise TypeError("emit() returned an awaitable, which nothing awaits")
             return out
         except (Exception, asyncio.CancelledError) as exc:  # noqa: BLE001
-            logger.exception("audit_failed action=%s actor=%s", action, actor)
+            logger.exception("audit_failed action=%s actor=%s", log_text(action), log_text(actor))
             _sec("audit_failed", action=action, principal=actor, reason=type(exc).__name__)
             raise
 
@@ -2121,7 +2121,7 @@ class ActionRegistry:
             try:
                 await join_through_cancel(fin)
             except Exception:
-                logger.exception("finalize after cancel action=%s", intent.action)
+                logger.exception("finalize after cancel action=%s", log_text(intent.action))
             raise
         return fin.result()
 
