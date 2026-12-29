@@ -45,11 +45,14 @@ another worker than its hello gets the classic surfaces.
 ## Client load order
 
 ```html
+<script src="/ux-channel/static/ux-channel.js"></script>
 <script src="/ux-channel/static/ux-peer-kernel.js"></script>
 <script src="/ux-channel/static/ux-peer-perception.js"></script>
 <script src="/ux-channel/static/ux-peer-continuations.js"></script>
 <script src="/ux-channel/static/ux-peer-dom-drivers.js"></script>
 ```
+
+`ux-peer-dom-drivers.js` puts HTML into the page only after the check of `ux-channel.js`. Without that file it refuses HTML and warns in the console.
 
 Perception is a **separate module**. Do not fold it into the kernel.
 
