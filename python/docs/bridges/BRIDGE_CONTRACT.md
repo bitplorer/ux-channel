@@ -66,7 +66,9 @@ Python **never** holds a Chart.js instance. It only holds **ids + JSON**.
 | Wire shape | **Protocol version** `v: "1"` + op names | Additive ops only without major bump |
 | Idempotent **actions** | **Python** `@ch.on(idempotent=True)` + idempotency keys | Protects *server* re-POST; does **not** auto-dedupe client `bridge.call` |
 | Idempotent **mount** | **JS** | Remount destroys previous instance for same `id` |
-| One **mount** at a time per `id` | **JS** | It lasts until `adapter.mount` and `handle.ready` (if any) resolve. Other ops for the `id` wait, and nothing else on the page does: the next op of the Result runs at once. An update that waits while its host is replaced is dropped, because the new host brings its own props; a host removed meanwhile is destroyed then; after a failure the next scan retries |
+| One **mount** at a time per `id` | **JS** | It lasts until `adapter.mount` and `handle.ready` (if any) resolve. Other ops for the `id` wait, and nothing else on the page does: the next op of the Result runs at once. A host removed meanwhile is destroyed then; after a failure the next scan retries |
+| A **paint** around a mounted widget (`morph`, `swap`, a push; with or without Idiomorph) | **JS** | A host that comes back with the same `id`, package and tag stays the same element: what the library built, its focus and scroll stay. HTML that the server paints inside the host is not used. The server's attributes arrive, and a class or style that the library set stays. Changed props go once to `update(handle, props, true)`, equal ones not at all. An adapter without `update` is destroyed and mounted again. A host that does not come back is destroyed once |
+| `bridge.update` | **JS** | Also writes the merged props to the host, so the next paint is compared with them. Paint the new props on the server too, or a later paint takes the widget back to the old ones |
 | npm API drift | **You** (adapter + tests) | Pin `chart.js@x` in app; adapter is the anti-corruption layer |
 
 ### What is NOT enforced today

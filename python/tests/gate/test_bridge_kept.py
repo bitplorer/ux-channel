@@ -1,0 +1,43 @@
+"""A mounted widget survives a paint around it, with and without Idiomorph (#401). In a real browser, like test_dialog.py."""
+
+from __future__ import annotations
+
+import pytest
+
+from gate.test_dialog import run_cases
+
+USED = [True, "typed", True, 1, 300, True]  # same element, text, focus, caret, scroll, the library's class
+KEPT = [[[], USED], [['update a {"n":5} all'], USED], [1, 1, 1]]
+WANT = {
+    "kept: morph": KEPT,
+    "kept: outer": KEPT,
+    "kept: inner": KEPT,
+    # There the element leaves the page for a moment, so its field says blur.
+    "kept: in a browser without moveBefore": [[["blur a"], USED], [["blur a", 'update a {"n":5} all'], USED], [1, 1, 1]],
+    "kept: the host is the target": [['update a {"n":2} all'], USED],
+    "two change places": [['update b {"n":2} all'], [True, True, ["in b", "in a"], 2]],
+    "no update: rebuilt": [[[], USED], ["blur a", "destroy a", 'mount a {"n":2}'], [2, "", 1]],
+    "one goes, one comes": [["destroy a", 'mount c {"n":1}'], [2, ["b", "c"]]],
+    "all go": [["destroy a"], [0, [], 2]],
+    "another adapter or tag": [["destroy a", "destroy b", 'mount a {"n":1}', 'mount b {"n":1}'], [2, "article", "fixed"]],
+    "an adapter that nobody has": [["destroy a"], 0],
+    "painted while it loads": [['mount a {"n":1}'], ['update a {"n":2} all'], 1],
+    "gone while it loads": [['mount a {"n":1}', "destroy a"], [0, []]],
+    "attributes": [["lib", "three", "two"], "blue", "", "20px", "", "1", "", 1, 1],
+    "bridge.update, then a paint": [
+        [['update a {"n":2}', 'update b {"n":2}'], {"n": 2, "m": 1}], [], ['update a {"n":1,"m":1} all'],
+    ],
+    "an optimistic paint that is taken back": [[], USED],
+    "the check of the HTML": [[[], [0, False, "new", 0]], ["destroy a"], [0, 0]],
+}
+
+
+@pytest.fixture(scope="module")
+def seen() -> dict:
+    return run_cases("js_bridge_kept_cases.mjs")
+
+
+@pytest.mark.parametrize("morph", ["plain", "idiomorph"])
+@pytest.mark.parametrize("case", WANT)
+def test_widget(seen, case, morph):
+    assert seen[f"{case} {morph}"] == WANT[case]

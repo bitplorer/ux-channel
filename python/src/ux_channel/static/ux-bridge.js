@@ -5,6 +5,7 @@
  * Load adapters (builtins.js / widgets.js) *after* this file.
  *
  * Public surface: register / apply / scan / instances / version.
+ * keep / html are for ux-channel.js: a mounted host survives a paint around it.
  * Scan passes the host element as op._el so mount does not re-query.
  *
  * Mount: one at a time per id. It ends when adapter.mount and, if the handle has
@@ -13,6 +14,10 @@
  * Update: adapter.update(handle, props) → handle.update(props) → remount.
  * Call:   adapter.call(handle, method, args) → handle[method](...args).
  * Adapters put methods on the handle; they should not re-wrap these verbs.
+ *
+ * Paint: a host that comes back with the same id, package and tag stays the same
+ * element. What the library built and set stays; the server's attributes arrive, and
+ * changed props go to update once. Without an update the host is built anew.
  */
 (function (global) {
   "use strict";
@@ -27,6 +32,7 @@
   var adapters = Object.create(null);
   var instances = Object.create(null);
   var loading = Object.create(null); // id -> promise, until that mount has settled
+  var hosts = Object.create(null); // id -> its mount, also while it loads
 
   function register(name, adapter) {
     if (!name || !adapter || typeof adapter.mount !== "function") {
@@ -70,6 +76,17 @@
         return Promise.resolve();
       }
       var attached = el.isConnected;
+      var before = hosts[id];
+      var props = op.props || {};
+      var mount = (hosts[id] = {
+        id: id,
+        package: op.package,
+        el: el,
+        adapter: adapter,
+        props: props,
+        // The host as the server painted it, to tell its attributes from the library's.
+        painted: before && before.el === el ? before.painted : el.cloneNode(false),
+      });
       var mounting = Promise.resolve()
         .then(function () {
           var old = instances[id];
@@ -77,7 +94,7 @@
           return old && old.dispose();
         })
         .then(function () {
-          return adapter.mount(el, op.props || {});
+          return adapter.mount(el, props);
         })
         .then(function (handle) {
           var dispose =
@@ -91,13 +108,9 @@
           return Promise.resolve(handle && handle.ready).then(
             function () {
               if (attached && !el.isConnected) return dispose();
-              instances[id] = {
-                package: op.package,
-                handle: handle,
-                el: el,
-                dispose: dispose,
-                adapter: adapter,
-              };
+              mount.handle = handle;
+              mount.dispose = dispose;
+              instances[id] = mount;
             },
             function (error) {
               dispose();
@@ -107,6 +120,7 @@
         });
       var settled = function () {
         delete loading[id];
+        if (instances[id] !== mount) delete hosts[id];
         // The host went away meanwhile; a new one with this id may be waiting.
         if (attached && !el.isConnected) setTimeout(scan, 0);
       };
@@ -120,6 +134,10 @@
         console.warn("[ux-bridge] update missing instance", id);
         return Promise.resolve();
       }
+      inst.props = op.replace ? op.props || {} : Object.assign({}, inst.props, op.props);
+      [inst.el, inst.painted].forEach(function (el) {
+        el.setAttribute("data-channel-bridge-props", JSON.stringify(inst.props));
+      });
       if (inst.adapter.update) {
         return Promise.resolve(inst.adapter.update(inst.handle, op.props, op.replace));
       }
@@ -131,8 +149,8 @@
         op: "bridge.mount",
         id: id,
         package: inst.package,
-        props: op.props,
-        target: op.target,
+        props: inst.props,
+        _el: inst.el,
       });
       return Promise.resolve(); // as above: the caller does not wait for a library
     }
@@ -154,15 +172,172 @@
     if (op.op === "bridge.destroy") {
       var inst3 = instances[id];
       if (!inst3) return Promise.resolve();
-      return Promise.resolve()
-        .then(function () {
-          return inst3.dispose && inst3.dispose();
-        })
-        .then(function () {
-          delete instances[id];
-        });
+      // Now, not later: a second call for this id must not end it again.
+      delete instances[id];
+      delete hosts[id];
+      return Promise.resolve().then(inst3.dispose);
     }
     return Promise.resolve();
+  }
+
+  function readProps(el) {
+    try {
+      return JSON.parse(el.getAttribute("data-channel-bridge-props")) || {};
+    } catch (e) {
+      return {};
+    }
+  }
+
+  // The order of the keys does not matter.
+  function sameProps(a, b) {
+    var text = function (value) {
+      return JSON.stringify(value, function (key, v) {
+        if (!v || typeof v !== "object" || Array.isArray(v)) return v;
+        var sorted = Object.create(null);
+        Object.keys(v).sort().forEach(function (k) { sorted[k] = v[k]; });
+        return sorted;
+      });
+    };
+    return text(a) === text(b);
+  }
+
+  // Only what changed between two paints, so what the library set stays.
+  function takeAttributes(el, was, now) {
+    var names = was.getAttributeNames().concat(now.getAttributeNames());
+    names.forEach(function (name, i) {
+      var value = now.getAttribute(name);
+      if (names.indexOf(name) !== i || value === was.getAttribute(name)) return;
+      if (name === "class") {
+        was.classList.forEach(function (c) { if (!now.classList.contains(c)) el.classList.remove(c); });
+        now.classList.forEach(function (c) { el.classList.add(c); });
+      } else if (name === "style") {
+        Array.prototype.forEach.call(was.style, function (p) {
+          if (!now.style.getPropertyValue(p)) el.style.removeProperty(p);
+        });
+        Array.prototype.forEach.call(now.style, function (p) {
+          el.style.setProperty(p, now.style.getPropertyValue(p), now.style.getPropertyPriority(p));
+        });
+      } else if (value === null) el.removeAttribute(name);
+      else el.setAttribute(name, value);
+    });
+  }
+
+  // moveBefore keeps focus, scroll and iframes; without it the element leaves the page for a moment.
+  function place(parent, el, next) {
+    try {
+      parent.moveBefore(el, next);
+    } catch (e) {
+      parent.insertBefore(el, next);
+    }
+  }
+
+  // The mounts in root (and root itself), without those inside another one.
+  function mountsIn(root) {
+    var found = Object.keys(hosts)
+      .map(function (id) { return hosts[id]; })
+      .filter(function (m) { return m.el.isConnected && root.contains(m.el); });
+    return found.filter(function (m) {
+      return !found.some(function (other) { return other !== m && other.el.contains(m.el); });
+    });
+  }
+
+  /**
+   * Take the mounted hosts out of the way of a paint of root; back() ends it.
+   * Until then an empty host as the server painted it stands for each, so the paint and
+   * Idiomorph never touch a live one. ``root`` is what to paint, ``focused`` says that the
+   * focus is in one of them.
+   */
+  function keep(root) {
+    var mounts = mountsIn(root);
+    if (!mounts.length) return { root: root, focused: false, back: function () {} };
+    var active = document.activeElement;
+    var focused = mounts.some(function (m) { return m.el.contains(active); });
+    var caret = focused && typeof active.selectionStart === "number"
+      ? [active.selectionStart, active.selectionEnd, active.selectionDirection] : null;
+    var text = document.getSelection();
+    var range = focused && !caret && text && text.anchorNode
+      ? [text.anchorNode, text.anchorOffset, text.focusNode, text.focusOffset] : null;
+    var scrolled = [];
+    var aside = document.createElement("div");
+    // After body: a selector finds the painted host first.
+    document.documentElement.appendChild(aside);
+    mounts.forEach(function (m) {
+      [m.el].concat(Array.from(m.el.querySelectorAll("*"))).forEach(function (el) {
+        if (el.scrollTop || el.scrollLeft) scrolled.push([el, el.scrollTop, el.scrollLeft]);
+      });
+      var standIn = m.painted.cloneNode(false);
+      if (m.el === root) root = standIn;
+      m.el.parentNode.insertBefore(standIn, m.el);
+      place(aside, m.el, null);
+    });
+    function back() {
+      var changed = mounts.filter(function (m) {
+        var now = Array.from(document.querySelectorAll("[data-channel-bridge-id]")).filter(function (el) {
+          return el.getAttribute("data-channel-bridge-id") === m.id && !aside.contains(el);
+        })[0];
+        var pkg = now && now.getAttribute("data-channel-bridge-package");
+        // Without the attribute the page says nothing about props: they came with an op.
+        var props = now && now.hasAttribute("data-channel-bridge-props") ? readProps(now) : m.props;
+        var differs = !sameProps(props, m.props);
+        var loads = instances[m.id] !== m;
+        var updates = loads || m.adapter.update || (m.handle && typeof m.handle.update === "function");
+        if (!now || now.localName !== m.el.localName || (pkg && pkg !== m.package) || (differs && !updates)) {
+          m.el.remove();
+          // One that still loads ends itself when it is ready.
+          if (!loads) settle({ op: "bridge.destroy", id: m.id });
+          return false;
+        }
+        takeAttributes(m.el, m.painted, now);
+        m.painted = now.cloneNode(false);
+        m.props = props;
+        place(now.parentNode, m.el, now);
+        now.remove();
+        return differs;
+      });
+      aside.remove();
+      scrolled.forEach(function (s) {
+        if (s[0].scrollTop !== s[1]) s[0].scrollTop = s[1];
+        if (s[0].scrollLeft !== s[2]) s[0].scrollLeft = s[2];
+      });
+      if (focused && active.isConnected) {
+        if (document.activeElement !== active) active.focus({ preventScroll: true });
+        if (caret && active.selectionStart !== caret[0]) active.setSelectionRange.apply(active, caret);
+        if (range && text.anchorNode !== range[0]) text.setBaseAndExtent.apply(text, range);
+      }
+      changed.forEach(function (m) {
+        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true });
+      });
+    }
+    return { root: root, focused: focused, back: back };
+  }
+
+  // Nobody waits for it; a failure is reported as an error that no caller handles.
+  function settle(op) {
+    new Promise(function (resolve) { resolve(apply(op)); });
+  }
+
+  // The HTML of root as the server knows it, without what the libraries built: to paint it again later.
+  function html(root) {
+    var copy = root.cloneNode(true);
+    var live = Array.from(root.querySelectorAll("*"));
+    var copies = Array.from(copy.querySelectorAll("*"));
+    mountsIn(root).forEach(function (m) {
+      var painted = m.painted.cloneNode(false);
+      if (m.el === root) copy = painted;
+      else copies[live.indexOf(m.el)].replaceWith(painted);
+    });
+    return copy.outerHTML;
+  }
+
+  // An op set these attributes on a host: from now on they are the server's.
+  function note(el, names) {
+    var id = el.getAttribute("data-channel-bridge-id");
+    if (!hosts[id] || hosts[id].el !== el) return;
+    names.forEach(function (name) {
+      var value = el.getAttribute(name);
+      if (value === null) hosts[id].painted.removeAttribute(name);
+      else hosts[id].painted.setAttribute(name, value);
+    });
   }
 
   function scan(root) {
@@ -175,18 +350,11 @@
       if (!id || !pkg || loading[id]) return;
       // Skip a mounted id, unless its host was replaced by this one.
       if (instances[id] && instances[id].el.isConnected !== false) return;
-      var props = {};
-      var raw = el.getAttribute("data-channel-bridge-props");
-      if (raw) {
-        try {
-          props = JSON.parse(raw);
-        } catch (e) {}
-      }
       apply({
         op: "bridge.mount",
         id: id,
         package: pkg,
-        props: props,
+        props: readProps(el),
         _el: el,
       });
     });
@@ -196,6 +364,9 @@
     register: register,
     apply: apply,
     scan: scan,
+    keep: keep,
+    html: html,
+    note: note,
     instances: instances,
     version: "0.1.2",
   };

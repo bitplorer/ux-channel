@@ -947,6 +947,22 @@
     }
   }
 
+  // paint(root) with the mounted widgets of target out of its way; they come back after it.
+  function aroundWidgets(target, paint) {
+    var kept = global.uxBridge && global.uxBridge.keep && global.uxBridge.keep(target);
+    if (!kept) return paint(target, false);
+    try {
+      return paint(kept.root, kept.focused);
+    } finally {
+      kept.back();
+    }
+  }
+
+  // A widget's own elements are not part of what the server painted.
+  function paintedHtml(el) {
+    return global.uxBridge && global.uxBridge.html ? global.uxBridge.html(el) : el.outerHTML;
+  }
+
   function applyMorphBody(targetSel, html) {
     html = guardedHtml(html);
     var target = qs(targetSel);
@@ -954,7 +970,13 @@
       console.warn("[ux-channel] morph target not found:", targetSel);
       return null;
     }
-    var focusSnap = snapshotFocus();
+    return aroundWidgets(target, function (root, inWidget) {
+      return morphInto(root, targetSel, html, inWidget);
+    });
+  }
+
+  function morphInto(target, targetSel, html, inWidget) {
+    var focusSnap = inWidget ? null : snapshotFocus();
     var scrollSnap = snapshotScroll(targetSel);
     var keepSnap = snapshotKeepValues(target);
     var editSnap = snapshotEdits(target);
@@ -1017,9 +1039,11 @@
     if (!target) return;
     mode = mode || "outerHTML";
     if (mode === "innerHTML") {
-      var editSnap = snapshotEdits(target);
-      target.innerHTML = guardedHtml(html, target);
-      restoreEdits(target, editSnap);
+      aroundWidgets(target, function (root) {
+        var editSnap = snapshotEdits(root);
+        root.innerHTML = guardedHtml(html, root);
+        restoreEdits(root, editSnap);
+      });
       reaperBridges();
       return;
     }
@@ -1409,6 +1433,7 @@
             }
             ae.setAttribute(k, v);
           });
+          if (global.uxBridge && global.uxBridge.note) global.uxBridge.note(ae, Object.keys(op.attrs));
         }
         break;
       case "clear_errors":
@@ -2141,7 +2166,7 @@
     attachHello(intent);
     if (opts.optimistic && target) {
       var el = qs(target);
-      if (el) optimisticStack.push({ target: target, html: el.outerHTML });
+      if (el) optimisticStack.push({ target: target, html: paintedHtml(el) });
       if (opts.optimisticHtml) applyMorph(target, opts.optimisticHtml);
     }
     return enqueue(function () { return postIntent(intent, 0, opts.abortHolder); });
@@ -3450,7 +3475,7 @@
       var sel = '[data-channel-id="' + uid + '"]';
       var el = document.querySelector(sel);
       if (!el) return null;
-      var prev = el.outerHTML;
+      var prev = paintedHtml(el);
       applyMorph(sel, html);
       return function rollback() { applyMorph(sel, prev); };
     },

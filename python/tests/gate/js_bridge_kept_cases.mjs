@@ -1,0 +1,178 @@
+// Cases for test_bridge_kept.py. `t` is from js_browser.mjs. The adapters are the test's own: they load no library.
+import fs from "node:fs";
+
+const bridge = fs.readFileSync(new URL("../../src/ux_channel/static/ux-bridge.js", import.meta.url), "utf8");
+
+const ADAPTERS = `
+  window.log = []; window.live = 0; window.ran = 0; window.loads = [];
+  function widget(updates, slow) {
+    return { mount(el, props) {
+      const id = el.dataset.channelBridgeId, tick = () => {};
+      log.push("mount " + id + " " + JSON.stringify(props));
+      // As a library does: it empties the host, marks it and builds its own content.
+      el.innerHTML = '<input name="q"><div class="long" style="height:40px;overflow:auto"><p style="height:900px">long</p></div>';
+      el.classList.add("lib");
+      el.style.minHeight = "20px";
+      el.querySelector("input").addEventListener("blur", () => log.push("blur " + id));
+      window.addEventListener("resize", tick);
+      live++;
+      const handle = { destroy() { log.push("destroy " + id); window.removeEventListener("resize", tick); live--; } };
+      if (updates) handle.update = (p, replace) => log.push("update " + id + " " + JSON.stringify(p) + (replace ? " all" : ""));
+      if (slow) handle.ready = new Promise((ready) => loads.push(ready));
+      return handle;
+    } };
+  }
+  uxBridge.register("w", widget(true));
+  uxBridge.register("fixed", widget(false));
+  uxBridge.register("slow", widget(true, true));
+  window.host = (id) => document.querySelector('#box [data-channel-bridge-id="' + id + '"]');
+  uxBridge.scan(document);`;
+
+const host = (id, props, { pkg = "w", tag = "div", more = "", inner = "" } = {}) =>
+  `<${tag} data-channel-bridge-id="${id}" data-channel-bridge-package="${pkg}"`
+  + (props === null ? "" : ` data-channel-bridge-props='${JSON.stringify(props)}'`) + `${more}>${inner}</${tag}>`;
+const box = (inner) => `<section id="box">${inner}</section>`;
+const morph = (inner) => ({ op: "morph", target: "#box", html: box(inner) });
+const WAYS = {
+  morph,
+  outer: (inner) => ({ op: "swap", target: "#box", html: box(inner), swap: "outerHTML" }),
+  inner: (inner) => ({ op: "swap", target: "#box", html: inner, swap: "innerHTML" }),
+};
+
+async function start(t) {
+  await t.ev(bridge + ";0");
+  await t.ev(ADAPTERS + ";0");
+  await t.painted();
+}
+const log = (t) => t.ev("log.splice(0)");
+
+// The visitor has typed, scrolled and is in the field.
+const use = (t, id) => t.ev(`window.was = host("${id}"); was.querySelector("input").value = "typed"; was.querySelector("input").focus();
+  was.querySelector("input").setSelectionRange(1, 3); was.querySelector(".long").scrollTop = 300; 0`);
+const used = (t, id) => t.ev(`(() => { const h = host("${id}"), i = h.querySelector("input");
+  return [h === was, i && i.value, !!i && document.activeElement === i, i && i.selectionStart, h.childElementCount && h.querySelector(".long").scrollTop,
+    h.classList.contains("lib")]; })()`);
+
+const kept = (paint) => ({
+  html: box("<h2>1</h2>" + host("a", { n: 1, m: 2 })),
+  async run(t) {
+    await start(t);
+    await use(t, "a");
+    await log(t);
+    await t.push(paint("<h2>2</h2>" + host("a", { m: 2, n: 1 }, { inner: "<b>from the server</b>" })));
+    const same = [await log(t), await used(t, "a")];
+    await t.push(paint("<h2>3</h2>" + host("a", { n: 5 })));
+    return [same, [await log(t), await used(t, "a")], await t.ev("[live, document.querySelectorAll('h2').length, document.querySelectorAll('[data-channel-bridge-id]').length]")];
+  },
+});
+
+export const cases = {
+  ...Object.fromEntries(Object.entries(WAYS).map(([name, paint]) => ["kept: " + name, kept(paint)])),
+  "kept: in a browser without moveBefore": { ...kept(morph), async run(t) {
+    await t.ev("delete Element.prototype.moveBefore");
+    return kept(morph).run(t);
+  } },
+  "kept: the host is the target": { html: box(host("a", { n: 1 })), async run(t) {
+    await start(t);
+    await use(t, "a");
+    await log(t);
+    const target = '[data-channel-bridge-id="a"]';
+    await t.push({ op: "morph", target, html: host("a", { n: 1 }) }, { op: "swap", target, html: "<b>x</b>", swap: "innerHTML" },
+      { op: "swap", target, html: host("a", { n: 2 }), swap: "outerHTML" });
+    return [await log(t), await used(t, "a")];
+  } },
+  "two change places": { html: box(host("a", { n: 1 }) + host("b", { n: 1 })), async run(t) {
+    await start(t);
+    await t.ev(`window.a = host("a"); window.b = host("b"); a.querySelector("input").value = "in a"; b.querySelector("input").value = "in b"`);
+    await log(t);
+    await t.push(morph("<p>" + host("b", { n: 2 }) + "</p><hr>" + host("a", { n: 1 })));
+    return [await log(t), await t.ev(`[host("a") === a, host("b") === b, [...document.querySelectorAll("#box input")].map((i) => i.value), live]`)];
+  } },
+  "no update: rebuilt": { html: box(host("a", { n: 1 }, { pkg: "fixed" })), async run(t) {
+    await start(t);
+    await use(t, "a");
+    await log(t);
+    await t.push(morph("1" + host("a", { n: 1 }, { pkg: "fixed" })));
+    const same = [await log(t), await used(t, "a")];
+    await t.push(morph("2" + host("a", { n: 2 }, { pkg: "fixed" })));
+    return [same, await log(t), await t.ev(`[host("a").childElementCount, host("a").querySelector("input").value, live]`)];
+  } },
+  "one goes, one comes": { html: box(host("a", { n: 1 }) + host("b", { n: 1 })), async run(t) {
+    await start(t);
+    await log(t);
+    // Two paints in one op: the page looks for lost widgets after each.
+    await t.push({ op: "seq", ops: [morph(host("b", { n: 1 }) + host("c", { n: 1 })), morph(host("c", { n: 1 }) + host("b", { n: 1 }))] });
+    return [await log(t), await t.ev("[live, Object.keys(uxBridge.instances).sort()]")];
+  } },
+  "all go": { html: box(host("a", { n: 1 })), async run(t) {
+    await start(t);
+    await log(t);
+    await t.push({ op: "swap", target: "#box", html: "", swap: "innerHTML" });
+    return [await log(t), await t.ev("[live, Object.keys(uxBridge.instances), document.documentElement.children.length]")];
+  } },
+  "another adapter or tag": { html: box(host("a", { n: 1 }) + host("b", { n: 1 })), async run(t) {
+    await start(t);
+    await log(t);
+    await t.push(morph(host("a", { n: 1 }, { pkg: "fixed" }) + host("b", { n: 1 }, { tag: "article" })));
+    return [(await log(t)).sort(), await t.ev(`[live, host("b").localName, uxBridge.instances.a.package]`)];
+  } },
+  "an adapter that nobody has": { html: box(host("a", { n: 1 })), async run(t) {
+    await start(t);
+    await log(t);
+    await t.push(morph(host("a", { n: 1 }, { pkg: "nobody" })));
+    return [await log(t), await t.ev("live")];
+  } },
+  "painted while it loads": { html: box(host("a", { n: 1 }, { pkg: "slow" })), async run(t) {
+    await start(t);
+    await t.push(morph("1" + host("a", { n: 1 }, { pkg: "slow" })));
+    await t.push(morph("2" + host("a", { n: 2 }, { pkg: "slow" })));
+    const before = await log(t);
+    await t.ev("loads.forEach((ready) => ready()); 0");
+    await t.painted();
+    return [before, await log(t), await t.ev("live")];
+  } },
+  "gone while it loads": { html: box(host("a", { n: 1 }, { pkg: "slow" })), async run(t) {
+    await start(t);
+    await t.push(morph("no widget"));
+    await t.ev("loads.forEach((ready) => ready()); 0");
+    await t.painted();
+    return [await log(t), await t.ev("[live, Object.keys(uxBridge.instances)]")];
+  } },
+  // The server's attributes arrive, what the library set stays.
+  "attributes": { html: box(host("a", { n: 1 }, { more: ' class="one two" style="color:red;width:10px" title="x"' })), async run(t) {
+    await start(t);
+    await t.push({ op: "set_attr", target: '[data-channel-bridge-id="a"]', attrs: { lang: "de" } });
+    await t.push(morph(host("a", { n: 1 }, { more: ' class="two three" style="color:blue" data-x="1"' })));
+    return t.ev(`[[...host("a").classList].sort(), host("a").style.color, host("a").style.width, host("a").style.minHeight,
+      host("a").title, host("a").dataset.x, host("a").lang, live, log.length]`);
+  } },
+  "bridge.update, then a paint": { html: box(host("a", { n: 1, m: 1 }) + host("b", null)), async run(t) {
+    await start(t);
+    await log(t);
+    await t.push({ op: "bridge.update", id: "a", props: { n: 2 } }, { op: "bridge.update", id: "b", props: { n: 2 } });
+    const written = [await log(t), await t.ev(`JSON.parse(host("a").dataset.channelBridgeProps)`)];
+    await t.push(morph("1" + host("a", { n: 2, m: 1 }) + host("b", null)));
+    const same = await log(t);
+    await t.push(morph("2" + host("a", { n: 1, m: 1 }) + host("b", null)));
+    return [written, same, await log(t)];
+  } },
+  "an optimistic paint that is taken back": { html: `<section id="box" data-channel-id="r">${host("a", { n: 1 })}</section>`, async run(t) {
+    await start(t);
+    await use(t, "a");
+    await log(t);
+    await t.ev(`window.back = uxChannel.optimisticMorph("r", '<section id="box">wait ${host("a", { n: 1 }).replace(/'/g, "\\'")}</section>'); back(); 0`);
+    await t.painted();
+    await t.push(morph(host("a", { n: 1 })));
+    return [await log(t), await used(t, "a")];
+  } },
+  // What the check refuses today is refused also in the part that the widget does not take.
+  "the check of the HTML": { html: box(host("a", { n: 1 })), async run(t) {
+    await start(t);
+    await log(t);
+    await t.push(WAYS.inner(host("a", { n: 1 }, { more: ' onclick="ran = 1" title="new"', inner: '<img src="x" onerror="ran = 1">' })));
+    await t.ev(`host("a").click()`);
+    const first = [await log(t), await t.ev(`[ran, host("a").hasAttribute("onclick"), host("a").title, document.querySelectorAll("img").length]`)];
+    await t.push(morph(host("a", { n: 1 }, { inner: "<noscript>x</noscript>" })));
+    return [first, await log(t), await t.ev(`[ran, live]`)];
+  } },
+};

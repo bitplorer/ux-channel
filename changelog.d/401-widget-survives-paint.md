@@ -1,0 +1,1 @@
+- A mounted widget survives a paint around it (#401), with and without Idiomorph. Before, each answer built it anew, and with Idiomorph it went blank. The same element stays, with its focus and scroll, and changed props go to the adapter's `update` once. An adapter without `update` is built again. A widget that is gone is destroyed once; it could be up to three times.
