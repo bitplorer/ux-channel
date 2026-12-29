@@ -3,7 +3,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Sequence
 
-from ux_channel.protocol.ops import signal_path
+from ux_channel.protocol.ops import _signal_path
 
 
 class Op:
@@ -94,7 +94,7 @@ class Op:
     @staticmethod
     def signal_set(path: str, value: Any) -> "Op":
         _ne(path, "signal.set path")
-        return Op("signal", "set", {"path": signal_path(path), "value": value})
+        return Op("signal", "set", {"path": _signal_path(path), "value": value})
 
     @staticmethod
     def timer_set(timer_id: str, ms: int, *nested: "Op") -> "Op":
