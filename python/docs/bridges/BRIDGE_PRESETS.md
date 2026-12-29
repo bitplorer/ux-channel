@@ -163,8 +163,10 @@ A value is shown as text. To pass markup, say so with `html`:
 | Leaflet popup, `attribution` | `"A & B"` | `{"html": "<b>A</b>"}` |
 | Quill | `setText` | `html`, `set_html(...)` |
 
-**`html` must never hold text of a visitor that is not escaped.** A value of a visitor must be a string: check its type, or a dict from their JSON counts as markup. Quill reads its `html` with its own parser and keeps only what the editor can hold.
+**`html` must never hold text of a visitor that is not escaped.** A value of a visitor must be a string: check its type, or a dict from their JSON counts as markup. The browser takes out of `html` what `morph_html_policy="strict"` takes out of a morph, whatever the policy of the app is: handlers, dangerous URLs, `script`, `iframe`, `object` and so on. It needs `ux-channel.js` for that and shows nothing without it. Your own adapter does the same with `uxChannel.strictHtml(html, element)`; `null` means that all of it is refused.
 
-Two more inputs are code, not text. Leave `security_level` of `MermaidBridge` at `"strict"` when a visitor writes any part of the chart. Even then a label can show simple markup, such as an image. The level is one for the whole page, so one looser chart also loosens the others. Give `LottieBridge` only animations of your own, because an animation file can hold expressions that run.
+Mermaid always runs at its `strict` level. A label can still show simple markup, such as an image.
+
+A Lottie animation is data only: its expressions do not run, and fonts by address (`fPath`) are not loaded. The build that `widgets.js` loads by itself has no expressions and no effects and draws svg only. If the page brings its own lottie-web, take a `lottie_light` build when visitors can write HTML: the full one also plays, when it loads, every element with the class `lottie` or `bodymovin`.
 
 Scripts: ``bridge_script_tags()`` (ux-bridge + builtins + widgets), or ``widgets_script_tags()`` / ``builtins_script_tags()``.
