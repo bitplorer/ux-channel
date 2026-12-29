@@ -8,7 +8,7 @@ from ux_channel.protocol.types import Intent
 
 @pytest.fixture
 def reg():
-    return ActionRegistry(secret="test-secret-key-32chars-minimum!!", require_cap=False, expose_internal_errors=True)
+    return ActionRegistry(secret="test-secret-key-32chars-minimum!!", require_cap=False)
 
 
 @pytest.mark.asyncio

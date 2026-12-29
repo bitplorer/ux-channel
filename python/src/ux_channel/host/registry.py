@@ -333,7 +333,6 @@ _WITHOUT_CONFIG: dict[str, Any] = {
     "max_html_bytes": DEFAULT_MAX_HTML_BYTES,
     "max_ops": DEFAULT_MAX_OPS,
     "max_result_bytes": DEFAULT_MAX_RESULT_BYTES,
-    "expose_internal_errors": False,
     "action_timeout_s": 0.0,
     "require_principal": False,
 }
@@ -401,7 +400,6 @@ class ActionRegistry:
         max_ops: Optional[int] = None,
         max_result_bytes: Optional[int] = None,
         verify_form_in_cap: bool = False,
-        expose_internal_errors: Optional[bool] = None,
         action_timeout_s: Optional[float] = None,
         config: Optional["ChannelConfig"] = None,
         nonce_store: Optional[NonceStore] = None,
@@ -431,7 +429,6 @@ class ActionRegistry:
             "max_html_bytes": max_html_bytes,
             "max_ops": max_ops,
             "max_result_bytes": max_result_bytes,
-            "expose_internal_errors": expose_internal_errors,
             "action_timeout_s": action_timeout_s,
             "require_principal": require_principal,
             "previous_secrets": None if previous_secrets is None else tuple(previous_secrets),
@@ -960,8 +957,7 @@ class ActionRegistry:
                 reason=type(exc).__name__,
             )
             # The caller sees this text: what the resolver said is for the log.
-            why = f": {self._internal_message(exc)}" if self.expose_internal_errors else ""
-            raise AuthResolverFailed(f"auth_resolver failed{why}") from exc
+            raise AuthResolverFailed("auth_resolver failed") from exc
 
     def _prepare(
         self, intent: Intent | Mapping[str, Any]
@@ -1433,7 +1429,7 @@ class ActionRegistry:
             from ux_channel.protocol.error_map import ensure_error_meta
 
             return ensure_error_meta(
-                Result.failure("internal", self._internal_message(exc), action=intent.action, request_id=intent.request_id)
+                Result.failure("internal", "internal error", action=intent.action, request_id=intent.request_id)
             )
         return None
 
@@ -1519,10 +1515,10 @@ class ActionRegistry:
             result = _call_encode_result(
                 value, renderer=self._renderer, default_target=intent.target, meta=meta
             )
-        except Exception as exc:  # noqa: BLE001
+        except Exception:  # noqa: BLE001
             logger.exception("encode_error action=%s", log_text(intent.action))
             if ran[:1] != ["ok"] or (isinstance(value, Mapping) and not value.get("ok", True)):
-                return Result.failure("encode_error", self._internal_message(exc), **meta)
+                return Result.failure("encode_error", "internal error", **meta)
             return _done_not_shown("encode_error", meta)
         if not result.ok and result.error is not None and result.error.code == "render_error":
             # Only the refresh after the work failed.
@@ -1533,11 +1529,6 @@ class ActionRegistry:
         if ran:  # a mapping can say so too, which ``_status`` does not read
             ran[0] = "ok" if result.ok else "failed"
         return result
-
-    def _internal_message(self, exc: BaseException) -> str:
-        if self.expose_internal_errors:
-            return str(exc) or exc.__class__.__name__
-        return "internal error"
 
     def _build_ctx(
         self,
@@ -2138,7 +2129,7 @@ class ActionRegistry:
 
                 self._stamp_meta(intent, timed_out, t0)
                 return ensure_error_meta(timed_out)
-            except Exception as exc:  # noqa: BLE001
+            except Exception:  # noqa: BLE001
                 logger.exception("action_internal action=%s", intent.action)
                 if ran[:1] == ["ok"]:  # its painting raised, not the action
                     done = _with_client_ops(_done_not_shown("render_error", meta))
@@ -2147,7 +2138,7 @@ class ActionRegistry:
                     intent,
                     Result.failure(
                         "internal",
-                        self._internal_message(exc),
+                        "internal error",
                         **{k: v for k, v in meta.items() if v is not None},
                     ),
                     t0,
@@ -2386,7 +2377,7 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            except Exception as exc:  # noqa: BLE001
+            except Exception:  # noqa: BLE001
                 logger.exception("action_internal action=%s", intent.action)
                 if ran[:1] == ["ok"]:  # its painting raised, not the action
                     done = _with_client_ops(_done_not_shown("render_error", meta))
@@ -2395,7 +2386,7 @@ class ActionRegistry:
                     intent,
                     Result.failure(
                         "internal",
-                        self._internal_message(exc),
+                        "internal error",
                         **{k: v for k, v in meta.items() if v is not None},
                     ),
                     t0,

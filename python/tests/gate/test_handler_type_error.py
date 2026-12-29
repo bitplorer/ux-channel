@@ -26,7 +26,7 @@ class Form(BaseModel):
 
 def boot(**config):
     app = FastAPI()
-    config = {"require_cap": False, "expose_internal_errors": False, **config}
+    config = {"require_cap": False, **config}
     ch = Channel.boot(
         app,
         config=ChannelConfig.development(

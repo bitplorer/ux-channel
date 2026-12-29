@@ -26,7 +26,7 @@ def test_the_variable_starts_production(monkeypatch, build):
     monkeypatch.setenv("UX_CHANNEL_ENV", "Production")
     config = build()
     assert config.environment == "production"
-    assert config.require_channel_header and not config.expose_internal_errors
+    assert config.require_channel_header
 
 
 @every_way
