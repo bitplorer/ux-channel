@@ -91,7 +91,7 @@
         props: props,
         // The host as the server painted it, to tell its attributes from the library's.
         painted: before && before.el === el ? before.painted : el.cloneNode(false),
-        asking: {}, // events whose answer is not here yet
+        asking: {}, // event -> its last one, until the answer is applied
         quiet: 0, // updates and calls that run
       });
       var gone = function () {
@@ -150,7 +150,8 @@
       });
       // The visitor is ahead of these props: after the answer to the last event.
       if (asks(inst)) {
-        inst.late = true;
+        // Only that answer knows what the visitor did, no push and no earlier answer.
+        inst.late = inst.late || Object.values(inst.asking).some(function (asked) { return asked.applying; });
         return Promise.resolve();
       }
       if (inst.adapter.update) {
@@ -215,8 +216,9 @@
       var channel = global.uxChannel;
       // Not before the mount has settled, and nothing after its end.
       if (instances[m.id] !== m || m.quiet || !channel || !channel.sendEvent) return;
-      if (channel.sendEvent(m.id, event, ownCopy(values || {}), over)) m.asking[event] = true;
-      // The last answer is applied. Refused, or painted meanwhile: the server's props are right.
+      var asked = { values: ownCopy(values || {}), over: over, applying: false };
+      if (channel.sendEvent(m.id, event, asked)) m.asking[event] = asked;
+      // The last answer is applied. If it refused or painted, the server's props are right.
       function over(refused) {
         delete m.asking[event];
         m.late = m.late || refused;

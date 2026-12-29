@@ -12,7 +12,7 @@ const SETUP = `
     mount(el, props, emit) {
       const set = (order) => { el.textContent = order.join(); el.order = order; emit("change", { order }); };
       emits.push(emit); log.push("mount"); set(props.order);
-      return { set, update(p) { log.push("update " + p.order); set(p.order); }, destroy() { log.push("destroy"); emit("change", { order: ["late"] }); } };
+      return { set, hang: () => new Promise(() => {}), update(p) { log.push("update " + p.order); set(p.order); }, destroy() { log.push("destroy"); emit("change", { order: ["late"] }); } };
     } });
   uxBridge.register("later", { fills: true, mount(el, props, emit) { emit("change", { order: ["loading"] });
     return { ready: new Promise((go) => { window.ready = go; }), update() {} }; } });
@@ -103,6 +103,50 @@ export const cases = {
     await answer(t, []);
     await t.push(morph(["a", "b"]));
     return seen(t);
+  } },
+  "paints that do not know the last value": { html: page(["a", "b"]), async run(t) {
+    await start(t);
+    await sort(t, "b", "a");
+    await t.push(morph(["a", "b"]));
+    await answer(t, []);
+    const out = [await seen(t)];
+    await sort(t, "a", "c");
+    await sort(t, "c", "a");
+    await answer(t, [morph(["a", "c"])]);
+    await answer(t, []);
+    return [...out, await seen(t), await sent(t)];
+  } },
+  "an answer that never ends": { html: box(`<button id="go" data-channel-action="go">x</button><input id="note" name="note" data-channel-action="note" data-channel-on="blur">` + host(["a", "b"]) + input()), async run(t) {
+    await start(t);
+    await sort(t, "b", "a");
+    await answer(t, [{ op: "bridge.call", id: "w", method: "hang", args: [] }]);
+    await t.click("note");
+    await t.input("Key", { type: "char", text: "Z" });
+    await t.click("go");
+    const note = await t.sent();
+    await answer(t, []);
+    await t.painted();
+    return [note, await t.sent()];
+  } },
+  "a click after two changes": { html: box(`<button id="go" data-channel-action="go">x</button>` + host(["a", "b"]) + input()), async run(t) {
+    await start(t);
+    await sort(t, "b", "a");
+    await sort(t, "c", "a");
+    await t.click("go");
+    const out = [await t.sent()];
+    await answer(t, []);
+    out.push(await t.sent());
+    await answer(t, []);
+    return [...out, await t.sent()];
+  } },
+  "once around it": { html: `<div data-channel-on="blur once">` + page(["a", "b"]) + "</div>", async run(t) {
+    await start(t);
+    await sort(t, "b", "a");
+    await answer(t, []);
+    await sort(t, "a", "b");
+    await answer(t, []);
+    await t.push(morph(["c"]));
+    return [await sent(t), await t.ev("shows()")];
   } },
   "a call of the server": { html: page(["a", "b"]), async run(t) {
     await start(t);

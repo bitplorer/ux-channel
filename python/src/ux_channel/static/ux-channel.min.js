@@ -1672,8 +1672,14 @@
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             answerTo = applyOpts.sent || null;
             var r;
+            var event = answerTo && answerTo.event;
             painting++;
-            try { r = applyOp(op); syncModals(); } finally { answerTo = null; painting--; }
+            if (event) event.applying = true;
+            try { r = applyOp(op); syncModals(); } finally {
+              answerTo = null;
+              painting--;
+              if (event) event.applying = false;
+            }
             if (r && typeof r.then === "function") {
               var done = Promise.resolve(r).then(function (v) {
                 emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
@@ -2416,6 +2422,7 @@
   }
 
   // The values of this moment, and what they are for. `event`: of a widget, only its own values.
+  // It is { values, over(refused), applying }, see ux-bridge.js.
   function takeForm(ctrl, event) {
     var thing = belongsTo(ctrl);
     return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event };
@@ -2431,7 +2438,8 @@
     if (!ctrl || (!item && isControlDisabled(ctrl))) return Promise.resolve();
     var action = ctrl.getAttribute("data-channel-action");
     if (!action) return Promise.resolve();
-    var opts = signalOpts(ctrl, signal);
+    // What data-channel-on says around a widget is for fields, such as "blur once".
+    var opts = event || (item && item.event) ? {} : signalOpts(ctrl, signal);
     var key = hostKey(ctrl) + "|" + action + "|" + (signal || "");
     if (opts.once && signalThrottleAt[key + "|once"]) return Promise.resolve();
     // Live fields: later input/change of the same control aborts the in-flight
@@ -2526,15 +2534,18 @@
           if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
         }, SIGNAL_COOLDOWN_MS);
       });
-    // The next value of a widget goes out with the Cap that this answer paints.
-    holder.first = item.event ? done : Promise.race([answered, done]);
+    holder.first = Promise.race([answered, done]);
     holder.done = done;
-    holder.settled = holder.first.then(function () {
+    // The next value of a widget goes out with the Cap that this answer paints. Others wait
+    // for that only while there is a next value: applying an answer may never end.
+    if (item.event) holder.rest = done.then(goOn);
+    holder.settled = holder.first.then(item.event ? function () { return holder.next ? holder.rest : undefined; } : goOn);
+    function goOn() {
       holder.over = true;
       sendNext(holder);
       var now = signalInFlight[key];
       return now && now !== holder ? now.settled : undefined;
-    });
+    }
     return done;
   }
 
@@ -2551,13 +2562,13 @@
   }
 
   // For ux-bridge.js: a widget's event is a field that is left, with these values. False: no control for it.
-  function sendEvent(id, event, values, over) {
+  function sendEvent(id, event, asked) {
     var ctrl = document.getElementById(id + "--" + event);
     if (!ctrl || !ctrl.getAttribute("data-channel-action") || isControlDisabled(ctrl)) {
       if (isDev()) console.warn("[ux-channel] no control for the event", event, "of", id);
       return false;
     }
-    fireControl(ctrl, "blur", null, null, { values: values, over: over });
+    fireControl(ctrl, "blur", null, null, asked);
     return true;
   }
 
@@ -2650,7 +2661,7 @@
       .filter(function (h) {
         return h.live && h.settled && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
       })
-      .map(function (h) { return live ? h.first : h.settled; })
+      .map(function (h) { return live ? h.first : (h.next && h.rest) || h.settled; })
       .concat(live ? [] : closing.map(function (entry) { return entry.holder && entry.holder.done; }));
     return running.length && !leaving ? Promise.all(running).then(run) : run();
   }
