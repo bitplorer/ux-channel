@@ -56,8 +56,9 @@ def _boot(*, require_channel_header: bool = True, require_cap: bool = True):
 
 def test_channel_header_ok_values():
     assert channel_header_ok({"X-Channel": "1"}, required=True) is True
-    assert channel_header_ok({"x-channel": "true"}, required=True) is True
-    assert channel_header_ok({"X-Channel": "yes"}, required=True) is True
+    assert channel_header_ok({"x-channel": "1"}, required=True) is True
+    assert channel_header_ok({"x-channel": "true"}, required=True) is False
+    assert channel_header_ok({"X-Channel": "yes"}, required=True) is False
     assert channel_header_ok({"X-Channel": "0"}, required=True) is False
     assert channel_header_ok({}, required=True) is False
     assert channel_header_ok({}, required=False) is True
