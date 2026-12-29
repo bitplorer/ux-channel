@@ -20,6 +20,7 @@ from ux_dom import Component, Document
 from ux_dom.dom import button, div, form, h1, header, input_, main, nav, p, raw, span
 
 from ux_channel import Channel, ChannelConfig
+from ux_channel.render.html import json_script
 from ux_channel.render.kit import (
     attr_string,
     demo_button,
@@ -245,7 +246,7 @@ def call():
   const log = (t) => {{ const el=document.getElementById("log"); el.textContent += t+"\\n"; }};
   let room=null;
   async function join(){{
-    room = await UxWebRTC.join({{ room: {ROOM!r}, rtcPath: {rtc!r},
+    room = await UxWebRTC.join({{ room: {json_script(ROOM)}, rtcPath: {json_script(rtc)},
       onMessage:(f,d)=>log("msg "+JSON.stringify(d)),
       onPeer:(id,st)=>log("peer "+id.slice(0,6)+" "+st),
       onError:(e)=>log("err "+JSON.stringify(e)) }});

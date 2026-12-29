@@ -24,16 +24,15 @@ HTML strings are only via ``ux_channel.render.kit.script_tags`` / ``attr_string`
 
 from __future__ import annotations
 
-from ux_channel.protocol import serde as _serde
-
 import secrets
 from dataclasses import dataclass
 from html import escape
 from typing import Any, Literal, Mapping, Optional
 
+from ux_channel.render.html import json_script
 from ux_channel.render.placement import Placement
 from ux_channel.realtime.sfu import SfuAdapter, get_sfu
-from ux_channel.realtime.webrtc import GUEST, check_sub
+from ux_channel.realtime.webrtc import DEFAULT_ROOM, GUEST, check_sub, rtc_name
 
 MediaMode = Literal["auto", "mesh", "sfu"]
 
@@ -86,7 +85,7 @@ class MediaPlugin:
 
     @property
     def client_json(self) -> str:
-        return _serde.dumps(self.client)
+        return json_script(self.client)
 
     @property
     def attrs_py(self) -> dict[str, str]:
@@ -211,7 +210,7 @@ class SfuBridge:
 
             { provider, url, token, room, identity, canPublish, canSubscribe }
         """
-        room = (room or "default").strip() or "default"
+        room = rtc_name(room or DEFAULT_ROOM)
         # Never the display name: it could be another person's id.
         identity = check_sub(sub or "") or f"{GUEST}{secrets.token_hex(12)}"
         if not self.configured():
@@ -311,7 +310,7 @@ class SfuBridge:
         html = script_tags(refs)
         html += (
             '\n<script type="application/json" id="ux-media-client">'
-            f"{_serde.dumps(client)}"
+            f"{json_script(client)}"
             "</script>"
         )
         return refs, html
