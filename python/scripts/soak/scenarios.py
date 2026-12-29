@@ -6,6 +6,7 @@ Each function(target, slo, **params) -> ScenarioResult
 
 from __future__ import annotations
 
+import os
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -325,8 +326,17 @@ def scenario_action_mix(client: Any, slo: SloConfig, **kw: Any) -> ScenarioResul
     )
 
 
+def rtc_metrics(client: Any) -> Any:
+    """Only this request carries the trace_token: a room route takes a bearer token for a ticket."""
+    token = os.environ.get("SOAK_TRACE_TOKEN", "").strip()
+    if not (token.isascii() and token.isprintable()):  # httpx would name it in its error
+        raise ValueError("SOAK_TRACE_TOKEN has a character that a header cannot carry")
+    headers = {"Authorization": f"Bearer {token}"} if token else {}
+    return client.get("/ux-channel/rtc/metrics", headers=headers)
+
+
 def scenario_metrics_slo(client: Any, slo: SloConfig, **kw: Any) -> ScenarioResult:
-    r = client.get("/ux-channel/rtc/metrics")
+    r = rtc_metrics(client)
     if r.status_code != 200:
         return ScenarioResult(
             name="metrics_slo", ok=False, error=f"status {r.status_code}"
