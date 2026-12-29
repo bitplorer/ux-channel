@@ -497,6 +497,8 @@ def test_who_goes_during_the_first_poll_does_not_stay_in_the_room(site, end_call
         await answer_and_end(site, socket)
         if end == "revoked":  # and no word about who is in the room
             assert (await socket.hear())["code"] == 1008
+        elif end == "gone":  # that is no error
+            assert not socket.task.exception()
         else:
             assert socket.task.cancelled() or socket.task.exception()
 

@@ -25,7 +25,7 @@ from typing import Any, Mapping, Optional, Union
 from urllib.parse import quote
 
 from ux_channel.asgi.core import limited_body
-from ux_channel.asgi.routes import add_route
+from ux_channel.asgi.routes import Socket, add_route, add_socket
 from ux_channel.asgi.pipeline import (
     check_body,
     content_type_error,
@@ -58,7 +58,7 @@ _LIMITER_DOWN = "rate limiter unavailable"
 # What the room routes turn off in add_route.
 _ROOM_ROUTE = {
     "header": "WHIP clients and servers use them too; a ticket lets in, or the Origin where none is required",
-    "limit": "the room gate counts per ticket: webrtc_rate_per_minute",
+    "limit": "the room gate counts who it lets in, per ticket or per address without one: webrtc_rate_per_minute",
 }
 
 
@@ -68,6 +68,8 @@ def _rtc_store_error(exc: Exception) -> str:
         return str(exc)
     _log.exception("rtc store call failed")
     return "store unavailable"
+
+from starlette.requests import HTTPConnection
 
 try:
     from fastapi import APIRouter, FastAPI, Request, Response, WebSocket
@@ -1406,8 +1408,32 @@ def mount_channel(
 
         room_route("/rtc", uid_rtc_post, _early_ticket)
 
-        @router.websocket("/rtc/ws")
-        async def uid_rtc_ws(websocket: WebSocket):
+        async def _rtc_door(request: HTTPConnection) -> str:
+            """The gate of the room. Only a required ticket keeps the socket open, so only that one can end it."""
+            from ux_channel.realtime.webrtc import get_rtc_store
+            from ux_channel.realtime.webrtc_http import _gate, extract_rtc_ticket
+            from ux_channel.realtime.webrtc_metrics import note_ws
+
+            query = dict(request.query_params)
+            ticket = extract_rtc_ticket(query=query, headers=dict(request.headers))
+            err, request.state.peer = await let_in(
+                _gate,
+                config,
+                room=query.get("room") or "default",
+                peer=query.get("peer") or "",
+                ticket=ticket,
+                origin=request.headers.get("origin"),
+                host=request.headers.get("host"),
+                client_key=client_ip_from_scope(request.scope, trusted_proxy),
+                limiter=registry.rtc_limiter,
+            )
+            if err is not None:
+                note_ws("deny")
+                raise PermissionError(err[1]["error"])
+            get_rtc_store(registry)  # one that cannot be built refuses the socket
+            return ticket if getattr(config, "webrtc_require_ticket", False) else ""
+
+        async def uid_rtc_ws(socket: Socket, _address: Optional[str]) -> None:
             """
             WebRTC signaling over WebSocket (faster trickle ICE).
 
@@ -1421,43 +1447,15 @@ def mount_channel(
             import asyncio
             import queue as queue_mod
 
-            from ux_channel.realtime.webrtc import await_rtc_inbox, get_rtc_store, rtc_budget_key
-            from ux_channel.transport.ws_protocol import parse_client_message
-            from ux_channel.realtime.webrtc_http import _gate, extract_rtc_ticket
+            from ux_channel.realtime.webrtc import await_rtc_inbox, get_rtc_store
+            from ux_channel.realtime.webrtc_metrics import note_ws
 
-            q = {str(k): str(v) for k, v in websocket.query_params.items()}
-            max_msg = int(getattr(config, "ws_max_message_bytes", 256_000) or 256_000)
-            room = q.get("room") or "default"
-            name = q.get("name") or ""
-            client_key = client_ip_from_scope(websocket.scope, trusted_proxy)
-            ticket = extract_rtc_ticket(query=q, headers=dict(websocket.headers))
-            err, peer = await let_in(
-                _gate,
-                config,
-                room=room,
-                peer=q.get("peer") or "",
-                ticket=ticket,
-                origin=websocket.headers.get("origin"),
-                host=websocket.headers.get("host"),
-                client_key=client_key,
-                limiter=registry.rtc_limiter,
-            )
-            if err is not None:
-                try:
-                    from ux_channel.realtime.webrtc_metrics import note_ws
-                    note_ws("deny")
-                except Exception:
-                    pass
-                await websocket.close(code=1008, reason=err[1]["error"][:120])
-                return
-
-            store = get_rtc_store(registry)  # one that cannot be built refuses the socket
-            await websocket.accept()
-            try:
-                from ux_channel.realtime.webrtc_metrics import note_ws
-                note_ws("accept")
-            except Exception:
-                pass
+            query = socket.request.query_params
+            room = query.get("room") or "default"
+            name = query.get("name") or ""
+            peer = socket.request.state.peer
+            store = get_rtc_store(registry)
+            note_ws("accept")
             conn_id = secrets.token_hex(16)
 
             async def in_room(call: Any, *args: Any, **options: Any) -> Any:
@@ -1471,24 +1469,17 @@ def mount_channel(
                 except Exception:
                     pass
 
-            # Only a required ticket keeps this socket open, so only that one can end it.
-            door = ticket if getattr(config, "webrtc_require_ticket", False) else ""
             greeted = False
             try:
                 try:
                     snap = await in_room(store.poll, room, peer, name=name, since=0, conn_id=conn_id)
                 except Exception as exc:
                     why = _rtc_store_error(exc)
-                    await websocket.send_json({"type": "error", "error": why})
+                    await socket.send({"type": "error", "error": why})
                     if why == "store unavailable":
-                        await websocket.close(code=1011, reason=why)
-                    else:  # room full / bad input: the peer's problem, normal close as before
-                        await websocket.close()
-                    return
-                if await is_revoked(door):  # since it was let in
-                    await websocket.close(code=1008, reason="ticket revoked")
-                    return
-                await websocket.send_json(
+                        await socket.close(1011, why)
+                    return  # room full / bad input: the peer's problem, a normal close
+                await socket.send(
                     {
                         "type": "hello",
                         "room": room,
@@ -1516,7 +1507,7 @@ def mount_channel(
                 async with sending:
                     out = await in_room(read)
                     for s in out.get("signals") or []:
-                        await websocket.send_json({"type": "signal", "room": room, **s})
+                        await socket.send({"type": "signal", "room": room, **s})
                         since = int(s["id"])
                 return out
 
@@ -1530,43 +1521,17 @@ def mount_channel(
                     _log.warning("rtc inbox read failed; the next poll reads it", exc_info=True)
                     return {}
 
-            revocations = registry.revocations
-            lim = registry.ws_limiter
-            budget = rtc_budget_key(door, client_key)  # one for all sockets of a ticket
-
             async def pump_in() -> None:
                 try:
-                    while True:
-                        raw = await websocket.receive_text()
-                        if await is_revoked(door):
-                            return
-                        if lim is not None:
-                            try:
-                                ok_m, why_m = await off_loop(
-                                    [lim], lim.allow_message, budget, lane="stream"
-                                )
-                            except Exception:
-                                _log.exception("rtc message rate limiter failed; closing socket")
-                                await websocket.close(code=1013, reason=_LIMITER_DOWN)
-                                return
-                            if not ok_m:
-                                await websocket.send_json({"type": "error", "error": why_m})
-                                continue
-                        try:
-                            body = parse_client_message(raw, max_bytes=max_msg)
-                        except Exception:
-                            await websocket.send_json(
-                                {"type": "error", "error": "invalid json"}
-                            )
-                            continue
+                    async for body in socket:
                         op = (body.get("op") or "").lower()
                         if op == "ping":
-                            await websocket.send_json({"type": "pong"})
+                            await socket.send({"type": "pong"})
                             continue
                         if op == "hello" or op == "poll":
                             try:
                                 out = await send_signals(poll_store)
-                                await websocket.send_json(
+                                await socket.send(
                                     {
                                         "type": "roster",
                                         "peers": out.get("peers") or [],
@@ -1574,13 +1539,10 @@ def mount_channel(
                                     }
                                 )
                             except Exception as exc:
-                                await websocket.send_json(
-                                    {"type": "error", "error": _rtc_store_error(exc)}
-                                )
+                                await socket.send({"type": "error", "error": _rtc_store_error(exc)})
                             continue
                         if op == "leave":
                             await in_room(store.leave, room, peer, conn_id)
-                            await websocket.close()
                             return
                         if op == "signal":
                             try:
@@ -1593,35 +1555,22 @@ def mount_channel(
                                     kind=body.get("kind") or "",
                                     payload=body.get("payload"),
                                 )
-                                await websocket.send_json(
-                                    {"type": "ack", "id": out.get("id")}
-                                )
+                                await socket.send({"type": "ack", "id": out.get("id")})
                             except Exception as exc:
-                                await websocket.send_json(
-                                    {"type": "error", "error": _rtc_store_error(exc)}
-                                )
+                                await socket.send({"type": "error", "error": _rtc_store_error(exc)})
                             continue
-                        await websocket.send_json(
-                            {"type": "error", "error": "unknown op"}
-                        )
+                        await socket.send({"type": "error", "error": "unknown op"})
                 except Exception:
                     return
 
             async def pump_out() -> None:
                 try:
-                    if await is_revoked(door):  # since it was let in
-                        return
                     await send_signals(read_inbox)  # what came between the snapshot and the subscription
                     while True:
                         msg = await await_rtc_inbox(inbox, idle_s=20.0)
-                        if await is_revoked(door):
-                            return
                         if msg is None:
                             # keepalive — the wait did not occupy a thread
-                            try:
-                                await websocket.send_json({"type": "pong"})
-                            except Exception:
-                                return
+                            await socket.send({"type": "pong"})
                             # heartbeat poll to refresh presence TTL
                             try:
                                 await send_signals(poll_store)
@@ -1632,37 +1581,26 @@ def mount_channel(
                             if msg["id"] > since:
                                 await send_signals(read_inbox)
                             continue
-                        try:
-                            await websocket.send_json(msg)
-                        except Exception:
-                            return
+                        await socket.send(msg)
                 except Exception:
                     return
 
             t_in = asyncio.create_task(pump_in())
             t_out = asyncio.create_task(pump_out())
-            loop = asyncio.get_running_loop()
-
-            def _on_rtc_revoked() -> None:
-                # Both: a message whose check began before the revoke must not go on.
-                loop.call_soon_threadsafe(t_in.cancel)
-                loop.call_soon_threadsafe(t_out.cancel)
-
-            revocations.on_revoke(door, _on_rtc_revoked)
             try:
                 await asyncio.wait({t_in, t_out}, return_when=asyncio.FIRST_COMPLETED)
-                t_in.cancel()
-                t_out.cancel()
-                if await is_revoked(door):
-                    await websocket.close(code=1008, reason="ticket revoked")
             finally:
-                revocations.cancel_on_revoke(door, _on_rtc_revoked)
                 store.unsubscribe(room, peer, inbox)
                 t_in.cancel()
                 t_out.cancel()
                 # A poll they still wait for ends before the leave, also when this is cancelled again.
                 await join_through_cancel(asyncio.ensure_future(asyncio.wait({t_in, t_out})))
                 await leave()
+
+        add_socket(
+            app, registry, "/rtc/ws", uid_rtc_ws,
+            path=path, access=_rtc_door, without={"limit": _ROOM_ROUTE["limit"]}, trusted_proxy=trusted_proxy,
+        )
 
 
 # WebRTC metrics + WHIP/WHEP (optional)

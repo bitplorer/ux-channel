@@ -27,9 +27,9 @@ except Exception:  # pragma: no cover
     pass
 
 try:
-    from ux_channel.asgi.routes import add_route
+    from ux_channel.asgi.routes import add_route, add_socket
 
-    __all__.append("add_route")
+    __all__.extend(["add_route", "add_socket"])
 except Exception:  # pragma: no cover
     pass
 
