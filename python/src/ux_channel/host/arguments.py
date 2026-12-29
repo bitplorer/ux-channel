@@ -115,7 +115,10 @@ def json_schema(ann: Any) -> dict[str, Any]:
         return json_schema(next(member for member in get_args(ann) if member is not type(None)))
     if choices := _choices(ann):
         # ``fit`` takes the text of a value that JSON does not have.
-        return {"enum": [v if v is None or isinstance(v, (str, int, float)) else str(v) for v, _ in choices]}
+        return {"enum": [
+            v if v is None or isinstance(v, (str, int)) or isinstance(v, float) and math.isfinite(v) else str(v)
+            for v, _ in choices
+        ]}
     if get_origin(ann) is list:
         return {"type": "array", "items": json_schema(get_args(ann)[0])}
     names = {int: "integer", float: "number", bool: "boolean", dict: "object", list: "array"}

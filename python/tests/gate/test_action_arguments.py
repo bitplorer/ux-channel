@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import sys
 from decimal import Decimal
 from enum import Enum, IntEnum
@@ -272,18 +273,26 @@ class Price(Enum):
     LOW = Decimal("1.50")
 
 
+class Limit(Enum):
+    UNKNOWN = math.nan
+    NONE = math.inf
+    HALF = 0.5
+
+
 def test_the_tool_list_is_json():
     ch, _ = boot("on")
 
     @ch.on("buy")
-    def buy(price: Price, sizes: list[Size], kind: Literal[b"x", 1, None] = 1): ...
+    def buy(price: Price, limit: Limit, sizes: list[Size], kind: Literal[b"x", 1, None] = 1): ...
 
-    tools = {tool["name"]: tool for tool in json.loads(json.dumps(tools_from_registry(ch.registry)))}
+    tools = {tool["name"]: tool for tool in json.loads(json.dumps(tools_from_registry(ch.registry), allow_nan=False))}
     props = tools["buy"]["inputSchema"]["properties"]
     assert props["price"]["enum"] == ["1.50"]
     assert props["sizes"]["items"] == {"enum": ["s", "l"]}
     assert props["kind"]["enum"] == ["b'x'", 1, None]
     assert fit("1.50", Price) is Price.LOW
+    assert props["limit"]["enum"] == ["nan", "inf", 0.5]
+    assert [fit(sent, Limit) for sent in props["limit"]["enum"]] == list(Limit)
 
 
 @pytest.mark.parametrize("way", ["on", "on_plain_types", "registry_action"])
