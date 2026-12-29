@@ -217,9 +217,20 @@
         Array.prototype.forEach.call(now.style, function (p) {
           el.style.setProperty(p, now.style.getPropertyValue(p), now.style.getPropertyPriority(p));
         });
-      } else if (value === null) el.removeAttribute(name);
-      else el.setAttribute(name, value);
+      } else copyAttribute(el, now, name);
     });
+  }
+
+  // As a node: the parser takes names, such as @click, that setAttribute refuses in some browsers.
+  function copyAttribute(to, from, name) {
+    var attr = from.getAttributeNode(name);
+    try {
+      if (attr) to.setAttributeNode(attr.cloneNode());
+      else to.removeAttribute(name);
+    } catch (e) {
+      // One bad name must not keep the other hosts out of the page.
+      console.error("[ux-bridge] attribute not set:", name, e);
+    }
   }
 
   // moveBefore keeps focus, scroll and iframes; without it the element leaves the page for a moment.
@@ -229,6 +240,10 @@
     } catch (e) {
       parent.insertBefore(el, next);
     }
+  }
+
+  function allHosts() {
+    return Array.from(document.querySelectorAll("[data-channel-bridge-id]"));
   }
 
   // The mounts in root (and root itself), without those inside another one.
@@ -270,10 +285,12 @@
       m.el.parentNode.insertBefore(standIn, m.el);
       place(aside, m.el, null);
     });
+    // A host with the same id elsewhere in the page is not the one that this paint brings back.
+    var elsewhere = allHosts().filter(function (el) { return !root.contains(el); });
     function back() {
       var changed = mounts.filter(function (m) {
-        var now = Array.from(document.querySelectorAll("[data-channel-bridge-id]")).filter(function (el) {
-          return el.getAttribute("data-channel-bridge-id") === m.id && !aside.contains(el);
+        var now = allHosts().filter(function (el) {
+          return el.getAttribute("data-channel-bridge-id") === m.id && elsewhere.indexOf(el) === -1;
         })[0];
         var pkg = now && now.getAttribute("data-channel-bridge-package");
         // Without the attribute the page says nothing about props: they came with an op.
@@ -287,11 +304,11 @@
           if (!loads) settle({ op: "bridge.destroy", id: m.id });
           return false;
         }
+        place(now.parentNode, m.el, now);
+        now.remove();
         takeAttributes(m.el, m.painted, now);
         m.painted = now.cloneNode(false);
         m.props = props;
-        place(now.parentNode, m.el, now);
-        now.remove();
         return differs;
       });
       aside.remove();
@@ -333,11 +350,7 @@
   function note(el, names) {
     var id = el.getAttribute("data-channel-bridge-id");
     if (!hosts[id] || hosts[id].el !== el) return;
-    names.forEach(function (name) {
-      var value = el.getAttribute(name);
-      if (value === null) hosts[id].painted.removeAttribute(name);
-      else hosts[id].painted.setAttribute(name, value);
-    });
+    names.forEach(function (name) { copyAttribute(hosts[id].painted, el, name); });
   }
 
   function scan(root) {

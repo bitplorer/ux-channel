@@ -104,6 +104,26 @@ export const cases = {
     await t.push({ op: "seq", ops: [morph(host("b", { n: 1 }) + host("c", { n: 1 })), morph(host("c", { n: 1 }) + host("b", { n: 1 }))] });
     return [await log(t), await t.ev("[live, Object.keys(uxBridge.instances).sort()]")];
   } },
+  "the same id in an earlier region": { html: '<div id="first"></div>' + box(host("a", { n: 1 })), async run(t) {
+    await start(t);
+    await use(t, "a");
+    await log(t);
+    await t.push({ op: "swap", target: "#first", html: host("a", { n: 9 }), swap: "innerHTML" });
+    await t.push(morph("1" + host("a", { n: 1 })));
+    const same = [await log(t), await used(t, "a")];
+    await t.push(morph("no widget"));
+    return [same, await log(t), await t.ev("[live, uxBridge.instances.a.el.parentNode.id]")];
+  } },
+  "a name that only the parser takes": { html: box(host("a", { n: 1 }) + host("b", { n: 1 })), async run(t) {
+    await start(t);
+    // As a browser with the older rule for names; "!no" stands for one that is refused in every way.
+    await t.ev(`{ const p = Element.prototype, set = p.setAttribute, node = p.setAttributeNode, bad = () => { throw new DOMException("bad name", "InvalidCharacterError"); };
+      p.setAttribute = function (name, value) { return /^[@!]/.test(name) ? bad() : set.call(this, name, value); };
+      p.setAttributeNode = function (attr) { return attr.name === "!no" ? bad() : node.call(this, attr); };
+      window.said = []; console.error = (...a) => said.push(a[1]); } 0`);
+    await t.push(WAYS.inner(host("a", { n: 1 }, { more: ' !no="x" @click="x" title="new"' }) + host("b", { n: 1 })));
+    return t.ev(`[host("a").getAttribute("@click"), host("a").title, said, host("b") !== null, log.length, live, document.documentElement.children.length]`);
+  } },
   "all go": { html: box(host("a", { n: 1 })), async run(t) {
     await start(t);
     await log(t);
@@ -141,10 +161,12 @@ export const cases = {
   // The server's attributes arrive, what the library set stays.
   "attributes": { html: box(host("a", { n: 1 }, { more: ' class="one two" style="color:red;width:10px" title="x"' })), async run(t) {
     await start(t);
-    await t.push({ op: "set_attr", target: '[data-channel-bridge-id="a"]', attrs: { lang: "de" } });
+    // The refused onclick stays the library's own.
+    await t.ev(`host("a").setAttribute("onclick", "0"); 0`);
+    await t.push({ op: "set_attr", target: '[data-channel-bridge-id="a"]', attrs: { lang: "de", onclick: "x" } });
     await t.push(morph(host("a", { n: 1 }, { more: ' class="two three" style="color:blue" data-x="1"' })));
     return t.ev(`[[...host("a").classList].sort(), host("a").style.color, host("a").style.width, host("a").style.minHeight,
-      host("a").title, host("a").dataset.x, host("a").lang, live, log.length]`);
+      host("a").title, host("a").dataset.x, host("a").lang, host("a").getAttribute("onclick"), live, log.length]`);
   } },
   "bridge.update, then a paint": { html: box(host("a", { n: 1, m: 1 }) + host("b", null)), async run(t) {
     await start(t);

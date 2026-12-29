@@ -1386,6 +1386,7 @@
       case "set_attr":
         var ae = qs(op.target);
         if (ae && op.attrs) {
+          var written = [];
           Object.keys(op.attrs).forEach(function (k) {
             var v = op.attrs[k];
             if (isEventOrSrcdoc(k)) {
@@ -1395,6 +1396,7 @@
             if (typeof v === "boolean") v = booleanAttr(k, v);
             if (v === null || v === undefined) {
               ae.removeAttribute(k);
+              written.push(k);
               return;
             }
             // Dict and list values are refused. String(object) is
@@ -1429,11 +1431,13 @@
               }
               var normalized = safeHref(raw);
               ae.setAttribute(k, normalized || raw);
+              written.push(k);
               return;
             }
             ae.setAttribute(k, v);
+            written.push(k);
           });
-          if (global.uxBridge && global.uxBridge.note) global.uxBridge.note(ae, Object.keys(op.attrs));
+          if (global.uxBridge && global.uxBridge.note) global.uxBridge.note(ae, written);
         }
         break;
       case "clear_errors":
