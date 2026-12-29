@@ -302,7 +302,8 @@ add_route(app, ch.registry, "/join", join, per_minute=60, access=has_ticket)
 
 A route that names no limit or no `access`, and does not turn it off, is a `ValueError` at the start.
 What is turned off is logged with its reason. A GET must not change anything: a link or an image on
-another site can call it. Give `trusted_proxy` the same value as for the mount.
+another site can call it. Behind a proxy, the address is counted as `mount_channel` of the same app
+was told with `trusted_proxy`.
 
 `add_socket` does the same for a WebSocket, also on both hosts:
 
@@ -347,11 +348,29 @@ claims = seats.read(ticket)                 # {"room": "lobby", "sub": ..., "jti
 `read` raises `PermissionError` for a ticket that is too old, revoked, or not of this kind. `add_socket`
 closes the socket with that reason. `ch.revoke_ticket` and `ch.revoke_subject` end these tickets, and
 the sockets open with them, like the Channel's own. `jti` is different in each ticket: use it to count
-per ticket. `read` waits for the store of the revokes, so with Redis or a file call it in a thread:
-`await asyncio.to_thread(seats.read, ticket)`.
+per ticket. `read` waits for the store of the revokes, so call it with `off_loop`, see below.
 
 A ticket that you sign in another way ends only with `ch.revoke_ticket`: the Channel cannot read
 whose it is.
+
+Three more helpers:
+
+```python
+from ux_channel.asgi import off_loop, trace_authorized
+from ux_channel.security import rate_limiter
+
+budget = rate_limiter(ch.registry, "calls", rate_per_minute=180, burst=40)   # after the mount
+
+claims = await off_loop([ch.registry.revocations], seats.read, ticket, lane="connect")
+if not await off_loop([budget], budget.allow, claims["jti"], lane="connect"):
+    ...                                     # answer 429
+```
+
+| Name | What it does |
+|------|--------------|
+| `rate_limiter` | A budget per key, shared by all workers when the Channel has a Redis. Make it once, at the start: a new one per request limits nothing. `allow` raises when that Redis is down: refuse the call then |
+| `off_loop(stores, fn, *args, lane="connect")` | Runs `fn(*args)` in a thread, so a slow store does not hold the worker. Without a thread only if each of `stores` is one of the Channel's own in memory |
+| `trace_authorized(request, ch.config)` | True if the request may see an operator page such as `/metrics`: it has the `trace_token`; or none is set, the config says development, and the Origin fits |
 
 ## Auth with FastAPI
 

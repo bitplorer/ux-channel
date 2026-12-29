@@ -395,6 +395,7 @@ def mount_channel_starlette(
     )
     close_channel_at_shutdown(app, registry)
     app.state.ux_channel_registry = registry  # type: ignore[attr-defined]
+    app.state.ux_channel_trusted_proxy = trusted_proxy  # for add_route
 
 
 # Same mount API as FastAPI (name parity) / docs examples

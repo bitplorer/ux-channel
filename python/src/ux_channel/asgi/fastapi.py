@@ -1764,6 +1764,7 @@ def mount_channel(
         name="ux_channel-static",
     )
     app.state.ux_channel_registry = registry  # type: ignore[attr-defined]
+    app.state.ux_channel_trusted_proxy = trusted_proxy  # for add_route
     return router
 
 

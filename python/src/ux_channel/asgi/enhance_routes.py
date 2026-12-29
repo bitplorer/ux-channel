@@ -22,11 +22,11 @@ def mount_enhance_routes(
     *,
     path: Optional[str] = None,
     config: Any = None,
-    trusted_proxy: bool = False,
+    trusted_proxy: Optional[bool] = None,
 ) -> None:
     """Add POST {path}/hello for PeerHello negotiation.
 
-    ``path``, ``config`` and ``trusted_proxy``: the same as for ``mount_channel``.
+    ``path`` and ``config``: the same as for ``mount_channel``. ``trusted_proxy``: as in ``add_route``.
     """
     from starlette.responses import JSONResponse
 
