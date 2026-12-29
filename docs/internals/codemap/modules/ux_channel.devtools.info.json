@@ -1,0 +1,50 @@
+{
+ "ux_channel.devtools.info": {
+  "consumers": [],
+  "doc": "Package / runtime info for /version endpoints and diagnostics.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli"
+   ],
+   "module_level": [
+    "ux_channel.asgi.starlette"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel._version"
+   ],
+   "type_checking": [
+    "ux_channel.host.registry"
+   ]
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/info.py",
+  "public": [
+   "package_info"
+  ],
+  "symbols": {
+   "package_info": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Optional['ActionRegistry']=None) -> dict[str, Any]"
+   }
+  }
+ }
+}

@@ -1,0 +1,40 @@
+{
+ "ux_channel.devtools": {
+  "consumers": [],
+  "doc": "Devtools package — audit, inspect, CLI, observability (L5 tooling).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.devtools.audit",
+    "ux_channel.devtools.inspect_api"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/__init__.py",
+  "public": [
+   "AuditBundle",
+   "attach_audit",
+   "inspect_channel",
+   "inspect_enabled"
+  ],
+  "symbols": {}
+ }
+}

@@ -1,0 +1,126 @@
+{
+ "ux_channel.devtools.observability": {
+  "consumers": [],
+  "doc": "Logging and metrics hooks for production observability.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.registry"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "time"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "collections",
+     "logging",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.serde",
+    "ux_channel.protocol.types",
+    "ux_channel.security.limits"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/observability.py",
+  "public": [
+   "InMemoryMetrics",
+   "Metrics",
+   "NullMetrics",
+   "logger",
+   "observability_after_hook"
+  ],
+  "symbols": {
+   "InMemoryMetrics": {
+    "bases": [],
+    "doc": "Simple process-local metrics for tests and single-node dashboards.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "incr": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, value: float=1.0, **tags: str) -> None"
+     },
+     "timing": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, ms: float, **tags: str) -> None"
+     }
+    },
+    "public": true
+   },
+   "Metrics": {
+    "bases": [
+     "Protocol"
+    ],
+    "doc": "Minimal metrics sink — implement with Prometheus, Datadog, etc.",
+    "kind": "class",
+    "methods": {
+     "incr": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, value: float=1.0, **tags: str) -> None"
+     },
+     "timing": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, ms: float, **tags: str) -> None"
+     }
+    },
+    "public": true
+   },
+   "NullMetrics": {
+    "bases": [],
+    "doc": "No-op metrics (default).",
+    "kind": "class",
+    "methods": {
+     "incr": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, value: float=1.0, **tags: str) -> None"
+     },
+     "timing": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, ms: float, **tags: str) -> None"
+     }
+    },
+    "public": true
+   },
+   "_tag_suffix": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(tags: dict[str, str]) -> str"
+   },
+   "observability_after_hook": {
+    "doc": "After-hook: metrics + structured logs for every action Result.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any, *, metrics: Optional[Metrics]=None, log_slow_ms: float=200.0, log_all: bool=False, json_logs: bool=False) -> Callable[[Intent, Result], Result]"
+   }
+  }
+ }
+}

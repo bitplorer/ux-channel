@@ -1,0 +1,11 @@
+{
+ "ux_channel/static/ux-peer-perception.js": {
+  "consumers": [],
+  "features": [],
+  "layer": "static",
+  "path": "python/src/ux_channel/static/ux-peer-perception.js",
+  "referenced_by": [
+   "ux_channel.enhance"
+  ]
+ }
+}

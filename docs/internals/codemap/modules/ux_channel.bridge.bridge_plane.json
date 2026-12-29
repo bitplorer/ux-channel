@@ -1,0 +1,132 @@
+{
+ "ux_channel.bridge.bridge_plane": {
+  "consumers": [],
+  "doc": "Bridge plane — npm **widget** hosts as **data + ops** (not HTML).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.bridge.bridge_api",
+    "ux_channel.bridge.bridge_contract",
+    "ux_channel.bridge.bridge_protocol",
+    "ux_channel.bridge.bridge_style",
+    "ux_channel.bridge.plugins",
+    "ux_channel.protocol.ops"
+   ],
+   "module_level": [
+    "ux_channel.protocol.serde",
+    "ux_channel.render.placement"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridge",
+  "path": "python/src/ux_channel/bridge/bridge_plane.py",
+  "public": [
+   "BRIDGE_PUBLIC_API",
+   "BridgePlane",
+   "attach_bridge"
+  ],
+  "symbols": {
+   "BridgePlane": {
+    "bases": [],
+    "doc": "Widget bridge façade — ops + placement data only.",
+    "kind": "class",
+    "methods": {
+     "_seal_package": {
+      "doc": "Register sealed protocol for this package (fail-closed calls).",
+      "kind": "function",
+      "signature": "(self, package: str, *, methods: tuple | list=(), events: tuple | list=(), contract: Any=None) -> None"
+     },
+     "call": {
+      "doc": "Call adapter method by **string**; validate against contract when loaded.",
+      "kind": "function",
+      "signature": "(self, bridge_id: str, method: str, *args: Any, package: str, strict: bool=True, **kwargs: Any) -> list"
+     },
+     "call_ops": {
+      "doc": "Emit ``bridge.call`` — **string method name**, not a Python callable.",
+      "kind": "function",
+      "signature": "(self, bridge_id: str, method: str, *args: Any, package: Optional[str]=None) -> list"
+     },
+     "contract": {
+      "doc": "Return BridgeContract or None.",
+      "kind": "function",
+      "signature": "(self, package: str) -> Any"
+     },
+     "describe": {
+      "doc": "What Python knows about a package (from contract — not live npm introspection).",
+      "kind": "function",
+      "signature": "(self, package: str) -> dict"
+     },
+     "destroy_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, bridge_id: str) -> list"
+     },
+     "diagnose": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "event_attrs": {
+      "doc": "Attributes of the hidden ``<input>`` that sends a widget's event, painted next to its host.",
+      "kind": "function",
+      "signature": "(self, bridge_id: str, event: str, control: dict[str, str], *, package: str) -> dict[str, str]"
+     },
+     "load_contract": {
+      "doc": "Load ``contract.json`` next to an adapter (single source of method shapes).",
+      "kind": "function",
+      "signature": "(self, path: str | Any) -> Any"
+     },
+     "mount_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, bridge_id: str, package: str, *, props: Any=None, target: Optional[str]=None) -> list"
+     },
+     "mount_spec": {
+      "doc": "Placement for the **mount element** (no HTML string).",
+      "kind": "function",
+      "signature": "(self, bridge_id: str, *, package: str, props: Any=None, tag: str='div', inner: str='', class_name: str='', style: str='', css: Any=None) -> Placement"
+     },
+     "packages": {
+      "doc": "Names of registered bridge manifests (npm package keys).",
+      "kind": "function",
+      "signature": "(self) -> list[str]"
+     },
+     "register": {
+      "doc": "Register package **contract** (methods + optional full BridgeContract).",
+      "kind": "function",
+      "signature": "(self, package: str, *, methods: tuple[str, ...] | list[str]=(), events: tuple[str, ...] | list[str]=(), description: str='', contract: Any=None, npm: str='') -> Any"
+     },
+     "update_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, bridge_id: str, props: Any, *, replace: bool=False) -> list"
+     }
+    },
+    "public": true
+   },
+   "attach_bridge": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> BridgePlane"
+   }
+  }
+ }
+}

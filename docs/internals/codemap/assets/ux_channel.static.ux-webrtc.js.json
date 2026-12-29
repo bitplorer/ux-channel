@@ -1,0 +1,14 @@
+{
+ "ux_channel/static/ux-webrtc.js": {
+  "consumers": [],
+  "features": [],
+  "layer": "static",
+  "path": "python/src/ux_channel/static/ux-webrtc.js",
+  "referenced_by": [
+   "ux_channel.realtime.media",
+   "ux_channel.realtime.webrtc",
+   "ux_channel.render.html_document",
+   "ux_channel.scaffold.create"
+  ]
+ }
+}

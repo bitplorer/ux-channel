@@ -1,0 +1,130 @@
+{
+ "ux_channel.mcp.verticals": {
+  "consumers": [],
+  "doc": "Vertical packs — installable MCP product slices.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.agent_runtime.runner",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.mcp.adapter",
+    "ux_channel.mcp.resources"
+   ],
+   "module_level": [
+    "ux_channel.mcp",
+    "ux_channel.mcp.annotations"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "mcp",
+  "path": "python/src/ux_channel/mcp/verticals.py",
+  "public": [
+   "VerticalPack",
+   "builtin_lab_pack",
+   "builtin_pos_pack",
+   "clear_verticals",
+   "filter_tools_by_verticals",
+   "get_vertical",
+   "list_verticals",
+   "register_builtin_verticals",
+   "register_vertical",
+   "tool_matches_verticals"
+  ],
+  "symbols": {
+   "VerticalPack": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Declarative product vertical for MCP / agents.",
+    "kind": "class",
+    "methods": {
+     "__post_init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "builtin_lab_pack": {
+    "doc": "Sample lab DUT vertical (read / flash).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> VerticalPack"
+   },
+   "builtin_pos_pack": {
+    "doc": "Sample POS vertical (cart / pay / outbox).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> VerticalPack"
+   },
+   "clear_verticals": {
+    "doc": "Remove all packs (tests only).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> None"
+   },
+   "filter_tools_by_verticals": {
+    "doc": "Keep tools that match any selected vertical (name or tags). Empty ids = no filter.",
+    "kind": "function",
+    "public": true,
+    "signature": "(tools: Iterable[Mapping[str, Any]], vertical_ids: Sequence[str]) -> list[dict[str, Any]]"
+   },
+   "get_vertical": {
+    "doc": "Return pack by id or None.",
+    "kind": "function",
+    "public": true,
+    "signature": "(pack_id: str) -> Optional[VerticalPack]"
+   },
+   "list_verticals": {
+    "doc": "All registered packs (snapshot).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[VerticalPack]"
+   },
+   "register_builtin_verticals": {
+    "doc": "Register sample pos + lab packs (idempotent when replace=True).",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, replace: bool=True) -> None"
+   },
+   "register_vertical": {
+    "doc": "Register a vertical pack process-wide. Raises if id exists unless replace.",
+    "kind": "function",
+    "public": true,
+    "signature": "(pack: VerticalPack, *, replace: bool=False) -> None"
+   },
+   "tool_matches_verticals": {
+    "doc": "True if tool name or tags match any selected pack.",
+    "kind": "function",
+    "public": true,
+    "signature": "(tool: Mapping[str, Any], vertical_ids: Sequence[str], *, packs: Optional[Mapping[str, VerticalPack]]=None) -> bool"
+   }
+  }
+ }
+}

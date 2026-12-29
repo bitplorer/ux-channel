@@ -1,0 +1,136 @@
+{
+ "ux_channel.host.testing": {
+  "consumers": [],
+  "doc": "ChannelTest — low-ceremony tests for actions without raw Intent JSON.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "asyncio"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/testing.py",
+  "public": [
+   "CallResult",
+   "ChannelTest"
+  ],
+  "symbols": {
+   "CallResult": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Wrapper around Result with fluent assertions.",
+    "kind": "class",
+    "methods": {
+     "assert_fail": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, code: str | None=None) -> 'CallResult'"
+     },
+     "assert_morph": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid_id: str, *, contains: str | None=None) -> 'CallResult'"
+     },
+     "assert_navigate": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, href: str | None=None) -> 'CallResult'"
+     },
+     "assert_notice": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str | None=None, *, level: str | None=None) -> 'CallResult'"
+     },
+     "assert_ok": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> 'CallResult'"
+     },
+     "assert_toast": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str | None=None, *, level: str | None=None) -> 'CallResult'"
+     },
+     "html_for": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid_id: str) -> str"
+     },
+     "ok": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     },
+     "ops": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list"
+     }
+    },
+    "public": true
+   },
+   "ChannelTest": {
+    "bases": [],
+    "doc": "Dispatch helpers bound to a Channel / ActionRegistry.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel_or_registry: Any, *, mint_cap: bool=True, sub: str | None=None)"
+     },
+     "call": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, args: Mapping[str, Any] | None=None, *, form: Mapping[str, Any] | None=None, cap: str | None=None, once: bool=False, principal: Any=None, **kwargs: Any) -> CallResult"
+     },
+     "click": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, **args: Any) -> CallResult"
+     }
+    },
+    "public": true
+   },
+   "_principal_from_args": {
+    "doc": "Build Principal for auth=True / roles without dropping handler args.",
+    "kind": "function",
+    "public": false,
+    "signature": "(args: Mapping[str, Any], *, principal: Any=None, default_sub: str | None=None) -> Optional[Principal]"
+   }
+  }
+ }
+}

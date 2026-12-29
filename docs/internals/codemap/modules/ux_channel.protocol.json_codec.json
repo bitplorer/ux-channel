@@ -1,0 +1,55 @@
+{
+ "ux_channel.protocol.json_codec": {
+  "consumers": [],
+  "doc": "JSON safety helpers (depth / breadth limits for untrusted Intent args).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.asgi.pipeline",
+    "ux_channel.host.registry"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/json_codec.py",
+  "public": [
+   "JsonLimitError",
+   "check_json_limits"
+  ],
+  "symbols": {
+   "JsonLimitError": {
+    "bases": [
+     "ValueError"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "check_json_limits": {
+    "doc": "Raise JsonLimitError if structure is too deep or wide (DoS guard).",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any, *, max_depth: int=12, max_keys: int=200, max_list: int=500, _depth: int=0) -> None"
+   }
+  }
+ }
+}

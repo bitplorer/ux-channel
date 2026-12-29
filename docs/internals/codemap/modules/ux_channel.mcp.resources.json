@@ -1,0 +1,56 @@
+{
+ "ux_channel.mcp.resources": {
+  "consumers": [],
+  "doc": "MCP resources — read-only context (situation, region, claim, verticals).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.mcp.adapter"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "logging",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.mcp.verticals"
+   ],
+   "module_level": [
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "mcp",
+  "path": "python/src/ux_channel/mcp/resources.py",
+  "public": [
+   "list_resources",
+   "read_resource"
+  ],
+  "symbols": {
+   "list_resources": {
+    "doc": "MCP resources/list entries for the current session context.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, rooms: Sequence[str]=(), region_uids: Sequence[str]=(), verticals: Sequence[str]=(), has_claim: bool=False) -> list[dict[str, Any]]"
+   },
+   "read_resource": {
+    "doc": "Returns { uri, mimeType, text } or raises ValueError/PermissionError.",
+    "kind": "function",
+    "public": true,
+    "signature": "(uri: str, *, rooms: Sequence[str]=(), room: str='', scopes: Sequence[str]=(), sub: str='', verticals: Sequence[str]=(), region_uids: Sequence[str]=(), situation_fn: Optional[Callable[..., Any]]=None, region_html_fn: Optional[Callable[[str], str]]=None, outbox_summary_fn: Optional[Callable[[], Any]]=None) -> dict[str, Any]"
+   }
+  }
+ }
+}

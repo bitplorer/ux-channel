@@ -1,0 +1,71 @@
+{
+ "ux_channel.transport.ws_protocol": {
+  "consumers": [],
+  "doc": "WebSocket message helpers for uxchannel duplex channel.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [
+    "ux_channel.asgi.routes"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.asgi.pipeline"
+   ],
+   "module_level": [
+    "ux_channel._version"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/ws_protocol.py",
+  "public": [
+   "error_message",
+   "hello_message",
+   "parse_client_message",
+   "result_message"
+  ],
+  "symbols": {
+   "error_message": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(code: str, message: str, **extra: Any) -> dict[str, Any]"
+   },
+   "hello_message": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> dict[str, Any]"
+   },
+   "parse_client_message": {
+    "doc": "The JSON object in a message, by the same rules as an HTTP body; else ``ValueError``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(raw: str | bytes, *, max_bytes: int) -> dict[str, Any]"
+   },
+   "result_message": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(result: Mapping[str, Any] | Any) -> dict[str, Any]"
+   }
+  }
+ }
+}

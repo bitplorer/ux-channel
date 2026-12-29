@@ -1,0 +1,217 @@
+{
+ "ux_channel.bridges.chartjs": {
+  "consumers": [],
+  "doc": "Chart.js **bridge preset** — data-first, no HTML.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "copy",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.protocol.types"
+   ],
+   "module_level": [
+    "ux_channel.render.placement"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/chartjs.py",
+  "public": [
+   "CHART_METHODS",
+   "CHART_PACKAGE",
+   "ChartBridge",
+   "ChartSeries",
+   "THEMES"
+  ],
+  "symbols": {
+   "ChartBridge": {
+    "bases": [],
+    "doc": "Chart.js without learning Chart.js — bridge data plane only.",
+    "kind": "class",
+    "methods": {
+     "__call__": {
+      "doc": "Create a chart island on this channel::",
+      "kind": "function",
+      "signature": "(self, id: str, **kwargs: Any) -> 'ChartBridge'"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ch: Any, id: str | None=None, *, labels: Sequence[str] | None=None, values: Sequence[float | int] | None=None, series: Sequence[ChartSeries] | None=None, kind: str='bar', title: str='', theme: str='indigo', series_label: str='Series', options: Mapping[str, Any] | None=None, auto_register: bool=True) -> None"
+     },
+     "__repr__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "_build_props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "_chart_js_type": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "_require_island": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_result_with_ops": {
+      "doc": "Merge bridge ops into a success Result (ch.done does not take *ops).",
+      "kind": "function",
+      "signature": "(self, ops: list, *, notice: str | None=None) -> Any"
+     },
+     "_theme_colors": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, str]"
+     },
+     "adapter_src": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, default: str='/demo-static/chartjs-adapter.js') -> str"
+     },
+     "commit": {
+      "doc": "Apply chart props (optional) and return a success Result with bridge ops.",
+      "kind": "function",
+      "signature": "(self, **props: Any) -> Any"
+     },
+     "commit_kind": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, kind: str, *, notice: str | None=None) -> Any"
+     },
+     "commit_mount": {
+      "doc": "First paint: mount ops on a success Result.",
+      "kind": "function",
+      "signature": "(self, *, notice: str | None=None) -> Any"
+     },
+     "commit_theme": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, theme: str, *, notice: str | None=None) -> Any"
+     },
+     "commit_values": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, values: Sequence[float | int], **kwargs: Any) -> Any"
+     },
+     "configure": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, labels: Sequence[str] | None=None, values: Sequence[float | int] | None=None, series: Sequence[ChartSeries] | None=None, kind: str | None=None, title: str | None=None, theme: str | None=None, series_label: str | None=None, options: Mapping[str, Any] | None=None) -> 'ChartBridge'"
+     },
+     "cycle_kind": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, order: Sequence[str] | None=None) -> list"
+     },
+     "cycle_theme": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, order: Sequence[str] | None=None) -> list"
+     },
+     "describe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "mount_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list"
+     },
+     "mount_spec": {
+      "doc": "Placement (attrs) — **not** HTML. ux-dom consumes this.",
+      "kind": "function",
+      "signature": "(self) -> Placement"
+     },
+     "props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "register": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> 'ChartBridge'"
+     },
+     "set_kind": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, kind: str) -> list"
+     },
+     "set_theme": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, theme: str) -> list"
+     },
+     "set_values": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, values: Sequence[float | int], *, labels: Sequence[str] | None=None, title: str | None=None, kind: str | None=None, theme: str | None=None) -> list"
+     },
+     "update": {
+      "doc": "Merge chart fields and return bridge.update ops.",
+      "kind": "function",
+      "signature": "(self, **props: Any) -> list"
+     },
+     "update_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list"
+     }
+    },
+    "public": true
+   },
+   "ChartSeries": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "_State": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   },
+   "_state_from_kwargs": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(*, labels: Sequence[str] | None=None, values: Sequence[float | int] | None=None, series: Sequence[ChartSeries] | None=None, kind: str='bar', title: str='', theme: str='indigo', series_label: str='Series', options: Mapping[str, Any] | None=None) -> _State"
+   }
+  }
+ }
+}

@@ -1,0 +1,89 @@
+{
+ "ux_channel.security.limits": {
+  "consumers": [],
+  "doc": "Result size / safety limits.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.agent_runtime.tool_audit",
+    "ux_channel.asgi.starlette",
+    "ux_channel.devtools.observability",
+    "ux_channel.host.config",
+    "ux_channel.host.region_component",
+    "ux_channel.host.regions",
+    "ux_channel.host.registry",
+    "ux_channel.redis_extra",
+    "ux_channel.security.security_events"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.protocol.serde"
+   ],
+   "module_level": [
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/limits.py",
+  "public": [
+   "DEFAULT_MAX_HTML_BYTES",
+   "DEFAULT_MAX_OPS",
+   "DEFAULT_MAX_RESULT_BYTES",
+   "LimitExceeded",
+   "clamp_meta",
+   "enforce_result_limits",
+   "log_text"
+  ],
+  "symbols": {
+   "LimitExceeded": {
+    "bases": [
+     "ValueError"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "_serde": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "()"
+   },
+   "clamp_meta": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(meta: Optional[dict[str, Any]], *, max_keys: int=32) -> dict[str, Any]"
+   },
+   "enforce_result_limits": {
+    "doc": "Validate Result size. Raises LimitExceeded if over budget.",
+    "kind": "function",
+    "public": true,
+    "signature": "(result: Result, *, max_html_bytes: int=DEFAULT_MAX_HTML_BYTES, max_ops: int=DEFAULT_MAX_OPS, max_result_bytes: int=DEFAULT_MAX_RESULT_BYTES) -> Result"
+   },
+   "log_text": {
+    "doc": "A text that a caller wrote, for a log line: short, and without control characters.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any, most: int=128) -> str"
+   }
+  }
+ }
+}

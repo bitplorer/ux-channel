@@ -1,0 +1,39 @@
+{
+ "ux_channel.wire.plugins": {
+  "consumers": [],
+  "doc": "Internal wire **format plugin** registry.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.wire.core"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "wire",
+  "path": "python/src/ux_channel/wire/plugins.py",
+  "public": [
+   "WireFormatPlugin",
+   "list_wire_plugins",
+   "register_wire_format",
+   "unregister_wire_format"
+  ],
+  "symbols": {}
+ }
+}

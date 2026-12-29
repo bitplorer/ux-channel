@@ -1,0 +1,145 @@
+{
+ "ux_channel.transport.concurrency": {
+  "consumers": [],
+  "doc": "Internal parallel + concurrent dispatch for **ux-channel**.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.devtools.dashboard",
+    "ux_channel.host.channel",
+    "ux_channel.host.factory",
+    "ux_channel.transport.batch"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "concurrent.futures",
+     "dataclasses",
+     "logging",
+     "os",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.protocol.types",
+    "ux_channel.security.bulkhead",
+    "ux_channel.transport.batch"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/concurrency.py",
+  "public": [
+   "ConcurrencyLimiter",
+   "ConcurrencySettings",
+   "DEFAULT_MAX_BATCH",
+   "configure_concurrency",
+   "default_workers",
+   "dispatch_batch",
+   "dispatch_batch_async",
+   "dispatch_parallel",
+   "dispatch_parallel_async",
+   "get_concurrency_settings",
+   "install_bulkhead",
+   "map_dispatch",
+   "reset_concurrency_settings",
+   "should_parallelize"
+  ],
+  "symbols": {
+   "ConcurrencySettings": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Process-level concurrency policy for ux-channel.",
+    "kind": "class",
+    "methods": {
+     "from_env": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls) -> 'ConcurrencySettings'"
+     }
+    },
+    "public": true
+   },
+   "_env_bool": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str, default: bool) -> bool"
+   },
+   "_env_int": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str, default: Optional[int]) -> Optional[int]"
+   },
+   "configure_concurrency": {
+    "doc": "Opt-in / opt-out parallel behaviour; returns effective settings.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, parallel_enabled: Optional[bool]=None, max_workers: Optional[int]=None, min_items_for_parallel: Optional[int]=None, batch_parallel: Optional[bool]=None, batch_parallel_limit: Optional[int]=None, max_in_flight: Optional[int]=None) -> ConcurrencySettings"
+   },
+   "default_workers": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> int"
+   },
+   "dispatch_parallel": {
+    "doc": "Dispatch many Intents — parallel when policy allows, else sequential.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any, intents: Sequence[IntentLike], *, max_workers: Optional[int]=None, principal: Any=NOT_GIVEN, parallel: Optional[bool]=None) -> list[Result]"
+   },
+   "dispatch_parallel_async": {
+    "doc": "Async dispatch many Intents — concurrent when policy allows.",
+    "kind": "async function",
+    "public": true,
+    "signature": "(registry: Any, intents: Sequence[IntentLike], *, limit: Optional[int]=None, principal: Any=NOT_GIVEN, parallel: Optional[bool]=None) -> list[Result]"
+   },
+   "get_concurrency_settings": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> ConcurrencySettings"
+   },
+   "map_dispatch": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any, action: str, args_list: Sequence[Mapping[str, Any]], *, max_workers: Optional[int]=None, principal: Any=NOT_GIVEN, request_id_prefix: str='par', parallel: Optional[bool]=None) -> list[Result]"
+   },
+   "reset_concurrency_settings": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> ConcurrencySettings"
+   },
+   "should_parallelize": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(n_items: int, *, max_workers: Optional[int]=None, parallel: Optional[bool]=None) -> bool"
+   }
+  }
+ }
+}

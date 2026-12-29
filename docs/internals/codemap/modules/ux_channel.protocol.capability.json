@@ -1,0 +1,140 @@
+{
+ "ux_channel.protocol.capability": {
+  "consumers": [],
+  "doc": "Cap tokens — HMAC authority (Rust-parity: CapService, mint, verify, CapError) for browser→server Intents.",
+  "exported_as": [
+   "ux_channel:CapError",
+   "ux_channel:CapService"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.cek.host_adapter",
+    "ux_channel.host.registry",
+    "ux_channel.protocol",
+    "ux_channel.security.attenuate",
+    "ux_channel.security.tree_cap"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "itsdangerous": [
+     "itsdangerous"
+    ],
+    "stdlib": [
+     "__future__",
+     "hashlib",
+     "json",
+     "math",
+     "re",
+     "time",
+     "typing",
+     "uuid"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.errors"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/capability.py",
+  "public": [
+   "CapError",
+   "CapExpired",
+   "CapService",
+   "MAX_EXTRA_BYTES",
+   "cap_end",
+   "checked_extra",
+   "remove_signed"
+  ],
+  "symbols": {
+   "CapError": {
+    "bases": [
+     "ChannelError"
+    ],
+    "doc": "Invalid, expired, or mismatched capability.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "CapExpired": {
+    "bases": [
+     "CapError"
+    ],
+    "doc": "A Cap that would pass every other check, but whose time is over.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str, claims: dict[str, Any]) -> None"
+     }
+    },
+    "public": true
+   },
+   "CapService": {
+    "bases": [],
+    "doc": "HMAC capability tokens — **Rust-parity name** (``CapService`` / ``mint`` / ``verify``).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, secret: str, *, max_age: int=3600, salt: str='ux-channel-cap', previous_secrets: Optional[Sequence[str]]=None, nonce_store: Any=None)"
+     },
+     "hash_args": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "Rust-parity: ``CapService::hash_args`` — sorted compact JSON, sha256 hex[:32].",
+      "kind": "function",
+      "signature": "(args: Mapping[str, Any] | None=None) -> str"
+     },
+     "mint": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, args: Optional[Mapping[str, Any]]=None, *, extra: Optional[Mapping[str, Any]]=None, sub: Optional[str]=None, scopes: Optional[Sequence[str]]=None, jti: Optional[str]=None, once: bool=False, not_after: Optional[float]=None) -> str"
+     },
+     "remove_caps": {
+      "doc": "``text`` without the Caps signed with this key, expired ones too.",
+      "kind": "function",
+      "signature": "(self, text: str) -> str"
+     },
+     "verify": {
+      "doc": "Unsign + check action/args/principal/scopes, then consume once/jti.",
+      "kind": "function",
+      "signature": "(self, token: str, action: str, args: Optional[Mapping[str, Any]]=None, *, max_age: Optional[int]=None, expected_sub: Optional[str]=None, required_scopes: Optional[Sequence[str]]=None, consume_once: bool=True, nonce_store: Any=None) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "cap_end": {
+    "doc": "When a Cap ends: ``latest``, or an earlier ``not_after``. Never later.",
+    "kind": "function",
+    "public": true,
+    "signature": "(not_after: Any, latest: float) -> float"
+   },
+   "checked_extra": {
+    "doc": "``extra`` as plain JSON, the way a verifier reads it back.",
+    "kind": "function",
+    "public": true,
+    "signature": "(extra: Optional[Mapping[str, Any]]) -> dict[str, Any]"
+   },
+   "remove_signed": {
+    "doc": "``text`` without each token that is ``ours``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(text: str, shape: re.Pattern[str], starts: Sequence[str], size: int, ours: Callable[[str], bool]) -> str"
+   }
+  }
+ }
+}

@@ -1,0 +1,230 @@
+{
+ "ux_channel.ops.catalog": {
+  "consumers": [],
+  "doc": "Op catalog — structured composition; wire via as_wire() / to_classic().",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance.delta",
+    "ux_channel.ops",
+    "ux_channel.ops.macros",
+    "ux_channel.ops.translate"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.ops"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "ops",
+  "path": "python/src/ux_channel/ops/catalog.py",
+  "public": [
+   "Op",
+   "as_wire",
+   "plan"
+  ],
+  "symbols": {
+   "Op": {
+    "bases": [],
+    "doc": "Structured host-side op. Never sent on the wire as-is.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ns: str, name: str, payload: dict[str, Any] | None=None)"
+     },
+     "__repr__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "busy": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(target: str, busy: bool=True) -> 'Op'"
+     },
+     "delta_patch": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(target: str, patch: Any, *, base_hash: str | None=None) -> 'Op'"
+     },
+     "delta_signal": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(path: str, value: Any, *, base_hash: str | None=None) -> 'Op'"
+     },
+     "focus": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(target: str, *, select: bool=False) -> 'Op'"
+     },
+     "morph": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(target: str, html: str, *, morph: str='idiomorph') -> 'Op'"
+     },
+     "navigate": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(href: str, *, replace: bool=False) -> 'Op'"
+     },
+     "noop": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "() -> 'Op'"
+     },
+     "push_url": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(href: str, *, replace: bool=False) -> 'Op'"
+     },
+     "reload": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "() -> 'Op'"
+     },
+     "remove": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(target: str) -> 'Op'"
+     },
+     "scroll": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(target: str | None=None, **kw: Any) -> 'Op'"
+     },
+     "set_attr": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(target: str, attrs: Mapping[str, Any]) -> 'Op'"
+     },
+     "set_text": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(target: str, text: str) -> 'Op'"
+     },
+     "signal_set": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(path: str, value: Any) -> 'Op'"
+     },
+     "swap": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(target: str, html: str, *, mode: str='outerHTML') -> 'Op'"
+     },
+     "timer_clear": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(timer_id: str) -> 'Op'"
+     },
+     "timer_set": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(timer_id: str, ms: int, *nested: 'Op') -> 'Op'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "toast": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(message: str, *, level: str='info', duration_ms: int | None=None) -> 'Op'"
+     }
+    },
+    "public": true
+   },
+   "_ne": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(v: Any, label: str) -> None"
+   },
+   "as_wire": {
+    "doc": "Structured → intermediate ns/name form (for tests / cek bridge).",
+    "kind": "function",
+    "public": true,
+    "signature": "(ops: Sequence[Op]) -> list[dict[str, Any]]"
+   },
+   "plan": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(*ops: Op) -> list[Op]"
+   }
+  }
+ }
+}

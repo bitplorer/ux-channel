@@ -1,0 +1,38 @@
+{
+ "ux_channel.cek": {
+  "consumers": [],
+  "doc": "CEK adapter — Channel product over cek-runtime Host (cut #4).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.cek.config"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "cek",
+  "path": "python/src/ux_channel/cek/__init__.py",
+  "public": [
+   "CEK_MODES",
+   "cek_available",
+   "parse_cek"
+  ],
+  "symbols": {}
+ }
+}

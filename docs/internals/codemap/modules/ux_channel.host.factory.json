@@ -1,0 +1,116 @@
+{
+ "ux_channel.host.factory": {
+  "consumers": [],
+  "doc": "High-level factory — production and development bootstrap.",
+  "exported_as": [
+   "ux_channel:create_channel"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.doctor",
+    "ux_channel.host.registry",
+    "ux_channel.realtime.webrtc",
+    "ux_channel.security.ratelimit",
+    "ux_channel.transport.push",
+    "ux_channel.transport.ws_limits"
+   ],
+   "module_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette",
+    "ux_channel.host",
+    "ux_channel.host.channel"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "types"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "logging",
+     "os",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.bridge.plugins",
+    "ux_channel.cek.config",
+    "ux_channel.cek.host_adapter",
+    "ux_channel.devtools.otel",
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.devtools.trace",
+    "ux_channel.host.config",
+    "ux_channel.host.idempotency",
+    "ux_channel.host.nonce",
+    "ux_channel.redis_extra",
+    "ux_channel.security.bulkhead",
+    "ux_channel.security.ratelimit",
+    "ux_channel.transport.concurrency",
+    "ux_channel.transport.push",
+    "ux_channel.wire"
+   ],
+   "module_level": [
+    "ux_channel.host.nonce",
+    "ux_channel.host.registry"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/factory.py",
+  "public": [
+   "connect_stores",
+   "create_channel",
+   "redis_prefix",
+   "resolve_redis_url"
+  ],
+  "symbols": {
+   "_configure_process": {
+    "doc": "Parallel limits and JSON engine: one set for the whole process, ``None`` leaves it as it is.",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any) -> None"
+   },
+   "_export_to_otel": {
+    "doc": "``observe=\"otel\"``: attach OpenTelemetry if it is installed.",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> None"
+   },
+   "connect_stores": {
+    "doc": "Settle the one config of ``registry``, apply it, connect the stores, and return that config.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, config: Any, *, redis_url: str | None=None, max_in_flight: int | None=None) -> Any"
+   },
+   "create_channel": {
+    "doc": "Create ActionRegistry + PluginHub and optionally mount a host.",
+    "kind": "function",
+    "public": true,
+    "signature": "(secret: str | None=None, *, config: Any=None, app: Any=None, host: Optional[str]='fastapi', path: str | None=None, hub: Any=None, renderer: Any=None, require_cap: bool | None=None, load_entry_points: bool=False, expose_internal_errors: bool | None=None, environment: str | None=None, redis_url: str | None=None, max_in_flight: int | None=None, **options: Any) -> Tuple[ActionRegistry, Any]"
+   },
+   "redis_prefix": {
+    "doc": "What every Redis key and pub/sub channel starts with: config > env ``UX_CHANNEL_REDIS_PREFIX`` > ``uidch``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any) -> str"
+   },
+   "resolve_redis_url": {
+    "doc": "The one Redis URL every backend uses: ``redis_url=`` > config > env ``REDIS_URL``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(redis_url: str | None, config: Any=None) -> str | None"
+   }
+  }
+ }
+}

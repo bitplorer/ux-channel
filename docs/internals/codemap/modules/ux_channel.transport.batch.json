@@ -1,0 +1,130 @@
+{
+ "ux_channel.transport.batch": {
+  "consumers": [],
+  "doc": "Batch dispatch — multiple Intents, one HTTP round-trip.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.devtools.cli",
+    "ux_channel.devtools.dashboard"
+   ],
+   "module_level": [
+    "ux_channel.transport",
+    "ux_channel.transport.concurrency"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "concurrent.futures"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.transport.concurrency"
+   ],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.error_map",
+    "ux_channel.protocol.types",
+    "ux_channel.transport.backoff"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/batch.py",
+  "public": [
+   "DEFAULT_MAX_BATCH",
+   "DEFAULT_MAX_RETRIES",
+   "DEFAULT_RETRY_BACKOFF_MS",
+   "MAX_RETRIES_CAP",
+   "action_allows_retry",
+   "dispatch_batch",
+   "dispatch_batch_async",
+   "item_is_retryable"
+  ],
+  "symbols": {
+   "_attach_retry_meta": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(body: dict[str, Any], *, enabled: bool, max_retries: int, policy: BackoffPolicy, attempts: list[int], retried_indices: list[int], recovered: int, exhausted: int, delays_ms: list[list[float]], delay_details: Optional[list[list[dict]]]=None, retry_after_mode: str='max') -> dict[str, Any]"
+   },
+   "_batch_want_parallel": {
+    "doc": "Batch item concurrency: opt-in, never with stop_on_error or retries.",
+    "kind": "function",
+    "public": false,
+    "signature": "(n_items: int, *, stop_on_error: bool, parallel: bool | None, retry_retryable: bool) -> bool"
+   },
+   "_clamp_retries": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(max_retries: int) -> int"
+   },
+   "_dispatch_item_with_retry_async": {
+    "doc": "",
+    "kind": "async function",
+    "public": false,
+    "signature": "(registry: ActionRegistry, intent: Intent, *, request: Any, client: Optional[str], max_retries: int, policy: BackoffPolicy, retry_enabled: bool, retry_after_mode: str='max', require_idempotent: bool=True, may_retry: Optional[Callable[[], bool]]=None) -> tuple[Result, int, bool, bool, bool, list[float], list[dict]]"
+   },
+   "_dispatch_item_with_retry_sync": {
+    "doc": "Returns (result, attempts, did_retry, recovered, exhausted, delays_ms, delay_details).",
+    "kind": "function",
+    "public": false,
+    "signature": "(registry: ActionRegistry, intent: Intent, *, request: Any, max_retries: int, policy: BackoffPolicy, retry_enabled: bool, retry_after_mode: str='max', require_idempotent: bool=True) -> tuple[Result, int, bool, bool, bool, list[float], list[dict]]"
+   },
+   "_envelope_error": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(result: Result) -> dict[str, Any]"
+   },
+   "_parse_intent": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(raw: Mapping[str, Any] | Intent) -> Intent"
+   },
+   "action_allows_retry": {
+    "doc": "Whether automatic batch retry is allowed for this action.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, action_name: str, *, require_idempotent: bool=True) -> bool"
+   },
+   "dispatch_batch": {
+    "doc": "Sync batch with optional per-item retry for retryable failures.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, items: Sequence[Mapping[str, Any]], *, request: Any=NOT_GIVEN, max_items: int=DEFAULT_MAX_BATCH, merge_ops: bool=True, stop_on_error: bool=False, retry_retryable: bool=False, max_retries: int=DEFAULT_MAX_RETRIES, retry_backoff_ms: float=DEFAULT_RETRY_BACKOFF_MS, retry_backoff_max_ms: float=DEFAULT_BACKOFF_MAX_MS, retry_backoff_strategy: str='fixed', retry_backoff_factor: float=2.0, backoff_policy: Optional[BackoffPolicy]=None, retry_after_mode: str='max', retry_require_idempotent: bool=True, parallel: bool | None=None, parallel_limit: int | None=None) -> dict[str, Any]"
+   },
+   "dispatch_batch_async": {
+    "doc": "Async batch dispatch with optional per-item retry for retryable failures.",
+    "kind": "async function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, items: Sequence[Mapping[str, Any]], *, request: Any=NOT_GIVEN, client: Optional[str]=NOT_GIVEN, max_items: int=DEFAULT_MAX_BATCH, merge_ops: bool=True, stop_on_error: bool=False, retry_retryable: bool=False, max_retries: int=DEFAULT_MAX_RETRIES, retry_backoff_ms: float=DEFAULT_RETRY_BACKOFF_MS, retry_backoff_max_ms: float=DEFAULT_BACKOFF_MAX_MS, retry_backoff_strategy: str='fixed', retry_backoff_factor: float=2.0, backoff_policy: Optional[BackoffPolicy]=None, retry_after_mode: str='max', retry_require_idempotent: bool=True, parallel: bool | None=None, parallel_limit: int | None=None, may_retry: Optional[Callable[[], bool]]=None) -> dict[str, Any]"
+   },
+   "item_is_retryable": {
+    "doc": "Whether a failed item Result is eligible for batch retry.",
+    "kind": "function",
+    "public": true,
+    "signature": "(result: Result) -> bool"
+   }
+  }
+ }
+}

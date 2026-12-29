@@ -1,0 +1,51 @@
+{
+ "ux_channel.catalog": {
+  "consumers": [],
+  "doc": "Package catalog — generated navigator (L5 tooling, not an implementation plane).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "json",
+     "pathlib"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "catalog",
+  "path": "python/src/ux_channel/catalog/__init__.py",
+  "public": [
+   "catalog",
+   "help_package",
+   "help_public"
+  ],
+  "symbols": {
+   "help_package": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str) -> str"
+   },
+   "help_public": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> str"
+   }
+  }
+ }
+}

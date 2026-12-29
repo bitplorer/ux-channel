@@ -1,0 +1,101 @@
+{
+ "ux_channel_ux_dom.perf": {
+  "consumers": [],
+  "doc": "ux-dom / duck-tree performance helpers (glue layer only).",
+  "exported_as": [
+   "ux_channel_ux_dom:CompileCache",
+   "ux_channel_ux_dom:batch_inject",
+   "ux_channel_ux_dom:inject_uids_cached",
+   "ux_channel_ux_dom:structure_hash"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel_ux_dom"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "collections",
+     "hashlib",
+     "json",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.render.slot_compile",
+    "ux_channel_ux_dom.tree"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "glue",
+  "path": "python/src/ux_channel_ux_dom/perf.py",
+  "public": [
+   "CompileCache",
+   "batch_inject",
+   "inject_uids_cached",
+   "structure_hash",
+   "tree_to_dict_shallow"
+  ],
+  "symbols": {
+   "CompileCache": {
+    "bases": [],
+    "doc": "Thread-safe LRU cache of the uids of a layout, by structure hash + prefix.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, maxsize: int=256) -> None"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "inject": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, node: Any, *, prefix: str='ui') -> tuple[dict[str, Any], SlotMap]"
+     }
+    },
+    "public": true
+   },
+   "batch_inject": {
+    "doc": "Compile many fragments; share one cache.",
+    "kind": "function",
+    "public": true,
+    "signature": "(nodes: Iterable[Any], *, prefix: str='ui', cache: Optional[CompileCache]=None) -> list[tuple[dict[str, Any], SlotMap]]"
+   },
+   "inject_uids_cached": {
+    "doc": "``inject_uids`` that keeps the uids of a layout. Everything else is of this call.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: Any, *, prefix: str='ui', cache: Optional[CompileCache]=None) -> tuple[dict[str, Any], SlotMap]"
+   },
+   "structure_hash": {
+    "doc": "Hash of **shape** (tags, keys, attr names) — not full attr values.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: Any) -> str"
+   },
+   "tree_to_dict_shallow": {
+    "doc": "Fast path: if already a Mapping tree, copy only top level (children shared).",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: Any) -> dict[str, Any]"
+   }
+  }
+ }
+}

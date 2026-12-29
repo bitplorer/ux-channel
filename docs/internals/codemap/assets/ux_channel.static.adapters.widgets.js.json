@@ -1,0 +1,14 @@
+{
+ "ux_channel/static/adapters/widgets.js": {
+  "consumers": [],
+  "features": [],
+  "layer": "static",
+  "path": "python/src/ux_channel/static/adapters/widgets.js",
+  "referenced_by": [
+   "ux_channel.bridge.bridge_scaffold",
+   "ux_channel.bridges",
+   "ux_channel.render.kit",
+   "ux_channel.scaffold.create"
+  ]
+ }
+}

@@ -1,0 +1,172 @@
+{
+ "ux_channel.asgi.pipeline": {
+  "consumers": [],
+  "doc": "What the POST routes accept, for every host: content types, channel header, origin,",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.enhance_routes",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette",
+    "ux_channel.transport.ws_protocol"
+   ],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.enhance_routes",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.routes",
+    "ux_channel.asgi.starlette"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "importlib.util",
+     "json",
+     "logging",
+     "math",
+     "sys",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.security.security_events"
+   ],
+   "module_level": [
+    "ux_channel.protocol.json_codec",
+    "ux_channel.protocol.types",
+    "ux_channel.security.security",
+    "ux_channel.transport.middleware",
+    "ux_channel.wire.core"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "asgi",
+  "path": "python/src/ux_channel/asgi/pipeline.py",
+  "public": [
+   "HTTP_JSON",
+   "MAX_BODY_DEPTH",
+   "PreflightFail",
+   "check_body",
+   "content_type_error",
+   "csrf_refused",
+   "forms_available",
+   "headers_from_starlette",
+   "health_payload",
+   "is_form",
+   "json_object",
+   "logger",
+   "media_type_name",
+   "origin_refused",
+   "preflight_action",
+   "rate_limited",
+   "warn_without_forms"
+  ],
+  "symbols": {
+   "_form_of_own_page": {
+    "doc": "A form cannot send ``X-Channel``. Its Origin has to be there, and allowed by a real comparison.",
+    "kind": "function",
+    "public": false,
+    "signature": "(h: Mapping[str, str], config: Any) -> bool"
+   },
+   "_header_refused": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(h: Mapping[str, str], config: Any) -> Optional[PreflightFail]"
+   },
+   "_int": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(text: str) -> int"
+   },
+   "check_body": {
+    "doc": "*body*, if it is an object that an answer can repeat; else ``ValueError``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(body: Any) -> dict[str, Any]"
+   },
+   "content_type_error": {
+    "doc": "Why *route* refuses this Content-Type, or ``\"\"``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(content_type: str | None, route: str, *, forms: bool=False) -> str"
+   },
+   "csrf_refused": {
+    "doc": "Why another site may have sent this request: a foreign origin, or no ``X-Channel``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(headers: Mapping[str, str], config: Any) -> Optional[PreflightFail]"
+   },
+   "forms_available": {
+    "doc": "Starlette parses forms with python-multipart.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> bool"
+   },
+   "headers_from_starlette": {
+    "doc": "Convert Starlette/FastAPI Headers to a plain dict.",
+    "kind": "function",
+    "public": true,
+    "signature": "(request_headers: Any) -> dict[str, str]"
+   },
+   "health_payload": {
+    "doc": "Honest liveness body: formats = HTTP today; codecs = library.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any, *, health_list: bool=False, path: str='/ux-channel') -> dict[str, Any]"
+   },
+   "is_form": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(content_type: str | None) -> bool"
+   },
+   "json_object": {
+    "doc": "The JSON object in a request body, ``{}`` for an empty one; else ``ValueError``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(raw: bytes) -> dict[str, Any]"
+   },
+   "media_type_name": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(content_type: str | None) -> str"
+   },
+   "origin_refused": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(h: Mapping[str, str], config: Any) -> Optional[PreflightFail]"
+   },
+   "preflight_action": {
+    "doc": "Run the preflight of a route that dispatches Intents. Return ``None`` if the",
+    "kind": "function",
+    "public": true,
+    "signature": "(headers: Mapping[str, str], *, config: Any=None, ip_limiter: Any=None, client_ip: str='unknown', route: str='/action', forms: bool=True) -> Optional[PreflightFail]"
+   },
+   "rate_limited": {
+    "doc": "Take *cost* calls from the budget of an address; the 429 if it has fewer left.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ip_limiter: Any, client_ip: str, *, cost: int=1) -> Optional[PreflightFail]"
+   },
+   "warn_without_forms": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> None"
+   }
+  }
+ }
+}

@@ -1,0 +1,78 @@
+{
+ "ux_channel.devtools.schema_models": {
+  "consumers": [],
+  "doc": "Optional Pydantic models for OpenAPI / typed Intent-Result (extra: pydantic).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "pydantic": [
+     "pydantic"
+    ],
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/schema_models.py",
+  "public": [
+   "ErrorModel",
+   "IntentModel",
+   "ResultModel",
+   "ToolCallModel"
+  ],
+  "symbols": {
+   "ErrorModel": {
+    "bases": [
+     "BaseModel"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "IntentModel": {
+    "bases": [
+     "BaseModel"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "ResultModel": {
+    "bases": [
+     "BaseModel"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "ToolCallModel": {
+    "bases": [
+     "BaseModel"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   }
+  }
+ }
+}

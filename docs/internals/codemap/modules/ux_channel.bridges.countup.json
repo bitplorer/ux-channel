@@ -1,0 +1,88 @@
+{
+ "ux_channel.bridges.countup": {
+  "consumers": [],
+  "doc": "Count-up / metric ticker bridge — animated numbers for dashboards.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges._factory"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/countup.py",
+  "public": [
+   "COUNTUP_PACKAGE",
+   "COUNTUP_THEMES",
+   "CountUpBridge"
+  ],
+  "symbols": {
+   "CountUpBridge": {
+    "bases": [
+     "BridgeFactoryMixin"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ch: Any, id: str | None=None, *, value: float=0.0, duration_ms: int=1200, decimals: int=0, prefix: str='', suffix: str='', theme: str='emerald', easing: str='easeOutCubic', separator: bool=True, auto_register: bool=True) -> None"
+     },
+     "_build_props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "_new_state": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> _State"
+     },
+     "replay": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "set_value": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, value: float, **kwargs: Any) -> Any"
+     }
+    },
+    "public": true
+   },
+   "_State": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   }
+  }
+ }
+}

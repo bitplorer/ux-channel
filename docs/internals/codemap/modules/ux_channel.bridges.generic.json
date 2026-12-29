@@ -1,0 +1,91 @@
+{
+ "ux_channel.bridges.generic": {
+  "consumers": [],
+  "doc": "Generic island bridge — wrap **any** npm / adapter package for any HTML host.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges._factory"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/generic.py",
+  "public": [
+   "GenericBridge"
+  ],
+  "symbols": {
+   "GenericBridge": {
+    "bases": [
+     "BridgeFactoryMixin"
+    ],
+    "doc": "Package-agnostic factory. Props pass through to the adapter unchanged.",
+    "kind": "class",
+    "methods": {
+     "__call__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, id: str, **kwargs: Any) -> 'GenericBridge'"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ch: Any, id: str | None=None, *, package: str='', methods: Sequence[str]=('update', 'destroy'), props: Mapping[str, Any] | None=None, description: str='', auto_register: bool=True) -> None"
+     },
+     "_build_props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "_new_state": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> _State"
+     },
+     "commit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **props: Any) -> Any"
+     },
+     "configure": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> Any"
+     }
+    },
+    "public": true
+   },
+   "_State": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   }
+  }
+ }
+}

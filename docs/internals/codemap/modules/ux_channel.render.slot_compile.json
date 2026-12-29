@@ -1,0 +1,79 @@
+{
+ "ux_channel.render.slot_compile": {
+  "consumers": [],
+  "doc": "Stable slot/uid compile from host-agnostic tree dicts.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel_ux_dom.perf",
+    "ux_channel_ux_dom.tree"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "hashlib",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/slot_compile.py",
+  "public": [
+   "SlotMap",
+   "TreeDict",
+   "compile_tree",
+   "stable_uid"
+  ],
+  "symbols": {
+   "SlotMap": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Compiled slots: uid → path within tree.",
+    "kind": "class",
+    "methods": {
+     "__contains__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid: str) -> bool"
+     }
+    },
+    "public": true
+   },
+   "_walk": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(node: Any, *, path: str, prefix: str, sm: SlotMap, uid_attr: str, made: dict[str, str]) -> Any"
+   },
+   "compile_tree": {
+    "doc": "Walk a tree dict; assign stable uids where missing; record SlotMap.",
+    "kind": "function",
+    "public": true,
+    "signature": "(tree: TreeDict, *, prefix: str='ui', uid_attr: str='data-channel-id', made: Optional[dict[str, str]]=None) -> SlotMap"
+   },
+   "stable_uid": {
+    "doc": "Deterministic uid from path parts (region/list identity).",
+    "kind": "function",
+    "public": true,
+    "signature": "(*parts: Any, prefix: str='') -> str"
+   }
+  }
+ }
+}

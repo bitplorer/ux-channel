@@ -1,0 +1,87 @@
+{
+ "ux_channel.cek.encode": {
+  "consumers": [],
+  "doc": "Channel → frozen CEK noun encodings (cut #2).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.cek.host_adapter"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "cek",
+  "path": "python/src/ux_channel/cek/encode.py",
+  "public": [
+   "FROZEN_CEK_NOUNS",
+   "LAW_GENERATION",
+   "flow_id_to_trace",
+   "hello_to_manifest",
+   "hello_to_profile",
+   "intent_trace",
+   "manifest_grants_cap",
+   "stamp_to_handshake"
+  ],
+  "symbols": {
+   "_names": {
+    "doc": "The names under ``key``. The client wrote them: anything but a list counts as left out.",
+    "kind": "function",
+    "public": false,
+    "signature": "(hello: Mapping[str, Any], key: str) -> list[str]"
+   },
+   "flow_id_to_trace": {
+    "doc": "Map wire-immortal ``flow_id`` to CEK ``trace``. Correlation only.",
+    "kind": "function",
+    "public": true,
+    "signature": "(flow_id: Any) -> Optional[str]"
+   },
+   "hello_to_manifest": {
+    "doc": "Peer hello → CEK Manifest (process handshake). Never grants Cap.",
+    "kind": "function",
+    "public": true,
+    "signature": "(hello: Mapping[str, Any] | None) -> dict[str, Any]"
+   },
+   "hello_to_profile": {
+    "doc": "Peer hello → CEK Profile (handshake / project ability). Not a Cap.",
+    "kind": "function",
+    "public": true,
+    "signature": "(hello: Mapping[str, Any] | None) -> dict[str, Any]"
+   },
+   "intent_trace": {
+    "doc": "Prefer explicit ``meta.trace``; else map wire alias ``flow_id`` → trace.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, meta: Mapping[str, Any] | None=None, args: Mapping[str, Any] | None=None) -> Optional[str]"
+   },
+   "manifest_grants_cap": {
+    "doc": "Manifest is handshake only. Always False — never a Cap grant.",
+    "kind": "function",
+    "public": true,
+    "signature": "(manifest: Mapping[str, Any] | None) -> bool"
+   },
+   "stamp_to_handshake": {
+    "doc": "Stamp table row → handshake encoding. Not a Cap (ADR 0001 / 0008).",
+    "kind": "function",
+    "public": true,
+    "signature": "(stamp_id: str, methods: Iterable[str] | None=None, *, kind: str='invoke') -> dict[str, Any]"
+   }
+  }
+ }
+}

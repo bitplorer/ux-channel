@@ -1,0 +1,146 @@
+{
+ "ux_channel.agent_runtime.tool_audit": {
+  "consumers": [],
+  "doc": "Agent audit log — every tool call is attributable in production.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.agent_runtime.runner",
+    "ux_channel.mcp.asgi_routes"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "logging",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.security.limits"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "agent_runtime",
+  "path": "python/src/ux_channel/agent_runtime/tool_audit.py",
+  "public": [
+   "AuditEvent",
+   "AuditSink",
+   "LoggingAuditSink",
+   "MemoryAuditSink",
+   "MultiAuditSink",
+   "logger",
+   "redact_args"
+  ],
+  "symbols": {
+   "AuditEvent": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "AuditSink": {
+    "bases": [
+     "Protocol"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "write": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, event: AuditEvent) -> None"
+     }
+    },
+    "public": true
+   },
+   "LoggingAuditSink": {
+    "bases": [],
+    "doc": "Structured log lines (ship to your log stack).",
+    "kind": "class",
+    "methods": {
+     "write": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, event: AuditEvent) -> None"
+     }
+    },
+    "public": true
+   },
+   "MemoryAuditSink": {
+    "bases": [],
+    "doc": "In-process ring buffer for tests / inspector.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, retain: int=1000)"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "events": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[AuditEvent]"
+     },
+     "write": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, event: AuditEvent) -> None"
+     }
+    },
+    "public": true
+   },
+   "MultiAuditSink": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *sinks: AuditSink)"
+     },
+     "write": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, event: AuditEvent) -> None"
+     }
+    },
+    "public": true
+   },
+   "redact_args": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: dict[str, Any], keys: tuple[str, ...]=('password', 'token', 'secret', 'api_key')) -> dict[str, Any]"
+   }
+  }
+ }
+}

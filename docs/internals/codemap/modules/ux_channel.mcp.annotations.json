@@ -1,0 +1,61 @@
+{
+ "ux_channel.mcp.annotations": {
+  "consumers": [],
+  "doc": "Enrich MCP tool descriptors with vertical / outbox / I/O annotations.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.mcp",
+    "ux_channel.mcp.adapter"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.mcp.verticals"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "mcp",
+  "path": "python/src/ux_channel/mcp/annotations.py",
+  "public": [
+   "classify_tool",
+   "enrich_tool",
+   "enrich_tools"
+  ],
+  "symbols": {
+   "classify_tool": {
+    "doc": "Return a ``ux_channel`` annotation fragment for one tool.",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str, tags: Sequence[str]=(), *, pack: Optional[VerticalPack]=None) -> dict[str, Any]"
+   },
+   "enrich_tool": {
+    "doc": "Copy a tools/list entry and attach ``annotations.uid`` + ``annotations.ux_channel``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(tool: Mapping[str, Any], *, verticals: Sequence[str]=()) -> dict[str, Any]"
+   },
+   "enrich_tools": {
+    "doc": "Enrich a list of tools/list entries (see ``enrich_tool``).",
+    "kind": "function",
+    "public": true,
+    "signature": "(tools: Sequence[Mapping[str, Any]], *, verticals: Sequence[str]=()) -> list[dict[str, Any]]"
+   }
+  }
+ }
+}

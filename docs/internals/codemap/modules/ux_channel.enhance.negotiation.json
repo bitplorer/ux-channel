@@ -1,0 +1,105 @@
+{
+ "ux_channel.enhance.negotiation": {
+  "consumers": [],
+  "doc": "Wave D — Surface capability negotiation.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance",
+    "ux_channel.enhance.attach",
+    "ux_channel.enhance.delta",
+    "ux_channel.enhance.handshake"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "enhance",
+  "path": "python/src/ux_channel/enhance/negotiation.py",
+  "public": [
+   "CLASSIC_SURFACES",
+   "DELTA_SURFACES",
+   "PERCEPTION_FEATURES",
+   "PeerHello",
+   "SurfaceSet",
+   "negotiate_ops"
+  ],
+  "symbols": {
+   "PeerHello": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: dict[str, Any]) -> 'PeerHello'"
+     },
+     "surface_set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> SurfaceSet"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "SurfaceSet": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "has_feature": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str) -> bool"
+     },
+     "supports": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str) -> bool"
+     }
+    },
+    "public": true
+   },
+   "negotiate_ops": {
+    "doc": "Filter / warn ops against peer surface set, also those inside other ops.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ops: Sequence[dict[str, Any]], peer: SurfaceSet | PeerHello | None, *, drop_unknown: bool=True) -> tuple[list[dict[str, Any]], list[str]]"
+   }
+  }
+ }
+}

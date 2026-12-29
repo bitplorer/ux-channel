@@ -1,0 +1,96 @@
+{
+ "ux_channel.host.off_loop": {
+  "consumers": [],
+  "doc": "Calls to a store that may wait, off the event loop: a slow one must not hold the worker.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.agent_runtime.runner",
+    "ux_channel.asgi",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.routes",
+    "ux_channel.host.outcomes",
+    "ux_channel.host.region_component",
+    "ux_channel.host.regions",
+    "ux_channel.host.registry",
+    "ux_channel.mcp.adapter"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "concurrent.futures",
+     "contextlib",
+     "contextvars",
+     "os",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/off_loop.py",
+  "public": [
+   "Later",
+   "join_through_cancel",
+   "may_wait",
+   "off_loop"
+  ],
+  "symbols": {
+   "Later": {
+    "bases": [],
+    "doc": "What is left of an async action: ``fn(value)``, its refresh. Call it in a thread.",
+    "kind": "class",
+    "methods": {
+     "__call__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, fn: Callable[[Any], Any], value: Any) -> None"
+     }
+    },
+    "public": true
+   },
+   "_new_pool": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> None"
+   },
+   "join_through_cancel": {
+    "doc": "Wait until ``work`` finishes, after this task was cancelled.",
+    "kind": "async function",
+    "public": true,
+    "signature": "(work: 'asyncio.Future[Any]') -> Any"
+   },
+   "may_wait": {
+    "doc": "False only for no store and for ours in memory: SQLite waits for a lock, Redis for the network.",
+    "kind": "function",
+    "public": true,
+    "signature": "(store: Any) -> bool"
+   },
+   "off_loop": {
+    "doc": "``fn(*args)``, in a thread if one of the ``stores`` it calls may wait.",
+    "kind": "async function",
+    "public": true,
+    "signature": "(stores: Iterable[Any], fn: Callable[..., Any], *args: Any, refused: bool=False, lane: str='', to_end: bool=False) -> Any"
+   }
+  }
+ }
+}

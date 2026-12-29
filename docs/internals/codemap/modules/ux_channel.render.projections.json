@@ -1,0 +1,80 @@
+{
+ "ux_channel.render.projections": {
+  "consumers": [],
+  "doc": "Multi-surface projections from Morph IR.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.ops",
+    "ux_channel.render.morph_ir"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/projections.py",
+  "public": [
+   "morph_from_ir",
+   "project_a11y",
+   "project_agent_view",
+   "project_all",
+   "project_html",
+   "project_print"
+  ],
+  "symbols": {
+   "morph_from_ir": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: MorphNode, *, target: Optional[str]=None) -> list[dict[str, Any]]"
+   },
+   "project_a11y": {
+    "doc": "Accessibility-oriented projection (roles, names, text).",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: MorphNode) -> dict[str, Any]"
+   },
+   "project_agent_view": {
+    "doc": "Alias of ``project_agent`` (Morph IR skin — not AX situation).",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: MorphNode) -> dict[str, Any]"
+   },
+   "project_all": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: MorphNode) -> dict[str, Any]"
+   },
+   "project_html": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: MorphNode) -> str"
+   },
+   "project_print": {
+    "doc": "Plain-text / print-friendly serialization.",
+    "kind": "function",
+    "public": true,
+    "signature": "(node: MorphNode) -> str"
+   }
+  }
+ }
+}

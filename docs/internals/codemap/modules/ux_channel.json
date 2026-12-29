@@ -1,0 +1,119 @@
+{
+ "ux_channel": {
+  "consumers": [],
+  "doc": "ux-channel — Intent → Action → Result(ops) for server-driven UI.",
+  "exported_as": [
+   "ux_channel:ActionPolicy",
+   "ux_channel:Agents",
+   "ux_channel:AuditBundle",
+   "ux_channel:agents",
+   "ux_channel:attach_agents",
+   "ux_channel:attach_audit",
+   "ux_channel:attach_state",
+   "ux_channel:state"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.devtools.dashboard",
+    "ux_channel.mcp.adapter"
+   ],
+   "module_level": [
+    "ux_channel.wire.cxb"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "importlib"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel._version",
+    "ux_channel.host",
+    "ux_channel.host.context",
+    "ux_channel.protocol",
+    "ux_channel.protocol.error_map",
+    "ux_channel.render"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "root",
+  "path": "python/src/ux_channel/__init__.py",
+  "public": [
+   "ActionContext",
+   "ActionError",
+   "ActionNotFound",
+   "ActionPolicy",
+   "ActionRegistry",
+   "Agents",
+   "AuditBundle",
+   "CapError",
+   "CapService",
+   "Channel",
+   "ChannelConfig",
+   "ChannelError",
+   "ControlAttrs",
+   "ERROR_HTTP_STATUS",
+   "ErrorObject",
+   "Go",
+   "Intent",
+   "Navigate",
+   "Op",
+   "Principal",
+   "Region",
+   "RegionBook",
+   "Result",
+   "SafeHtml",
+   "VerifiedContext",
+   "__version__",
+   "__version_info__",
+   "action_attrs",
+   "agents",
+   "attach_agents",
+   "attach_audit",
+   "attach_state",
+   "clear_errors",
+   "create_channel",
+   "esc",
+   "focus",
+   "http_status_for",
+   "mark_safe",
+   "morph",
+   "navigate",
+   "noop",
+   "push_url",
+   "reload",
+   "remove",
+   "scroll",
+   "set_attr",
+   "set_text",
+   "signal_set",
+   "state",
+   "swap",
+   "toast",
+   "user_content"
+  ],
+  "symbols": {
+   "__getattr__": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str) -> Any"
+   }
+  }
+ }
+}

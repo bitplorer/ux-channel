@@ -1,0 +1,107 @@
+{
+ "ux_channel.protocol.errors": {
+  "consumers": [],
+  "doc": "Channel error types — **public**.",
+  "exported_as": [
+   "ux_channel:ActionError",
+   "ux_channel:ActionNotFound",
+   "ux_channel:ChannelError"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.devtools.errors",
+    "ux_channel.devtools.pydantic_actions",
+    "ux_channel.host.registry",
+    "ux_channel.host.ssr_state",
+    "ux_channel.mcp.adapter",
+    "ux_channel.protocol",
+    "ux_channel.protocol.capability",
+    "ux_channel.protocol.encode",
+    "ux_channel.security.push_security"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/errors.py",
+  "public": [
+   "ActionError",
+   "ActionNotFound",
+   "ChannelError",
+   "WebRTCError"
+  ],
+  "symbols": {
+   "ActionError": {
+    "bases": [
+     "ChannelError"
+    ],
+    "doc": "Raise from an action to produce ok=false Result (public).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, code: str, message: str, *ops: Mapping[str, Any], fields: Optional[dict[str, list[str]]]=None, ops_list: Optional[Sequence[Mapping[str, Any]]]=None, retryable: bool=False, details: Any=None)"
+     }
+    },
+    "public": true
+   },
+   "ActionNotFound": {
+    "bases": [
+     "ChannelError"
+    ],
+    "doc": "Unknown action name on the registry (public).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str)"
+     }
+    },
+    "public": true
+   },
+   "ChannelError": {
+    "bases": [
+     "Exception"
+    ],
+    "doc": "Base error for uxchannel (public).",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "WebRTCError": {
+    "bases": [
+     "ChannelError"
+    ],
+    "doc": "Signaling / room / ticket failure on the WebRTC plane (public).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, code: str, message: str)"
+     }
+    },
+    "public": true
+   }
+  }
+ }
+}

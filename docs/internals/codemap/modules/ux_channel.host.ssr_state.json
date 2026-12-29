@@ -1,0 +1,546 @@
+{
+ "ux_channel.host.ssr_state": {
+  "consumers": [],
+  "doc": "``ssr_state`` — session values (server draft) that drive region re-paint.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.mcp.adapter"
+   ],
+   "module_level": [
+    "ux_channel.host",
+    "ux_channel.host.state_api",
+    "ux_channel.host.state_planes"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "contextlib",
+     "contextvars",
+     "copy",
+     "dataclasses",
+     "functools",
+     "inspect",
+     "re",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.host.context",
+    "ux_channel.host.outcomes",
+    "ux_channel.host.regions"
+   ],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.protocol.errors",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/ssr_state.py",
+  "public": [
+   "Namespace",
+   "NoSessionSubject",
+   "SessionVar",
+   "SsrState",
+   "StateHandle",
+   "attach_ssr_state",
+   "reading_as",
+   "ssr_state"
+  ],
+  "symbols": {
+   "Namespace": {
+    "bases": [],
+    "doc": "Isolated key prefix for many cells (lists, per-user chrome, wizards).",
+    "kind": "class",
+    "methods": {
+     "__call__": {
+      "doc": "Same as ``session`` — ``row(\"qty\", 0)``.",
+      "kind": "function",
+      "signature": "(self, name: str, default: Any=None, *, refresh: Any=None, feed: bool=True) -> SessionVar"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ui: 'SsrState', *parts: Any) -> None"
+     },
+     "__repr__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "bind": {
+      "doc": "Control attrs (same as ``ui.bind``).",
+      "kind": "function",
+      "signature": "(self, action: Any, **trust: Any) -> dict[str, str]"
+     },
+     "key": {
+      "doc": "Full session key: ``{path}:{name}``.",
+      "kind": "function",
+      "signature": "(self, name: str) -> str"
+     },
+     "namespace": {
+      "doc": "Nest further: ``row.namespace('meta').session('note', '')``.",
+      "kind": "function",
+      "signature": "(self, *parts: Any) -> 'Namespace'"
+     },
+     "paint": {
+      "doc": "SSR paint this namespace's region.",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> str"
+     },
+     "region": {
+      "doc": "Register a region whose uid is this namespace path.",
+      "kind": "function",
+      "signature": "(self, fn: Optional[Callable[..., Any]]=None, **kw: Any) -> Any"
+     },
+     "session": {
+      "doc": "Session value under this namespace.",
+      "kind": "function",
+      "signature": "(self, name: str, default: Any=None, *, refresh: Any=None, feed: bool=True) -> SessionVar"
+     },
+     "uid": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Conventional region uid for this namespace (= path).",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "use": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, default: Any=None, *, refresh: Any=None, feed: bool=True) -> StateHandle"
+     }
+    },
+    "public": true
+   },
+   "NoSessionSubject": {
+    "bases": [
+     "ActionError"
+    ],
+    "doc": "A session write with no verified Cap subject to key it by.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str)"
+     },
+     "__str__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     }
+    },
+    "public": true
+   },
+   "SessionVar": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "One UI cell.",
+    "kind": "class",
+    "methods": {
+     "__call__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, default: Any=None) -> Any"
+     },
+     "__repr__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "_full_key": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Optional[str]"
+     },
+     "_write_key": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "add": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, delta: float=1) -> Any"
+     },
+     "done": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, notice: Optional[str]=None, go: Optional[str]=None) -> Result"
+     },
+     "feeds": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *regions: Any) -> 'SessionVar'"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, default: Any=None) -> Any"
+     },
+     "map": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, mutator: Mutator) -> Any"
+     },
+     "merge": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **fields: Any) -> Any"
+     },
+     "peek": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, default: Any=None) -> Any"
+     },
+     "reset": {
+      "doc": "Drop stored value; next read returns ``default``.",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "set": {
+      "doc": "Set value, or ``set(fn)`` as mutator. Prefer ``map(fn)`` for transforms.",
+      "kind": "function",
+      "signature": "(self, value: Union[Any, Mutator]) -> Any"
+     },
+     "toggle": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     },
+     "update": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, mutator: Mutator) -> Any"
+     },
+     "value": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     }
+    },
+    "public": true
+   },
+   "SsrState": {
+    "bases": [],
+    "doc": "Server UI state bag (one per Channel).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any, *, prefix: str='ui.') -> None"
+     },
+     "__repr__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "_cell": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any, *, refresh: Any, shared: bool) -> SessionVar"
+     },
+     "_finish_action": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, out: Any, *, refresh: Optional[Sequence[Any]]) -> Any"
+     },
+     "_key": {
+      "doc": "Store key. A session key needs a subject, else None.",
+      "kind": "function",
+      "signature": "(self, key: str, *, shared: bool, write: bool) -> Optional[str]"
+     },
+     "_link": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, *regions: Any) -> None"
+     },
+     "_logical_key": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> str"
+     },
+     "_mark_dirty": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "_norm_key": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> str"
+     },
+     "_patch_region_html": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_track": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "action": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, fn: Optional[Callable[..., Any]]=None, *, name: Optional[str]=None, refresh: Optional[Sequence[Any]]=None, **on_kwargs: Any) -> Any"
+     },
+     "bind": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: Any, **trust: Any) -> dict[str, str]"
+     },
+     "bind_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: Any, **trust: Any) -> dict[str, str]"
+     },
+     "changes": {
+      "decorators": [
+       "contextmanager"
+      ],
+      "doc": "Batch writes; one ``done()`` on exit when ``auto_done``.",
+      "kind": "function",
+      "signature": "(self, *, auto_done: bool=True) -> Iterator['SsrState']"
+     },
+     "control": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: Any, **trust: Any) -> Any"
+     },
+     "dependents": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *keys: str) -> list[str]"
+     },
+     "describe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "done": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *keys: str, notice: Optional[str]=None, go: Optional[str]=None, refresh: Optional[Sequence[Any]]=None, notice_level: str='info') -> Result"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None) -> Any"
+     },
+     "graph": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, list[str]]"
+     },
+     "merge": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, **fields: Any) -> Any"
+     },
+     "namespace": {
+      "doc": "Isolate keys so N widgets never share one cell.",
+      "kind": "function",
+      "signature": "(self, *parts: Any) -> Namespace"
+     },
+     "paint": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid: Any, **kwargs: Any) -> str"
+     },
+     "region": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid: Any=None, **region_kwargs: Any) -> Any"
+     },
+     "regions_for_dirty": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *extra_keys: str) -> list[str]"
+     },
+     "rendering": {
+      "decorators": [
+       "contextmanager"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, region_uid: str) -> Iterator[None]"
+     },
+     "session": {
+      "doc": "Per-visitor cell (page-level). Same key → same cell, one value per",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None, *, refresh: Any=None) -> SessionVar"
+     },
+     "set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Union[Any, Mutator]) -> Any"
+     },
+     "shared": {
+      "doc": "App-wide cell: every visitor reads and writes the same value.",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None, *, refresh: Any=None) -> SessionVar"
+     },
+     "snapshot": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *keys: str) -> dict[str, Any]"
+     },
+     "take_dirty": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> set[str]"
+     },
+     "use": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None, *, refresh: Any=None) -> StateHandle"
+     }
+    },
+    "public": true
+   },
+   "StateHandle": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "React unpack: ``n, set_n = ui.use(\"n\", 0)``. Prefer ``ui.session``.",
+    "kind": "class",
+    "methods": {
+     "__call__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, default: Any=None) -> Any"
+     },
+     "__iter__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self)"
+     },
+     "add": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, delta: float=1) -> Any"
+     },
+     "done": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kw: Any) -> Result"
+     },
+     "feeds": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *regions: Any) -> 'StateHandle'"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, default: Any=None) -> Any"
+     },
+     "map": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, mutator: Mutator) -> Any"
+     },
+     "merge": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **fields: Any) -> Any"
+     },
+     "reset": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, value: Union[Any, Mutator]) -> Any"
+     },
+     "toggle": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     },
+     "value": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     }
+    },
+    "public": true
+   },
+   "_resolve_refresh": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(refresh: Any) -> list[str]"
+   },
+   "attach_ssr_state": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, *, prefix: str='ui.', auto_patch: bool=True) -> 'SsrState'"
+   },
+   "join_key": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(*parts: Any) -> str"
+   },
+   "no_visitor": {
+    "decorators": [
+     "contextmanager"
+    ],
+    "doc": "Paint with no session subject: session reads give defaults.",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> Iterator[None]"
+   },
+   "reading_as": {
+    "decorators": [
+     "contextmanager"
+    ],
+    "doc": "Read session values as ``subject`` outside a dispatch (a page GET).",
+    "kind": "function",
+    "public": true,
+    "signature": "(subject: str) -> Iterator[None]"
+   },
+   "ssr_state": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, *, prefix: str='ui.', auto_patch: bool=True) -> 'SsrState'"
+   },
+   "stable_part": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any, *, what: str='key') -> str"
+   }
+  }
+ }
+}

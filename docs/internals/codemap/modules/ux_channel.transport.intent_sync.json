@@ -1,0 +1,191 @@
+{
+ "ux_channel.transport.intent_sync": {
+  "consumers": [],
+  "doc": "Real-time intent sync across workers (Redis pub/sub).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "logging",
+     "os",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.redis_extra.resilience"
+   ],
+   "module_level": [
+    "ux_channel.protocol.serde",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/intent_sync.py",
+  "public": [
+   "IntentSyncBus",
+   "IntentSyncMessage",
+   "MemoryIntentSyncBus",
+   "RedisIntentSyncBus",
+   "attach_intent_sync"
+  ],
+  "symbols": {
+   "IntentSyncBus": {
+    "bases": [
+     "Protocol"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "close": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "publish": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, msg: IntentSyncMessage) -> int"
+     },
+     "subscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, handler: SyncHandler) -> None"
+     }
+    },
+    "public": true
+   },
+   "IntentSyncMessage": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Wire payload for cross-worker intent awareness.",
+    "kind": "class",
+    "methods": {
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, d: dict) -> 'IntentSyncMessage'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict"
+     }
+    },
+    "public": true
+   },
+   "MemoryIntentSyncBus": {
+    "bases": [],
+    "doc": "In-process fan-out (tests / single worker).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "close": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "next_seq": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> int"
+     },
+     "publish": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, msg: IntentSyncMessage) -> int"
+     },
+     "subscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, handler: SyncHandler) -> None"
+     }
+    },
+    "public": true
+   },
+   "RedisIntentSyncBus": {
+    "bases": [],
+    "doc": "Redis pub/sub intent sync.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, prefix: str='uidch:intent:sync:', soft_fail: bool=True, worker_id: str='') -> None"
+     },
+     "_after_fork": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_listen": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_start": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_start_fresh": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "close": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "next_seq": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> int"
+     },
+     "publish": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, msg: IntentSyncMessage) -> int"
+     },
+     "subscribe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, handler: SyncHandler) -> None"
+     }
+    },
+    "public": true
+   },
+   "attach_intent_sync": {
+    "doc": "After each Intent: publish a sync message on ``bus``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, bus: Any=None, *, redis_url: Optional[str]=None, on_sync: Optional[SyncHandler]=None, soft_fail: bool=True) -> Any"
+   }
+  }
+ }
+}

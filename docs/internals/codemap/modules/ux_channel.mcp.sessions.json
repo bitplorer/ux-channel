@@ -1,0 +1,186 @@
+{
+ "ux_channel.mcp.sessions": {
+  "consumers": [],
+  "doc": "Claim-bound MCP sessions.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [
+    "ux_channel.mcp.asgi_routes"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "hashlib",
+     "hmac",
+     "secrets",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [
+    "ux_channel.agent_runtime.session",
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "mcp",
+  "path": "python/src/ux_channel/mcp/sessions.py",
+  "public": [
+   "McpSession",
+   "McpSessionStore",
+   "MemoryMcpSessionStore",
+   "RedisMcpSessionStore",
+   "build_session_store"
+  ],
+  "symbols": {
+   "McpSession": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Claim-bound MCP session (room + scopes + verticals + ticket).",
+    "kind": "class",
+    "methods": {
+     "alive": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     },
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Mapping[str, Any]) -> 'McpSession'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "to_public": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "MemoryMcpSessionStore": {
+    "bases": [],
+    "doc": "Process-local session store (dev / single worker).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, max_sessions: int=20000, max_revoked: int=50000) -> None"
+     },
+     "_purge_expired": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "create": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, agent_id: str, room: str, sub: str, scopes: Sequence[str], verticals: Sequence[str]=(), ttl_s: float=900, policy_allow: Sequence[str]=(), ticket: Optional[str]=None) -> McpSession"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, session_id: str) -> Optional[McpSession]"
+     },
+     "get_by_ticket": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ticket: str) -> Optional[McpSession]"
+     },
+     "revoke": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ticket_or_id: str) -> bool"
+     }
+    },
+    "public": true
+   },
+   "RedisMcpSessionStore": {
+    "bases": [],
+    "doc": "Multi-worker MCP sessions via Redis keys + revocation set.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, prefix: str='uidch:mcp:sess:')"
+     },
+     "_ikey": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, sid: str) -> str"
+     },
+     "_load_ticket": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ticket: str) -> Optional[McpSession]"
+     },
+     "_tkey": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ticket: str) -> str"
+     },
+     "count": {
+      "doc": "Calls of ``key``, over all workers, since its first one at most ``ttl_s`` ago.",
+      "kind": "function",
+      "signature": "(self, key: str, ttl_s: float) -> int"
+     },
+     "create": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, agent_id: str, room: str, sub: str, scopes: Sequence[str], verticals: Sequence[str]=(), ttl_s: float=900, policy_allow: Sequence[str]=(), ticket: Optional[str]=None) -> McpSession"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, session_id: str) -> Optional[McpSession]"
+     },
+     "get_by_ticket": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ticket: str) -> Optional[McpSession]"
+     },
+     "revoke": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ticket_or_id: str) -> bool"
+     }
+    },
+    "public": true
+   },
+   "build_session_store": {
+    "doc": "Construct Redis store when url given, else memory.",
+    "kind": "function",
+    "public": true,
+    "signature": "(redis_url: Optional[str]=None, *, prefix: str='uidch', secret: str='', agent_token: Optional[str]=None, path: str='') -> Any"
+   }
+  }
+ }
+}

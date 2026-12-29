@@ -1,0 +1,60 @@
+{
+ "ux_channel.render": {
+  "consumers": [],
+  "doc": "Render package — HTML safety + morph IR + control attrs (L2).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "importlib"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.render.html",
+    "ux_channel.render.html_safe"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/__init__.py",
+  "public": [
+   "ControlAttrs",
+   "SafeHtml",
+   "action_attrs",
+   "esc",
+   "html_safe",
+   "mark_safe",
+   "morph_ir",
+   "placement",
+   "renderers",
+   "user_content"
+  ],
+  "symbols": {
+   "__getattr__": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str) -> Any"
+   }
+  }
+ }
+}

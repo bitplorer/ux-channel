@@ -1,0 +1,63 @@
+{
+ "ux_channel.workplace": {
+  "consumers": [],
+  "doc": "Workplace — policy-shaped room on a Channel (L4 plane).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.realtime.webrtc"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.workplace.mesh"
+   ],
+   "module_level": [
+    "ux_channel.workplace.mesh",
+    "ux_channel.workplace.room",
+    "ux_channel.workplace.ticket"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "workplace",
+  "path": "python/src/ux_channel/workplace/__init__.py",
+  "public": [
+   "MeshMembership",
+   "WORKPLACE_TICKET_SALT",
+   "Workplace",
+   "WorkplaceError",
+   "WorkplaceTicketError",
+   "claim_from_mesh_rtc",
+   "claim_from_rtc_ticket",
+   "claim_from_workplace_ticket",
+   "issue_mesh_membership",
+   "revoke_mesh_membership",
+   "sign_workplace_ticket",
+   "verify_workplace_ticket_payload",
+   "workplace",
+   "workplace_from_membership",
+   "workplace_from_rtc"
+  ],
+  "symbols": {
+   "workplace_from_membership": {
+    "doc": "Bind Workplace from ``issue_mesh_membership``; keeps token for revoke.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel, membership: MeshMembership, *, prefer: str='workplace_ticket', **kwargs) -> Workplace"
+   }
+  }
+ }
+}

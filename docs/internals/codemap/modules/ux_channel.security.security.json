@@ -1,0 +1,231 @@
+{
+ "ux_channel.security.security": {
+  "consumers": [],
+  "doc": "HTTP-layer and apply-op security helpers (hardened after adversarial review).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.realtime.webrtc",
+    "ux_channel.render.morph_policy"
+   ],
+   "module_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.asgi.starlette",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.ops",
+    "ux_channel.security",
+    "ux_channel.security.ws_security",
+    "ux_channel.transport.push",
+    "ux_channel.transport.stream"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "html",
+     "logging",
+     "re",
+     "typing",
+     "unicodedata",
+     "urllib.parse",
+     "warnings"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.types",
+    "ux_channel.render.morph_policy",
+    "ux_channel.security.host_csrf"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/security.py",
+  "public": [
+   "MAX_ACTION_NAME_LEN",
+   "channel_header_ok",
+   "content_length_ok",
+   "filter_outbound_ops",
+   "logger",
+   "navigable_path",
+   "origin_allowed",
+   "safe_href",
+   "sanitize_op_hrefs",
+   "validate_action_name",
+   "warn_trusted_proxy"
+  ],
+  "symbols": {
+   "_dom_attr_string": {
+    "doc": "String form ``setAttribute`` uses for a non-None value.",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any) -> str"
+   },
+   "_event_or_srcdoc": {
+    "doc": "True for event-handler names (``on*``) and ``srcdoc``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: object) -> bool"
+   },
+   "_host_on_list": {
+    "doc": "True when ``host`` is an allowlisted host or its subdomain.",
+    "kind": "function",
+    "public": false,
+    "signature": "(host: str, allowed_hosts: tuple[str, ...] | list[str] | None) -> bool"
+   },
+   "_hostname": {
+    "doc": "The name in ``host[:port]``, as in ``Host`` and after ``://`` in ``Origin``; ``\"\"`` if it is broken.",
+    "kind": "function",
+    "public": false,
+    "signature": "(authority: str | None) -> str"
+   },
+   "_http_host": {
+    "doc": "Host after an http(s) scheme, or None when the authority is not ``//host``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(rest: str) -> str | None"
+   },
+   "_is_src_type_attr": {
+    "doc": "True for ``src`` and names ending in ``:src``. ``poster`` is not src-type.",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: object) -> bool"
+   },
+   "_is_url_attr": {
+    "doc": "True for href/src/action/formaction/xlink:href and the other URL attributes.",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: object) -> bool"
+   },
+   "_navigate_forbidden": {
+    "doc": "Backslash, tab, newline, or any other control character.",
+    "kind": "function",
+    "public": false,
+    "signature": "(href: str) -> bool"
+   },
+   "_navigate_href": {
+    "doc": "Href kept for navigate, push_url, and redirect.",
+    "kind": "function",
+    "public": false,
+    "signature": "(href: str | None, *, policy: str, allowed_hosts: tuple[str, ...] | list[str] | None, origin_host: str | None) -> str | None"
+   },
+   "_sanitize_attr_map": {
+    "doc": "Return ``(attrs, reason)``. ``None`` attrs means the op is a noop.",
+    "kind": "function",
+    "public": false,
+    "signature": "(attrs: dict) -> tuple[dict | None, str]"
+   },
+   "_sanitize_url_attr_value": {
+    "doc": "Return ``(keep, value)`` for one URL attribute.",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: object, value: Any) -> tuple[bool, Any]"
+   },
+   "_scheme_token": {
+    "doc": "Scheme token with whitespace removed (browsers ignore it there).",
+    "kind": "function",
+    "public": false,
+    "signature": "(text: str) -> str"
+   },
+   "_single_slash_path": {
+    "doc": "A same-site path. ``//`` and ``/\\`` are not relative.",
+    "kind": "function",
+    "public": false,
+    "signature": "(href: str) -> bool"
+   },
+   "_stored_href": {
+    "doc": "Kept URL: controls and U+FFFD removed, scheme whitespace collapsed.",
+    "kind": "function",
+    "public": false,
+    "signature": "(href: str) -> str | None"
+   },
+   "_strip_href_controls": {
+    "doc": "Drop C0/C1/DEL and U+FFFD. Spaces in a kept URL stay.",
+    "kind": "function",
+    "public": false,
+    "signature": "(text: str) -> str"
+   },
+   "_strip_url_noise": {
+    "doc": "Drop C0, C1, DEL, U+FFFD, and whitespace before a scheme check.",
+    "kind": "function",
+    "public": false,
+    "signature": "(text: str) -> str"
+   },
+   "_unsafe_url_attr": {
+    "doc": "True when a non-empty URL form of ``value`` is refused for ``name``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: object, value: str) -> bool"
+   },
+   "_url_attr_exception": {
+    "doc": "Kept URLs that ``safe_href`` rejects: ``//`` and src image/blob.",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: object, value: str) -> bool"
+   },
+   "channel_header_ok": {
+    "doc": "Require X-Channel: 1 (CSRF mitigation).",
+    "kind": "function",
+    "public": true,
+    "signature": "(headers: dict | Any, *, required: bool) -> bool"
+   },
+   "content_length_ok": {
+    "doc": "Reject clearly oversized Content-Length before reading body.",
+    "kind": "function",
+    "public": true,
+    "signature": "(content_length: Optional[str], max_bytes: int) -> bool"
+   },
+   "filter_outbound_ops": {
+    "doc": "Href-check ops, then apply the morph/swap/toast policy.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ops: list, *, policy: str='strict', allowed_hosts: tuple[str, ...] | list[str] | None=None, origin_host: str | None=None) -> list"
+   },
+   "navigable_path": {
+    "doc": "A path of this site that a redirect may name.",
+    "kind": "function",
+    "public": true,
+    "signature": "(href: str) -> bool"
+   },
+   "origin_allowed": {
+    "doc": "Return True if the request Origin is acceptable.",
+    "kind": "function",
+    "public": true,
+    "signature": "(origin: Optional[str], *, allowed_origins: Sequence[str], enforce_same_origin: bool, request_host: Optional[str]=None) -> bool"
+   },
+   "safe_href": {
+    "doc": "Return href if safe for navigate/push_url and set_attr URL attributes, else None.",
+    "kind": "function",
+    "public": true,
+    "signature": "(href: str | None, *, allowed_hosts: tuple[str, ...] | list[str] | None=None) -> str | None"
+   },
+   "sanitize_op_hrefs": {
+    "doc": "Drop unsafe navigate/push_url hrefs and set_attr URL attributes.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ops: list, *, allowed_hosts: tuple[str, ...] | list[str] | None=None, policy: str='strict', origin_host: str | None=None) -> list"
+   },
+   "validate_action_name": {
+    "doc": "Raise ValueError if action name is illegal.",
+    "kind": "function",
+    "public": true,
+    "signature": "(action: str) -> str"
+   },
+   "warn_trusted_proxy": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(enabled: bool) -> None"
+   }
+  }
+ }
+}

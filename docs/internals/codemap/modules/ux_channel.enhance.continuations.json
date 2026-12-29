@@ -1,0 +1,100 @@
+{
+ "ux_channel.enhance.continuations": {
+  "consumers": [],
+  "doc": "Wave B — Continuations: pre-minted attenuated Caps on Result.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.cek.surface_adapter"
+   ],
+   "module_level": [
+    "ux_channel.enhance",
+    "ux_channel.enhance.attach",
+    "ux_channel.enhance.envelopes"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "enhance",
+  "path": "python/src/ux_channel/enhance/continuations.py",
+  "public": [
+   "Continuation",
+   "attach_continuations",
+   "match_continuation",
+   "resolve_args"
+  ],
+  "symbols": {
+   "Continuation": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "from_dict": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, data: Mapping[str, Any]) -> 'Continuation'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_dig": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(obj: Any, parts: list[str]) -> Any"
+   },
+   "_resolve_path": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(path: str, *, store: Mapping[str, Any], event: Mapping[str, Any]) -> Any"
+   },
+   "attach_continuations": {
+    "doc": "Attach continuations envelope to a Result dict (additive).",
+    "kind": "function",
+    "public": true,
+    "signature": "(result_dict: dict[str, Any], continuations: Sequence[Continuation | Mapping[str, Any]]) -> dict[str, Any]"
+   },
+   "match_continuation": {
+    "doc": "Pick the first continuation whose event type matches.",
+    "kind": "function",
+    "public": true,
+    "signature": "(continuations: Sequence[Continuation | Mapping[str, Any]], event: Mapping[str, Any]) -> Continuation | None"
+   },
+   "resolve_args": {
+    "doc": "Fill args_from slots from event / store. Fail closed on missing required.",
+    "kind": "function",
+    "public": true,
+    "signature": "(cont: Continuation, *, store: Mapping[str, Any] | None=None, event: Mapping[str, Any] | None=None) -> dict[str, Any]"
+   }
+  }
+ }
+}

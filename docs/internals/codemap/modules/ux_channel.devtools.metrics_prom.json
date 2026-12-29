@@ -1,0 +1,96 @@
+{
+ "ux_channel.devtools.metrics_prom": {
+  "consumers": [],
+  "doc": "Prometheus metrics sink (optional).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "re",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/metrics_prom.py",
+  "public": [
+   "PrometheusMetrics",
+   "metrics_asgi_app"
+  ],
+  "symbols": {
+   "PrometheusMetrics": {
+    "bases": [],
+    "doc": "Minimal counters/summaries without requiring prometheus_client at import.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_claim": {
+      "doc": "A name in the text is of one metric only, as in prometheus_client.",
+      "kind": "function",
+      "signature": "(self, key: str, kind: str, *suffixes: str) -> None"
+     },
+     "incr": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, value: float=1.0, **tags: str) -> None"
+     },
+     "render_prometheus": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "timing": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, ms: float, **tags: str) -> None"
+     }
+    },
+    "public": true
+   },
+   "_escaped": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: object) -> str"
+   },
+   "_key": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str, tags: dict) -> str"
+   },
+   "_name": {
+    "doc": "A valid name for a metric or a label.",
+    "kind": "function",
+    "public": false,
+    "signature": "(text: str) -> str"
+   },
+   "metrics_asgi_app": {
+    "doc": "Return a minimal ASGI app that serves Prometheus text if metrics provided.",
+    "kind": "function",
+    "public": true,
+    "signature": "(metrics: 'PrometheusMetrics | None'=None)"
+   }
+  }
+ }
+}

@@ -1,0 +1,32 @@
+{
+ "ux_channel.static": {
+  "consumers": [],
+  "doc": "Static client assets shipped with the package (L5 tooling assets).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "static",
+  "path": "python/src/ux_channel/static/__init__.py",
+  "public": [],
+  "symbols": {}
+ }
+}

@@ -1,0 +1,30 @@
+{
+ "ux_channel.__main__": {
+  "consumers": [],
+  "doc": "python -m ux_channel → CLI.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {},
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.devtools.cli"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "__main__",
+  "path": "python/src/ux_channel/__main__.py",
+  "public": [],
+  "symbols": {}
+ }
+}

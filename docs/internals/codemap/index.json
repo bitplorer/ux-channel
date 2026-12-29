@@ -1,0 +1,1139 @@
+{
+ "assets": {
+  "ux_channel/static/adapters/builtins.js": "static",
+  "ux_channel/static/adapters/sparkline.js": "static",
+  "ux_channel/static/adapters/widgets.js": "static",
+  "ux_channel/static/ux-bridge.js": "static",
+  "ux_channel/static/ux-channel.js": "static",
+  "ux_channel/static/ux-channel.min.js": "static",
+  "ux_channel/static/ux-inspector.js": "static",
+  "ux_channel/static/ux-peer-continuations.js": "static",
+  "ux_channel/static/ux-peer-dom-drivers.js": "static",
+  "ux_channel/static/ux-peer-kernel.js": "static",
+  "ux_channel/static/ux-peer-perception.js": "static",
+  "ux_channel/static/ux-sfu-livekit.js": "static",
+  "ux_channel/static/ux-webrtc.js": "static"
+ },
+ "coupling": {
+  "cek-host": {
+   "hard_coupling": [],
+   "importing_modules": [
+    "ux_channel.cek.config",
+    "ux_channel.cek.host_adapter",
+    "ux_channel.cek.project",
+    "ux_channel.cek.runtime_host"
+   ],
+   "port_candidates": []
+  },
+  "cek-surface": {
+   "hard_coupling": [],
+   "importing_modules": [
+    "ux_channel.cek.config",
+    "ux_channel.cek.layer_honesty",
+    "ux_channel.cek.surface_adapter"
+   ],
+   "port_candidates": []
+  },
+  "fastapi": {
+   "hard_coupling": [],
+   "importing_modules": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.devtools.cli",
+    "ux_channel.devtools.dashboard"
+   ],
+   "port_candidates": [
+    "fastapi.responses:JSONResponse",
+    "fastapi:APIRouter",
+    "fastapi:FastAPI",
+    "fastapi:Request",
+    "fastapi:Response",
+    "fastapi:WebSocket"
+   ]
+  },
+  "html5lib": {
+   "hard_coupling": [],
+   "importing_modules": [
+    "ux_channel.render.morph_policy"
+   ],
+   "port_candidates": []
+  },
+  "itsdangerous": {
+   "hard_coupling": [
+    "isinstance ux_channel.security.push_security(itsdangerous:SignatureExpired)"
+   ],
+   "importing_modules": [
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.mcp.asgi_routes",
+    "ux_channel.mcp.confirm",
+    "ux_channel.protocol.capability",
+    "ux_channel.realtime.webrtc",
+    "ux_channel.security.push_security",
+    "ux_channel.workplace.ticket"
+   ],
+   "port_candidates": [
+    "itsdangerous:URLSafeTimedSerializer"
+   ]
+  },
+  "msgpack": {
+   "hard_coupling": [],
+   "importing_modules": [
+    "ux_channel.wire.cxb"
+   ],
+   "port_candidates": []
+  },
+  "opentelemetry": {
+   "hard_coupling": [],
+   "importing_modules": [
+    "ux_channel.devtools.otel"
+   ],
+   "port_candidates": []
+  },
+  "pydantic": {
+   "hard_coupling": [
+    "subclass ux_channel.devtools.schema_models.ErrorModel(pydantic:BaseModel)",
+    "subclass ux_channel.devtools.schema_models.IntentModel(pydantic:BaseModel)",
+    "subclass ux_channel.devtools.schema_models.ResultModel(pydantic:BaseModel)",
+    "subclass ux_channel.devtools.schema_models.ToolCallModel(pydantic:BaseModel)"
+   ],
+   "importing_modules": [
+    "ux_channel.devtools.schema_models"
+   ],
+   "port_candidates": []
+  },
+  "redis": {
+   "hard_coupling": [],
+   "importing_modules": [
+    "ux_channel.devtools.doctor",
+    "ux_channel.host.channel",
+    "ux_channel.host.registry",
+    "ux_channel.redis_extra",
+    "ux_channel.transport.outbox"
+   ],
+   "port_candidates": []
+  },
+  "starlette": {
+   "hard_coupling": [
+    "subclass ux_channel.render.response.HTMLResponse(starlette.responses:HTMLResponse)"
+   ],
+   "importing_modules": [
+    "ux_channel.asgi.enhance_routes",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.routes",
+    "ux_channel.asgi.starlette",
+    "ux_channel.render.response",
+    "ux_channel.transport.cors"
+   ],
+   "port_candidates": [
+    "starlette.applications:Starlette",
+    "starlette.requests:HTTPConnection",
+    "starlette.requests:Request",
+    "starlette.responses:Response",
+    "starlette.websockets:WebSocket",
+    "starlette.websockets:WebSocketDisconnect"
+   ]
+  },
+  "ux-dom": {
+   "hard_coupling": [],
+   "importing_modules": [
+    "ux_channel.render.html_safe",
+    "ux_channel.render.response"
+   ],
+   "port_candidates": []
+  }
+ },
+ "cycles_module_level": [],
+ "doc_claims": {
+  "code_ahead": [],
+  "docs_ahead": [],
+  "summary": {
+   "claims": 0,
+   "docs": 0,
+   "unresolved": 0
+  }
+ },
+ "domain": {
+  "depends_on": {
+   "cek-host": {
+    "imports": [
+     "cek_host"
+    ],
+    "names": [
+     "cek_host",
+     "cek_host.catalog:in_catalog",
+     "cek_host.catalog:project_wire",
+     "cek_host.rust_wrap:find_cek_bin",
+     "cek_host:CapError",
+     "cek_host:Host",
+     "cek_host:MemoryOnceBackend",
+     "cek_host:OnceUsed",
+     "cek_host:StoreDown",
+     "cek_host:args_hash"
+    ]
+   },
+   "cek-surface": {
+    "imports": [
+     "cek_surface"
+    ],
+    "names": [
+     "cek_surface",
+     "cek_surface.continuation",
+     "cek_surface.continuation:mint_continuation",
+     "cek_surface:__file__"
+    ]
+   },
+   "fastapi": {
+    "imports": [
+     "fastapi"
+    ],
+    "names": [
+     "fastapi.responses:*",
+     "fastapi.staticfiles:*",
+     "fastapi:*"
+    ]
+   },
+   "html5lib": {
+    "imports": [
+     "html5lib"
+    ],
+    "names": [
+     "html5lib.serializer:*",
+     "html5lib.treebuilders:*",
+     "html5lib.treewalkers:*",
+     "html5lib:*"
+    ]
+   },
+   "itsdangerous": {
+    "imports": [
+     "itsdangerous"
+    ],
+    "names": [
+     "itsdangerous.encoding:*",
+     "itsdangerous.exc:*",
+     "itsdangerous:*"
+    ]
+   },
+   "msgpack": {
+    "imports": [
+     "msgpack"
+    ],
+    "names": [
+     "msgpack:*"
+    ]
+   },
+   "opentelemetry": {
+    "imports": [
+     "opentelemetry"
+    ],
+    "names": [
+     "opentelemetry.sdk.resources:*",
+     "opentelemetry.sdk.trace.export:*",
+     "opentelemetry.sdk.trace:*",
+     "opentelemetry.trace:*",
+     "opentelemetry:*"
+    ]
+   },
+   "pydantic": {
+    "imports": [
+     "pydantic"
+    ],
+    "names": [
+     "pydantic:*"
+    ]
+   },
+   "redis": {
+    "imports": [
+     "redis"
+    ],
+    "names": [
+     "redis.connection:*",
+     "redis.exceptions:*",
+     "redis:*"
+    ]
+   },
+   "starlette": {
+    "imports": [
+     "starlette"
+    ],
+    "names": [
+     "starlette.applications:*",
+     "starlette.exceptions:*",
+     "starlette.middleware.cors:*",
+     "starlette.requests:*",
+     "starlette.responses:*",
+     "starlette.routing:*",
+     "starlette.staticfiles:*",
+     "starlette.websockets:*"
+    ]
+   },
+   "ux-dom": {
+    "imports": [
+     "ux_dom"
+    ],
+    "names": [
+     "ux_dom.dom:escape",
+     "ux_dom.response.serialize:is_html_renderable",
+     "ux_dom.response.serialize:to_html_bytes"
+    ]
+   }
+  },
+  "domain": "ux-channel owns the way from an Intent to its Result: the IR, Caps, wire formats, dispatch, the HTTP and WebSocket doors, push, rooms, and the browser runtime that applies a Result.",
+  "non_goals": {
+   "behavior-state": {
+    "keywords": [
+     "morphstate",
+     "refstate"
+    ],
+    "owner": "ux-behavior"
+   },
+   "components": {
+    "keywords": [
+     "widget"
+    ],
+    "owner": "ux-components"
+   },
+   "html-trees-and-documents": {
+    "keywords": [
+     "htmltag",
+     "stylesheet"
+    ],
+    "owner": "ux-dom"
+   },
+   "motion-plans": {
+    "keywords": [
+     "keyframe",
+     "transition"
+    ],
+    "owner": "ux-motion"
+   },
+   "product-lifecycle": {
+    "keywords": [
+     "deploy",
+     "hmr",
+     "tailwind"
+    ],
+    "owner": "ux-compose"
+   }
+  },
+  "owns": {
+   "Agents and MCP": {
+    "modules": [
+     "ux_channel.agent_runtime",
+     "ux_channel.mcp"
+    ]
+   },
+   "Browser runtime (JavaScript)": {
+    "modules": [
+     "ux_channel.static"
+    ]
+   },
+   "Cap tokens": {
+    "modules": [
+     "ux_channel.cek.host_adapter",
+     "ux_channel.cek.runtime_host",
+     "ux_channel.protocol.capability",
+     "ux_channel.security.attenuate",
+     "ux_channel.security.tree_cap"
+    ]
+   },
+   "Channel, actions and their dispatch": {
+    "modules": [
+     "ux_channel.host.arguments",
+     "ux_channel.host.channel",
+     "ux_channel.host.config",
+     "ux_channel.host.factory",
+     "ux_channel.host.registry"
+    ]
+   },
+   "Command line, audit, trace and metrics": {
+    "modules": [
+     "ux_channel.devtools.audit",
+     "ux_channel.devtools.cli",
+     "ux_channel.devtools.observability",
+     "ux_channel.devtools.ticket_revoke",
+     "ux_channel.devtools.trace"
+    ]
+   },
+   "HTML safety of what a Result paints": {
+    "modules": [
+     "ux_channel.render.html",
+     "ux_channel.render.html_safe",
+     "ux_channel.render.morph_policy",
+     "ux_channel.render.renderers"
+    ]
+   },
+   "HTTP and WebSocket routes": {
+    "modules": [
+     "ux_channel.asgi.core",
+     "ux_channel.asgi.enhance_routes",
+     "ux_channel.asgi.fastapi",
+     "ux_channel.asgi.routes",
+     "ux_channel.asgi.starlette"
+    ]
+   },
+   "Hosts for npm widgets": {
+    "modules": [
+     "ux_channel.bridge",
+     "ux_channel.bridges"
+    ]
+   },
+   "Intent, Result and ops (the IR)": {
+    "modules": [
+     "ux_channel.protocol.encode",
+     "ux_channel.protocol.error_map",
+     "ux_channel.protocol.errors",
+     "ux_channel.protocol.ops",
+     "ux_channel.protocol.types"
+    ]
+   },
+   "Optional Result envelopes": {
+    "modules": [
+     "ux_channel.enhance"
+    ]
+   },
+   "Regions": {
+    "modules": [
+     "ux_channel.host.live",
+     "ux_channel.host.region_component",
+     "ux_channel.host.region_directory",
+     "ux_channel.host.regions"
+    ]
+   },
+   "Rooms: WebRTC, SFU, WHIP": {
+    "modules": [
+     "ux_channel.realtime.media",
+     "ux_channel.realtime.sfu",
+     "ux_channel.realtime.webrtc",
+     "ux_channel.realtime.webrtc_http",
+     "ux_channel.realtime.whip"
+    ]
+   },
+   "Server push, batch, streams and the outbox": {
+    "modules": [
+     "ux_channel.transport.batch",
+     "ux_channel.transport.intent_sync",
+     "ux_channel.transport.outbox",
+     "ux_channel.transport.push",
+     "ux_channel.transport.stream"
+    ]
+   },
+   "Session and draft state": {
+    "modules": [
+     "ux_channel.host.ssr_state",
+     "ux_channel.host.state_api",
+     "ux_channel.host.state_planes",
+     "ux_channel.host.stores",
+     "ux_channel.redis_extra"
+    ]
+   },
+   "What a POST route accepts (content type, channel header, origin, CSRF)": {
+    "modules": [
+     "ux_channel.asgi.pipeline",
+     "ux_channel.security.host_csrf"
+    ]
+   },
+   "Who may subscribe, connect or call (push, WebSocket, policy, limits)": {
+    "modules": [
+     "ux_channel.security.bulkhead",
+     "ux_channel.security.limits",
+     "ux_channel.security.policy",
+     "ux_channel.security.push_security",
+     "ux_channel.security.ratelimit",
+     "ux_channel.security.ws_security"
+    ]
+   },
+   "Wire formats (JSON, CXB)": {
+    "modules": [
+     "ux_channel.wire.core",
+     "ux_channel.wire.cxb",
+     "ux_channel.wire.negotiate",
+     "ux_channel.wire.plugins"
+    ]
+   },
+   "Workplaces and tickets": {
+    "modules": [
+     "ux_channel.workplace.mesh",
+     "ux_channel.workplace.room",
+     "ux_channel.workplace.ticket"
+    ]
+   }
+  },
+  "public_api": []
+ },
+ "entry_points": {
+  "asgi": [],
+  "entry_points": {},
+  "main_modules": [
+   "ux_channel.__main__"
+  ],
+  "routes": {
+   "ux_channel.asgi.enhance_routes": [
+    "ROUTE /hello"
+   ],
+   "ux_channel.asgi.fastapi": [
+    "DELETE /trace",
+    "GET /catalog",
+    "GET /docs/howto",
+    "GET /dx",
+    "GET /health",
+    "GET /mcp/resources",
+    "GET /mcp/resources/read",
+    "GET /mcp/resources/subscribe",
+    "GET /mcp/tools",
+    "GET /metrics",
+    "GET /push/{topic}",
+    "GET /ready",
+    "GET /rtc",
+    "GET /rtc/ice",
+    "GET /rtc/metrics",
+    "GET /trace",
+    "GET /trace/conversations",
+    "GET /version",
+    "MOUNT {static_path}",
+    "POST /action",
+    "POST /batch",
+    "POST /mcp/rpc",
+    "POST /mcp/session",
+    "POST /mcp/session/revoke",
+    "POST /mcp/tools/call",
+    "POST /trace/client",
+    "ROUTE /rtc",
+    "ROUTE /sfu/token",
+    "ROUTE /whep/{room}",
+    "ROUTE /whip/{room}",
+    "ROUTE {route}",
+    "WEBSOCKET /rtc/ws",
+    "WEBSOCKET /ws"
+   ],
+   "ux_channel.asgi.routes": [
+    "WEBSOCKET {path}{route}"
+   ],
+   "ux_channel.asgi.starlette": [
+    "GET {path}/health",
+    "GET {path}/ready",
+    "GET {path}/version",
+    "MOUNT {path}/static",
+    "POST {path}/action"
+   ],
+   "ux_channel.host.factory": [
+    "MOUNT {path}"
+   ]
+  },
+  "scripts": {
+   "uxchannel": "ux_channel.devtools.cli:main"
+  }
+ },
+ "external_usage": {
+  "cek-host": [
+   "cek_host",
+   "cek_host.catalog:in_catalog",
+   "cek_host.catalog:project_wire",
+   "cek_host.rust_wrap:find_cek_bin",
+   "cek_host:CapError",
+   "cek_host:Host",
+   "cek_host:MemoryOnceBackend",
+   "cek_host:OnceUsed",
+   "cek_host:StoreDown",
+   "cek_host:args_hash"
+  ],
+  "cek-surface": [
+   "cek_surface",
+   "cek_surface.continuation",
+   "cek_surface.continuation:mint_continuation",
+   "cek_surface:__file__"
+  ],
+  "fastapi": [
+   "fastapi.responses:HTMLResponse",
+   "fastapi.responses:JSONResponse",
+   "fastapi.responses:StreamingResponse",
+   "fastapi.staticfiles:StaticFiles",
+   "fastapi:APIRouter",
+   "fastapi:FastAPI",
+   "fastapi:Request",
+   "fastapi:Response",
+   "fastapi:WebSocket"
+  ],
+  "html5lib": [
+   "html5lib.serializer:HTMLSerializer",
+   "html5lib.treebuilders:getTreeBuilder",
+   "html5lib.treewalkers:getTreeWalker",
+   "html5lib:HTMLParser"
+  ],
+  "itsdangerous": [
+   "itsdangerous.encoding:base64_decode",
+   "itsdangerous.encoding:base64_encode",
+   "itsdangerous.exc:BadData",
+   "itsdangerous.exc:SignatureExpired",
+   "itsdangerous:BadSignature",
+   "itsdangerous:SignatureExpired",
+   "itsdangerous:URLSafeTimedSerializer"
+  ],
+  "msgpack": [
+   "msgpack"
+  ],
+  "opentelemetry": [
+   "opentelemetry.sdk.resources:Resource",
+   "opentelemetry.sdk.trace.export:BatchSpanProcessor",
+   "opentelemetry.sdk.trace.export:ConsoleSpanExporter",
+   "opentelemetry.sdk.trace:TracerProvider",
+   "opentelemetry.trace",
+   "opentelemetry.trace:Status",
+   "opentelemetry.trace:StatusCode",
+   "opentelemetry:context",
+   "opentelemetry:trace"
+  ],
+  "pydantic": [
+   "pydantic:BaseModel",
+   "pydantic:ConfigDict",
+   "pydantic:Field"
+  ],
+  "redis": [
+   "redis.connection:parse_url",
+   "redis.exceptions:ConnectionError",
+   "redis.exceptions:RedisError",
+   "redis.exceptions:WatchError",
+   "redis:Redis"
+  ],
+  "starlette": [
+   "starlette.applications:Starlette",
+   "starlette.exceptions:HTTPException",
+   "starlette.middleware.cors:CORSMiddleware",
+   "starlette.requests:HTTPConnection",
+   "starlette.requests:Request",
+   "starlette.responses:HTMLResponse",
+   "starlette.responses:JSONResponse",
+   "starlette.responses:RedirectResponse",
+   "starlette.responses:Response",
+   "starlette.responses:StreamingResponse",
+   "starlette.routing:Mount",
+   "starlette.routing:Route",
+   "starlette.routing:WebSocketRoute",
+   "starlette.staticfiles:StaticFiles",
+   "starlette.websockets:WebSocket",
+   "starlette.websockets:WebSocketDisconnect"
+  ],
+  "ux-dom": [
+   "ux_dom.dom:escape",
+   "ux_dom.response.serialize:is_html_renderable",
+   "ux_dom.response.serialize:to_html_bytes"
+  ]
+ },
+ "features": {},
+ "generator": {
+  "name": "codemap",
+  "sha256": "061c837cd831f6255f4887119af8a6258e3bfafcbd579e4bcde292a99644d5aa",
+  "version": "2.1.0"
+ },
+ "layer_exceptions": [],
+ "layer_graph": {
+  "__main__": [
+   "devtools"
+  ],
+  "agent_runtime": [
+   "host",
+   "mcp",
+   "protocol",
+   "security"
+  ],
+  "api": [
+   "_version",
+   "host",
+   "protocol"
+  ],
+  "asgi": [
+   "agent_runtime",
+   "devtools",
+   "enhance",
+   "host",
+   "mcp",
+   "protocol",
+   "realtime",
+   "security",
+   "transport",
+   "wire"
+  ],
+  "bridge": [
+   "asgi",
+   "bridges",
+   "devtools",
+   "foundations",
+   "protocol",
+   "render"
+  ],
+  "bridges": [
+   "protocol",
+   "render"
+  ],
+  "cek": [
+   "enhance",
+   "host",
+   "ops",
+   "protocol"
+  ],
+  "devtools": [
+   "_version",
+   "agent_runtime",
+   "bridge",
+   "cek",
+   "host",
+   "protocol",
+   "redis_extra",
+   "render",
+   "root",
+   "scaffold",
+   "security",
+   "transport",
+   "wire"
+  ],
+  "enhance": [
+   "cek",
+   "devtools",
+   "ops",
+   "protocol"
+  ],
+  "foundations": [
+   "bridge",
+   "host",
+   "protocol"
+  ],
+  "glue": [
+   "render",
+   "security"
+  ],
+  "host": [
+   "_version",
+   "asgi",
+   "bridge",
+   "cek",
+   "devtools",
+   "enhance",
+   "foundations",
+   "protocol",
+   "redis_extra",
+   "render",
+   "security",
+   "transport",
+   "wire"
+  ],
+  "io_adapters": [
+   "foundations"
+  ],
+  "mcp": [
+   "agent_runtime",
+   "devtools",
+   "host",
+   "protocol",
+   "redis_extra",
+   "root",
+   "transport"
+  ],
+  "ops": [
+   "protocol"
+  ],
+  "protocol": [
+   "render",
+   "security",
+   "wire"
+  ],
+  "realtime": [
+   "devtools",
+   "host",
+   "protocol",
+   "redis_extra",
+   "render",
+   "security",
+   "workplace"
+  ],
+  "redis_extra": [
+   "devtools",
+   "host",
+   "protocol",
+   "realtime",
+   "security",
+   "transport"
+  ],
+  "render": [
+   "host",
+   "protocol",
+   "security"
+  ],
+  "root": [
+   "_version",
+   "host",
+   "protocol",
+   "render"
+  ],
+  "scaffold": [
+   "bridge",
+   "devtools"
+  ],
+  "security": [
+   "devtools",
+   "host",
+   "protocol",
+   "redis_extra",
+   "render"
+  ],
+  "transport": [
+   "_version",
+   "asgi",
+   "devtools",
+   "host",
+   "protocol",
+   "redis_extra",
+   "security"
+  ],
+  "wire": [
+   "root"
+  ],
+  "workplace": [
+   "devtools",
+   "foundations",
+   "protocol",
+   "realtime"
+  ]
+ },
+ "layer_rules": {},
+ "layer_violations": [],
+ "layers": {
+  "ux_channel": "root",
+  "ux_channel.__main__": "__main__",
+  "ux_channel._version": "_version",
+  "ux_channel.agent_runtime": "agent_runtime",
+  "ux_channel.api": "api",
+  "ux_channel.asgi": "asgi",
+  "ux_channel.bridge": "bridge",
+  "ux_channel.bridges": "bridges",
+  "ux_channel.catalog": "catalog",
+  "ux_channel.cek": "cek",
+  "ux_channel.devtools": "devtools",
+  "ux_channel.enhance": "enhance",
+  "ux_channel.foundations": "foundations",
+  "ux_channel.host": "host",
+  "ux_channel.io_adapters": "io_adapters",
+  "ux_channel.mcp": "mcp",
+  "ux_channel.ops": "ops",
+  "ux_channel.protocol": "protocol",
+  "ux_channel.realtime": "realtime",
+  "ux_channel.redis_extra": "redis_extra",
+  "ux_channel.render": "render",
+  "ux_channel.scaffold": "scaffold",
+  "ux_channel.security": "security",
+  "ux_channel.static": "static",
+  "ux_channel.transport": "transport",
+  "ux_channel.wire": "wire",
+  "ux_channel.workplace": "workplace",
+  "ux_channel_ux_dom": "glue",
+  "ux_channel_ux_dom.control": "glue",
+  "ux_channel_ux_dom.csrf": "glue",
+  "ux_channel_ux_dom.morph": "glue",
+  "ux_channel_ux_dom.perf": "glue",
+  "ux_channel_ux_dom.tree": "glue",
+  "ux_channel_ux_dom.tree_cap_compile": "glue"
+ },
+ "modules": {
+  "ux_channel": "root",
+  "ux_channel.__main__": "__main__",
+  "ux_channel._version": "_version",
+  "ux_channel.agent_runtime": "agent_runtime",
+  "ux_channel.agent_runtime.peer": "agent_runtime",
+  "ux_channel.agent_runtime.policy": "agent_runtime",
+  "ux_channel.agent_runtime.runner": "agent_runtime",
+  "ux_channel.agent_runtime.session": "agent_runtime",
+  "ux_channel.agent_runtime.tool_audit": "agent_runtime",
+  "ux_channel.agent_runtime.tools": "agent_runtime",
+  "ux_channel.api": "api",
+  "ux_channel.asgi": "asgi",
+  "ux_channel.asgi.core": "asgi",
+  "ux_channel.asgi.enhance_routes": "asgi",
+  "ux_channel.asgi.fastapi": "asgi",
+  "ux_channel.asgi.pipeline": "asgi",
+  "ux_channel.asgi.routes": "asgi",
+  "ux_channel.asgi.starlette": "asgi",
+  "ux_channel.bridge": "bridge",
+  "ux_channel.bridge.bridge_api": "bridge",
+  "ux_channel.bridge.bridge_contract": "bridge",
+  "ux_channel.bridge.bridge_plane": "bridge",
+  "ux_channel.bridge.bridge_preset_gen": "bridge",
+  "ux_channel.bridge.bridge_protocol": "bridge",
+  "ux_channel.bridge.bridge_scaffold": "bridge",
+  "ux_channel.bridge.bridge_style": "bridge",
+  "ux_channel.bridge.guest_runtime": "bridge",
+  "ux_channel.bridge.plugins": "bridge",
+  "ux_channel.bridges": "bridges",
+  "ux_channel.bridges._factory": "bridges",
+  "ux_channel.bridges.aurora": "bridges",
+  "ux_channel.bridges.chartjs": "bridges",
+  "ux_channel.bridges.codemirror": "bridges",
+  "ux_channel.bridges.confetti": "bridges",
+  "ux_channel.bridges.countup": "bridges",
+  "ux_channel.bridges.datepicker": "bridges",
+  "ux_channel.bridges.generic": "bridges",
+  "ux_channel.bridges.leaflet": "bridges",
+  "ux_channel.bridges.lottie": "bridges",
+  "ux_channel.bridges.mermaid": "bridges",
+  "ux_channel.bridges.particles": "bridges",
+  "ux_channel.bridges.quill": "bridges",
+  "ux_channel.bridges.select": "bridges",
+  "ux_channel.bridges.sortable": "bridges",
+  "ux_channel.bridges.spotlight": "bridges",
+  "ux_channel.bridges.swiper": "bridges",
+  "ux_channel.catalog": "catalog",
+  "ux_channel.cek": "cek",
+  "ux_channel.cek.config": "cek",
+  "ux_channel.cek.effects": "cek",
+  "ux_channel.cek.encode": "cek",
+  "ux_channel.cek.host_adapter": "cek",
+  "ux_channel.cek.layer_honesty": "cek",
+  "ux_channel.cek.project": "cek",
+  "ux_channel.cek.runtime_host": "cek",
+  "ux_channel.cek.surface_adapter": "cek",
+  "ux_channel.devtools": "devtools",
+  "ux_channel.devtools.agents_api": "devtools",
+  "ux_channel.devtools.audit": "devtools",
+  "ux_channel.devtools.cli": "devtools",
+  "ux_channel.devtools.codegen": "devtools",
+  "ux_channel.devtools.dashboard": "devtools",
+  "ux_channel.devtools.doctor": "devtools",
+  "ux_channel.devtools.enterprise": "devtools",
+  "ux_channel.devtools.errors": "devtools",
+  "ux_channel.devtools.explain": "devtools",
+  "ux_channel.devtools.forensics": "devtools",
+  "ux_channel.devtools.info": "devtools",
+  "ux_channel.devtools.inspect_api": "devtools",
+  "ux_channel.devtools.intent_log": "devtools",
+  "ux_channel.devtools.log": "devtools",
+  "ux_channel.devtools.metrics_prom": "devtools",
+  "ux_channel.devtools.observability": "devtools",
+  "ux_channel.devtools.otel": "devtools",
+  "ux_channel.devtools.profiling": "devtools",
+  "ux_channel.devtools.pydantic_actions": "devtools",
+  "ux_channel.devtools.schema_models": "devtools",
+  "ux_channel.devtools.ticket_revoke": "devtools",
+  "ux_channel.devtools.trace": "devtools",
+  "ux_channel.devtools.upgrade_check": "devtools",
+  "ux_channel.enhance": "enhance",
+  "ux_channel.enhance.asgi_wire": "enhance",
+  "ux_channel.enhance.attach": "enhance",
+  "ux_channel.enhance.causal": "enhance",
+  "ux_channel.enhance.continuations": "enhance",
+  "ux_channel.enhance.delta": "enhance",
+  "ux_channel.enhance.envelopes": "enhance",
+  "ux_channel.enhance.handshake": "enhance",
+  "ux_channel.enhance.negotiation": "enhance",
+  "ux_channel.enhance.recorder": "enhance",
+  "ux_channel.foundations": "foundations",
+  "ux_channel.foundations.io_channel": "foundations",
+  "ux_channel.foundations.provenance": "foundations",
+  "ux_channel.foundations.quantity": "foundations",
+  "ux_channel.host": "host",
+  "ux_channel.host.action_catalog": "host",
+  "ux_channel.host.actions_file": "host",
+  "ux_channel.host.arguments": "host",
+  "ux_channel.host.channel": "host",
+  "ux_channel.host.config": "host",
+  "ux_channel.host.context": "host",
+  "ux_channel.host.factory": "host",
+  "ux_channel.host.hooks": "host",
+  "ux_channel.host.idempotency": "host",
+  "ux_channel.host.live": "host",
+  "ux_channel.host.nonce": "host",
+  "ux_channel.host.off_loop": "host",
+  "ux_channel.host.outcomes": "host",
+  "ux_channel.host.patterns": "host",
+  "ux_channel.host.region_component": "host",
+  "ux_channel.host.region_directory": "host",
+  "ux_channel.host.regions": "host",
+  "ux_channel.host.registry": "host",
+  "ux_channel.host.ssr_state": "host",
+  "ux_channel.host.state_api": "host",
+  "ux_channel.host.state_planes": "host",
+  "ux_channel.host.stores": "host",
+  "ux_channel.host.testing": "host",
+  "ux_channel.io_adapters": "io_adapters",
+  "ux_channel.io_adapters.lab_dut": "io_adapters",
+  "ux_channel.io_adapters.lights": "io_adapters",
+  "ux_channel.io_adapters.scanner": "io_adapters",
+  "ux_channel.mcp": "mcp",
+  "ux_channel.mcp.adapter": "mcp",
+  "ux_channel.mcp.annotations": "mcp",
+  "ux_channel.mcp.asgi_routes": "mcp",
+  "ux_channel.mcp.confirm": "mcp",
+  "ux_channel.mcp.effects": "mcp",
+  "ux_channel.mcp.resources": "mcp",
+  "ux_channel.mcp.sessions": "mcp",
+  "ux_channel.mcp.subscribe": "mcp",
+  "ux_channel.mcp.verticals": "mcp",
+  "ux_channel.ops": "ops",
+  "ux_channel.ops.catalog": "ops",
+  "ux_channel.ops.macros": "ops",
+  "ux_channel.ops.translate": "ops",
+  "ux_channel.protocol": "protocol",
+  "ux_channel.protocol.capability": "protocol",
+  "ux_channel.protocol.encode": "protocol",
+  "ux_channel.protocol.error_map": "protocol",
+  "ux_channel.protocol.errors": "protocol",
+  "ux_channel.protocol.json_codec": "protocol",
+  "ux_channel.protocol.navigate_markers": "protocol",
+  "ux_channel.protocol.ops": "protocol",
+  "ux_channel.protocol.serde": "protocol",
+  "ux_channel.protocol.types": "protocol",
+  "ux_channel.realtime": "realtime",
+  "ux_channel.realtime.media": "realtime",
+  "ux_channel.realtime.sfu": "realtime",
+  "ux_channel.realtime.webrtc": "realtime",
+  "ux_channel.realtime.webrtc_http": "realtime",
+  "ux_channel.realtime.webrtc_metrics": "realtime",
+  "ux_channel.realtime.webrtc_turn": "realtime",
+  "ux_channel.realtime.webrtc_ui": "realtime",
+  "ux_channel.realtime.whip": "realtime",
+  "ux_channel.redis_extra": "redis_extra",
+  "ux_channel.redis_extra.resilience": "redis_extra",
+  "ux_channel.render": "render",
+  "ux_channel.render.html": "render",
+  "ux_channel.render.html_document": "render",
+  "ux_channel.render.html_safe": "render",
+  "ux_channel.render.kit": "render",
+  "ux_channel.render.morph_ir": "render",
+  "ux_channel.render.morph_policy": "render",
+  "ux_channel.render.placement": "render",
+  "ux_channel.render.projections": "render",
+  "ux_channel.render.renderers": "render",
+  "ux_channel.render.response": "render",
+  "ux_channel.render.slot_compile": "render",
+  "ux_channel.scaffold": "scaffold",
+  "ux_channel.scaffold.create": "scaffold",
+  "ux_channel.scaffold.region_cli": "scaffold",
+  "ux_channel.scaffold.templates_src": "scaffold",
+  "ux_channel.security": "security",
+  "ux_channel.security.attenuate": "security",
+  "ux_channel.security.bulkhead": "security",
+  "ux_channel.security.host_csrf": "security",
+  "ux_channel.security.limits": "security",
+  "ux_channel.security.policy": "security",
+  "ux_channel.security.push_security": "security",
+  "ux_channel.security.ratelimit": "security",
+  "ux_channel.security.security": "security",
+  "ux_channel.security.security_events": "security",
+  "ux_channel.security.tree_cap": "security",
+  "ux_channel.security.ws_security": "security",
+  "ux_channel.static": "static",
+  "ux_channel.transport": "transport",
+  "ux_channel.transport.backoff": "transport",
+  "ux_channel.transport.batch": "transport",
+  "ux_channel.transport.concurrency": "transport",
+  "ux_channel.transport.cors": "transport",
+  "ux_channel.transport.intent_sync": "transport",
+  "ux_channel.transport.middleware": "transport",
+  "ux_channel.transport.outbox": "transport",
+  "ux_channel.transport.push": "transport",
+  "ux_channel.transport.stream": "transport",
+  "ux_channel.transport.ws_limits": "transport",
+  "ux_channel.transport.ws_protocol": "transport",
+  "ux_channel.wire": "wire",
+  "ux_channel.wire.core": "wire",
+  "ux_channel.wire.cxb": "wire",
+  "ux_channel.wire.negotiate": "wire",
+  "ux_channel.wire.plugins": "wire",
+  "ux_channel.workplace": "workplace",
+  "ux_channel.workplace.mesh": "workplace",
+  "ux_channel.workplace.room": "workplace",
+  "ux_channel.workplace.ticket": "workplace",
+  "ux_channel_ux_dom": "glue",
+  "ux_channel_ux_dom.control": "glue",
+  "ux_channel_ux_dom.csrf": "glue",
+  "ux_channel_ux_dom.morph": "glue",
+  "ux_channel_ux_dom.perf": "glue",
+  "ux_channel_ux_dom.tree": "glue",
+  "ux_channel_ux_dom.tree_cap_compile": "glue"
+ },
+ "narrative_docs": [],
+ "non_goal_warnings": [
+  "components: ux_channel.devtools.dashboard:Widget"
+ ],
+ "packages": {
+  "ux_channel": "python/src/ux_channel",
+  "ux_channel_ux_dom": "python/src/ux_channel_ux_dom"
+ },
+ "projects": [
+  "python/pyproject.toml"
+ ],
+ "public_api": {
+  "ux_channel": {
+   "ActionContext": "ux_channel.host.context",
+   "ActionError": "ux_channel.protocol.errors",
+   "ActionNotFound": "ux_channel.protocol.errors",
+   "ActionPolicy": "ux_channel",
+   "ActionRegistry": "ux_channel.host.registry",
+   "Agents": "ux_channel",
+   "AuditBundle": "ux_channel",
+   "CapError": "ux_channel.protocol.capability",
+   "CapService": "ux_channel.protocol.capability",
+   "Channel": "ux_channel.host.channel",
+   "ChannelConfig": "ux_channel.host.config",
+   "ChannelError": "ux_channel.protocol.errors",
+   "ControlAttrs": "ux_channel.render.html",
+   "ERROR_HTTP_STATUS": "ux_channel.protocol.error_map",
+   "ErrorObject": "ux_channel.protocol.types",
+   "Go": "ux_channel.protocol.navigate_markers",
+   "Intent": "ux_channel.protocol.types",
+   "Navigate": "ux_channel.protocol.navigate_markers",
+   "Op": "ux_channel.protocol.ops",
+   "Principal": "ux_channel.host.context",
+   "Region": "ux_channel.host.region_component",
+   "RegionBook": "ux_channel.host.regions",
+   "Result": "ux_channel.protocol.types",
+   "SafeHtml": "ux_channel.render.html_safe",
+   "VerifiedContext": "ux_channel.host.context",
+   "__version__": "ux_channel._version",
+   "__version_info__": "ux_channel._version",
+   "action_attrs": "ux_channel.render.html",
+   "agents": "ux_channel",
+   "attach_agents": "ux_channel",
+   "attach_audit": "ux_channel",
+   "attach_state": "ux_channel",
+   "clear_errors": "ux_channel.protocol.ops",
+   "create_channel": "ux_channel.host.factory",
+   "esc": "ux_channel.render.html_safe",
+   "focus": "ux_channel.protocol.ops",
+   "http_status_for": "ux_channel.protocol.error_map",
+   "mark_safe": "ux_channel.render.html_safe",
+   "morph": "ux_channel.protocol.ops",
+   "navigate": "ux_channel.protocol.ops",
+   "noop": "ux_channel.protocol.ops",
+   "push_url": "ux_channel.protocol.ops",
+   "reload": "ux_channel.protocol.ops",
+   "remove": "ux_channel.protocol.ops",
+   "scroll": "ux_channel.protocol.ops",
+   "set_attr": "ux_channel.protocol.ops",
+   "set_text": "ux_channel.protocol.ops",
+   "signal_set": "ux_channel.protocol.ops",
+   "state": "ux_channel",
+   "swap": "ux_channel.protocol.ops",
+   "toast": "ux_channel.protocol.ops",
+   "user_content": "ux_channel.render.html_safe"
+  },
+  "ux_channel_ux_dom": {
+   "CHANNEL_CSRF_HEADER": "ux_channel.security.host_csrf",
+   "CompileCache": "ux_channel_ux_dom.perf",
+   "UX_DOM_CSRF_META_NAME": "ux_channel_ux_dom.csrf",
+   "assert_csrf_names_do_not_collide": "ux_channel_ux_dom.csrf",
+   "attenuate_control": "ux_channel_ux_dom.tree",
+   "batch_inject": "ux_channel_ux_dom.perf",
+   "bind_action": "ux_channel_ux_dom.control",
+   "channel_and_ux_dom_headers": "ux_channel_ux_dom.csrf",
+   "compile_capability_tree": "ux_channel_ux_dom.tree_cap_compile",
+   "compile_ux_dom": "ux_channel_ux_dom.tree",
+   "control_ux_dom": "ux_channel_ux_dom.control",
+   "inject_uids": "ux_channel_ux_dom.tree",
+   "inject_uids_cached": "ux_channel_ux_dom.perf",
+   "inject_ux_dom": "ux_channel_ux_dom.tree",
+   "nest_page": "ux_channel_ux_dom.tree_cap_compile",
+   "paint_ux_dom_region": "ux_channel_ux_dom.morph",
+   "structure_hash": "ux_channel_ux_dom.perf",
+   "tree_to_dict": "ux_channel_ux_dom.tree",
+   "ux_dom_csrf_meta": "ux_channel_ux_dom.csrf",
+   "ux_dom_to_morph_ir": "ux_channel_ux_dom.morph"
+  }
+ },
+ "schema": 2
+}

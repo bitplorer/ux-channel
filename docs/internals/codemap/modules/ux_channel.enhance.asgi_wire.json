@@ -1,0 +1,61 @@
+{
+ "ux_channel.enhance.asgi_wire": {
+  "consumers": [],
+  "doc": "ASGI wiring for the enhancement plane — pure helpers, no framework types.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.enhance_routes"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "secrets",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance.attach"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "enhance",
+  "path": "python/src/ux_channel/enhance/asgi_wire.py",
+  "public": [
+   "handle_hello",
+   "project_after_dispatch",
+   "resolve_enhance"
+  ],
+  "symbols": {
+   "handle_hello": {
+    "doc": "Accept PeerHello; return ack with session_id + surface count.",
+    "kind": "function",
+    "public": true,
+    "signature": "(enhance: EnhanceFacade, *, headers: Mapping[str, str], body: Mapping[str, Any], address: str | None=None) -> dict[str, Any]"
+   },
+   "project_after_dispatch": {
+    "doc": "Project Result through peer surfaces; record if enabled.",
+    "kind": "function",
+    "public": true,
+    "signature": "(enhance: EnhanceFacade | None, *, headers: Mapping[str, str], result: Any, intent: Any=None, drop_unknown: bool=True) -> dict[str, Any]"
+   },
+   "resolve_enhance": {
+    "doc": "Find or create enhance façade from common ASGI binding points.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, registry: Any=None, channel: Any=None, app_state: Any=None) -> EnhanceFacade | None"
+   }
+  }
+ }
+}

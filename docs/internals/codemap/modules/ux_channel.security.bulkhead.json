@@ -1,0 +1,83 @@
+{
+ "ux_channel.security.bulkhead": {
+  "consumers": [],
+  "doc": "Bulkhead / concurrency limiter — protect the channel under sudden load spikes.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.factory"
+   ],
+   "module_level": [
+    "ux_channel.transport.concurrency"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/bulkhead.py",
+  "public": [
+   "ConcurrencyLimiter",
+   "install_bulkhead"
+  ],
+  "symbols": {
+   "ConcurrencyLimiter": {
+    "bases": [],
+    "doc": "Process-local semaphore bulkhead with stats for load testing.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, max_in_flight: int=64)"
+     },
+     "refuse": {
+      "doc": "None: the call has a slot, to be given back with ``release``. Else its answer.",
+      "kind": "function",
+      "signature": "(self, intent: Intent) -> Optional[Result]"
+     },
+     "release": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "stats": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "try_acquire": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> bool"
+     }
+    },
+    "public": true
+   },
+   "install_bulkhead": {
+    "doc": "Cap the calls ``registry`` runs at once; return the limiter for stats/load tests.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any, *, max_in_flight: int=64) -> ConcurrencyLimiter"
+   }
+  }
+ }
+}

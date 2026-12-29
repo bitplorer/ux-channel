@@ -1,0 +1,150 @@
+{
+ "ux_channel.render.kit": {
+  "consumers": [],
+  "doc": "Demo / SSR HTML adapters — **the only module that emits markup strings**.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.region_component",
+    "ux_channel.realtime.media",
+    "ux_channel.realtime.webrtc_ui"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "html",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.host.channel"
+   ],
+   "module_level": [
+    "ux_channel.render.html",
+    "ux_channel.render.html_safe",
+    "ux_channel.render.placement"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/kit.py",
+  "public": [
+   "attr_string",
+   "bridge_script_tags",
+   "builtins_script_tags",
+   "demo_button",
+   "demo_form",
+   "demo_link",
+   "demo_page",
+   "demo_scripts",
+   "demo_submit",
+   "mount_html",
+   "placement_body_open",
+   "placement_head",
+   "script_tags",
+   "widgets_script_tags"
+  ],
+  "symbols": {
+   "_part_html": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(part: Any) -> str"
+   },
+   "attr_string": {
+    "doc": "Render HTML attribute string from attr dict, Placement, or plugin bag.",
+    "kind": "function",
+    "public": true,
+    "signature": "(attrs: Any) -> str"
+   },
+   "bridge_script_tags": {
+    "doc": "ux-bridge + optional builtin / widget adapter packs.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, builtins: bool=True, widgets: bool=True) -> str"
+   },
+   "builtins_script_tags": {
+    "doc": "Demo scripts for first-party builtin islands.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, bridge: bool=True) -> str"
+   },
+   "demo_button": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(ch: Any, label: str, action: Any, *, trust: Optional[Mapping[str, Any]]=None, target: Optional[str]=None, mint_cap: bool=True, sub: Optional[str]=None, once: bool=False, class_name: str='', **trust_or_attrs: Any) -> str"
+   },
+   "demo_form": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(ch: Any, action: str, *, trust: Optional[Mapping[str, Any]]=None, target: Optional[str]=None, mint_cap: bool=True, sub: Optional[str]=None, once: bool=False, method: str='post', class_name: str='', uid_id: Optional[str]=None, **extra: Any) -> str"
+   },
+   "demo_link": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(ch: Any, label: str, action: str, *, trust: Optional[Mapping[str, Any]]=None, target: Optional[str]=None, mint_cap: bool=True, sub: Optional[str]=None, once: bool=False, class_name: str='', href: str='#', **trust_or_attrs: Any) -> str"
+   },
+   "demo_page": {
+    "doc": "Minimal full HTML document for demos and scaffold templates.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ch: Any, *parts: Any, title: str='ux-channel', bridge: bool=False, inspector: bool | None=None, dev: bool | None=None, webrtc: bool | None=None, body_kwargs: Optional[Mapping[str, Any]]=None, head_extra: str='') -> str"
+   },
+   "demo_scripts": {
+    "doc": "Script tags from ``ch.runtime(**kwargs)``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(ch: Any, **kwargs: Any) -> str"
+   },
+   "demo_submit": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(label: str='Save', *, class_name: str='', **attrs: Any) -> str"
+   },
+   "mount_html": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(host: Mapping[str, Any] | Placement, *, tag: str='div', inner: str='', class_name: str='') -> str"
+   },
+   "placement_body_open": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(p: Placement, tag: str='body') -> str"
+   },
+   "placement_head": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(p: Placement, *, extra: str='') -> str"
+   },
+   "script_tags": {
+    "doc": "Render ``<script src=…>`` tags.",
+    "kind": "function",
+    "public": true,
+    "signature": "(scripts: Any) -> str"
+   },
+   "widgets_script_tags": {
+    "doc": "Demo scripts for vendor-widget islands.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, bridge: bool=True) -> str"
+   }
+  }
+ }
+}

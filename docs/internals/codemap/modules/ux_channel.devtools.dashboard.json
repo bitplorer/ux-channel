@@ -1,0 +1,411 @@
+{
+ "ux_channel.devtools.dashboard": {
+  "consumers": [],
+  "doc": "DX Dashboard — observe-only operator surface for **ux-channel**.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.devtools.cli"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "fastapi": [
+     "fastapi"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "html",
+     "importlib",
+     "os",
+     "pathlib",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel",
+    "ux_channel.devtools.otel",
+    "ux_channel.devtools.profiling",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.types",
+    "ux_channel.transport.batch",
+    "ux_channel.transport.concurrency",
+    "ux_channel.wire"
+   ],
+   "module_level": [
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/dashboard.py",
+  "public": [
+   "Context",
+   "DASHBOARD_MODEL_SCHEMA",
+   "Extension",
+   "Panel",
+   "USE_CASES",
+   "Widget",
+   "build_dashboard_model",
+   "clear_plugins",
+   "configure_dashboard",
+   "get_dashboard_settings",
+   "list_plugins",
+   "load_plugins_from_env",
+   "register_plugin",
+   "render_dashboard_html",
+   "reset_dashboard_settings",
+   "run_dashboard_suite",
+   "unregister_plugin",
+   "write_dashboard"
+  ],
+  "symbols": {
+   "Context": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Read-only inputs. Extensions must not mutate Channel through this.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "DashboardSettings": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   },
+   "Extension": {
+    "bases": [
+     "Protocol"
+    ],
+    "decorators": [
+     "runtime_checkable"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "contribute": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ctx: Context) -> Any"
+     }
+    },
+    "public": true
+   },
+   "Panel": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Presentation unit projected from a section or extension.",
+    "kind": "class",
+    "methods": {
+     "as_html": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(id: str, title: str, markup: str, *, order: int=100, span: int=1, css: str='', use_case: str='') -> Panel"
+     },
+     "as_json": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(id: str, title: str, data: Any, *, order: int=100, span: int=1, use_case: str='') -> Panel"
+     },
+     "as_svg": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(id: str, title: str, markup: str, *, order: int=100, span: int=2, use_case: str='') -> Panel"
+     },
+     "as_table": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(id: str, title: str, rows: Sequence[tuple[str, Any]], *, order: int=100, span: int=1, use_case: str='') -> Panel"
+     },
+     "from_mapping": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, raw: Mapping[str, Any]) -> Panel"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "Widget": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Team extension unit: data in, HTML out. No JS.",
+    "kind": "class",
+    "methods": {
+     "to_panel": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Panel"
+     }
+    },
+    "public": true
+   },
+   "_BuiltinSections": {
+    "bases": [],
+    "doc": "Single built-in extension: projects integrity sections into panels.",
+    "kind": "class",
+    "methods": {
+     "contribute": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ctx: Context) -> list[Panel]"
+     }
+    },
+    "public": false
+   },
+   "_FmtMap": {
+    "bases": [
+     "dict"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__missing__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> str"
+     }
+    },
+    "public": false
+   },
+   "_Registry": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, keep_builtins: bool=False) -> None"
+     },
+     "configure": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> DashboardSettings"
+     },
+     "enabled": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[Extension]"
+     },
+     "ensure_builtins": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "list": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[dict[str, Any]]"
+     },
+     "prepare": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "register": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ext: Extension, *, replace: bool=True) -> None"
+     },
+     "reset_settings": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> DashboardSettings"
+     },
+     "settings": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> DashboardSettings"
+     },
+     "unregister": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, plugin_id: str) -> bool"
+     }
+    },
+    "public": false
+   },
+   "_builtins": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> list[Extension]"
+   },
+   "_esc": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any) -> str"
+   },
+   "_fmt": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any) -> str"
+   },
+   "_normalize": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(result: Any, *, plugin_id: str) -> list[Panel]"
+   },
+   "_render_panel": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(panel: Panel) -> str"
+   },
+   "_runtime_snapshot": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> dict[str, Any]"
+   },
+   "_safe_contribute": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(ext: Extension, ctx: Context) -> list[Panel]"
+   },
+   "_scrub": {
+    "doc": "Drop secret-like keys; cap depth. Integrity: never dump credentials.",
+    "kind": "function",
+    "public": false,
+    "signature": "(obj: Any, *, depth: int=0) -> Any"
+   },
+   "_svg_bars": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(latencies: Sequence[Mapping[str, Any]], *, w: int=640, h: int=220) -> str"
+   },
+   "build_dashboard_model": {
+    "doc": "Compose model: sections (integrity) + panels (presentation). Schema 3.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, doctor: Mapping[str, Any] | None=None, latencies: Sequence[Mapping[str, Any]] | None=None, extras: Mapping[str, Any] | None=None) -> dict[str, Any]"
+   },
+   "build_sections": {
+    "doc": "Compute the use-case sections — source of truth for the dashboard.",
+    "kind": "function",
+    "public": false,
+    "signature": "(*, doctor: Mapping[str, Any], latencies: Sequence[Mapping[str, Any]], runtime: Mapping[str, Any]) -> dict[str, Any]"
+   },
+   "clear_plugins": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, keep_builtins: bool=False) -> None"
+   },
+   "configure_dashboard": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(**kwargs: Any) -> DashboardSettings"
+   },
+   "get_dashboard_settings": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> DashboardSettings"
+   },
+   "list_plugins": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[dict[str, Any]]"
+   },
+   "load_plugins_from_env": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(spec: str | None=None) -> list[str]"
+   },
+   "register_plugin": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(plugin: Extension, *, replace: bool=True) -> None"
+   },
+   "render_dashboard_html": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(model: Mapping[str, Any]) -> str"
+   },
+   "reset_dashboard_settings": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> DashboardSettings"
+   },
+   "run_dashboard_suite": {
+    "doc": "CLI: optional profile samples + doctor → sections + shell.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, out_dir: Path | str | None=None, include_profile: bool=True, rounds: int=40, warmup: int=4, profile_rounds: int=15, doctor: Mapping[str, Any] | None=None) -> dict[str, Any]"
+   },
+   "unregister_plugin": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(plugin_id: str) -> bool"
+   },
+   "write_dashboard": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(out_dir: Path | str, *, model: Mapping[str, Any] | None=None, doctor: Mapping[str, Any] | None=None, latencies: Sequence[Mapping[str, Any]] | None=None) -> Path"
+   }
+  }
+ }
+}

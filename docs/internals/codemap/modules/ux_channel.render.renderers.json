@@ -1,0 +1,159 @@
+{
+ "ux_channel.render.renderers": {
+  "consumers": [],
+  "doc": "HtmlRenderer protocol — turn *any* library's values into HTML fragments.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.plugins",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.encode"
+   ],
+   "module_level": [
+    "ux_channel.bridge.plugins"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "render",
+  "path": "python/src/ux_channel/render/renderers.py",
+  "public": [
+   "ChainRenderer",
+   "HtmlRenderer",
+   "JinjaRenderer",
+   "JinjaTemplateValue",
+   "MarkupRenderer",
+   "StringRenderer",
+   "UxDomRenderer"
+  ],
+  "symbols": {
+   "ChainRenderer": {
+    "bases": [],
+    "doc": "Try each renderer in order; first non-None HTML wins.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *renderers: HtmlRenderer)"
+     },
+     "__repr__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "render": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, value: Any) -> str | None"
+     }
+    },
+    "public": true
+   },
+   "HtmlRenderer": {
+    "bases": [
+     "Protocol"
+    ],
+    "decorators": [
+     "runtime_checkable"
+    ],
+    "doc": "Protocol for plug-and-play HTML producers.",
+    "kind": "class",
+    "methods": {
+     "render": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, value: Any) -> str | None"
+     }
+    },
+    "public": true
+   },
+   "JinjaRenderer": {
+    "bases": [],
+    "doc": "Optional Jinja2 adapter — bind an Environment at construction.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "Parameters",
+      "kind": "function",
+      "signature": "(self, env: Any)"
+     },
+     "render": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, value: Any) -> str | None"
+     }
+    },
+    "public": true
+   },
+   "JinjaTemplateValue": {
+    "bases": [],
+    "doc": "Convenient return type for Jinja-backed actions.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, template: str, **context: Any)"
+     }
+    },
+    "public": true
+   },
+   "MarkupRenderer": {
+    "bases": [],
+    "doc": "Pass through objects that expose ``__html__()`` (MarkupSafe, etc.).",
+    "kind": "class",
+    "methods": {
+     "render": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, value: Any) -> str | None"
+     }
+    },
+    "public": true
+   },
+   "StringRenderer": {
+    "bases": [],
+    "doc": "Built-in: pass through ``str`` / ``bytes``.",
+    "kind": "class",
+    "methods": {
+     "render": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, value: Any) -> str | None"
+     }
+    },
+    "public": true
+   },
+   "UxDomRenderer": {
+    "bases": [],
+    "doc": "Optional ux-dom / dominate-style objects with ``__render__()``.",
+    "kind": "class",
+    "methods": {
+     "render": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, value: Any) -> str | None"
+     }
+    },
+    "public": true
+   }
+  }
+ }
+}

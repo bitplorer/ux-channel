@@ -1,0 +1,127 @@
+{
+ "ux_channel.foundations.quantity": {
+  "consumers": [],
+  "doc": "Quantity — store-grounded measure (magnitude + unit + provenance).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.guest_runtime",
+    "ux_channel.host.state_planes"
+   ],
+   "module_level": [
+    "ux_channel.foundations",
+    "ux_channel.foundations.io_channel",
+    "ux_channel.io_adapters.lab_dut",
+    "ux_channel.io_adapters.lights",
+    "ux_channel.io_adapters.scanner",
+    "ux_channel.workplace.room"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "decimal",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.host.state_planes"
+   ],
+   "module_level": [
+    "ux_channel.foundations.provenance"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "foundations",
+  "path": "python/src/ux_channel/foundations/quantity.py",
+  "public": [
+   "Quantity",
+   "QuantityBudget",
+   "QuantityError",
+   "path_looks_like_quantity",
+   "refuse_client_quantity"
+  ],
+  "symbols": {
+   "Quantity": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Store-grounded measure — always provenanced.",
+    "kind": "class",
+    "methods": {
+     "__float__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> float"
+     },
+     "__str__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "from_store": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "Load from durable store and stamp provenance (any sector).",
+      "kind": "function",
+      "signature": "(cls, magnitude: Number, unit: str, *, source: str, revision: Union[str, int]=0, principal: Optional[str]=None) -> 'Quantity'"
+     },
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "QuantityBudget": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Caveat for a cap / envelope — max magnitude in a unit.",
+    "kind": "class",
+    "methods": {
+     "allows": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, quantity: Quantity) -> bool"
+     }
+    },
+    "public": true
+   },
+   "QuantityError": {
+    "bases": [
+     "ValueError"
+    ],
+    "doc": "Illegal quantity placement or missing provenance.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "path_looks_like_quantity": {
+    "doc": "True when a state/client path looks like durable measure authority.",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: str) -> bool"
+   },
+   "refuse_client_quantity": {
+    "doc": "Client plane must not accept quantity-like paths (or Quantity values).",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: str, value: Any=None) -> None"
+   }
+  }
+ }
+}

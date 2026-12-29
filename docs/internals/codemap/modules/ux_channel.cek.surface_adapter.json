@@ -1,0 +1,75 @@
+{
+ "ux_channel.cek.surface_adapter": {
+  "consumers": [],
+  "doc": "enhance façade → cek_surface when ChannelConfig.cek=require.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.enhance.attach"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "cek-surface": [
+     "cek_surface.continuation"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "logging",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.enhance.continuations"
+   ],
+   "module_level": [
+    "ux_channel.cek.config"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "cek",
+  "path": "python/src/ux_channel/cek/surface_adapter.py",
+  "public": [
+   "continuation_namespace",
+   "log",
+   "mint_continuation",
+   "to_channel_continuation",
+   "uses_cek_surface"
+  ],
+  "symbols": {
+   "continuation_namespace": {
+    "doc": "require → cek_surface.continuation; else Channel native.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any) -> Any"
+   },
+   "mint_continuation": {
+    "doc": "Mint a continuation Cap. The Host still verifies it on the event.",
+    "kind": "function",
+    "public": true,
+    "signature": "(host: Any, event: str, action: str, *, once: bool=True, args_from: Mapping[str, str] | None=None, static_args: Mapping[str, Any] | None=None) -> Any"
+   },
+   "to_channel_continuation": {
+    "doc": "Normalize a cek or native Continuation to the Channel envelope dict.",
+    "kind": "function",
+    "public": true,
+    "signature": "(raw: Any) -> dict[str, Any]"
+   },
+   "uses_cek_surface": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any) -> bool"
+   }
+  }
+ }
+}

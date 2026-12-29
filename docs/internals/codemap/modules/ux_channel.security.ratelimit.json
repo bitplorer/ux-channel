@@ -1,0 +1,163 @@
+{
+ "ux_channel.security.ratelimit": {
+  "consumers": [],
+  "doc": "Rate limits: token buckets, in this process or in Redis, and who a call counts for.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.starlette",
+    "ux_channel.host.config",
+    "ux_channel.host.factory",
+    "ux_channel.realtime.webrtc"
+   ],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.routes",
+    "ux_channel.host.registry",
+    "ux_channel.redis_extra",
+    "ux_channel.security",
+    "ux_channel.transport.ws_limits"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "collections",
+     "dataclasses",
+     "hashlib",
+     "ipaddress",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.host.factory",
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/ratelimit.py",
+  "public": [
+   "MemoryRateLimiter",
+   "RateLimiter",
+   "action_limiter",
+   "address_limiter",
+   "client_ip_from_scope",
+   "rate_limiter",
+   "visitor_key"
+  ],
+  "symbols": {
+   "MemoryRateLimiter": {
+    "bases": [
+     "RateLimiter"
+    ],
+    "doc": "Token buckets in process memory.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, rate_per_minute: float, burst: float, max_keys: int=50000)"
+     },
+     "_drop_refilled": {
+      "doc": "Forget up to two idle keys: a full bucket is the same as a new one.",
+      "kind": "function",
+      "signature": "(self, now: float) -> None"
+     },
+     "_refilled": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, b: _Bucket, now: float) -> float"
+     },
+     "wait": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, *, cost: float=1.0) -> float"
+     }
+    },
+    "public": true
+   },
+   "RateLimiter": {
+    "bases": [],
+    "doc": "A token bucket per key: ``burst`` calls at once, refilled at ``rate_per_minute``.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, rate_per_minute: float, burst: float)"
+     },
+     "allow": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, *, cost: float=1.0) -> bool"
+     },
+     "wait": {
+      "doc": "Take ``cost`` and return 0, or take nothing and return the seconds until it fits.",
+      "kind": "function",
+      "signature": "(self, key: str, *, cost: float=1.0) -> float"
+     }
+    },
+    "public": true
+   },
+   "_Bucket": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   },
+   "_network": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(address: str) -> str"
+   },
+   "action_limiter": {
+    "doc": "The budget of one visitor for one action. None when ``rate_limit_per_minute`` is 0.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, *, redis_url: Optional[str]=None) -> Optional[RateLimiter]"
+   },
+   "address_limiter": {
+    "doc": "The budget of one address for all actions, before the body is read.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any) -> Optional[MemoryRateLimiter]"
+   },
+   "client_ip_from_scope": {
+    "doc": "Client address of an ASGI scope, for rate limits. An IPv6 one is its /64",
+    "kind": "function",
+    "public": true,
+    "signature": "(scope: Any, trusted_proxy: bool=False) -> str"
+   },
+   "rate_limiter": {
+    "doc": "A budget of an add-on, per key: ``limiter.allow(key)`` takes one call, or says False.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: Any, name: str, *, rate_per_minute: float, burst: float) -> RateLimiter"
+   },
+   "visitor_key": {
+    "doc": "Who a call counts for: the principal, else the client address.",
+    "kind": "function",
+    "public": true,
+    "signature": "(principal: Any, address: Optional[str]) -> str"
+   }
+  }
+ }
+}

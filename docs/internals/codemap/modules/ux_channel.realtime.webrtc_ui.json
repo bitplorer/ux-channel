@@ -1,0 +1,145 @@
+{
+ "ux_channel.realtime.webrtc_ui": {
+  "consumers": [],
+  "doc": "WebRTC **plugin** surface — framework-agnostic, no UI chrome.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.realtime.webrtc"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "html",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.render.kit"
+   ],
+   "module_level": [
+    "ux_channel.render.html"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "realtime",
+  "path": "python/src/ux_channel/realtime/webrtc_ui.py",
+  "public": [
+   "RtcPlugin",
+   "RtcSession",
+   "attrs_to_py",
+   "media_to_client"
+  ],
+  "symbols": {
+   "RtcPlugin": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Immutable host bag — strings/dicts only, no widgets.",
+    "kind": "class",
+    "methods": {
+     "as_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "client_json": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "Compact JSON for host-owned <script> embeds (not a UI widget).",
+      "kind": "function",
+      "signature": "(self) -> str"
+     }
+    },
+    "public": true
+   },
+   "RtcSession": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Room-scoped signaling plugin (no markup).",
+    "kind": "class",
+    "methods": {
+     "attr_string": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "attrs": {
+      "doc": "``data-channel-webrtc-*`` for the document body (placement only).",
+      "kind": "function",
+      "signature": "(self) -> dict[str, str]"
+     },
+     "attrs_py": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, str]"
+     },
+     "body_attr_string": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "body_attrs": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, str]"
+     },
+     "client_options": {
+      "doc": "Opts for ``UxWebRTC.join`` — host wires this in their own JS/UI.",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "ensure_ticket": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Optional[str]"
+     },
+     "plugin": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, inspector: bool=False) -> RtcPlugin"
+     },
+     "scripts_html": {
+      "doc": "Demo HTML only — prefer Placement.scripts via ch.media / ch.runtime.",
+      "kind": "function",
+      "signature": "(self, *, inspector: bool=False) -> str"
+     }
+    },
+    "public": true
+   },
+   "_esc": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(s: object) -> str"
+   },
+   "attrs_to_py": {
+    "doc": "``data-*`` → ``data_*`` for Python kwargs DSLs (any framework).",
+    "kind": "function",
+    "public": true,
+    "signature": "(attrs: Mapping[str, str]) -> dict[str, str]"
+   },
+   "media_to_client": {
+    "doc": "Map session media hint → client ``media`` option (or None).",
+    "kind": "function",
+    "public": true,
+    "signature": "(media: MediaMode) -> Any"
+   }
+  }
+ }
+}

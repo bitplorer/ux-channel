@@ -1,0 +1,66 @@
+{
+ "ux_channel.protocol.navigate_markers": {
+  "consumers": [],
+  "doc": "Handler return markers for full navigation (no renderer dependency).",
+  "exported_as": [
+   "ux_channel:Go",
+   "ux_channel:Navigate"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.channel",
+    "ux_channel.host.registry",
+    "ux_channel.protocol",
+    "ux_channel.protocol.encode"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/navigate_markers.py",
+  "public": [
+   "Go",
+   "Navigate"
+  ],
+  "symbols": {
+   "Go": {
+    "bases": [
+     "Navigate"
+    ],
+    "doc": "Alias for Navigate (shorter DX).",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "Navigate": {
+    "bases": [],
+    "doc": "Special return: full navigation.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, href: str, *, replace: bool=False)"
+     }
+    },
+    "public": true
+   }
+  }
+ }
+}

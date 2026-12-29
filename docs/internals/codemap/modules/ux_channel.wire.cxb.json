@@ -1,0 +1,316 @@
+{
+ "ux_channel.wire.cxb": {
+  "consumers": [],
+  "doc": "**CXB** — Channel eXchange Binary (``format=\"cxb\"``).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.wire.core"
+   ],
+   "module_level": [
+    "ux_channel.wire",
+    "ux_channel.wire.negotiate"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "msgpack": [
+     "msgpack"
+    ],
+    "stdlib": [
+     "__future__",
+     "json",
+     "os",
+     "struct",
+     "typing",
+     "zlib"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.wire.core"
+   ],
+   "module_level": [
+    "ux_channel"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "wire",
+  "path": "python/src/ux_channel/wire/cxb.py",
+  "public": [
+   "FORMAT_NAME",
+   "MAGIC",
+   "MAGIC_Z",
+   "MEDIA_TYPE",
+   "VERSION_LABEL",
+   "cxb_impl",
+   "decode_cxb",
+   "decode_cxb_python",
+   "encode_cxb",
+   "encode_cxb_python",
+   "is_cxb",
+   "make_cxb_codec",
+   "native_available"
+  ],
+  "symbols": {
+   "_Dec": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, data: bytes)"
+     },
+     "_value": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "need": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, n: int) -> None"
+     },
+     "read_table": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "u16": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> int"
+     },
+     "u8": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> int"
+     },
+     "value": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "varint": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> int"
+     }
+    },
+    "public": false
+   },
+   "_Enc": {
+    "bases": [],
+    "doc": "Per-call encoder. String table is message-local; never shared across threads.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, default: Callable[[Any], Any], *, allow: Optional[set[str]]=None)"
+     },
+     "try_intern": {
+      "doc": "Return table index or None → caller must write inline utf8.",
+      "kind": "function",
+      "signature": "(self, s: str) -> Optional[int]"
+     },
+     "w_bytes": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, b: bytes) -> None"
+     },
+     "w_field": {
+      "doc": "Write tag + value (value includes its wire type).",
+      "kind": "function",
+      "signature": "(self, tag: int, v: Any, *, intern_str: bool=False) -> None"
+     },
+     "w_tag": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, tag: int, wire: int) -> None"
+     },
+     "w_utf8": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, s: str, *, intern: bool=False) -> None"
+     },
+     "w_value": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, v: Any, *, intern_str: bool=False) -> None"
+     },
+     "write_table": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     }
+    },
+    "public": false
+   },
+   "_allow_set_from_freq": {
+    "doc": "Strings that appear often enough, under table budgets (high-freq first).",
+    "kind": "function",
+    "public": false,
+    "signature": "(freq: dict[str, int]) -> set[str]"
+   },
+   "_collect_string_freq": {
+    "doc": "Count intern-candidate strings with the same rules as encode (no side tables).",
+    "kind": "function",
+    "public": false,
+    "signature": "(doc: Mapping[str, Any]) -> dict[str, int]"
+   },
+   "_cxb_impl_preference": {
+    "doc": "auto | native | python from env (invalid → auto).",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> str"
+   },
+   "_deep_snapshot_value": {
+    "doc": "Snapshot nested values. Fast path for plain dict/list (no typing.Mapping).",
+    "kind": "function",
+    "public": false,
+    "signature": "(v: Any) -> Any"
+   },
+   "_encode_error": {
+    "doc": "Error object as freeform blob (small, open shape).",
+    "kind": "function",
+    "public": false,
+    "signature": "(enc: _Enc, err: Mapping[str, Any]) -> bytes"
+   },
+   "_encode_one_op": {
+    "doc": "Encode a single op map: dense OPMAP, or freeform if too wide.",
+    "kind": "function",
+    "public": false,
+    "signature": "(enc: _Enc, op: Mapping[str, Any]) -> None"
+   },
+   "_encode_ops": {
+    "doc": "Write ops array (dense tags + free-key unknowns).",
+    "kind": "function",
+    "public": false,
+    "signature": "(enc: _Enc, ops: Sequence[Any]) -> None"
+   },
+   "_free_dumps": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(obj: Any, default: Callable[[Any], Any]) -> bytes"
+   },
+   "_free_loads": {
+    "doc": "Decode free-form nested payload (msgpack preferred; JSON fallback).",
+    "kind": "function",
+    "public": false,
+    "signature": "(data: bytes) -> Any"
+   },
+   "_is_intent": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(doc: Mapping[str, Any]) -> bool"
+   },
+   "_is_result": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(doc: Mapping[str, Any]) -> bool"
+   },
+   "_note_str": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(freq: dict[str, int], s: str, *, max_len: int=INTERN_MAX_LEN) -> None"
+   },
+   "_read_varint": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(mv: memoryview, i: int) -> tuple[int, int]"
+   },
+   "_snapshot_for_cxb": {
+    "doc": "Isolate encode from concurrent mutation of the caller's structure.",
+    "kind": "function",
+    "public": false,
+    "signature": "(doc: Any) -> Any"
+   },
+   "_write_varint": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(buf: bytearray, n: int) -> None"
+   },
+   "_zigzag_decode": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(n: int) -> int"
+   },
+   "_zigzag_encode": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(n: int) -> int"
+   },
+   "cxb_impl": {
+    "doc": "Active CXB backend: ``\"native\"`` (Rust .so) or ``\"python\"``.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> str"
+   },
+   "decode_cxb": {
+    "doc": "Decode CXB1/CXBZ → dict.",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: bytes) -> Any"
+   },
+   "decode_cxb_python": {
+    "doc": "Pure-Python CXB1 + CXBZ decoder (oracle / fallback).",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: bytes) -> Any"
+   },
+   "encode_cxb": {
+    "doc": "Encode Intent/Result/dict → CXB1/CXBZ bytes.",
+    "kind": "function",
+    "public": true,
+    "signature": "(doc: Any, *, default: Optional[Callable[[Any], Any]]=None) -> bytes"
+   },
+   "encode_cxb_python": {
+    "doc": "Pure-Python CXB1 + CXBZ encoder (oracle / fallback).",
+    "kind": "function",
+    "public": true,
+    "signature": "(doc: Any, *, default: Optional[Callable[[Any], Any]]=None) -> bytes"
+   },
+   "is_cxb": {
+    "doc": "True if buffer starts with CXB1 or CXBZ.",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: bytes) -> bool"
+   },
+   "make_cxb_codec": {
+    "doc": "Internal factory for the wire plugin registry (apps use encode/decode).",
+    "kind": "function",
+    "public": true,
+    "signature": "()"
+   },
+   "native_available": {
+    "doc": "True when the Rust (or other) ``_cxb_native`` extension is loaded.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> bool"
+   },
+   "plain_frame": {
+    "doc": "*data*, with a ``CXBZ`` frame unpacked. More than *limit* bytes are never unpacked.",
+    "kind": "function",
+    "public": false,
+    "signature": "(data: bytes, limit: int) -> bytes"
+   }
+  }
+ }
+}

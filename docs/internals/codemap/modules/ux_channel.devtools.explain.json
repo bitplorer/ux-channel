@@ -1,0 +1,60 @@
+{
+ "ux_channel.devtools.explain": {
+  "consumers": [],
+  "doc": "Teachable failures — map error codes / results to recipes and fixes.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.host.channel"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/explain.py",
+  "public": [
+   "HINTS_BY_CODE",
+   "TEACH",
+   "explain",
+   "explain_code"
+  ],
+  "symbols": {
+   "_recipe_for": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(code: str) -> str | None"
+   },
+   "explain": {
+    "doc": "Explain a Result, error dict, or code string.",
+    "kind": "function",
+    "public": true,
+    "signature": "(result_or_code: Any, message: str='') -> dict[str, Any]"
+   },
+   "explain_code": {
+    "doc": "Structured explanation for a stable error code.",
+    "kind": "function",
+    "public": true,
+    "signature": "(code: str, *, message: str='') -> dict[str, Any]"
+   }
+  }
+ }
+}

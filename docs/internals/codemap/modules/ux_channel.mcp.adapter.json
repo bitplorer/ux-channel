@@ -1,0 +1,171 @@
+{
+ "ux_channel.mcp.adapter": {
+  "consumers": [],
+  "doc": "MCP-shaped adapter (Model Context Protocol tool surface).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [
+    "ux_channel.mcp",
+    "ux_channel.mcp.asgi_routes"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "json",
+     "logging",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel",
+    "ux_channel.host.regions",
+    "ux_channel.host.ssr_state",
+    "ux_channel.mcp.resources",
+    "ux_channel.mcp.verticals"
+   ],
+   "module_level": [
+    "ux_channel.agent_runtime.runner",
+    "ux_channel.agent_runtime.session",
+    "ux_channel.host.off_loop",
+    "ux_channel.mcp.annotations",
+    "ux_channel.mcp.effects",
+    "ux_channel.mcp.subscribe",
+    "ux_channel.protocol.errors",
+    "ux_channel.protocol.types",
+    "ux_channel.transport.push"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "mcp",
+  "path": "python/src/ux_channel/mcp/adapter.py",
+  "public": [
+   "CallRateExceeded",
+   "McpToolAdapter",
+   "count_call",
+   "logger",
+   "tool_call"
+  ],
+  "symbols": {
+   "CallRateExceeded": {
+    "bases": [
+     "PermissionError"
+    ],
+    "doc": "The calls of this minute are used up; the next minute has new ones.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "McpToolAdapter": {
+    "bases": [],
+    "doc": "Bind an AgentRunner to MCP tool list/call semantics.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, runner: AgentRunner, *, only_marked: bool=True, verticals: Sequence[str]=(), resource_regions: Sequence[str]=(), rooms: Sequence[str]=(), room: str='', scopes: Sequence[str]=(), sub: str='', channel: Any=None, session_id: str='')"
+     },
+     "_format_result": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, result: Result) -> dict[str, Any]"
+     },
+     "_region_html": {
+      "doc": "Paint ``uid`` for the agent, with the scope a tool call of it has.",
+      "kind": "function",
+      "signature": "(self, uid: str) -> str"
+     },
+     "_without_caps": {
+      "doc": "``answer`` as plain JSON without Caps: with one the agent could run an",
+      "kind": "function",
+      "signature": "(self, answer: Any) -> Any"
+     },
+     "call_tool": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, name: str, arguments: Optional[Mapping[str, Any]]=None, *, confirmation: Optional[str]=None, dry_run: Optional[bool]=None, call_id: Optional[str]=None) -> dict[str, Any]"
+     },
+     "call_tool_sync": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, arguments: Optional[Mapping[str, Any]]=None, **kw) -> dict[str, Any]"
+     },
+     "handle_jsonrpc": {
+      "doc": "Minimal JSON-RPC 2.0 for tools + resources + initialize.",
+      "kind": "async function",
+      "signature": "(self, message: Mapping[str, Any]) -> dict[str, Any]"
+     },
+     "list_resources": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "list_tools": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "read_resource": {
+      "doc": "Counts as a call in the agent's budget; ``PermissionError`` when that is used up.",
+      "kind": "function",
+      "signature": "(self, uri: str) -> dict[str, Any]"
+     },
+     "read_resource_async": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, uri: str) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_AgentScope": {
+    "bases": [
+     "dict"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__missing__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> Any"
+     }
+    },
+    "public": false
+   },
+   "_NotInScope": {
+    "bases": [
+     "KeyError"
+    ],
+    "doc": "A region asked ``ctx.scope[...]`` for a key the agent does not have.",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   },
+   "count_call": {
+    "doc": "Count one call in the agent's budget; ``PermissionError`` when that is used up.",
+    "kind": "function",
+    "public": true,
+    "signature": "(session: AgentSession) -> None"
+   },
+   "tool_call": {
+    "doc": "The arguments for ``call_tool`` in a request; ``ValueError`` if one has the wrong type.",
+    "kind": "function",
+    "public": true,
+    "signature": "(body: Mapping[str, Any]) -> dict[str, Any]"
+   }
+  }
+ }
+}

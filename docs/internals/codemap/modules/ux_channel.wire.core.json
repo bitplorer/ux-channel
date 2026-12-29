@@ -1,0 +1,456 @@
+{
+ "ux_channel.wire.core": {
+  "consumers": [],
+  "doc": "Core wire codec: formats, JSON engines, process policy.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.wire.cxb"
+   ],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.asgi.starlette",
+    "ux_channel.wire",
+    "ux_channel.wire.negotiate",
+    "ux_channel.wire.plugins"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "json"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "concurrent.futures",
+     "dataclasses",
+     "functools",
+     "importlib",
+     "json",
+     "os",
+     "threading",
+     "types",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.wire.cxb"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "wire",
+  "path": "python/src/ux_channel/wire/core.py",
+  "public": [
+   "Codec",
+   "MEDIA_TYPES",
+   "WireBlob",
+   "WireFormatPlugin",
+   "WirePolicy",
+   "available_engines",
+   "available_formats",
+   "clear_codec_cache",
+   "configure_wire",
+   "decode",
+   "decode_complete",
+   "dumps",
+   "dumps_bytes",
+   "encode",
+   "encode_many",
+   "get_codec",
+   "get_policy",
+   "list_wire_plugins",
+   "loads",
+   "loads_bytes",
+   "register_wire_format",
+   "reset_wire",
+   "size_of",
+   "try_decode",
+   "unregister_wire_format"
+  ],
+  "symbols": {
+   "Codec": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Immutable encoder/decoder for one format (+ engine name).",
+    "kind": "class",
+    "methods": {
+     "dumps": {
+      "doc": "Encode to **text**. Binary formats return base-incompatible data —",
+      "kind": "function",
+      "signature": "(self, obj: Any, *, pretty: bool=False, default: Any=_default, indent: Any=None, **_ignored: Any) -> str"
+     },
+     "dumps_bytes": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, obj: Any, *, pretty: bool=False, default: Any=_default, indent: Any=None, **_ignored: Any) -> bytes"
+     },
+     "loads": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, data: Raw) -> Any"
+     },
+     "loads_bytes": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, data: bytes) -> Any"
+     },
+     "name": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     }
+    },
+    "public": true
+   },
+   "WireBlob": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Encoded document + media type (ready for HTTP body).",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "WireFormatPlugin": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Registered binary/text wire format (json is core, not a plugin).",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "WirePolicy": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Process-level format + engine selection.",
+    "kind": "class",
+    "methods": {
+     "media_type": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     }
+    },
+    "public": true
+   },
+   "_build_json_engine": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(engine: str) -> Codec"
+   },
+   "_cached_codec": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(fmt: str, engine: str='auto') -> Codec"
+   },
+   "_decode_one": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(data: Raw, fmt: str, engine: str | None) -> Any"
+   },
+   "_default": {
+    "doc": "Fail-soft for non-JSON-native types.",
+    "kind": "function",
+    "public": false,
+    "signature": "(obj: Any) -> Any"
+   },
+   "_encode_one": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(obj: Any, codec: Codec, *, pretty: bool, default: Any) -> bytes"
+   },
+   "_env_engine": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> str"
+   },
+   "_env_format": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> str"
+   },
+   "_format_available": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(fmt: str) -> bool"
+   },
+   "_init_policy": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> None"
+   },
+   "_json_codec": {
+    "doc": "JSON engine for dumps/loads — never msgpack/cbor/cxb.",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> Codec"
+   },
+   "_make_cbor": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> Optional[Codec]"
+   },
+   "_make_msgpack": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> Optional[Codec]"
+   },
+   "_make_orjson": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> Optional[Codec]"
+   },
+   "_make_stdlib_json": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> Codec"
+   },
+   "_make_ujson": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> Optional[Codec]"
+   },
+   "_optional_module": {
+    "decorators": [
+     "functools.cache"
+    ],
+    "doc": "Import an optional codec module once per process.",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str) -> Optional[ModuleType]"
+   },
+   "_parse_workers_env": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> int"
+   },
+   "_plugin": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str) -> Optional[WireFormatPlugin]"
+   },
+   "_register_builtin_plugins": {
+    "doc": "Install default plugins once. CXB is a plugin, not a hard-wired branch.",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> None"
+   },
+   "_resolve_format_name": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(fmt: str) -> str"
+   },
+   "_resolve_json_engine_name": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(engine: str) -> str"
+   },
+   "_safe_json_codec": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> Codec"
+   },
+   "_set_policy": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(fmt: str, engine: str) -> WirePolicy"
+   },
+   "_snapshot_doc": {
+    "doc": "Shallow snapshot so concurrent mutation cannot tear encode.",
+    "kind": "function",
+    "public": false,
+    "signature": "(obj: Any) -> Any"
+   },
+   "_sniff_format": {
+    "doc": "Probe plugins (CXB magic etc.), then weak JSON/msgpack hints.",
+    "kind": "function",
+    "public": false,
+    "signature": "(data: Raw) -> str | None"
+   },
+   "available_engines": {
+    "doc": "Installed JSON engines, preferred first.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[str]"
+   },
+   "available_formats": {
+    "doc": "Wire formats constructible in this process (plugins + json).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[str]"
+   },
+   "clear_codec_cache": {
+    "doc": "Drop codec cache (tests).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> None"
+   },
+   "configure_wire": {
+    "doc": "Set process format and/or JSON engine.",
+    "kind": "function",
+    "public": true,
+    "signature": "(format: str | None=None, engine: str | None=None, *, strict: bool=False) -> Codec"
+   },
+   "decode": {
+    "doc": "Decode wire bytes/text.",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: Raw, *, format: str | None=None, media_type: str | None=None, engine: str | None=None, complete: bool=True) -> Any"
+   },
+   "decode_complete": {
+    "doc": "Decode and report which format succeeded — for hosts/diagnostics.",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: Raw, *, format: str | None=None, media_type: str | None=None) -> tuple[Any, str]"
+   },
+   "decode_many": {
+    "doc": "Decode many payloads (same concurrency rules as ``encode_many``).",
+    "kind": "function",
+    "public": false,
+    "signature": "(payloads: Sequence[Raw], *, format: str | None=None, media_type: str | None=None, engine: str | None=None, workers: int | None=None) -> list[Any]"
+   },
+   "dumps": {
+    "doc": "JSON string (best engine). Independent of binary wire format opt-in.",
+    "kind": "function",
+    "public": true,
+    "signature": "(obj: Any, *, pretty: bool=False, default: Any=_default, indent: Any=None, **ignored: Any) -> str"
+   },
+   "dumps_bytes": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(obj: Any, *, pretty: bool=False, default: Any=_default, indent: Any=None, **ignored: Any) -> bytes"
+   },
+   "encode": {
+    "doc": "Encode document → WireBlob. complete=True falls back through formats → JSON.",
+    "kind": "function",
+    "public": true,
+    "signature": "(obj: Any, *, format: str | None=None, engine: str | None=None, pretty: bool=False, default: Any=_default, complete: bool=True) -> WireBlob"
+   },
+   "encode_many": {
+    "doc": "Encode many documents. Default sequential; opt-in thread pool.",
+    "kind": "function",
+    "public": true,
+    "signature": "(docs: Sequence[Any], *, format: str | None=None, engine: str | None=None, workers: int | None=None, pretty: bool=False) -> list[WireBlob]"
+   },
+   "format_from_media_type": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(media_type: str | None) -> Optional[str]"
+   },
+   "get_batch_workers": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> int"
+   },
+   "get_codec": {
+    "doc": "Active codec.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> Codec"
+   },
+   "get_policy": {
+    "doc": "Current policy snapshot.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> WirePolicy"
+   },
+   "list_wire_plugins": {
+    "doc": "Registered format plugin names (including unavailable optionals).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[str]"
+   },
+   "loads": {
+    "doc": "Decode JSON text/bytes (best engine).",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: Raw) -> Any"
+   },
+   "loads_bytes": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: bytes) -> Any"
+   },
+   "register_wire_format": {
+    "doc": "Register or replace a format plugin (e.g. swap CXB). Cache cleared.",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str, *, media_type: str, factory: Callable[[], 'Codec'], available: Optional[Callable[[], bool]]=None, sniff: Optional[Callable[[bytes], bool]]=None, media_aliases: Sequence[str]=(), replace: bool=False, core: bool=False) -> None"
+   },
+   "reset_wire": {
+    "doc": "Reload policy from env.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> Codec"
+   },
+   "set_batch_workers": {
+    "doc": "Batch worker default (0=sequential, max 32).",
+    "kind": "function",
+    "public": false,
+    "signature": "(n: int) -> int"
+   },
+   "size_of": {
+    "doc": "Byte size of compact **JSON** encoding (limits / guest budgets).",
+    "kind": "function",
+    "public": true,
+    "signature": "(obj: Any) -> int"
+   },
+   "try_decode": {
+    "doc": "Like ``decode`` but returns ``default`` on failure (never raises).",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: Raw, *, format: str | None=None, media_type: str | None=None, engine: str | None=None, default: Any=None, complete: bool=True) -> Any"
+   },
+   "unregister_wire_format": {
+    "doc": "Remove a non-core plugin (e.g. disable CXB in a constrained deploy).",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str) -> None"
+   }
+  }
+ }
+}

@@ -1,0 +1,216 @@
+{
+ "ux_channel.bridge.bridge_scaffold": {
+  "consumers": [],
+  "doc": "Scaffold npm widget bridges — any package via string ops (not FFI).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.host.channel"
+   ],
+   "module_level": [
+    "ux_channel.bridge.bridge_preset_gen"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "re"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "json",
+     "pathlib",
+     "re",
+     "shlex",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.bridge.bridge_preset_gen",
+    "ux_channel.bridges"
+   ],
+   "module_level": [
+    "ux_channel.devtools.errors",
+    "ux_channel.devtools.log"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridge",
+  "path": "python/src/ux_channel/bridge/bridge_scaffold.py",
+  "public": [
+   "CONTRACT_SCHEMA_VERSION",
+   "add_contract_method",
+   "create_bridge_package",
+   "default_methods",
+   "explain_bridge",
+   "find_contract_path",
+   "list_contract_methods",
+   "load_contract_file",
+   "normalize_contract",
+   "remove_contract_method",
+   "render_adapter_js",
+   "render_contract_json",
+   "render_package_json",
+   "render_python_snippet",
+   "render_readme",
+   "save_contract_file",
+   "slugify",
+   "sync_register_py_methods"
+  ],
+  "symbols": {
+   "_method_entry": {
+    "doc": "Canonical method object (stable keys, no extras).",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str, *, args: Sequence[dict] | Sequence[str]=(), kwargs: bool=False, description: str='') -> dict[str, Any]"
+   },
+   "_method_fingerprint": {
+    "doc": "Stable compare for idempotent add-method.",
+    "kind": "function",
+    "public": false,
+    "signature": "(spec: dict) -> str"
+   },
+   "_parse_arg_token": {
+    "doc": "Parse CLI --arg tokens:",
+    "kind": "function",
+    "public": false,
+    "signature": "(token: str) -> dict"
+   },
+   "_peer_range": {
+    "doc": "The version asked for, else what the adapter works with, else any (your own adapter).",
+    "kind": "function",
+    "public": false,
+    "signature": "(package: str, npm: re.Match) -> str"
+   },
+   "_shipped_script": {
+    "doc": "The script that already registers *package*, or \"\" when none does.",
+    "kind": "function",
+    "public": false,
+    "signature": "(package: str) -> str"
+   },
+   "_validate_method_name": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(method: str) -> str"
+   },
+   "add_contract_method": {
+    "doc": "Add a method to contract.json — **idempotent**.",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, method: str, *, contract_path: Path | str | None=None, start: Path | str | None=None, args: Sequence[str] | None=None, kwargs: bool=False, description: str='', sync_register: bool=True, force: bool=False) -> dict"
+   },
+   "check_adapter_names": {
+    "doc": "Refuse a name that could inject code, or an option a shipped adapter would ignore.",
+    "kind": "function",
+    "public": false,
+    "signature": "(package: str, *, methods: Sequence[str]=(), npm_dep: str='', npm_import: str='', global_name: str='') -> None"
+   },
+   "create_bridge_package": {
+    "doc": "Write adapter package tree under *dest*.",
+    "kind": "function",
+    "public": true,
+    "signature": "(dest: Path | str, package: str, *, methods: Sequence[str] | None=None, npm_dep: str='', npm_import: str='', global_name: str='', force: bool=False, flat: bool=False, mount_props: dict | None=None, method_specs: dict | None=None) -> Path"
+   },
+   "default_methods": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(extra: Sequence[str] | None=None) -> tuple[str, ...]"
+   },
+   "explain_bridge": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> str"
+   },
+   "find_contract_path": {
+    "doc": "Resolve contract.json for *package*.",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, *, start: Path | str | None=None, explicit: Path | str | None=None) -> Path"
+   },
+   "list_contract_methods": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, *, contract_path: Path | str | None=None, start: Path | str | None=None) -> dict"
+   },
+   "load_contract_file": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: Path | str) -> dict"
+   },
+   "normalize_contract": {
+    "doc": "Canonical contract shape for long-term stability.",
+    "kind": "function",
+    "public": true,
+    "signature": "(data: dict) -> dict[str, Any]"
+   },
+   "remove_contract_method": {
+    "doc": "Remove a method — **idempotent** when missing_ok=True (default).",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, method: str, *, contract_path: Path | str | None=None, start: Path | str | None=None, sync_register: bool=True, missing_ok: bool=True) -> dict"
+   },
+   "render_adapter_js": {
+    "doc": "Universal adapter template.",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, *, methods: Sequence[str], npm_import: str='', global_name: str='') -> str"
+   },
+   "render_contract_json": {
+    "doc": "Contract JSON.",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, *, methods: Sequence[str], npm: str='', mount_props: dict | None=None, method_specs: dict | None=None) -> str"
+   },
+   "render_package_json": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, *, npm_dep: str='') -> str"
+   },
+   "render_python_snippet": {
+    "doc": "register.py — factory façade + local METHODS (synced by add/remove-method).",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, methods: Sequence[str]) -> str"
+   },
+   "render_readme": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, methods: Sequence[str], npm_dep: str='') -> str"
+   },
+   "save_contract_file": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: Path | str, data: dict) -> Path"
+   },
+   "slugify": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str) -> str"
+   },
+   "sync_register_py_methods": {
+    "doc": "Keep Python façade allowlists in sync with contract methods.",
+    "kind": "function",
+    "public": true,
+    "signature": "(adapter_dir: Path | str, methods: Sequence[str]) -> None"
+   }
+  }
+ }
+}

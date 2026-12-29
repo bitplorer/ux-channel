@@ -1,0 +1,160 @@
+{
+ "ux_channel.devtools.log": {
+  "consumers": [],
+  "doc": "Developer tooling console logging — nothing silent; text or structured JSON for automation.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.devtools.otel"
+   ],
+   "module_level": [
+    "ux_channel.bridge.bridge_preset_gen",
+    "ux_channel.bridge.bridge_scaffold",
+    "ux_channel.devtools.cli"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "enum",
+     "os",
+     "sys",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.devtools.errors"
+   ],
+   "module_level": [
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/log.py",
+  "public": [
+   "DxLog",
+   "Level",
+   "configure_log",
+   "get_log",
+   "log_exception"
+  ],
+  "symbols": {
+   "DxLog": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "_emit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, level: Level, message: str, *, extra: str='', event: str='', fields: Optional[dict[str, Any]]=None) -> None"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "configure": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, verbose: bool=False, quiet: bool=False, json_logs: Optional[bool]=None, stream: Optional[TextIO]=None, service: Optional[str]=None) -> None"
+     },
+     "debug": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str, **kv: Any) -> None"
+     },
+     "error": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str, **kv: Any) -> None"
+     },
+     "exception": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, exc: BaseException) -> None"
+     },
+     "info": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str, **kv: Any) -> None"
+     },
+     "kv": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **items: Any) -> None"
+     },
+     "ok": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str, **kv: Any) -> None"
+     },
+     "records": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[dict[str, Any]]"
+     },
+     "section": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, title: str) -> None"
+     },
+     "warn": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, message: str, **kv: Any) -> None"
+     }
+    },
+    "public": true
+   },
+   "Level": {
+    "bases": [
+     "IntEnum"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "_env_truthy": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str) -> bool"
+   },
+   "configure_log": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, verbose: bool=False, quiet: bool=False, json_logs: Optional[bool]=None) -> DxLog"
+   },
+   "get_log": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> DxLog"
+   },
+   "log_exception": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(exc: BaseException, *, log: Optional[DxLog]=None) -> int"
+   }
+  }
+ }
+}

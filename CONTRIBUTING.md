@@ -85,6 +85,12 @@ Do not cite [docs/archive/](docs/archive/) as current teaching.
 - IR / cap / CXB changes require conformance vectors.
 - Do not grow root `__all__` for every idea — power APIs stay in packages.
 
+### Code map
+
+`python scripts/codemap.py --write-changed` updates `docs/internals/codemap/`; commit it with your
+code, CI fails when it is stale. On a merge conflict there, take either side and run the command
+again ([CODEMAP.md](docs/internals/CODEMAP.md)).
+
 ### Changelog
 
 Do not edit the `Unreleased` part of `CHANGELOG.md` in a pull request: every merge would then

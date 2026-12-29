@@ -1,0 +1,178 @@
+{
+ "ux_channel.devtools.agents_api": {
+  "consumers": [],
+  "doc": "AX façade — ``agents(ch)`` for tools_for · situation · dispatch · effects.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.inspect_api",
+    "ux_channel.host.channel"
+   ],
+   "module_level": [
+    "ux_channel.workplace.room"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "re"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "inspect",
+     "logging",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.agent_runtime.peer",
+    "ux_channel.host.arguments",
+    "ux_channel.host.context",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/agents_api.py",
+  "public": [
+   "Agents",
+   "EffectReport",
+   "agents",
+   "attach_agents"
+  ],
+  "symbols": {
+   "Agents": {
+    "bases": [],
+    "doc": "Agent control-plane façade bound to one Channel.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any) -> None"
+     },
+     "allow": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *actions: str) -> 'Agents'"
+     },
+     "async_dispatch": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, action: str, args: Optional[Mapping[str, Any]]=None, *, peer: Optional[AgentPeer]=None, principal: Any=NOT_GIVEN) -> Result"
+     },
+     "block": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *actions: str) -> 'Agents'"
+     },
+     "clear_policy": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> 'Agents'"
+     },
+     "describe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "dispatch": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, args: Optional[Mapping[str, Any]]=None, *, peer: Optional[AgentPeer]=None, principal: Any=NOT_GIVEN) -> Result"
+     },
+     "effects": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, result: Result, *, next_tools: Sequence[str]=()) -> EffectReport"
+     },
+     "explain": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: Optional[str]=None, *, region: Optional[str]=None, role: Optional[str]=None, principal: Any=None) -> dict[str, Any]"
+     },
+     "history": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, limit: int=50, region: Optional[str]=None, principal: Any=None) -> list[dict[str, Any]]"
+     },
+     "mcp_tools": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, principal: Any=None, **kw: Any) -> list[dict[str, Any]]"
+     },
+     "peer": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, id: str, *, scopes: Sequence[str]=()) -> AgentPeer"
+     },
+     "set_facts": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **facts: Any) -> 'Agents'"
+     },
+     "situation": {
+      "doc": "AX world model — not Morph IR ``project_agent``.",
+      "kind": "function",
+      "signature": "(self, principal: Any=None, *, facts: Optional[Mapping[str, Any]]=None, notices: Optional[Sequence[str]]=None, include: Optional[Sequence[str]]=None, exclude: Optional[Sequence[str]]=None, region: Optional[str]=None, role: Optional[str]=None) -> dict[str, Any]"
+     },
+     "tools_for": {
+      "doc": "MCP-shaped tool list from the same action registry as buttons.",
+      "kind": "function",
+      "signature": "(self, principal: Any=None, *, region: Optional[str]=None, role: Optional[str]=None, include: Optional[Sequence[str]]=None, exclude: Optional[Sequence[str]]=None, include_caps: bool=True) -> list[dict[str, Any]]"
+     },
+     "unblock": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *actions: str) -> 'Agents'"
+     }
+    },
+    "public": true
+   },
+   "EffectReport": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Compact post-Intent summary for agents (not HTML).",
+    "kind": "class",
+    "methods": {
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_tool_params_from_handler": {
+    "doc": "Best-effort JSON Schema properties from call signature (private).",
+    "kind": "function",
+    "public": false,
+    "signature": "(fn: Any) -> dict[str, Any]"
+   },
+   "agents": {
+    "doc": "Application: ``ag = agents(ch)``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> Agents"
+   },
+   "attach_agents": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> Agents"
+   }
+  }
+ }
+}

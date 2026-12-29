@@ -1,0 +1,75 @@
+{
+ "ux_channel.wire": {
+  "consumers": [],
+  "doc": "Wire plane — encode/decode Intent & Result (L3).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.dashboard",
+    "ux_channel.host.factory"
+   ],
+   "module_level": [
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.wire.core",
+    "ux_channel.wire.cxb",
+    "ux_channel.wire.negotiate"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "wire",
+  "path": "python/src/ux_channel/wire/__init__.py",
+  "public": [
+   "Codec",
+   "MEDIA_TYPES",
+   "WireBlob",
+   "WirePolicy",
+   "available_engines",
+   "available_formats",
+   "clear_codec_cache",
+   "configure_wire",
+   "decode",
+   "decode_complete",
+   "decode_cxb",
+   "decode_http_body",
+   "decode_many",
+   "dumps",
+   "dumps_bytes",
+   "encode",
+   "encode_cxb",
+   "encode_http_body",
+   "encode_many",
+   "get_batch_workers",
+   "get_codec",
+   "get_policy",
+   "is_cxb",
+   "loads",
+   "loads_bytes",
+   "negotiate_request",
+   "negotiate_response",
+   "parse_accept",
+   "reset_wire",
+   "response_headers_for",
+   "set_batch_workers",
+   "size_of",
+   "try_decode"
+  ],
+  "symbols": {}
+ }
+}

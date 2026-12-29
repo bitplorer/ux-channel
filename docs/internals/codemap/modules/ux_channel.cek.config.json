@@ -1,0 +1,81 @@
+{
+ "ux_channel.cek.config": {
+  "consumers": [],
+  "doc": "ChannelConfig.cek parsing — off | adapt | require.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.cek.runtime_host",
+    "ux_channel.devtools.doctor",
+    "ux_channel.host.config",
+    "ux_channel.host.factory",
+    "ux_channel.host.registry"
+   ],
+   "module_level": [
+    "ux_channel.cek",
+    "ux_channel.cek.host_adapter",
+    "ux_channel.cek.surface_adapter"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "cek-host": [
+     "cek_host"
+    ],
+    "cek-surface": [
+     "cek_surface"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "cek",
+  "path": "python/src/ux_channel/cek/config.py",
+  "public": [
+   "CEK_MODES",
+   "cek_available",
+   "min_cek",
+   "parse_cek",
+   "require_cek_installed"
+  ],
+  "symbols": {
+   "cek_available": {
+    "doc": "True when required wrap packages ``cek-host`` and ``cek-surface`` import.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> bool"
+   },
+   "min_cek": {
+    "doc": "Installed cek-host version, or empty if missing.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> str"
+   },
+   "parse_cek": {
+    "doc": "Normalize a cek mode. Unknown values fail closed.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any) -> str"
+   },
+   "require_cek_installed": {
+    "doc": "Fail closed when require/adapt is set but wrap packages cannot import.",
+    "kind": "function",
+    "public": true,
+    "signature": "(mode: str) -> None"
+   }
+  }
+ }
+}

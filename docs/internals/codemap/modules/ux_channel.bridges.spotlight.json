@@ -1,0 +1,78 @@
+{
+ "ux_channel.bridges.spotlight": {
+  "consumers": [],
+  "doc": "Spotlight / glass-glow hover effect for premium card UIs.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges._factory"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/spotlight.py",
+  "public": [
+   "SPOTLIGHT_PACKAGE",
+   "SPOTLIGHT_THEMES",
+   "SpotlightBridge"
+  ],
+  "symbols": {
+   "SpotlightBridge": {
+    "bases": [
+     "BridgeFactoryMixin"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ch: Any, id: str | None=None, *, theme: str='violet', radius: float=260.0, softness: float=0.55, border_glow: bool=True, color: str='', auto_register: bool=True) -> None"
+     },
+     "_build_props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "_new_state": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> _State"
+     }
+    },
+    "public": true
+   },
+   "_State": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   }
+  }
+ }
+}

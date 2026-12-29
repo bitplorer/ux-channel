@@ -1,0 +1,66 @@
+{
+ "ux_channel.asgi.enhance_routes": {
+  "consumers": [],
+  "doc": "Optional enhance routes for a FastAPI or Starlette app.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.asgi"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "starlette": [
+     "starlette.responses"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.asgi.pipeline",
+    "ux_channel.enhance.asgi_wire",
+    "ux_channel.enhance.attach",
+    "ux_channel.protocol.types"
+   ],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.asgi.routes",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "asgi",
+  "path": "python/src/ux_channel/asgi/enhance_routes.py",
+  "public": [
+   "HELLOS_PER_MINUTE",
+   "MAX_HELLO_BYTES",
+   "mount_enhance_routes",
+   "project_result_for_request"
+  ],
+  "symbols": {
+   "mount_enhance_routes": {
+    "doc": "Add POST {path}/hello for PeerHello negotiation.",
+    "kind": "function",
+    "public": true,
+    "signature": "(app: Any, registry: Any, *, path: Optional[str]=None, config: Any=None, trusted_proxy: Optional[bool]=None) -> None"
+   },
+   "project_result_for_request": {
+    "doc": "Helper for hosts that want post-dispatch projection without patching fastapi.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, registry: Any, request: Any, result: Any, intent: Any=None) -> Any"
+   }
+  }
+ }
+}

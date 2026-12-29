@@ -1,0 +1,91 @@
+{
+ "ux_channel.bridge.bridge_api": {
+  "consumers": [],
+  "doc": "Bridge API — npm widget hosts (not regions).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.bridge_plane"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "html",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridge.plugins",
+    "ux_channel.protocol.ops",
+    "ux_channel.protocol.serde"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridge",
+  "path": "python/src/ux_channel/bridge/bridge_api.py",
+  "public": [
+   "call_ops",
+   "destroy_ops",
+   "mount_html",
+   "mount_ops",
+   "props_attr",
+   "register_simple_manifest",
+   "update_ops"
+  ],
+  "symbols": {
+   "call_ops": {
+    "doc": "Ops to call a whitelisted instance method.",
+    "kind": "function",
+    "public": true,
+    "signature": "(bridge_id: str, method: str, *args: Any, package: Optional[str]=None, hub: Any=None) -> list[Op]"
+   },
+   "destroy_ops": {
+    "doc": "Ops to tear down a bridge host instance.",
+    "kind": "function",
+    "public": true,
+    "signature": "(bridge_id: str) -> list[Op]"
+   },
+   "mount_html": {
+    "doc": "Render a host element for an npm bridge host.",
+    "kind": "function",
+    "public": true,
+    "signature": "(bridge_id: str, *, package: str, props: Any=None, class_name: str='', tag: str='div', inner: str='', include_props_attr: bool=True) -> str"
+   },
+   "mount_ops": {
+    "doc": "Ops to mount a bridge host after its host HTML is in the DOM.",
+    "kind": "function",
+    "public": true,
+    "signature": "(bridge_id: str, package: str, *, props: Any=None, target: Optional[str]=None, hub: Any=None) -> list[Op]"
+   },
+   "props_attr": {
+    "doc": "JSON-encode props for data-channel-bridge-props (HTML-escaped).",
+    "kind": "function",
+    "public": true,
+    "signature": "(props: Any) -> str"
+   },
+   "register_simple_manifest": {
+    "doc": "Convenience: declare a bridge package for plug-and-play tooling.",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, *, methods: Sequence[str]=(), events: Sequence[str]=(), description: str='', hub: Any=None) -> BridgeManifest"
+   },
+   "update_ops": {
+    "doc": "Ops to push new props without remounting (adapter.update).",
+    "kind": "function",
+    "public": true,
+    "signature": "(bridge_id: str, props: Any, *, replace: bool=False) -> list[Op]"
+   }
+  }
+ }
+}

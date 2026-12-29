@@ -1,0 +1,78 @@
+{
+ "ux_channel.mcp.subscribe": {
+  "consumers": [],
+  "doc": "MCP resource subscribe — invalidate/notify over the channel push bus (SSE).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [
+    "ux_channel.mcp",
+    "ux_channel.mcp.adapter"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing",
+     "urllib.parse"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.transport.push"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "mcp",
+  "path": "python/src/ux_channel/mcp/subscribe.py",
+  "public": [
+   "publish_effects_invalidation",
+   "publish_resource_event",
+   "resource_topic_for_room",
+   "resource_topic_for_session",
+   "subscribe_info"
+  ],
+  "symbols": {
+   "publish_effects_invalidation": {
+    "doc": "After a tool call — notify resource subscribers of changed regions.",
+    "kind": "function",
+    "public": true,
+    "signature": "(bus: PushBus, *, room: str='', session_id: str='', effects: Optional[Mapping[str, Any]]=None, regions: Sequence[str]=()) -> int"
+   },
+   "publish_resource_event": {
+    "doc": "Publish a resource.updated event; returns the readers reached, on an event loop only those of this process.",
+    "kind": "function",
+    "public": true,
+    "signature": "(bus: PushBus, topic: str, *, uris: Sequence[str]=(), reason: str='updated', meta: Optional[Mapping[str, Any]]=None) -> int"
+   },
+   "resource_topic_for_room": {
+    "doc": "Push-bus topic for room-scoped resource invalidation.",
+    "kind": "function",
+    "public": true,
+    "signature": "(room: str) -> str"
+   },
+   "resource_topic_for_session": {
+    "doc": "Push-bus topic for one MCP session.",
+    "kind": "function",
+    "public": true,
+    "signature": "(session_id: str) -> str"
+   },
+   "subscribe_info": {
+    "doc": "Return how a host should open SSE for resource invalidation.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, rooms: Sequence[str]=(), session_id: str='', uris: Sequence[str]=(), sse_path_prefix: str='/ux-channel') -> dict[str, Any]"
+   }
+  }
+ }
+}

@@ -1,0 +1,124 @@
+{
+ "ux_channel.security.security_events": {
+  "consumers": [],
+  "doc": "Structured security event stream — Wireshark-like Developer tooling for auth doors.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.agent_runtime.runner",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.host.channel",
+    "ux_channel.host.registry",
+    "ux_channel.security.push_security"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "collections",
+     "dataclasses",
+     "logging",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.security.limits"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/security_events.py",
+  "public": [
+   "MAX_TEXT",
+   "SecurityEvent",
+   "SecurityEventBus",
+   "Sink",
+   "emit_security",
+   "get_security_bus",
+   "logger",
+   "set_security_bus"
+  ],
+  "symbols": {
+   "SecurityEvent": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict"
+     }
+    },
+    "public": true
+   },
+   "SecurityEventBus": {
+    "bases": [],
+    "doc": "Ring buffer + fan-out sinks for security events.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, retain: int=500) -> None"
+     },
+     "add_sink": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, fn: Sink) -> None"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "emit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, kind: str, *, reason: str='', action: str='', topic: str='', principal: str='', client: str='', **meta: Any) -> SecurityEvent"
+     },
+     "recent": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, n: int=50, *, kind: Optional[str]=None) -> list[dict]"
+     }
+    },
+    "public": true
+   },
+   "emit_security": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(kind: str, **kwargs: Any) -> SecurityEvent"
+   },
+   "get_security_bus": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> SecurityEventBus"
+   },
+   "set_security_bus": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(bus: SecurityEventBus) -> None"
+   }
+  }
+ }
+}

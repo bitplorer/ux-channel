@@ -1,0 +1,65 @@
+{
+ "ux_channel.realtime.whip": {
+  "consumers": [],
+  "doc": "WHIP / WHEP-inspired HTTP helpers for uxchannel (optional plane).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "realtime",
+  "path": "python/src/ux_channel/realtime/whip.py",
+  "public": [
+   "is_sdp_offer",
+   "normalize_sdp_json",
+   "parse_sdp_body",
+   "whip_enabled"
+  ],
+  "symbols": {
+   "is_sdp_offer": {
+    "doc": "Heuristic: body looks like SDP with a media section.",
+    "kind": "function",
+    "public": true,
+    "signature": "(sdp: str) -> bool"
+   },
+   "normalize_sdp_json": {
+    "doc": "Extract SDP from JSON ``{ \"sdp\": \"...\", \"type\": \"offer\" }``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(body: dict[str, Any]) -> str"
+   },
+   "parse_sdp_body": {
+    "doc": "Decode request body to an SDP string (UTF-8, lossy on bad bytes).",
+    "kind": "function",
+    "public": true,
+    "signature": "(raw: bytes | str | None) -> str"
+   },
+   "whip_enabled": {
+    "doc": "Return True when WHIP/WHEP routes should be mounted.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any) -> bool"
+   }
+  }
+ }
+}

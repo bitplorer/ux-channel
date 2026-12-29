@@ -1,0 +1,68 @@
+{
+ "ux_channel.io_adapters.scanner": {
+  "consumers": [],
+  "doc": "Fake barcode / line scanner adapter — events become Intent args.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.io_adapters"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.foundations.io_channel",
+    "ux_channel.foundations.quantity"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "io_adapters",
+  "path": "python/src/ux_channel/io_adapters/scanner.py",
+  "public": [
+   "ScannerAdapter"
+  ],
+  "symbols": {
+   "ScannerAdapter": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "In-process scanner stub.",
+    "kind": "class",
+    "methods": {
+     "call": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, method: str, args: Sequence[Any], *, claim: IoRoomClaim, quantity: Optional[Quantity]=None) -> Any"
+     },
+     "describe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> IoProtocol"
+     },
+     "inject": {
+      "doc": "Simulate hardware scan (tests / demo buttons).",
+      "kind": "function",
+      "signature": "(self, sku: str) -> dict[str, str]"
+     }
+    },
+    "public": true
+   }
+  }
+ }
+}

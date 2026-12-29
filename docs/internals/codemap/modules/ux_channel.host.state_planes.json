@@ -1,0 +1,202 @@
+{
+ "ux_channel.host.state_planes": {
+  "consumers": [],
+  "doc": "Client + db safety helpers for ``ux_channel.state``.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.foundations.quantity",
+    "ux_channel.host.state_api"
+   ],
+   "module_level": [
+    "ux_channel.host.state_api"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "logging",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.foundations.quantity"
+   ],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.host.ssr_state",
+    "ux_channel.protocol.ops",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/state_planes.py",
+  "public": [
+   "ClientPlane",
+   "ClientSafetyError",
+   "Db",
+   "Planes",
+   "RISKY_SEGMENTS",
+   "attach_planes",
+   "path_is_risky",
+   "planes"
+  ],
+  "symbols": {
+   "ClientPlane": {
+    "bases": [],
+    "doc": "Browser bag — signal.set ops; never durable Quantity types.",
+    "kind": "class",
+    "methods": {
+     "__call__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, path: str, value: Any, *, persist: bool=False) -> Result"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, persist_allowlist: Sequence[str]=(), strict: bool=True) -> None"
+     },
+     "_persist_allowed": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, path: str) -> bool"
+     },
+     "allow": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *paths: str) -> 'ClientPlane'"
+     },
+     "check": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, path: str, *, persist: bool=False) -> str"
+     },
+     "configure": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, persist_allowlist: Optional[Sequence[str]]=None, strict: Optional[bool]=None) -> 'ClientPlane'"
+     },
+     "describe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "flush": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, notice: Optional[str]=None) -> Result"
+     },
+     "op": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, path: str, value: Any, *, persist: bool=False) -> dict[str, Any]"
+     },
+     "push": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, mapping: Mapping[str, Any], *, persist: bool=False) -> 'ClientPlane'"
+     },
+     "set": {
+      "doc": "Queue a ``signal.set`` op for the running action's Result.",
+      "kind": "function",
+      "signature": "(self, path: str, value: Any, *, persist: bool=False) -> 'ClientPlane'"
+     },
+     "take": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[dict[str, Any]]"
+     }
+    },
+    "public": true
+   },
+   "ClientSafetyError": {
+    "bases": [
+     "ValueError"
+    ],
+    "doc": "Client path / value rejected as unsafe or not allowlisted.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "Db": {
+    "bases": [],
+    "doc": "Guards only — channel does not store your durable data.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, banned: Sequence[str]=()) -> None"
+     },
+     "ban_request_keys": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, mapping: Mapping[str, Any], *, banned: Optional[Sequence[str]]=None) -> None"
+     },
+     "describe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "guard": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, args: Optional[Mapping[str, Any]]=None) -> None"
+     },
+     "require": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **loaded: Any) -> None"
+     }
+    },
+    "public": true
+   },
+   "Planes": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "_validate_client_path": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(path: str) -> str"
+   },
+   "attach_planes": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, *, persist_allowlist: Sequence[str]=(), client_strict: bool=True, prefix: str='ui.') -> Planes"
+   },
+   "path_is_risky": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(path: str) -> bool"
+   },
+   "planes": {
+    "doc": "Thin alias — prefer ``state(ch)``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, *, persist_allowlist: Sequence[str]=(), client_strict: bool=True) -> Planes"
+   }
+  }
+ }
+}

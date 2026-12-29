@@ -1,0 +1,90 @@
+{
+ "ux_channel.security.policy": {
+  "consumers": [],
+  "doc": "Policy hooks — optional allow/deny for actions and topics (Wave 5).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.registry",
+    "ux_channel.security.push_security"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "logging",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/policy.py",
+  "public": [
+   "ActionRule",
+   "PolicyEngine",
+   "TopicRule",
+   "get_policy",
+   "set_policy"
+  ],
+  "symbols": {
+   "PolicyEngine": {
+    "bases": [],
+    "doc": "Rules that can only refuse. Without a known caller a rule gets ``None``, so one that",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "allow_action": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, rule: ActionRule) -> None"
+     },
+     "allow_topic": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, rule: TopicRule) -> None"
+     },
+     "check_action": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, intent: Any, principal: Any=None) -> Tuple[bool, str]"
+     },
+     "check_topic": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, topic: str, sub: Any=None) -> Tuple[bool, str]"
+     }
+    },
+    "public": true
+   },
+   "get_policy": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> Optional[PolicyEngine]"
+   },
+   "set_policy": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(engine: Optional[PolicyEngine]) -> None"
+   }
+  }
+ }
+}

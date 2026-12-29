@@ -1,0 +1,55 @@
+{
+ "ux_channel.mcp.effects": {
+  "consumers": [],
+  "doc": "Normalize Result → agent-facing effects envelope (MCP _meta.effects).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.mcp",
+    "ux_channel.mcp.adapter"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "mcp",
+  "path": "python/src/ux_channel/mcp/effects.py",
+  "public": [
+   "effects_from_result",
+   "region_uid_from_target"
+  ],
+  "symbols": {
+   "effects_from_result": {
+    "doc": "Compact effects view for MCP hosts.",
+    "kind": "function",
+    "public": true,
+    "signature": "(result: Result) -> dict[str, Any]"
+   },
+   "region_uid_from_target": {
+    "doc": "Extract region uid from morph/swap target selector if present.",
+    "kind": "function",
+    "public": true,
+    "signature": "(target: Any) -> Optional[str]"
+   }
+  }
+ }
+}

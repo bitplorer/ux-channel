@@ -1,0 +1,100 @@
+{
+ "ux_channel.security.tree_cap": {
+  "consumers": [],
+  "doc": "Capability-shaped documents — envelopes attenuate down the tree.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel_ux_dom.tree_cap_compile"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.capability",
+    "ux_channel.security.attenuate"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/tree_cap.py",
+  "public": [
+   "TreeCapError",
+   "TreeEnvelope",
+   "compile_tree_caps",
+   "nest_envelope",
+   "validate_control"
+  ],
+  "symbols": {
+   "TreeCapError": {
+    "bases": [
+     "AttenuationError"
+    ],
+    "doc": "Control or trust field not allowed under current tree envelope.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "TreeEnvelope": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Capability envelope at a node in the document tree.",
+    "kind": "class",
+    "methods": {
+     "allows_scope": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, scope: str) -> bool"
+     },
+     "allows_trust": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any) -> bool"
+     }
+    },
+    "public": true
+   },
+   "_walk": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(node: Any, env: TreeEnvelope, *, errors: list[str], caps: Optional[CapService], action_attr: str, path: str) -> Any"
+   },
+   "compile_tree_caps": {
+    "doc": "Walk tree dict; validate embedded controls; return (tree, errors).",
+    "kind": "function",
+    "public": true,
+    "signature": "(tree: Mapping[str, Any], root: TreeEnvelope, *, caps: Optional[CapService]=None, action_attr: str='data-channel-action') -> tuple[dict[str, Any], list[str]]"
+   },
+   "nest_envelope": {
+    "doc": "Child envelope ⊆ parent (never wider). Empty ``scopes`` are refused.",
+    "kind": "function",
+    "public": true,
+    "signature": "(parent: TreeEnvelope, *, scopes: Optional[Sequence[str]]=None, trust: Optional[Mapping[str, Any]]=None, max_money: Optional[float]=None, once: Optional[bool]=None, path: str='') -> TreeEnvelope"
+   },
+   "validate_control": {
+    "doc": "Reject controls the envelope does not authorize.",
+    "kind": "function",
+    "public": true,
+    "signature": "(env: TreeEnvelope, *, action: str, trust: Optional[Mapping[str, Any]]=None, scope: Optional[str]=None) -> None"
+   }
+  }
+ }
+}

@@ -1,0 +1,78 @@
+{
+ "ux_channel.protocol.serde": {
+  "consumers": [],
+  "doc": "JSON helpers — thin re-export of ``ux_channel.wire`` dumps/loads.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.devtools.cli",
+    "ux_channel.render.html",
+    "ux_channel.render.placement",
+    "ux_channel.security.limits"
+   ],
+   "module_level": [
+    "ux_channel.agent_runtime.runner",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.bridge.bridge_api",
+    "ux_channel.bridge.bridge_contract",
+    "ux_channel.bridge.bridge_plane",
+    "ux_channel.bridge.guest_runtime",
+    "ux_channel.devtools.dashboard",
+    "ux_channel.devtools.forensics",
+    "ux_channel.devtools.log",
+    "ux_channel.devtools.observability",
+    "ux_channel.devtools.trace",
+    "ux_channel.foundations.io_channel",
+    "ux_channel.mcp.confirm",
+    "ux_channel.mcp.resources",
+    "ux_channel.mcp.sessions",
+    "ux_channel.realtime.sfu",
+    "ux_channel.realtime.webrtc",
+    "ux_channel.redis_extra",
+    "ux_channel.render.html_document",
+    "ux_channel.transport.intent_sync",
+    "ux_channel.transport.outbox",
+    "ux_channel.transport.stream"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.wire"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/serde.py",
+  "public": [
+   "Codec",
+   "MEDIA_TYPES",
+   "WireBlob",
+   "WirePolicy",
+   "available_engines",
+   "available_formats",
+   "configure_wire",
+   "dumps",
+   "dumps_bytes",
+   "get_codec",
+   "get_policy",
+   "loads",
+   "loads_bytes",
+   "reset_wire",
+   "size_of"
+  ],
+  "symbols": {}
+ }
+}

@@ -1,0 +1,48 @@
+{
+ "ux_channel.bridge": {
+  "consumers": [],
+  "doc": "Bridge package — contracts, scaffold, guest runtime (L4 plane).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "importlib"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridge",
+  "path": "python/src/ux_channel/bridge/__init__.py",
+  "public": [
+   "BRIDGE_PUBLIC_API",
+   "BridgePlane",
+   "attach_bridge"
+  ],
+  "symbols": {
+   "__getattr__": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str) -> Any"
+   }
+  }
+ }
+}

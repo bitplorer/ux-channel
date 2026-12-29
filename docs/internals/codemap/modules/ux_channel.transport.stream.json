@@ -1,0 +1,95 @@
+{
+ "ux_channel.transport.stream": {
+  "consumers": [],
+  "doc": "SSE streaming of Result chunks — progressive apply for long actions.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.starlette"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.serde",
+    "ux_channel.protocol.types",
+    "ux_channel.security.security"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/stream.py",
+  "public": [
+   "ResultStream",
+   "format_sse",
+   "iter_result_sse",
+   "resolve_stream_policy"
+  ],
+  "symbols": {
+   "ResultStream": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Stateful helper that stamps chunk indices for a single action response.",
+    "kind": "class",
+    "methods": {
+     "chunk": {
+      "doc": "Build a stream envelope dict for one SSE ``data:`` line.",
+      "kind": "function",
+      "signature": "(self, result: Result, *, done: bool=False, merge: str='append', policy: str | None=None, allowed_hosts: tuple[str, ...] | list[str] | None=None, origin_host: str | None=None) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "_filter_result_body": {
+    "doc": "Href-check and strict-strip ``result.ops``. No channel policy is strict.",
+    "kind": "function",
+    "public": false,
+    "signature": "(body: dict[str, Any], *, policy: str | None, allowed_hosts: tuple[str, ...] | list[str] | None, origin_host: str | None=None) -> dict[str, Any]"
+   },
+   "_filter_sse_tree": {
+    "doc": "Copy ``node`` and filter every ``ops`` list, including nested ones.",
+    "kind": "function",
+    "public": false,
+    "signature": "(node: Any, *, policy: str | None, allowed_hosts: tuple[str, ...] | list[str] | None, origin_host: str | None) -> Any"
+   },
+   "format_sse": {
+    "doc": "Encode one SSE message (including trailing blank line).",
+    "kind": "function",
+    "public": true,
+    "signature": "(envelope: dict[str, Any], *, event: Optional[str]=None, event_id: Optional[str]=None, policy: str | None=None, allowed_hosts: tuple[str, ...] | list[str] | None=None, origin_host: str | None=None) -> bytes"
+   },
+   "iter_result_sse": {
+    "doc": "Convenience: wrap an iterator of Result into SSE byte chunks.",
+    "kind": "function",
+    "public": true,
+    "signature": "(results: Iterator[Result], *, final_done: bool=True, policy: str | None=None, allowed_hosts: tuple[str, ...] | list[str] | None=None, origin_host: str | None=None) -> Iterator[bytes]"
+   },
+   "resolve_stream_policy": {
+    "doc": "A stream with no channel (``policy is None``) is strict.",
+    "kind": "function",
+    "public": true,
+    "signature": "(policy: str | None) -> str"
+   }
+  }
+ }
+}

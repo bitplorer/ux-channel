@@ -1,0 +1,125 @@
+{
+ "ux_channel.enhance.attach": {
+  "consumers": [],
+  "doc": "Attach the enhancement plane onto a Channel instance.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.enhance_routes",
+    "ux_channel.host.channel"
+   ],
+   "module_level": [
+    "ux_channel.enhance",
+    "ux_channel.enhance.asgi_wire"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "logging",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.cek.surface_adapter"
+   ],
+   "module_level": [
+    "ux_channel.enhance.continuations",
+    "ux_channel.enhance.delta",
+    "ux_channel.enhance.handshake",
+    "ux_channel.enhance.negotiation",
+    "ux_channel.enhance.recorder"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "enhance",
+  "path": "python/src/ux_channel/enhance/attach.py",
+  "public": [
+   "EnhanceFacade",
+   "attach_enhance",
+   "get_enhance",
+   "log",
+   "session_id_from_headers"
+  ],
+  "symbols": {
+   "EnhanceFacade": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Bound to one Channel — handshake, recorder, continuation mint.",
+    "kind": "class",
+    "methods": {
+     "accept_hello": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, session_id: str, data: Mapping[str, Any] | PeerHello, *, address: str | None=None) -> PeerHello"
+     },
+     "drop_session": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, session_id: str) -> None"
+     },
+     "mint_continuation": {
+      "doc": "Mint a real host Cap for a peer continuation slot.",
+      "kind": "function",
+      "signature": "(self, *, event: str, action: str, args: Mapping[str, Any] | None=None, args_from: Mapping[str, str] | None=None, once: bool=True, sub: str | None=None, scopes: Sequence[str] | None=None, meta: Mapping[str, Any] | None=None) -> Continuation"
+     },
+     "project_result": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, session_id: str | None, result: Mapping[str, Any] | Any, *, drop_unknown: bool=True) -> dict[str, Any]"
+     },
+     "record_intent": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, session_id: str, intent: Mapping[str, Any], *, peer: str | None=None) -> None"
+     },
+     "recorder": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, session_id: str) -> SessionRecorder"
+     },
+     "region_hash": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, html_or_state: Any) -> str"
+     },
+     "with_continuations": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, result_dict: dict[str, Any], continuations: Sequence[Continuation | Mapping[str, Any]]) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "attach_enhance": {
+    "doc": "Install ``channel.enhance`` façade. Idempotent.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, *, record: bool | None=None) -> EnhanceFacade"
+   },
+   "get_enhance": {
+    "doc": "Resolve enhance façade from Channel or registry.channel.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel_or_registry: Any) -> EnhanceFacade | None"
+   },
+   "session_id_from_headers": {
+    "doc": "The session that ``X-Channel-Session`` names, or None.",
+    "kind": "function",
+    "public": true,
+    "signature": "(headers: Mapping[str, str]) -> str | None"
+   }
+  }
+ }
+}

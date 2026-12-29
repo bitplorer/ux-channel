@@ -1,0 +1,111 @@
+{
+ "ux_channel.realtime.webrtc_metrics": {
+  "consumers": [],
+  "doc": "In-process WebRTC signaling metrics (P1).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.realtime.webrtc"
+   ],
+   "module_level": [
+    "ux_channel.realtime.webrtc_http"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "realtime",
+  "path": "python/src/ux_channel/realtime/webrtc_metrics.py",
+  "public": [
+   "RtcMetrics",
+   "note_auth_fail",
+   "note_poll",
+   "note_room_size",
+   "note_signal",
+   "note_ws",
+   "rtc_metrics"
+  ],
+  "symbols": {
+   "RtcMetrics": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Thread-safe counters for /rtc plane.",
+    "kind": "class",
+    "methods": {
+     "inc": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, n: int=1) -> None"
+     },
+     "reset": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "set_gauge": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, value: float) -> None"
+     },
+     "snapshot": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "note_auth_fail": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> None"
+   },
+   "note_poll": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> None"
+   },
+   "note_room_size": {
+    "doc": "Rolling max only: GET /rtc/metrics never names a room.",
+    "kind": "function",
+    "public": true,
+    "signature": "(n: int) -> None"
+   },
+   "note_signal": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(kind: str) -> None"
+   },
+   "note_ws": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(event: str) -> None"
+   }
+  }
+ }
+}

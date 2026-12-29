@@ -1,0 +1,13 @@
+{
+ "ux_channel/static/ux-inspector.js": {
+  "consumers": [],
+  "features": [],
+  "layer": "static",
+  "path": "python/src/ux_channel/static/ux-inspector.js",
+  "referenced_by": [
+   "ux_channel.devtools.cli",
+   "ux_channel.realtime.media",
+   "ux_channel.render.html_document"
+  ]
+ }
+}

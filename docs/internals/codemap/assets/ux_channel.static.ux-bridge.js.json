@@ -1,0 +1,17 @@
+{
+ "ux_channel/static/ux-bridge.js": {
+  "consumers": [],
+  "features": [],
+  "layer": "static",
+  "path": "python/src/ux_channel/static/ux-bridge.js",
+  "referenced_by": [
+   "ux_channel.bridge.bridge_api",
+   "ux_channel.bridge.bridge_plane",
+   "ux_channel.bridge.bridge_scaffold",
+   "ux_channel.bridge.plugins",
+   "ux_channel.render.html_document",
+   "ux_channel.render.kit",
+   "ux_channel.scaffold.create"
+  ]
+ }
+}

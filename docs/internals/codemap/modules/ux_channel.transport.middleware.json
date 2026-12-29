@@ -1,0 +1,64 @@
+{
+ "ux_channel.transport.middleware": {
+  "consumers": [],
+  "doc": "ASGI middleware helpers for production Developer tooling (request IDs, optional client version).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.asgi.pipeline"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing",
+     "uuid"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "transport",
+  "path": "python/src/ux_channel/transport/middleware.py",
+  "public": [
+   "RequestIdMiddleware",
+   "check_client_version"
+  ],
+  "symbols": {
+   "RequestIdMiddleware": {
+    "bases": [],
+    "doc": "Ensure every request has ``X-Request-Id`` (propagate or generate).",
+    "kind": "class",
+    "methods": {
+     "__call__": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, scope: dict, receive: Callable, send: Callable) -> None"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, app: Any, *, header_name: str='x-request-id')"
+     }
+    },
+    "public": true
+   },
+   "check_client_version": {
+    "doc": "Return error message if client runtime is too old, else None.",
+    "kind": "function",
+    "public": true,
+    "signature": "(client_version: Optional[str], *, min_version: str='1.0.0') -> Optional[str]"
+   }
+  }
+ }
+}

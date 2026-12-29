@@ -1,0 +1,82 @@
+{
+ "ux_channel.bridges.sortable": {
+  "consumers": [],
+  "doc": "SortableJS list bridge — drag-and-drop reordering for ux-dom lists.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges._factory"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/sortable.py",
+  "public": [
+   "SORTABLE_PACKAGE",
+   "SortableBridge"
+  ],
+  "symbols": {
+   "SortableBridge": {
+    "bases": [
+     "BridgeFactoryMixin"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ch, id=None, *, items=None, animation=150, handle='', ghost_class='opacity-50', group='', disabled=False, auto_register=True)"
+     },
+     "_build_props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self)"
+     },
+     "_new_state": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kw)"
+     },
+     "set_order": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ids: Sequence[str])"
+     }
+    },
+    "public": true
+   },
+   "_State": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   }
+  }
+ }
+}

@@ -1,0 +1,146 @@
+{
+ "ux_channel.bridge.bridge_protocol": {
+  "consumers": [],
+  "doc": "Sealed bridge protocols — guest islands may only use declared methods/events.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.bridge_plane"
+   ],
+   "module_level": [
+    "ux_channel.bridge.guest_runtime",
+    "ux_channel.foundations.io_channel"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridge.bridge_contract"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridge",
+  "path": "python/src/ux_channel/bridge/bridge_protocol.py",
+  "public": [
+   "BridgeFirewallError",
+   "SealedBridgeProtocol",
+   "SealedRegistry",
+   "get_sealed_registry",
+   "reset_sealed_registry"
+  ],
+  "symbols": {
+   "BridgeFirewallError": {
+    "bases": [
+     "ValidationError"
+    ],
+    "doc": "Method or event not allowed by sealed protocol.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "SealedBridgeProtocol": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Guest contract: methods in, events out — nothing else.",
+    "kind": "class",
+    "methods": {
+     "allow_call": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, method: str) -> None"
+     },
+     "allow_event": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, event: str) -> None"
+     },
+     "from_contract": {
+      "decorators": [
+       "classmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(cls, contract: BridgeContract, *, events: Iterable[str]=(), strict: bool=True, package: Optional[str]=None) -> 'SealedBridgeProtocol'"
+     },
+     "to_contract": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> BridgeContract"
+     },
+     "validate_call": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, method: str, args: Any=None) -> list[Any]"
+     }
+    },
+    "public": true
+   },
+   "SealedRegistry": {
+    "bases": [],
+    "doc": "name → SealedBridgeProtocol.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str) -> Optional[SealedBridgeProtocol]"
+     },
+     "names": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list[str]"
+     },
+     "register": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, protocol: SealedBridgeProtocol) -> SealedBridgeProtocol"
+     },
+     "require": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str) -> SealedBridgeProtocol"
+     },
+     "validate_call": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str, method: str, args: Any=None) -> list[Any]"
+     }
+    },
+    "public": true
+   },
+   "get_sealed_registry": {
+    "doc": "Process-wide sealed protocol registry (used by ch.bridge.call).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> SealedRegistry"
+   },
+   "reset_sealed_registry": {
+    "doc": "Tests only — clear sealed protocols.",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> SealedRegistry"
+   }
+  }
+ }
+}

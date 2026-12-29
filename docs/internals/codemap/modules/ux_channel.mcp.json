@@ -1,0 +1,46 @@
+{
+ "ux_channel.mcp": {
+  "consumers": [],
+  "doc": "MCP adapter package — tools, effects, verticals, sessions (L4 plane).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {},
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.mcp.adapter",
+    "ux_channel.mcp.annotations",
+    "ux_channel.mcp.effects",
+    "ux_channel.mcp.subscribe",
+    "ux_channel.mcp.verticals"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "mcp",
+  "path": "python/src/ux_channel/mcp/__init__.py",
+  "public": [
+   "McpToolAdapter",
+   "VerticalPack",
+   "classify_tool",
+   "effects_from_result",
+   "enrich_tools",
+   "filter_tools_by_verticals",
+   "list_verticals",
+   "publish_effects_invalidation",
+   "register_builtin_verticals",
+   "register_vertical",
+   "subscribe_info"
+  ],
+  "symbols": {}
+ }
+}

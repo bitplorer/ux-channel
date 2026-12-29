@@ -1,0 +1,105 @@
+{
+ "ux_channel.foundations.provenance": {
+  "consumers": [],
+  "doc": "Provenance — durable source stamps for sensitive values.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.foundations.quantity"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "foundations",
+  "path": "python/src/ux_channel/foundations/provenance.py",
+  "public": [
+   "Provenance",
+   "ProvenanceError",
+   "Provenanced",
+   "require_provenance",
+   "stamp",
+   "unwrap"
+  ],
+  "symbols": {
+   "Provenance": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "Where a value came from (durable truth).",
+    "kind": "class",
+    "methods": {
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "ProvenanceError": {
+    "bases": [
+     "ValueError"
+    ],
+    "doc": "Missing or invalid provenance for a sensitive value.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "Provenanced": {
+    "bases": [
+     "Generic[T]"
+    ],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "to_dict": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     }
+    },
+    "public": true
+   },
+   "require_provenance": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(obj: Any, *, what: str='value') -> Provenanced[Any]"
+   },
+   "stamp": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: T, source: str, *, revision: Union[str, int]=0, principal: Optional[str]=None) -> Provenanced[T]"
+   },
+   "unwrap": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(obj: Any, *, require: bool=True) -> Any"
+   }
+  }
+ }
+}

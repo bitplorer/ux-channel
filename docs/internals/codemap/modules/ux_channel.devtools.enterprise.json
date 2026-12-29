@@ -1,0 +1,154 @@
+{
+ "ux_channel.devtools.enterprise": {
+  "consumers": [],
+  "doc": "Enterprise helpers — multi-tenant safety nets for production apps.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.host.channel",
+    "ux_channel.host.outcomes",
+    "ux_channel.host.registry"
+   ],
+   "module_level": [],
+   "type_checking": [
+    "ux_channel.host.registry"
+   ]
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "collections",
+     "dataclasses",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/enterprise.py",
+  "public": [
+   "ActionPolicy",
+   "AuditEvent",
+   "AuditLog",
+   "PolicyRegistry",
+   "attach_enterprise",
+   "paginate",
+   "roles_of"
+  ],
+  "symbols": {
+   "ActionPolicy": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "What a call must meet before the action runs, on every dispatch path.",
+    "kind": "class",
+    "methods": {
+     "__post_init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     }
+    },
+    "public": true
+   },
+   "AuditEvent": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "AuditLog": {
+    "bases": [],
+    "doc": "In-process audit ring (swap for SIEM in production).",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, retain: int=5000)"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "emit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, action: str, *, actor: Any=None, **detail: Any) -> AuditEvent"
+     },
+     "list": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, limit: int=100, action: str | None=None) -> list[AuditEvent]"
+     }
+    },
+    "public": true
+   },
+   "PolicyRegistry": {
+    "bases": [],
+    "doc": "The policies of one ActionRegistry, checked where its actions run.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, registry: Any) -> None"
+     },
+     "get": {
+      "doc": "Every policy on ``action``; a caller must meet all of them.",
+      "kind": "function",
+      "signature": "(self, action: str) -> tuple[ActionPolicy, ...]"
+     },
+     "refusal": {
+      "doc": "Why this caller, with these verified Cap claims, may not run ``action``.",
+      "kind": "function",
+      "signature": "(self, action: str, principal: Any, claims: Optional[Mapping[str, Any]]) -> Optional[Result]"
+     },
+     "set": {
+      "doc": "Add ``policy`` to a registered action, next to the one it was registered with.",
+      "kind": "function",
+      "signature": "(self, action: str, policy: ActionPolicy) -> None"
+     }
+    },
+    "public": true
+   },
+   "attach_enterprise": {
+    "doc": "Attach audit, policy, paginate.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any) -> None"
+   },
+   "paginate": {
+    "doc": "Stable list pagination for region loaders.",
+    "kind": "function",
+    "public": true,
+    "signature": "(items: Sequence[Any], *, page: int=1, per_page: int=20) -> dict[str, Any]"
+   },
+   "roles_of": {
+    "doc": "Roles from principal claims/scopes only (never ctx.scope).",
+    "kind": "function",
+    "public": true,
+    "signature": "(principal: Any) -> set[str]"
+   }
+  }
+ }
+}

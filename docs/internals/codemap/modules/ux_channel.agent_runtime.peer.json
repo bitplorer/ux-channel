@@ -1,0 +1,66 @@
+{
+ "ux_channel.agent_runtime.peer": {
+  "consumers": [],
+  "doc": "Agent peer Intent path — part of the agent caller plane.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.devtools.agents_api"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "agent_runtime",
+  "path": "python/src/ux_channel/agent_runtime/peer.py",
+  "public": [
+   "AgentPeer",
+   "dispatch_peer",
+   "peer_intent"
+  ],
+  "symbols": {
+   "AgentPeer": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Identity for an agent acting as a control-plane peer.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "dispatch_peer": {
+    "doc": "Dispatch exactly like a button Intent — optional cap sign for agent.",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, action: str, args: Optional[Mapping[str, Any]]=None, *, peer: Optional[AgentPeer]=None, principal: Any=NOT_GIVEN, async_: bool=False) -> Any"
+   },
+   "peer_intent": {
+    "doc": "Build an Intent for a peer (cap signing happens in ``dispatch_peer``).",
+    "kind": "function",
+    "public": true,
+    "signature": "(action: str, args: Optional[Mapping[str, Any]]=None, *, peer: Optional[AgentPeer]=None, request_id: Optional[str]=None) -> Intent"
+   }
+  }
+ }
+}

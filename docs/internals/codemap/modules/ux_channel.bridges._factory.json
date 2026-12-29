@@ -1,0 +1,160 @@
+{
+ "ux_channel.bridges._factory": {
+  "consumers": [],
+  "doc": "Shared factory + commit helpers for bridge presets.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges.aurora",
+    "ux_channel.bridges.codemirror",
+    "ux_channel.bridges.confetti",
+    "ux_channel.bridges.countup",
+    "ux_channel.bridges.datepicker",
+    "ux_channel.bridges.generic",
+    "ux_channel.bridges.leaflet",
+    "ux_channel.bridges.lottie",
+    "ux_channel.bridges.mermaid",
+    "ux_channel.bridges.particles",
+    "ux_channel.bridges.quill",
+    "ux_channel.bridges.select",
+    "ux_channel.bridges.sortable",
+    "ux_channel.bridges.spotlight",
+    "ux_channel.bridges.swiper"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.protocol.types"
+   ],
+   "module_level": [
+    "ux_channel.render.html_safe",
+    "ux_channel.render.placement"
+   ],
+   "type_checking": []
+  },
+  "is_public": false,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/_factory.py",
+  "public": [
+   "BridgeFactoryMixin"
+  ],
+  "symbols": {
+   "BridgeFactoryMixin": {
+    "bases": [],
+    "doc": "ChartBridge-style DX for any package::",
+    "kind": "class",
+    "methods": {
+     "__call__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, id: str, **kwargs: Any) -> Any"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ch: Any, id: str | None=None, **kwargs: Any) -> None"
+     },
+     "__repr__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "_build_props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "_new_state": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> Any"
+     },
+     "_require_island": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_result_with_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ops: list, *, notice: str | None=None) -> Any"
+     },
+     "call_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, method: str, *args: Any) -> list"
+     },
+     "commit": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **props: Any) -> Any"
+     },
+     "commit_mount": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, notice: str | None=None) -> Any"
+     },
+     "configure": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kwargs: Any) -> Any"
+     },
+     "describe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "fire": {
+      "doc": "call method + success Result (effects: burst, celebrate, …).",
+      "kind": "function",
+      "signature": "(self, method: str, *args: Any, notice: str | None=None) -> Any"
+     },
+     "mount_attrs": {
+      "doc": "Mount-element attribute dict (underscore keys)::",
+      "kind": "function",
+      "signature": "(self, *, class_name: str='', style: str='', css: Mapping[str, str] | None=None, **extra: Any) -> dict[str, str | bool]"
+     },
+     "mount_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list"
+     },
+     "mount_spec": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *, class_name: str='', style: str='', css: Mapping[str, str] | None=None) -> Placement"
+     },
+     "props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "register": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
+     },
+     "update_ops": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> list"
+     }
+    },
+    "public": true
+   }
+  }
+ }
+}

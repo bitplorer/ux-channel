@@ -1,0 +1,73 @@
+{
+ "ux_channel.security.ws_security": {
+  "consumers": [],
+  "doc": "WebSocket authorization — production doors for ``WS /ux-channel/ws``.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "hmac"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.security.push_security",
+    "ux_channel.security.security"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/ws_security.py",
+  "public": [
+   "authorize_ws_connect",
+   "authorize_ws_subscribe",
+   "check_ws_origin",
+   "parse_topics_param"
+  ],
+  "symbols": {
+   "authorize_ws_connect": {
+    "doc": "Gate the WebSocket handshake.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, *, token: Optional[str]=None, ticket: Optional[str]=None, bearer: Optional[str]=None, initial_topics: Optional[Sequence[str]]=None, revocations: Any=None) -> Tuple[bool, str]"
+   },
+   "authorize_ws_subscribe": {
+    "doc": "Per-message subscribe authorization (same policy as SSE topic).",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, topic: str, *, token: Optional[str]=None, ticket: Optional[str]=None, bearer: Optional[str]=None, revocations: Any=None) -> Tuple[bool, str]"
+   },
+   "check_ws_origin": {
+    "doc": "WebSocket Origin policy.",
+    "kind": "function",
+    "public": true,
+    "signature": "(origin: Optional[str], *, config: Any=None, request_host: Optional[str]=None) -> Tuple[bool, str]"
+   },
+   "parse_topics_param": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(raw: Optional[str]) -> List[str]"
+   }
+  }
+ }
+}

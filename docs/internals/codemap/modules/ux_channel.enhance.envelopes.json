@@ -1,0 +1,55 @@
+{
+ "ux_channel.enhance.envelopes": {
+  "consumers": [],
+  "doc": "Result envelope helpers — attach optional keys; strip for classic peers.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance.causal",
+    "ux_channel.enhance.continuations"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "enhance",
+  "path": "python/src/ux_channel/enhance/envelopes.py",
+  "public": [
+   "OPTIONAL_RESULT_KEYS",
+   "enhance_result",
+   "strip_unknown_for_classic"
+  ],
+  "symbols": {
+   "enhance_result": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(result_dict: dict[str, Any], *, continuations: Sequence[Continuation | Mapping[str, Any]] | None=None, trace: Trace | Mapping[str, Any] | None=None, extra: Mapping[str, Any] | None=None) -> dict[str, Any]"
+   },
+   "strip_unknown_for_classic": {
+    "doc": "Project to classic floor (v, ok, ops, error?, meta?).",
+    "kind": "function",
+    "public": true,
+    "signature": "(result_dict: Mapping[str, Any]) -> dict[str, Any]"
+   }
+  }
+ }
+}

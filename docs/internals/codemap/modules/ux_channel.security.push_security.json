@@ -1,0 +1,152 @@
+{
+ "ux_channel.security.push_security": {
+  "consumers": [],
+  "doc": "SSE / push subscribe authorization — production-ready doors for GET /push/{topic}.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.host.channel"
+   ],
+   "module_level": [
+    "ux_channel.security.ws_security"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "hmac"
+    ]
+   },
+   "module_level": {
+    "itsdangerous": [
+     "itsdangerous"
+    ],
+    "stdlib": [
+     "__future__",
+     "re",
+     "secrets",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.security.policy",
+    "ux_channel.security.security_events"
+   ],
+   "module_level": [
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.protocol.errors"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "security",
+  "path": "python/src/ux_channel/security/push_security.py",
+  "public": [
+   "PushAuthError",
+   "authorize_push_subscribe",
+   "extract_push_credentials",
+   "normalize_topic",
+   "read_push_ticket",
+   "sign_push_ticket",
+   "topic_is_public",
+   "validate_topic",
+   "verify_push_ticket"
+  ],
+  "symbols": {
+   "PushAuthError": {
+    "bases": [
+     "ChannelError"
+    ],
+    "doc": "Subscribe denied or ticket invalid.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "_emit_push_deny": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(topic: str, reason: str) -> None"
+   },
+   "_prefixes": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any) -> tuple[str, ...]"
+   },
+   "_serializer": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(secret: str) -> URLSafeTimedSerializer"
+   },
+   "_tenant_and_policy": {
+    "doc": "Enforce tenant_topic_prefix + PolicyEngine.check_topic when configured.",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any, topic: str, *, sub: Any=None) -> tuple[bool, str]"
+   },
+   "_token_ok": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any, token: Optional[str]) -> bool"
+   },
+   "authorize_push_subscribe": {
+    "doc": "Decide whether a client may open SSE for ``topic``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, topic: str, *, token: Optional[str]=None, ticket: Optional[str]=None, bearer: Optional[str]=None, expected_sub: Optional[str]=None, revocations: Any=None) -> Tuple[bool, str]"
+   },
+   "extract_push_credentials": {
+    "doc": "Pull token/ticket/bearer from HTTP headers and query (case-insensitive headers).",
+    "kind": "function",
+    "public": true,
+    "signature": "(headers: Optional[Mapping[str, str]]=None, query: Optional[Mapping[str, str]]=None) -> dict[str, Optional[str]]"
+   },
+   "normalize_topic": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(topic: str) -> str"
+   },
+   "read_push_ticket": {
+    "doc": "The signed data of a ticket for any topic. Raises PushAuthError on failure.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, ticket: str, *, max_age: Optional[int]=None) -> dict[str, Any]"
+   },
+   "sign_push_ticket": {
+    "doc": "Mint a short-lived ticket authorizing SSE subscribe for ``topic``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, topic: str, *, sub: Optional[str]=None, max_age: Optional[int]=None, extra: Optional[Mapping[str, Any]]=None) -> str"
+   },
+   "topic_is_public": {
+    "doc": "True if topic matches a configured public prefix.",
+    "kind": "function",
+    "public": true,
+    "signature": "(topic: str, config: Any=None) -> bool"
+   },
+   "validate_topic": {
+    "doc": "Return normalized topic or raise PushAuthError.",
+    "kind": "function",
+    "public": true,
+    "signature": "(topic: str, *, max_len: int=128) -> str"
+   },
+   "verify_push_ticket": {
+    "doc": "Verify ticket for this topic. Raises PushAuthError on failure.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, ticket: str, topic: str, *, expected_sub: Optional[str]=None, max_age: Optional[int]=None) -> dict[str, Any]"
+   }
+  }
+ }
+}

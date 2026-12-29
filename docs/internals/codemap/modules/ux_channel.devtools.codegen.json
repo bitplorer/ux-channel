@@ -1,0 +1,50 @@
+{
+ "ux_channel.devtools.codegen": {
+  "consumers": [],
+  "doc": "Minimal TypeScript client codegen from ActionRegistry (optional power).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.registry"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/codegen.py",
+  "public": [
+   "generate_ts_client",
+   "write_ts_client"
+  ],
+  "symbols": {
+   "generate_ts_client": {
+    "doc": "Emit a small TS module with typed action name union + run helpers.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, *, module_name: str='UidActions', endpoint: str='/ux-channel/action') -> str"
+   },
+   "write_ts_client": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, path: str, **kwargs) -> str"
+   }
+  }
+ }
+}

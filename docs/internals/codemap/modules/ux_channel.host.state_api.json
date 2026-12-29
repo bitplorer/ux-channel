@@ -1,0 +1,136 @@
+{
+ "ux_channel.host.state_api": {
+  "consumers": [],
+  "doc": "Channel state façade — ``state(ch)`` for session · client · db guards.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.host.state_planes"
+   ],
+   "module_level": [
+    "ux_channel.host.ssr_state",
+    "ux_channel.host.state_planes",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/state_api.py",
+  "public": [
+   "ChannelState",
+   "Client",
+   "ClientSafetyError",
+   "Db",
+   "Namespace",
+   "RISKY_SEGMENTS",
+   "SessionVar",
+   "attach_state",
+   "path_is_risky",
+   "state"
+  ],
+  "symbols": {
+   "ChannelState": {
+    "bases": [],
+    "doc": "``st.session`` / ``st.client`` / ``st.db`` — that is the whole application map.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any, *, session_bag: SsrState, client: ClientPlane, db: Db) -> None"
+     },
+     "__repr__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "action": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, fn: Any=None, **kw: Any) -> Any"
+     },
+     "bind": {
+      "doc": "Control attrs for any host: ``button(\"+\", **st.bind(inc))``.",
+      "kind": "function",
+      "signature": "(self, action: Any, **trust: Any) -> dict[str, str]"
+     },
+     "changes": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kw: Any)"
+     },
+     "describe": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "done": {
+      "doc": "Morph dirty session regions; merges pending client ops if any.",
+      "kind": "function",
+      "signature": "(self, *keys: str, **kw: Any) -> Result"
+     },
+     "help": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     },
+     "namespace": {
+      "doc": "Many independent session values (e.g. per row).",
+      "kind": "function",
+      "signature": "(self, *parts: Any) -> Namespace"
+     },
+     "paint": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid: Any, **kwargs: Any) -> str"
+     },
+     "region": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, uid: Any=None, **kw: Any) -> Any"
+     },
+     "session": {
+      "doc": "Per-visitor value, keyed by the verified Cap subject.",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None, *, refresh: Any=None) -> SessionVar"
+     },
+     "shared": {
+      "doc": "App-wide value: one cell every visitor reads and writes.",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None, *, refresh: Any=None) -> SessionVar"
+     }
+    },
+    "public": true
+   },
+   "attach_state": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, *, allow: Sequence[str]=(), persist_allowlist: Sequence[str]=(), strict: bool=True, client_strict: Optional[bool]=None) -> ChannelState"
+   },
+   "state": {
+    "doc": "Attach / return channel state (``ch.st``).",
+    "kind": "function",
+    "public": true,
+    "signature": "(channel: Any, *, allow: Sequence[str]=(), persist_allowlist: Sequence[str]=(), strict: bool=True, client_strict: Optional[bool]=None) -> ChannelState"
+   }
+  }
+ }
+}

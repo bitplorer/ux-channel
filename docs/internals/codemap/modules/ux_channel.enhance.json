@@ -1,0 +1,66 @@
+{
+ "ux_channel.enhance": {
+  "consumers": [],
+  "doc": "Optional enhancement plane (Waves B–G).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.enhance.attach",
+    "ux_channel.enhance.causal",
+    "ux_channel.enhance.continuations",
+    "ux_channel.enhance.delta",
+    "ux_channel.enhance.envelopes",
+    "ux_channel.enhance.handshake",
+    "ux_channel.enhance.negotiation",
+    "ux_channel.enhance.recorder"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "enhance",
+  "path": "python/src/ux_channel/enhance/__init__.py",
+  "public": [
+   "Continuation",
+   "EnhanceFacade",
+   "HandshakeRegistry",
+   "Hop",
+   "PeerHello",
+   "PeerSession",
+   "SessionEvent",
+   "SessionRecorder",
+   "SurfaceSet",
+   "Trace",
+   "attach_continuations",
+   "attach_enhance",
+   "attach_trace",
+   "enhance_result",
+   "get_enhance",
+   "match_continuation",
+   "negotiate_ops",
+   "new_trace",
+   "peer_wants_deltas",
+   "prefer_delta",
+   "region_hash",
+   "resolve_args",
+   "session_id_from_headers",
+   "strip_unknown_for_classic"
+  ],
+  "symbols": {}
+ }
+}

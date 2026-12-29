@@ -1,0 +1,193 @@
+{
+ "ux_channel.scaffold.create": {
+  "consumers": [],
+  "doc": "Project generator for ux-channel.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.scaffold"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "json"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "pathlib",
+     "re",
+     "secrets"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.bridge.bridge_preset_gen",
+    "ux_channel.scaffold.templates_src"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "scaffold",
+  "path": "python/src/ux_channel/scaffold/create.py",
+  "public": [
+   "ScaffoldOptions",
+   "available_templates",
+   "create_app",
+   "validate_scaffold"
+  ],
+  "symbols": {
+   "ScaffoldOptions": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "Options for :func:`create_app`.",
+    "kind": "class",
+    "methods": {
+     "__post_init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     }
+    },
+    "public": true
+   },
+   "_arch_md": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(opts: ScaffoldOptions) -> str"
+   },
+   "_bridge_kwarg": {
+    "doc": "``demo_page`` loads ux-bridge.js only when the app asked for bridges.",
+    "kind": "function",
+    "public": false,
+    "signature": "(bridge: bool) -> str"
+   },
+   "_config_py": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> str"
+   },
+   "_env_example": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(*, port: int) -> str"
+   },
+   "_main_full": {
+    "doc": "Full template — live morph + /call.",
+    "kind": "function",
+    "public": false,
+    "signature": "(*, title: str, port: int, bridge: bool) -> str"
+   },
+   "_main_live": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(*, title: str, port: int, bridge: bool) -> str"
+   },
+   "_main_media": {
+    "doc": "ch.media.plugin — mesh or LiveKit; host-owned video tags.",
+    "kind": "function",
+    "public": false,
+    "signature": "(*, title: str, port: int) -> str"
+   },
+   "_main_minimal": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(*, title: str, port: int, bridge: bool) -> str"
+   },
+   "_main_py": {
+    "doc": "Generate main.py — branches by template, always heavily commented.",
+    "kind": "function",
+    "public": false,
+    "signature": "(opts: ScaffoldOptions, *, title: str, port: int) -> str"
+   },
+   "_main_webrtc": {
+    "doc": "WebRTC template — raw source from templates_src (no CSS f-string issues).",
+    "kind": "function",
+    "public": false,
+    "signature": "(*, title: str, port: int) -> str"
+   },
+   "_meta_json": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(opts: ScaffoldOptions) -> str"
+   },
+   "_readme": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(opts: ScaffoldOptions, *, title: str, port: int) -> str"
+   },
+   "_regions_py": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> str"
+   },
+   "_render_project": {
+    "doc": "Build path → content map for the chosen template.",
+    "kind": "function",
+    "public": false,
+    "signature": "(opts: ScaffoldOptions, *, secret: str) -> dict[str, str]"
+   },
+   "_requirements": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(*, with_ux_dom: bool) -> str"
+   },
+   "_run_sh": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(*, port: int) -> str"
+   },
+   "_slug": {
+    "doc": "Filesystem-safe Python package-ish name.",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str) -> str"
+   },
+   "_webrtc_page_snippet": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "() -> str"
+   },
+   "available_templates": {
+    "doc": "Return template names (stable order for CLI).",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[str]"
+   },
+   "create_app": {
+    "doc": "Materialize a runnable project under ``opts.dest``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(opts: ScaffoldOptions) -> Path"
+   },
+   "validate_scaffold": {
+    "doc": "Post-create / CI integrity check.",
+    "kind": "function",
+    "public": true,
+    "signature": "(root: Path, *, template: str | None=None) -> dict"
+   }
+  }
+ }
+}

@@ -1,0 +1,11 @@
+{
+ "ux_channel/static/adapters/sparkline.js": {
+  "consumers": [],
+  "features": [],
+  "layer": "static",
+  "path": "python/src/ux_channel/static/adapters/sparkline.js",
+  "referenced_by": [
+   "ux_channel.bridge.bridge_scaffold"
+  ]
+ }
+}

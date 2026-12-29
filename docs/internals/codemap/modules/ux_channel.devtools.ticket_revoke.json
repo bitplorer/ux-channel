@@ -1,0 +1,303 @@
+{
+ "ux_channel.devtools.ticket_revoke": {
+  "consumers": [],
+  "doc": "Ticket revocation — logout / ban kills live push tickets.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.host.channel",
+    "ux_channel.host.factory",
+    "ux_channel.host.registry",
+    "ux_channel.realtime.webrtc",
+    "ux_channel.workplace.ticket"
+   ],
+   "module_level": [
+    "ux_channel.mcp.asgi_routes",
+    "ux_channel.realtime.webrtc",
+    "ux_channel.realtime.webrtc_http",
+    "ux_channel.security.push_security",
+    "ux_channel.security.ws_security",
+    "ux_channel.workplace.ticket"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "itsdangerous": [
+     "itsdangerous",
+     "itsdangerous.encoding",
+     "itsdangerous.exc"
+    ],
+    "stdlib": [
+     "__future__",
+     "concurrent.futures",
+     "functools",
+     "hashlib",
+     "inspect",
+     "logging",
+     "math",
+     "secrets",
+     "threading",
+     "time",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.redis_extra"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/ticket_revoke.py",
+  "public": [
+   "MCP_TICKET_SALT",
+   "MemoryRevocationStore",
+   "PUSH_TICKET_SALT",
+   "RTC_TICKET_SALT",
+   "RedisRevocationStore",
+   "RevocationStore",
+   "StateRevocationStore",
+   "TicketKind",
+   "TicketRevocationList",
+   "WORKPLACE_TICKET_SALT",
+   "logger",
+   "signed_ticket",
+   "ticket_revoked"
+  ],
+  "symbols": {
+   "MemoryRevocationStore": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "marks": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *key_ids: str) -> list[Optional[float]]"
+     },
+     "revoke": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key_id: str, *, before: float=_ALWAYS, ttl_s: float=3600) -> None"
+     }
+    },
+    "public": true
+   },
+   "RedisRevocationStore": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, redis_url: str | Any, *, prefix: str='uidch:revoke:') -> None"
+     },
+     "marks": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *key_ids: str) -> list[Optional[float]]"
+     },
+     "revoke": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key_id: str, *, before: float=_ALWAYS, ttl_s: float=3600) -> None"
+     }
+    },
+    "public": true
+   },
+   "RevocationStore": {
+    "bases": [
+     "Protocol"
+    ],
+    "doc": "Marks by id, of a ticket or of a subject.",
+    "kind": "class",
+    "methods": {
+     "marks": {
+      "doc": "``before`` of each id, or None.",
+      "kind": "function",
+      "signature": "(self, *key_ids: str) -> list[Optional[float]]"
+     },
+     "revoke": {
+      "doc": "Remember for ``ttl_s`` to refuse what was issued up to ``before``.",
+      "kind": "function",
+      "signature": "(self, key_id: str, *, before: float=_ALWAYS, ttl_s: float=3600) -> None"
+     }
+    },
+    "public": true
+   },
+   "StateRevocationStore": {
+    "bases": [],
+    "doc": "Over a shared StateStore, so its other processes and a restart see a revoke.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, state: Any) -> None"
+     },
+     "marks": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, *key_ids: str) -> list[Optional[float]]"
+     },
+     "revoke": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key_id: str, *, before: float=_ALWAYS, ttl_s: float=3600) -> None"
+     }
+    },
+    "public": true
+   },
+   "TicketKind": {
+    "bases": [],
+    "doc": "The tickets of one add-on. Only ``TicketRevocationList.add_kind`` makes one.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, revocations: TicketRevocationList, salt: str, max_age: float) -> None"
+     },
+     "read": {
+      "doc": "The claims, with ``sub`` and ``jti``. Raises ``PermissionError(\"why\")``, as ``add_socket`` wants it.",
+      "kind": "function",
+      "signature": "(self, ticket: Any) -> dict[str, Any]"
+     },
+     "sign": {
+      "doc": "A new ticket for ``sub``, whom ``ch.revoke_subject`` signs out; ``\"\"`` if it is nobody's.",
+      "kind": "function",
+      "signature": "(self, sub: str, **claims: Any) -> str"
+     }
+    },
+    "public": true
+   },
+   "TicketRevocationList": {
+    "bases": [],
+    "doc": "One Channel's revoked tickets; ``min_ttl_s`` must cover the life of any ticket.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, store: Optional[RevocationStore]=None, *, min_ttl_s: float=_KEEP_S + _SKEW_S) -> None"
+     },
+     "_read_ref": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ticket: str) -> str"
+     },
+     "_revoke": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key_id: str, before: float, ttl_s: float=0) -> None"
+     },
+     "add_kind": {
+      "doc": "Tickets of an add-on, accepted for ``max_age`` seconds.",
+      "kind": "function",
+      "signature": "(self, name: str, *, max_age: float, on_revoke: Optional[Callable[[dict[str, Any]], Any]]=None) -> TicketKind"
+     },
+     "cancel_on_revoke": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ticket: str, callback: Callable[[], None]) -> None"
+     },
+     "cover": {
+      "doc": "Read the tickets of ``config``, and keep revokes at least as long as it accepts one.",
+      "kind": "function",
+      "signature": "(self, config: Any) -> None"
+     },
+     "is_revoked": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ticket: str) -> bool"
+     },
+     "on_revoke": {
+      "doc": "Run ``callback`` on this process when ``ticket`` or its subject is revoked.",
+      "kind": "function",
+      "signature": "(self, ticket: str, callback: Callable[[], None]) -> None"
+     },
+     "ref": {
+      "doc": "What ``ref_revoked`` needs to know of a ticket: neither the ticket nor its subject in clear.",
+      "kind": "function",
+      "signature": "(self, ticket: str) -> str"
+     },
+     "ref_revoked": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ref: str) -> bool"
+     },
+     "revoke": {
+      "doc": "Refuse ``ticket`` from now on, for ``min_ttl_s`` or a longer ``ttl_s``.",
+      "kind": "function",
+      "signature": "(self, ticket: str, *, ttl_s: float=0) -> None"
+     },
+     "revoke_subject": {
+      "doc": "Refuse every ticket signed for ``sub`` so far; ``for_good`` also later ones.",
+      "kind": "function",
+      "signature": "(self, sub: str, *, for_good: bool=False) -> None"
+     }
+    },
+    "public": true
+   },
+   "_Told": {
+    "bases": [
+     "NamedTuple"
+    ],
+    "doc": "An add-on that hears of a revoke, in threads of its own: a slow one holds up no other.",
+    "kind": "class",
+    "methods": {
+     "tell": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, claims: dict[str, Any]) -> None"
+     }
+    },
+    "public": false
+   },
+   "_signer": {
+    "doc": "What signed this ticket of one of the kinds ``salts``; None if ``config`` did not.",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any, ticket: str, salts: Iterable[str]=_SALTS) -> Optional[URLSafeTimedSerializer]"
+   },
+   "_subject_id": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(sub: str) -> str"
+   },
+   "_token_id": {
+    "doc": "Identity of a ticket: the bytes its signature covers, plus the decoded signature.",
+    "kind": "function",
+    "public": false,
+    "signature": "(ticket: str) -> str"
+   },
+   "signed_ticket": {
+    "doc": "True for a push, RTC, workplace or MCP session ticket signed by ``config``, also an expired one.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, ticket: str) -> bool"
+   },
+   "ticket_revoked": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(revocations: Optional[TicketRevocationList], ticket: str) -> bool"
+   }
+  }
+ }
+}

@@ -1,0 +1,53 @@
+{
+ "ux_channel.devtools.pydantic_actions": {
+  "consumers": [],
+  "doc": "Pydantic-validated actions (optional; requires pydantic v2).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "inspect",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.context",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.errors"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/pydantic_actions.py",
+  "public": [
+   "pydantic_action"
+  ],
+  "symbols": {
+   "_copied": {
+    "doc": "New dicts and lists, the same values: an uploaded file cannot be copied.",
+    "kind": "function",
+    "public": false,
+    "signature": "(value: Any) -> Any"
+   },
+   "pydantic_action": {
+    "doc": "Register an action that validates Intent args/form into a Pydantic model.",
+    "kind": "function",
+    "public": true,
+    "signature": "(registry: ActionRegistry, name: str, model: Type[Any]) -> Callable[[Callable[..., Any]], Callable[..., Any]]"
+   }
+  }
+ }
+}

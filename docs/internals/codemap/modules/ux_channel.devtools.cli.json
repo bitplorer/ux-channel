@@ -1,0 +1,193 @@
+{
+ "ux_channel.devtools.cli": {
+  "consumers": [],
+  "doc": "uxchannel CLI super-command for **ux-channel**.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.__main__"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "fastapi": [
+     "fastapi"
+    ],
+    "stdlib": [
+     "json",
+     "os",
+     "pathlib"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "argparse",
+     "pathlib",
+     "secrets",
+     "sys",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel",
+    "ux_channel._version",
+    "ux_channel.bridge.bridge_preset_gen",
+    "ux_channel.bridge.bridge_scaffold",
+    "ux_channel.devtools.dashboard",
+    "ux_channel.devtools.doctor",
+    "ux_channel.devtools.explain",
+    "ux_channel.devtools.info",
+    "ux_channel.devtools.log",
+    "ux_channel.devtools.profiling",
+    "ux_channel.devtools.upgrade_check",
+    "ux_channel.host.config",
+    "ux_channel.host.patterns",
+    "ux_channel.host.registry",
+    "ux_channel.protocol.serde",
+    "ux_channel.protocol.types",
+    "ux_channel.scaffold",
+    "ux_channel.scaffold.region_cli",
+    "ux_channel.transport.batch",
+    "ux_channel.transport.concurrency"
+   ],
+   "module_level": [
+    "ux_channel.devtools.errors",
+    "ux_channel.devtools.log"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "devtools",
+  "path": "python/src/ux_channel/devtools/cli.py",
+  "public": [
+   "cmd_bridge",
+   "cmd_check",
+   "cmd_create_app",
+   "cmd_dashboard",
+   "cmd_doctor",
+   "cmd_dx",
+   "cmd_explain",
+   "cmd_help_topic",
+   "cmd_info",
+   "cmd_new",
+   "cmd_profile",
+   "cmd_recipe",
+   "cmd_region",
+   "cmd_scaffold_check",
+   "cmd_templates",
+   "cmd_upgrade_check",
+   "main"
+  ],
+  "symbols": {
+   "cmd_bridge": {
+    "doc": "DX: scaffold / explain / edit contract methods for npm bridges.",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_check": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_create_app": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_dashboard": {
+    "doc": "Observe-only DX dashboard (status · guidance · performance · inventory).",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_doctor": {
+    "doc": "Print Channel.doctor() — go/no-go matches SECURITY_AUDIT deploy list.",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_dx": {
+    "doc": "Print mental model + decision tree (ux-dom-style teaching surface).",
+    "kind": "function",
+    "public": true,
+    "signature": "(_: argparse.Namespace) -> int"
+   },
+   "cmd_explain": {
+    "doc": "Never silent — print the teachable fix for a first-week failure.",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_help_topic": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_info": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(_: argparse.Namespace) -> int"
+   },
+   "cmd_new": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_profile": {
+    "doc": "First-class DX: p95 latency + flamegraph for dispatch / batch.",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_recipe": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_region": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_scaffold_check": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "cmd_templates": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(_: argparse.Namespace) -> int"
+   },
+   "cmd_upgrade_check": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(args: argparse.Namespace) -> int"
+   },
+   "main": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(argv: Optional[list[str]]=None) -> int"
+   }
+  }
+ }
+}

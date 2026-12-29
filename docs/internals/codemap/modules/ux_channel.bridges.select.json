@@ -1,0 +1,87 @@
+{
+ "ux_channel.bridges.select": {
+  "consumers": [],
+  "doc": "Searchable select bridge (Tom Select-compatible adapter) — forms that feel native.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "dataclasses",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridges._factory"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridges",
+  "path": "python/src/ux_channel/bridges/select.py",
+  "public": [
+   "SELECT_PACKAGE",
+   "SelectBridge"
+  ],
+  "symbols": {
+   "SelectBridge": {
+    "bases": [
+     "BridgeFactoryMixin"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, ch, id=None, *, options=None, value=None, multiple=False, placeholder='Select…', max_items=None, create=False, theme='default', auto_register=True)"
+     },
+     "_build_props": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self)"
+     },
+     "_new_state": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, **kw)"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self)"
+     },
+     "set_value": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, value)"
+     }
+    },
+    "public": true
+   },
+   "_State": {
+    "bases": [],
+    "decorators": [
+     "dataclass"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {},
+    "public": false
+   }
+  }
+ }
+}

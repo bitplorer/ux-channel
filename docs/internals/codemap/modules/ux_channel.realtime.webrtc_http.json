@@ -1,0 +1,106 @@
+{
+ "ux_channel.realtime.webrtc_http": {
+  "consumers": [],
+  "doc": "HTTP helpers for the WebRTC plane — keep FastAPI routes thin.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.realtime.sfu"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "hashlib",
+     "hmac",
+     "secrets",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [
+    "ux_channel.realtime.webrtc_turn"
+   ],
+   "module_level": [
+    "ux_channel.devtools.ticket_revoke",
+    "ux_channel.protocol.types",
+    "ux_channel.realtime.webrtc",
+    "ux_channel.realtime.webrtc_metrics"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "realtime",
+  "path": "python/src/ux_channel/realtime/webrtc_http.py",
+  "public": [
+   "extract_rtc_ticket",
+   "handle_rtc_ice",
+   "handle_rtc_poll",
+   "handle_rtc_post"
+  ],
+  "symbols": {
+   "_gate": {
+    "doc": "Shared auth + peer + rate gate: ``(error response or None, the caller's peer id)``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any, *, room: str, peer: str, ticket: str | None, origin: str | None, host: str | None, client_key: str='', cost: float=1.0, revocations: Any=None, limiter: Any=None, whip: bool=False) -> tuple[tuple[int, dict[str, Any]] | None, str]"
+   },
+   "_own_peer_id": {
+    "doc": "``peer`` ending in the part that belongs to the ticket's owner, added once.",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any, room: str, peer: str, ticket: str, sub: str) -> str"
+   },
+   "extract_rtc_ticket": {
+    "doc": "Ticket from JSON body, query, ``X-Channel-Rtc-Ticket`` or ``Authorization: Bearer``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(*, query: Mapping[str, str] | None=None, headers: Mapping[str, str] | None=None, body: Mapping[str, Any] | None=None) -> str | None"
+   },
+   "gate_whip": {
+    "doc": "``_gate`` for a WHIP/WHEP request, its peer id, and the ticket's id.",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any, *, room: str, slot: str, ticket: str | None, revocations: Any, **gate: Any) -> tuple[tuple[int, dict[str, Any]] | None, str, str]"
+   },
+   "handle_rtc_ice": {
+    "doc": "Authenticated ICE list (STUN + short-lived TURN).",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, *, room: str='default', ticket: str | None=None, origin: str | None=None, host: str | None=None, client_key: str='', revocations: Any=None, limiter: Any=None) -> tuple[int, dict[str, Any]]"
+   },
+   "handle_rtc_poll": {
+    "doc": "Authorize + rate-limit + poll. Returns ``(http_status, body_dict)``.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, *, store: Any, room: str, peer: str, name: str='', since: int=0, ticket: str | None=None, origin: str | None=None, host: str | None=None, client_key: str='', revocations: Any=None, limiter: Any=None) -> tuple[int, dict[str, Any]]"
+   },
+   "handle_rtc_post": {
+    "doc": "Authorize + rate-limit + signal|leave.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any, body: Mapping[str, Any], *, store: Any, ticket: str | None=None, origin: str | None=None, host: str | None=None, client_key: str='', revocations: Any=None, limiter: Any=None) -> tuple[int, dict[str, Any]]"
+   },
+   "ticket_identity": {
+    "doc": "The name for SFU and TURN credentials: the ticket's ``sub``, else ``guest.<part>``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(config: Any, room: str, ticket: str | None, sub: str) -> str"
+   },
+   "whip_publisher": {
+    "doc": "Peer id of the room's publisher. Frees the slot when its ticket was revoked.",
+    "kind": "function",
+    "public": false,
+    "signature": "(store: Any, room: str, revocations: Any) -> str | None"
+   }
+  }
+ }
+}

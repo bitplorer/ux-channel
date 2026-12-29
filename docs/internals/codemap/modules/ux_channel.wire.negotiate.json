@@ -1,0 +1,88 @@
+{
+ "ux_channel.wire.negotiate": {
+  "consumers": [],
+  "doc": "HTTP Accept / Content-Type negotiation and body encode/decode.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette"
+   ],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette",
+    "ux_channel.wire"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.wire.core",
+    "ux_channel.wire.cxb"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "wire",
+  "path": "python/src/ux_channel/wire/negotiate.py",
+  "public": [
+   "decode_http_body",
+   "encode_http_body",
+   "negotiate_request",
+   "negotiate_response",
+   "parse_accept",
+   "response_headers_for"
+  ],
+  "symbols": {
+   "decode_http_body": {
+    "doc": "Decode HTTP body (complete recovery by default).",
+    "kind": "function",
+    "public": true,
+    "signature": "(raw: bytes, *, content_type: str | None=None, complete: bool=True, max_bytes: int=256000) -> Any"
+   },
+   "encode_http_body": {
+    "doc": "Encode response: Accept → echo Content-Type → policy → JSON.",
+    "kind": "function",
+    "public": true,
+    "signature": "(obj: Any, *, accept: str | None=None, content_type_in: str | None=None, pretty: bool=False, complete: bool=True) -> WireBlob"
+   },
+   "negotiate_request": {
+    "doc": "Preferred request body format.",
+    "kind": "function",
+    "public": true,
+    "signature": "(content_type: str | None) -> str"
+   },
+   "negotiate_response": {
+    "doc": "Preferred response format.",
+    "kind": "function",
+    "public": true,
+    "signature": "(accept: str | None, *, prefer_policy: bool=True) -> str"
+   },
+   "parse_accept": {
+    "doc": "Accept header → ordered format names.",
+    "kind": "function",
+    "public": true,
+    "signature": "(accept: str | None) -> list[str]"
+   },
+   "response_headers_for": {
+    "doc": "Headers describing wire format (and fallback if used).",
+    "kind": "function",
+    "public": true,
+    "signature": "(blob: WireBlob) -> dict[str, str]"
+   }
+  }
+ }
+}

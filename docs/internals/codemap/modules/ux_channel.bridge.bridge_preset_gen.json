@@ -1,0 +1,126 @@
+{
+ "ux_channel.bridge.bridge_preset_gen": {
+  "consumers": [],
+  "doc": "Automate bridge **preset** creation (adapter + contract + Python façade).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [
+    "ux_channel.bridge.bridge_scaffold",
+    "ux_channel.devtools.cli",
+    "ux_channel.scaffold.create"
+   ],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "re"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "json",
+     "keyword",
+     "ntpath",
+     "pathlib",
+     "re",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridge.bridge_scaffold",
+    "ux_channel.devtools.errors",
+    "ux_channel.devtools.log"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "bridge",
+  "path": "python/src/ux_channel/bridge/bridge_preset_gen.py",
+  "public": [
+   "KNOWN_PRESETS",
+   "class_name_for",
+   "create_bridge_preset",
+   "list_known_presets",
+   "module_name_for",
+   "render_preset_py",
+   "resolve_preset_spec",
+   "write_bridges_index"
+  ],
+  "symbols": {
+   "_mount_prop_docs": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(mount_props: dict) -> list[str]"
+   },
+   "_mount_prop_names": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(mount_props: dict) -> list[str]"
+   },
+   "_py_method_name": {
+    "doc": "setView → set_view; avoid clobbering Python reserved façade methods.",
+    "kind": "function",
+    "public": false,
+    "signature": "(js_name: str) -> str"
+   },
+   "_render_named_methods": {
+    "doc": "Generate named methods from contract method_specs (args → params).",
+    "kind": "function",
+    "public": false,
+    "signature": "(method_specs: dict, cls: str) -> list[str]"
+   },
+   "class_name_for": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str) -> str"
+   },
+   "create_bridge_preset": {
+    "doc": "Write an importable bridge preset package::",
+    "kind": "function",
+    "public": true,
+    "signature": "(dest: Path | str, name: str, *, methods: Sequence[str] | None=None, npm: str='', npm_import: str='', global_name: str='', force: bool=False) -> Path"
+   },
+   "list_known_presets": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[dict[str, Any]]"
+   },
+   "module_name_for": {
+    "doc": "Importable package dir: chart.js → chartjs, my-lib → my_lib.",
+    "kind": "function",
+    "public": true,
+    "signature": "(package: str, catalog_key: str='') -> str"
+   },
+   "render_preset_py": {
+    "doc": "Codegen: factory façade + props **from contract mount_props only**.",
+    "kind": "function",
+    "public": true,
+    "signature": "(spec: dict[str, Any]) -> str"
+   },
+   "resolve_preset_spec": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: str, *, methods: Sequence[str] | None=None, npm: str='', npm_import: str='', global_name: str='') -> dict[str, Any]"
+   },
+   "write_bridges_index": {
+    "doc": "Write bridges/__init__.py re-exporting generated presets.",
+    "kind": "function",
+    "public": true,
+    "signature": "(bridges_root: Path) -> Path"
+   }
+  }
+ }
+}

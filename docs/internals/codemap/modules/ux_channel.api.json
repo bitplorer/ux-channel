@@ -1,0 +1,74 @@
+{
+ "ux_channel.api": {
+  "consumers": [],
+  "doc": "Application API — curated exports for product code (L2 surface).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {
+    "stdlib": [
+     "importlib"
+    ]
+   },
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel._version",
+    "ux_channel.host",
+    "ux_channel.host.context",
+    "ux_channel.protocol"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "api",
+  "path": "python/src/ux_channel/api/__init__.py",
+  "public": [
+   "ActionContext",
+   "Agents",
+   "AuditBundle",
+   "CapError",
+   "CapService",
+   "Channel",
+   "ChannelConfig",
+   "Intent",
+   "Principal",
+   "Region",
+   "RegionBook",
+   "Result",
+   "VerifiedContext",
+   "__version__",
+   "__version_info__",
+   "agents",
+   "attach_agents",
+   "attach_audit",
+   "attach_state",
+   "create_channel",
+   "morph",
+   "navigate",
+   "state",
+   "toast"
+  ],
+  "symbols": {
+   "__getattr__": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(name: str) -> Any"
+   }
+  }
+ }
+}

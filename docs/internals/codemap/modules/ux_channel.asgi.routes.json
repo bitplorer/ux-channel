@@ -1,0 +1,156 @@
+{
+ "ux_channel.asgi.routes": {
+  "consumers": [],
+  "doc": "Routes of an add-on, behind the same checks as the Channel's own (#400).",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.asgi",
+    "ux_channel.asgi.enhance_routes",
+    "ux_channel.asgi.fastapi"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "starlette": [
+     "starlette.requests",
+     "starlette.responses",
+     "starlette.routing",
+     "starlette.websockets"
+    ],
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "contextlib",
+     "logging",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.host.config",
+    "ux_channel.host.off_loop",
+    "ux_channel.protocol.types",
+    "ux_channel.security.ratelimit",
+    "ux_channel.transport.ws_limits",
+    "ux_channel.transport.ws_protocol"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "asgi",
+  "path": "python/src/ux_channel/asgi/routes.py",
+  "public": [
+   "Socket",
+   "add_route",
+   "add_socket"
+  ],
+  "symbols": {
+   "Socket": {
+    "bases": [],
+    "doc": "An open WebSocket of ``add_socket``. ``async for message in socket`` gives JSON objects.",
+    "kind": "class",
+    "methods": {
+     "__aiter__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> 'Socket'"
+     },
+     "__anext__": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self) -> dict[str, Any]"
+     },
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, websocket: WebSocket, request: HTTPConnection, registry: Any, cfg: Any, ticket: str, budget: str)"
+     },
+     "_dead": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self) -> bool"
+     },
+     "_stop": {
+      "doc": "The ticket is revoked. Any thread may call this.",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "_until_revoked": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self) -> None"
+     },
+     "close": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, code: int=1000, reason: str='') -> None"
+     },
+     "send": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, message: Mapping[str, Any]) -> None"
+     }
+    },
+    "public": true
+   },
+   "_behind_proxy": {
+    "doc": "``trusted_proxy``, or else what ``mount_channel`` of the same app was given.",
+    "kind": "function",
+    "public": false,
+    "signature": "(app: Any, trusted_proxy: Optional[bool]) -> bool"
+   },
+   "_check_settings": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(route: str, without: Mapping[str, str], can_be_off: set[str], per_minute: Optional[int], access: Any) -> None"
+   },
+   "_counted_address": {
+    "doc": "The address that a limit counts; None if the app turned the limits per address off.",
+    "kind": "function",
+    "public": false,
+    "signature": "(cfg: Any, scope: Any, trusted_proxy: bool) -> Optional[str]"
+   },
+   "_limiter": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(per_minute: Optional[int]) -> Optional[MemoryRateLimiter]"
+   },
+   "_name_what_is_off": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(endpoint: Any, name: str, without: Mapping[str, str]) -> None"
+   },
+   "_refusal": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(fail: PreflightFail) -> Response"
+   },
+   "add_route": {
+    "doc": "Add ``{path}{route}`` to a FastAPI or Starlette app. *handler* runs only if every check passed.",
+    "kind": "function",
+    "public": true,
+    "signature": "(app: Any, registry: Any, route: str, handler: Callable[[Request, Any, Optional[str]], Awaitable[Response]], *, method: str='POST', path: Optional[str]=None, per_minute: Optional[int]=None, access: Optional[Callable[[Request], Awaitable[Optional[Response]]]]=None, max_bytes: Optional[int]=None, without: Mapping[str, str]={}, trusted_proxy: Optional[bool]=None, config: Any=None) -> None"
+   },
+   "add_socket": {
+    "doc": "Add a WebSocket ``{path}{route}`` to a FastAPI or Starlette app: ``add_route`` for sockets.",
+    "kind": "function",
+    "public": true,
+    "signature": "(app: Any, registry: Any, route: str, handler: Callable[[Socket, Optional[str]], Awaitable[None]], *, path: Optional[str]=None, per_minute: Optional[int]=None, access: Optional[Callable[[HTTPConnection], Awaitable[str]]]=None, without: Mapping[str, str]={}, trusted_proxy: Optional[bool]=None, config: Any=None) -> None"
+   }
+  }
+ }
+}
