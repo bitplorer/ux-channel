@@ -255,7 +255,7 @@ def test_forged_scope_is_plain_text_on_classic():
 
 def test_workplace_scope_stays_a_room_claim(cek_desk):
     """Workplace.control(scopes=) never reaches the Cap's scopes, only extra["claim_scopes"]."""
-    wp = workplace(cek_desk.ch, ticket={"room": "pos", "peer_id": "clerk", "scopes": []})
+    wp = workplace(cek_desk.ch, ticket={"room": "pos", "peer_id": "clerk", "scopes": ["*"]})
     attrs = wp.control("add_line", trust=ARGS, scopes=["add_line", _forged()]).as_dict()
     assert cek_desk.run(attrs["data-channel-cap"], principal=Principal.of("clerk")).ok
     (claims,) = cek_desk.ran

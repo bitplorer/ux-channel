@@ -122,7 +122,7 @@ Clients should still branch on **`ok` / `error.code`**, not only on status.
 | `action` | yes | Which handler to call |
 | `args` | no | Inputs; the **sealed** subset is hashed into the cap |
 | `cap` | when policy says so | Authority; without it, protected actions fail closed |
-| `request_id` | no | Echoed in `meta` for debugging |
+| `request_id` | no | Echoed in `meta` for debugging. Letters, digits and `-_.:`, up to 128; the Python host makes a new one in place of any other |
 
 ### 3.2 Result (response)
 

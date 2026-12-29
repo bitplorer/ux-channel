@@ -143,6 +143,9 @@ class DraftBag:
     """
     Ephemeral UI drafts — not business truth.
 
+    One value for every visitor. What belongs to one visitor (a typed form, a
+    message, a filter) goes into ``state(ch).session``.
+
     ``get`` / ``set`` are each atomic; the **pair** is not (see ``state`` module).
 
     Preferred patterns::
@@ -159,7 +162,7 @@ class DraftBag:
         ch.draft.change("n", lambda n: n + 1, default=0)
 
         # dict fields
-        ch.draft.merge("form", email=email, name=name)
+        ch.draft.merge("board", title=title, columns=4)
     """
 
     def __init__(self, channel: Any):
@@ -559,8 +562,15 @@ def attach_outcomes(channel: Any) -> Outcomes:
                     ctx = kwargs.get("ctx")
                     scope = dict(getattr(ctx, "scope", None) or {})
                     principal = _principal_from_call(*args, **kwargs)
+
+                    def paint(out: Any) -> Any:
+                        with outcomes.auto_refresh(rev, principal, scope):
+                            return _finish(out)
+
                     with outcomes.auto_refresh(rev, principal, scope):
                         out = fn(*args, **kwargs)
+                        if rev and not isinstance(out, Result) and not inspect.isawaitable(out):
+                            return Later(paint, out)
                         return _finish(out)
 
             try:

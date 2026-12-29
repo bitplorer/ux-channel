@@ -74,7 +74,7 @@ ch = Channel.boot(
 
 @ch.region
 def badge(ctx):
-    n = ch.draft.get("n", 0) or 0
+    n = ch.draft.get("n", 0) or 0  # one value for every visitor; st.session has one per visitor
     return f'<span data-channel-id="badge">Cart ({n})</span>'
 
 @ch.on(refresh=[badge], idempotent=False)

@@ -350,6 +350,26 @@ closes the socket with that reason. `ch.revoke_ticket` and `ch.revoke_subject` e
 the sockets open with them, like the Channel's own. `jti` is different in each ticket: use it to count
 per ticket. `read` waits for the store of the revokes, so call it with `off_loop`, see below.
 
+If the add-on lets people into something outside the app, such as a call on another server, that
+server has to be told of a revoke:
+
+```python
+def signed_out(claims):
+    ...   # one ticket: all its claims, with "jti"; ch.revoke_subject: only {"sub": ...}
+
+seats = ch.registry.revocations.add_kind("my-addon-seat-v1", max_age=300, on_revoke=signed_out)
+```
+
+- It runs once for each `ch.revoke_ticket` of such a ticket, also an expired one, and for each
+  `ch.revoke_subject`, whether or not that person has a ticket of this kind.
+- **Only in the process where the revoke is called.** So each process that may revoke has to add
+  the kind with `on_revoke`; the other workers are not told, nor another Channel in this process.
+- It runs in a thread, after the revoke is stored. The revoke does not wait for it, and neither do
+  other add-ons. An error is logged and not tried again. Give your requests a time limit: four run
+  at once, the next ones wait, and the process waits for them when it ends.
+- If the store is down, it runs too, and `revoke_ticket` or `revoke_subject` raises. After a second
+  try it has run twice.
+
 A ticket that you sign in another way ends only with `ch.revoke_ticket`: the Channel cannot read
 whose it is.
 

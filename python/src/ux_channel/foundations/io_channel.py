@@ -97,6 +97,7 @@ class IoMethodSpec:
     ``unit`` / ``max_magnitude`` — optional QuantityBudget for COMMAND methods.
     ``allow_event_keys`` — when this method is triggered from an adapter event,
     only these payload keys may become Intent args (quantity-ish keys dropped).
+    ``None`` is no list: every other key passes. An empty one lets none through.
     """
 
     name: str
@@ -104,7 +105,7 @@ class IoMethodSpec:
     scopes: frozenset[str] = field(default_factory=frozenset)
     unit: str = ""
     max_magnitude: Optional[Union[Decimal, int, float, str]] = None
-    allow_event_keys: tuple[str, ...] = ()
+    allow_event_keys: Optional[tuple[str, ...]] = None
     description: str = ""
 
     def budget(self) -> Optional[QuantityBudget]:
@@ -205,9 +206,11 @@ class IoRoomClaim:
         return all(self.allows_scope(sc) for sc in method.scopes)
 
     def narrow(self, scopes: frozenset[str]) -> "IoRoomClaim":
-        """Attenuate only — child scopes must be ⊆ parent."""
+        """Attenuate only — child scopes must be ⊆ parent, and not empty."""
         child = frozenset(scopes)
-        if not child.issubset(self.scopes):
+        if not child:
+            raise IoChannelError("room claim cannot be narrowed to no scopes")
+        if "*" not in self.scopes and not child.issubset(self.scopes):
             raise IoChannelError(
                 f"room claim cannot widen scopes: {sorted(child - self.scopes)}"
             )
@@ -274,7 +277,7 @@ def event_args_for_intent(
     event: str,
     payload: Mapping[str, Any] | None = None,
     *,
-    allow_keys: Sequence[str] = (),
+    allow_keys: Optional[Sequence[str]] = None,
 ) -> dict[str, Any]:
     """
     Adapter/guest event → Intent args (allowlist + drop quantity-ish keys).
@@ -352,7 +355,7 @@ class IoGate:
         if proto is None:
             raise IoChannelError(f"unknown io protocol {protocol_name!r}")
         proto.allow_event(event)
-        allow: Sequence[str] = ()
+        allow: Optional[Sequence[str]] = None
         if method_for_keys and method_for_keys in proto.methods:
             allow = proto.methods[method_for_keys].allow_event_keys
         return event_args_for_intent(event, payload, allow_keys=allow)
@@ -479,14 +482,14 @@ def protocol_from_mapping(data: Mapping[str, Any]) -> IoProtocol:
             sc = frozenset(s.strip() for s in scopes.split(",") if s.strip())
         else:
             sc = frozenset(str(s) for s in scopes)
-        aek = r.get("allow_event_keys") or ()
+        aek = r.get("allow_event_keys")
         methods[str(name)] = IoMethodSpec(
             name=str(name),
             kind=k,
             scopes=sc,
             unit=str(r.get("unit") or ""),
             max_magnitude=r.get("max_magnitude"),
-            allow_event_keys=tuple(str(x) for x in aek),
+            allow_event_keys=None if aek is None else tuple(str(x) for x in aek),
             description=str(r.get("description") or ""),
         )
     events = data.get("events") or ()

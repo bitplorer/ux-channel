@@ -3,7 +3,7 @@ ux-dom / duck-tree performance helpers (glue layer only).
 
 Techniques
 ----------
-1. Structure-hash compile cache — skip re-walk for identical trees
+1. Structure-hash compile cache — the uids of a layout are made once
 2. Incremental inject — only re-stamp changed subtrees (key paths)
 3. Shallow tree_to_dict for already-dict nodes
 4. Batch compile many fragments once
@@ -15,10 +15,11 @@ from __future__ import annotations
 import hashlib
 import json
 import threading
+from collections import OrderedDict
 from typing import Any, Iterable, Optional
 
-from ux_channel.render.slot_compile import SlotMap
-from ux_channel_ux_dom.tree import inject_uids, tree_to_dict
+from ux_channel.render.slot_compile import SlotMap, compile_tree
+from ux_channel_ux_dom.tree import tree_to_dict
 
 __all__ = [
     "CompileCache",
@@ -52,56 +53,41 @@ def structure_hash(node: Any) -> str:
 
 
 class CompileCache:
-    """Thread-safe LRU-ish cache of inject_uids results by structure hash + prefix."""
+    """Thread-safe LRU cache of the uids of a layout, by structure hash + prefix.
+
+    Only uids by path are kept. The tree, its texts and its attribute values are
+    those of each call, so one visitor never gets what was painted for another.
+    """
 
     def __init__(self, *, maxsize: int = 256) -> None:
         self.maxsize = max(8, int(maxsize))
-        self._data: dict[str, tuple[dict[str, Any], SlotMap]] = {}
-        self._order: list[str] = []
+        self._data: OrderedDict[str, dict[str, str]] = OrderedDict()  # -> path -> uid
         self._lock = threading.Lock()
         self.hits = 0
         self.misses = 0
 
-    def _key(self, node: Any, prefix: str) -> str:
-        return f"{prefix}:{structure_hash(node)}"
-
-    def get(self, node: Any, *, prefix: str = "ui") -> Optional[tuple[dict, SlotMap]]:
-        k = self._key(node, prefix)
-        with self._lock:
-            hit = self._data.get(k)
-            if hit is not None:
-                self.hits += 1
-                # refresh LRU
-                if k in self._order:
-                    self._order.remove(k)
-                self._order.append(k)
-                return hit
-            self.misses += 1
-            return None
-
-    def put(self, node: Any, value: tuple[dict, SlotMap], *, prefix: str = "ui") -> None:
-        k = self._key(node, prefix)
-        with self._lock:
-            self._data[k] = value
-            if k in self._order:
-                self._order.remove(k)
-            self._order.append(k)
-            while len(self._order) > self.maxsize:
-                old = self._order.pop(0)
-                self._data.pop(old, None)
-
     def inject(self, node: Any, *, prefix: str = "ui") -> tuple[dict[str, Any], SlotMap]:
-        hit = self.get(node, prefix=prefix)
-        if hit is not None:
-            return hit
-        annotated, sm = inject_uids(node, prefix=prefix)
-        self.put(node, (annotated, sm), prefix=prefix)
-        return annotated, sm
+        tree = tree_to_dict(node)
+        k = f"{prefix}:{structure_hash(tree)}"
+        with self._lock:
+            made = self._data.get(k)
+            if made is None:
+                self.misses += 1
+            else:
+                self.hits += 1
+                self._data.move_to_end(k)
+        # A copy: another thread may have the same layout in work.
+        made = dict(made or {})
+        sm = compile_tree(tree, prefix=prefix, made=made)
+        with self._lock:
+            self._data[k] = made
+            while len(self._data) > self.maxsize:
+                self._data.popitem(last=False)
+        return sm.tree, sm
 
     def clear(self) -> None:
         with self._lock:
             self._data.clear()
-            self._order.clear()
             self.hits = self.misses = 0
 
 
@@ -114,7 +100,7 @@ def inject_uids_cached(
     prefix: str = "ui",
     cache: Optional[CompileCache] = None,
 ) -> tuple[dict[str, Any], SlotMap]:
-    """Cached ``inject_uids`` — reuse SlotMap for identical structure."""
+    """``inject_uids`` that keeps the uids of a layout. Everything else is of this call."""
     c = cache or _DEFAULT
     return c.inject(node, prefix=prefix)
 

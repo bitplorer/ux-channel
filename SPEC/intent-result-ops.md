@@ -20,7 +20,7 @@ An Intent is a request to perform a named action under a capability.
 | `args` | no | object | JSON-serializable; sealed subset is hashed into the cap |
 | `cap` | conditional | string | Capability token; required when the action or channel policy demands it |
 | `target` | no | string | Optional morph / region hint |
-| `request_id` | no | string | Client correlation id (echoed in Result.meta when present) |
+| `request_id` | no | string | Client correlation id (echoed in Result.meta when present; letters, digits and `-_.:`, up to 128, else a host may put a new one in its place) |
 | `form` | no | object | Progressive-enhancement fields; must not override sealed trust args |
 | `idempotency_key` | no | string | Optional dedupe key for declared-idempotent actions |
 

@@ -28,6 +28,15 @@ DEFAULT_ROOM = "default"
 MAX_PAYLOAD_BYTES = 32_768
 SIGNAL_KINDS = frozenset({"offer", "answer", "ice", "ice-done"})
 
+
+class RtcInputError(ValueError):
+    """What a client sent does not fit a room. The client gets the text."""
+
+
+class RoomFull(OverflowError):
+    """No place for one more peer. The client gets the text."""
+
+
 def validate_signal_payload(kind: str, payload: Any) -> Any:
     """
     Lightweight JSEP-shaped checks (not a full SDP parser).
@@ -42,27 +51,27 @@ def validate_signal_payload(kind: str, payload: Any) -> Any:
     """
     kind = (kind or "").lower().strip()
     if kind not in SIGNAL_KINDS:
-        raise ValueError(f"kind must be one of {sorted(SIGNAL_KINDS)}")
+        raise RtcInputError(f"kind must be one of {sorted(SIGNAL_KINDS)}")
     if _json_size(payload) > MAX_PAYLOAD_BYTES:
-        raise ValueError(f"{kind} payload too large (max {MAX_PAYLOAD_BYTES} bytes of JSON)")
+        raise RtcInputError(f"{kind} payload too large (max {MAX_PAYLOAD_BYTES} bytes of JSON)")
     if kind == "ice-done":
         if payload is not None and payload != "" and payload != {}:
             # allow explicit null-like
             if payload is not False and payload != 0:
-                raise ValueError("ice-done payload must be null")
+                raise RtcInputError("ice-done payload must be null")
         return None
     if kind in ("offer", "answer"):
         if not isinstance(payload, dict):
-            raise ValueError(f"{kind} payload must be an object (JSEP RTCSessionDescriptionInit)")
+            raise RtcInputError(f"{kind} payload must be an object (JSEP RTCSessionDescriptionInit)")
         ptype = str(payload.get("type") or "").lower()
         if ptype and ptype != kind:
-            raise ValueError(f"{kind} payload.type must be {kind!r} (got {ptype!r})")
+            raise RtcInputError(f"{kind} payload.type must be {kind!r} (got {ptype!r})")
         sdp = payload.get("sdp")
         if sdp is None or not isinstance(sdp, str):
-            raise ValueError(f"{kind} payload requires string sdp")
+            raise RtcInputError(f"{kind} payload requires string sdp")
         # SDP minimum (RFC 8866 session description starts with v=)
         if sdp.strip() and "v=" not in sdp:
-            raise ValueError(f"{kind} sdp does not look like SDP (missing v=)")
+            raise RtcInputError(f"{kind} sdp does not look like SDP (missing v=)")
         out = dict(payload)
         out["type"] = kind
         out["sdp"] = sdp
@@ -71,13 +80,13 @@ def validate_signal_payload(kind: str, payload: Any) -> Any:
         if payload is None:
             return None  # some stacks send empty trickle end as ice+null; prefer ice-done
         if not isinstance(payload, dict):
-            raise ValueError("ice payload must be an object (RTCIceCandidateInit)")
+            raise RtcInputError("ice payload must be an object (RTCIceCandidateInit)")
         # candidate may be null (end-of-candidates in some APIs) — prefer ice-done
         cand = payload.get("candidate", "")
         if cand is not None and not isinstance(cand, str):
-            raise ValueError("ice.candidate must be a string or null")
+            raise RtcInputError("ice.candidate must be a string or null")
         return dict(payload)
-    raise ValueError(f"unknown kind {kind!r}")
+    raise RtcInputError(f"unknown kind {kind!r}")
 
 
 def _now() -> float:
@@ -106,13 +115,13 @@ def _sanitize_id(value: str | None) -> str:
 
 
 def rtc_name(value: Any) -> str:
-    """A room or peer id, unchanged; ``ValueError`` for one that would need cleaning.
+    """A room or peer id, unchanged; ``RtcInputError`` for one that would need cleaning.
 
     Cleaning would let two names meet: ``org1:23`` and ``org12:3``.
     """
     name = str(value or "")
     if not name or _sanitize_id(name) != name:
-        raise ValueError(
+        raise RtcInputError(
             "room and peer ids use only letters, digits and . _ - (1 to 64), no '..', no dot "
             "at either end and no combining marks (separate accents, or the vowel signs of "
             "Hindi, Thai, Tamil or Bengali): use an id, not a display name"
@@ -163,6 +172,9 @@ class SignalRecord:
 
 
 class RtcStore(Protocol):
+    """A store of rooms. The text of a ``RtcInputError`` or a ``RoomFull`` goes to the client;
+    that of any other error only to the log."""
+
     def poll(
         self,
         room: str,
@@ -283,7 +295,7 @@ class MemoryRtcStore:
         rec = peers.get(peer_id)
         if rec is None:
             if len(peers) >= self.max_peers:
-                raise OverflowError(f"room full (max {self.max_peers} peers)")
+                raise RoomFull(f"room full (max {self.max_peers} peers)")
             rec = PeerRecord(peer_id=peer_id)
             peers[peer_id] = rec
         if name:
@@ -367,7 +379,7 @@ class MemoryRtcStore:
         from_peer, to_peer = rtc_name(from_peer), rtc_name(to_peer)
         kind = (kind or "").lower().strip()
         if kind not in SIGNAL_KINDS:
-            raise ValueError(f"kind must be one of {sorted(SIGNAL_KINDS)}")
+            raise RtcInputError(f"kind must be one of {sorted(SIGNAL_KINDS)}")
         payload = validate_signal_payload(kind, payload)
         with self._lock:
             self._gc()
@@ -1095,6 +1107,8 @@ __all__ = [
     "WebRTCPlane",
     "IceAccess",
     "RtcStore",
+    "RtcInputError",
+    "RoomFull",
     "get_rtc_store",
     "rtc_store_from_config",
     "new_peer_id",

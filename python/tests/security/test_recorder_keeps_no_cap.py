@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections import deque
 
 import pytest
 from fastapi import FastAPI
@@ -71,8 +72,8 @@ def test_the_trace_keeps_no_cap_in_a_text(boot):
     assert frame.detail["args"]["html"].endswith('***">pay</b>')
 
 
-@pytest.mark.parametrize("row", [list, tuple])
-def test_no_secret_is_kept_in_a_list_or_a_tuple(boot, row):
+@pytest.mark.parametrize("row", [list, tuple, deque])
+def test_no_secret_is_kept_in_a_row(boot, row):
     cap = boot().registry.mint("pay", {"sku": 1})
     tracer = ChannelTracer(TraceConfig(enabled=True))
     tracer.emit("custom", "x", detail={"rows": row([{"cap": "short"}, f"<b>{cap}</b>", 3])})
@@ -80,3 +81,35 @@ def test_no_secret_is_kept_in_a_list_or_a_tuple(boot, row):
     named, text, number = frame.detail["rows"]
     assert (named, number) == ({"cap": "***"}, 3)
     assert cap not in text and text.endswith('***</b>')
+
+
+@pytest.mark.parametrize("group", [set, frozenset])
+def test_no_secret_is_kept_in_a_set(boot, group):
+    ch = boot()
+    cap = ch.registry.mint("pay", {"sku": 1})
+    tracer, recorder = ChannelTracer(TraceConfig(enabled=True)), attach_enhance(ch, record=True).recorder("s")
+    detail = {"rows": group([f"<b>{cap}</b>", 3])}
+    tracer.emit("custom", "x", detail=detail)
+    recorder.record("note", detail)
+    assert cap not in tracer.export_json()
+    for kept in (tracer.frames()[0].detail, recorder.events[0].payload):
+        number, text = sorted(json.loads(json.dumps(kept))["rows"], key=str)
+        assert number == 3 and cap not in text and text.endswith("***</b>")
+
+
+@pytest.mark.parametrize("raw", [bytes, bytearray, memoryview])
+def test_bytes_are_not_kept(boot, raw):
+    ch = boot()
+    tracer, recorder = ChannelTracer(TraceConfig(enabled=True)), attach_enhance(ch, record=True).recorder("s")
+    detail = {"body": raw(b"a private text"), "rows": [raw(b"a private text")]}
+    tracer.emit("custom", "x", detail=detail)
+    recorder.record("note", detail)
+    for kept in (tracer.frames()[0].detail, recorder.events[0].payload):
+        assert kept == {"body": raw.__name__, "rows": [raw.__name__]}
+
+
+@pytest.mark.parametrize("group", [list, tuple, deque, set, frozenset])
+def test_a_long_collection_is_cut(group):
+    tracer = ChannelTracer(TraceConfig(enabled=True))
+    tracer.emit("custom", "x", detail={"rows": group(range(150))})
+    assert len(tracer.frames()[0].detail["rows"]) == 100

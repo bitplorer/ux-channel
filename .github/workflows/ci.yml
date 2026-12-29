@@ -85,7 +85,7 @@ jobs:
           python3 -m pytest tests -q --tb=line -ra
           --ignore=tests/gate --ignore=tests/core
       - name: Install ux-dom (peer package, not on PyPI)
-        run: python3 -m pip install -q "ux-dom @ git+https://github.com/bitplorer/ux-dom.git@92dd54fc07aa33d5d4a4f69b92e162ea25592a39"
+        run: python3 -m pip install -q "ux-dom @ git+https://github.com/bitplorer/ux-dom.git@3321297b1db2caed5a52652efa3e0025451a6ad9"
       - name: pytest what needs ux-dom
         working-directory: python
         env:

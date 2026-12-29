@@ -16,7 +16,8 @@ import uuid
 from collections import deque
 from dataclasses import dataclass, field
 from enum import Enum
-from typing import Any, Callable, Deque, Optional, Sequence
+from itertools import islice
+from typing import Any, Callable, Deque, Mapping, Optional, Sequence
 
 
 class FrameKind(str, Enum):
@@ -91,8 +92,8 @@ class TraceConfig:
     # Capture full Intent args / Result ops (may contain PII — dev only)
     capture_payloads: bool = True
     max_detail_bytes: int = 32_000
-    # Redact keys whose names look sensitive
     sample_rate: float = 1.0  # 0.0–1.0 production sampling
+    # A key that has one of these in its name; case, "_" and "-" do not count
     redact_keys: tuple[str, ...] = (
         "password",
         "token",
@@ -100,6 +101,11 @@ class TraceConfig:
         "authorization",
         "cap",
         "cookie",
+        "api_key",
+        "access_key",
+        "private_key",
+        "passwd",
+        "credential",
     )
 
 
@@ -170,8 +176,8 @@ class ChannelTracer:
             if action and not _name(action):
                 summary, action = summary.replace(str(action), "?"), "?"
         # A caller writes these before its Cap is checked, and there are ``retain`` frames of them.
-        kind_s, request_id, trace_id, action = (_cut(v, MAX_NAME) for v in (kind_s, request_id, trace_id, action))
-        summary = _cut(summary, MAX_SUMMARY)
+        kind_s, request_id, trace_id, action = (_shown(v, MAX_NAME) for v in (kind_s, request_id, trace_id, action))
+        summary = _shown(summary, MAX_SUMMARY)
         det = self._prepare_detail(detail or {})
         with self._lock:
             self._seq += 1
@@ -202,9 +208,9 @@ class ChannelTracer:
     def _prepare_detail(self, detail: dict[str, Any]) -> dict[str, Any]:
         if not self._config.capture_payloads:
             return {"_payloads": "disabled"}
-        redacted = _redact(detail, self._config.redact_keys)
         try:
-            raw = _serde.dumps(redacted, default=str)
+            redacted = _redact(detail, self._config.redact_keys)
+            raw = _serde.dumps(redacted)
         except Exception:
             return {"_error": "detail_not_serializable"}
         if len(raw.encode("utf-8")) > self._config.max_detail_bytes:
@@ -309,7 +315,7 @@ class ChannelTracer:
             elif bridge:
                 summary += f" id={op.get('id')} pkg={op.get('package') or ''} method={op.get('method') or ''}"
             elif name == "toast":
-                summary += f" {op.get('level', 'info')}: {op.get('message', '')[:80]}"
+                summary += f" {op.get('level', 'info')}: {_shown(op.get('message', ''), 80)}"
             elif name in ("navigate", "push_url"):
                 summary += f" → {op.get('href')}"
             self.emit(
@@ -331,26 +337,59 @@ def _cut(value: Any, most: int) -> Any:
     return text if text is None or len(text) <= most else text[: most - 1] + "…"
 
 
+def _hide(text: str) -> str:
+    return _SIGNED.sub("***", text)
+
+
+def _shown(value: Any, most: int) -> Any:
+    """Hidden first: of a token that is cut nobody can tell any more that it is one."""
+    return None if value is None else _cut(_hide(str(value)), most)
+
+
 def _name(value: Any) -> Optional[str]:
     """``value`` if it is a short name, such as an action or an id, else None."""
-    return value if isinstance(value, str) and re.fullmatch(r"[\w.:/-]{1,128}", value) else None
+    short = isinstance(value, str) and re.fullmatch(r"[\w.:/-]{1,128}", value) and not _SIGNED.search(value)
+    return value if short else None
+
+
+_DEEPEST = 64  # more than a request may have
+_ROWS = (list, tuple, set, frozenset, deque)
 
 
 def _redact(obj: Any, keys: Sequence[str]) -> Any:
-    keys_l = {k.lower() for k in keys}
-    if isinstance(obj, dict):
-        out = {}
-        for k, v in obj.items():
-            if str(k).lower() in keys_l or any(x in str(k).lower() for x in keys_l):
-                out[k] = "***"
-            else:
-                out[k] = _redact(v, keys)
-        return out
-    if isinstance(obj, (list, tuple)):
-        return [_redact(x, keys) for x in obj[:100]]
-    if isinstance(obj, str):
-        return _SIGNED.sub("***", obj)
-    return obj
+    """A copy with plain JSON values only. Anything else is the name of its type: its text could hold a secret."""
+    secret = [_bare(k) for k in keys]
+    inside: set[int] = set()
+
+    def key(k: Any) -> str:
+        if isinstance(k, str):
+            return _hide(k)
+        return str(k) if k is None or isinstance(k, (int, float)) else type(k).__name__
+
+    def copy(value: Any) -> Any:
+        if value is None or isinstance(value, (int, float)):
+            return value
+        if isinstance(value, str):
+            return _hide(value)
+        rows = type(value) in _ROWS  # not a namedtuple: its names would be lost
+        if not rows and not isinstance(value, Mapping):
+            return type(value).__name__
+        if id(value) in inside or len(inside) >= _DEEPEST:
+            return "…"
+        inside.add(id(value))
+        try:
+            if rows:
+                return [copy(x) for x in islice(value, 100)]
+            return {key(k): "***" if any(s in _bare(k) for s in secret) else copy(v) for k, v in value.items()}
+        finally:
+            inside.discard(id(value))
+
+    return copy(obj)
+
+
+def _bare(key: Any) -> str:
+    """``api_key``, ``apiKey`` and ``X-Api-Key`` hold the same word."""
+    return str(key).lower().replace("_", "").replace("-", "")
 
 
 # A signed token, such as a Cap in the HTML of a morph: a long part, an optional timestamp, a signature.

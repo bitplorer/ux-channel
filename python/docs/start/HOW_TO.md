@@ -143,6 +143,9 @@ Client JS posts Intent to `/ux-channel/action` with the cap. Tampered sealed arg
 
 ## 6. Draft state (atomic RMW)
 
+`ch.draft` holds **one value for every visitor**. What one visitor typed or chose goes
+into `st.session`, see [STATE.md](../state/STATE.md).
+
 `get` + `set` are each atomic; **the pair is not**.
 
 ```python
@@ -154,7 +157,18 @@ async with ch.draft.edit("n", default=0) as slot:  # inside async actions
     slot.value += 1
 
 ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
-ch.draft.merge("form", email=email)
+ch.draft.merge("board", title=title)
+```
+
+```python
+from ux_channel import state
+
+st = state(ch)
+form = st.session("form", {})  # one per visitor: mint the Cap with sub=
+
+@ch.on
+def keep(email: str = ""):
+    form.merge(email=email)
 ```
 
 ## 7. Page shell

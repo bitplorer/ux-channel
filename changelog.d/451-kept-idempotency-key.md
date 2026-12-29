@@ -1,0 +1,1 @@
+- An action with an `idempotency_key` that succeeded does not run again when the sync call timed out or when only its refresh failed (#451). After a timeout a repeat gets the stored Result; after a failed refresh it gets `unavailable`. The painting of a `def` action with `refresh=` no longer changes its audit status.

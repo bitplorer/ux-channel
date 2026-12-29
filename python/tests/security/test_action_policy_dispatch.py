@@ -590,14 +590,13 @@ def test_an_emit_that_returns_an_awaitable_is_reported(ch, dispatch, handler, em
     """Nothing awaits it, so the record is lost; that used to leave no trace."""
     intent = _audited_pay(ch, handler)
     ch.audit_log = SimpleNamespace(emit=emit)
-    seen = len(ch.security_events(500, kind="audit_failed"))
     if dispatch == "async":
         result = asyncio.run(ch.registry.async_dispatch(intent(), principal=WRITER))
     else:
         result = ch.registry.dispatch(intent(), principal=WRITER)
     gc.collect()  # an unclosed coroutine would warn here
     assert result.ok and ch.ran == ["paid"]
-    (event,) = ch.security_events(500, kind="audit_failed")[seen:]
+    (event,) = ch.security_events(500, kind="audit_failed")
     assert (event["action"], event["reason"]) == ("Pay.go", "TypeError")
 
 
@@ -609,11 +608,10 @@ def _siem_down(*args, **detail):
 @pytest.mark.parametrize("emit, error", [(_send, TypeError), (_siem_down, ConnectionError)])
 def test_a_record_that_ch_audit_loses_is_reported(ch, emit, error):
     ch.audit_log = SimpleNamespace(emit=emit)
-    seen = len(ch.security_events(500, kind="audit_failed"))
     with pytest.raises(error):
         ch.audit("mine", actor="ann", order="o1")
     gc.collect()  # an unclosed coroutine would warn here
-    (event,) = ch.security_events(500, kind="audit_failed")[seen:]
+    (event,) = ch.security_events(500, kind="audit_failed")
     assert (event["action"], event["principal"], event["reason"]) == ("mine", "ann", error.__name__)
 
 
@@ -641,7 +639,6 @@ def test_a_failing_audit_sink_does_not_fail_an_action_that_ran(ch, caplog, dispa
 
     intent = _audited_pay(ch, handler)
     ch.audit_log = Sink(down)
-    seen = len(ch.security_events(500, kind="audit_failed"))
 
     def send():
         if dispatch == "async":
@@ -652,7 +649,7 @@ def test_a_failing_audit_sink_does_not_fail_an_action_that_ran(ch, caplog, dispa
     assert first.ok and first.ops[0]["message"] == "paid", first.error
     assert retry.ok and retry.ops == first.ops
     assert ch.ran == ["paid"]
-    (event,) = ch.security_events(500, kind="audit_failed")[seen:]
+    (event,) = ch.security_events(500, kind="audit_failed")
     assert (event["action"], event["principal"], event["reason"]) == ("Pay.go", "ann", error.__name__)
     (record,) = [r for r in caplog.records if r.getMessage().startswith("audit_failed")]
     assert record.levelname == "ERROR" and record.exc_info

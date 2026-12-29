@@ -8,7 +8,10 @@ from __future__ import annotations
 
 from ux_channel.protocol import serde as _serde
 
+import logging
 from typing import Any, Callable, Optional, Sequence
+
+_log = logging.getLogger(__name__)
 
 __all__ = ["list_resources", "read_resource"]
 
@@ -118,8 +121,9 @@ def read_resource(
                     facts = sit.to_dict()
                 elif isinstance(sit, dict):
                     facts = sit
-            except Exception as exc:
-                facts["error"] = str(exc)
+            except Exception:
+                _log.exception("the situation of a room could not be read")
+                facts["error"] = "situation unavailable"
         return {
             "uri": u,
             "mimeType": "application/json",

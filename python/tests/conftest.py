@@ -33,6 +33,21 @@ def _drop_past_apps():
     _wipe()
 
 
+@pytest.fixture(autouse=True)
+def _own_security_events():
+    """Give each test a security event bus of its own.
+
+    The bus is one ring of 500 events for the whole process. Once other tests have
+    filled it, a new event pushes an old one out, and counting them goes wrong.
+    """
+    from ux_channel.security.security_events import SecurityEventBus, get_security_bus, set_security_bus
+
+    before = get_security_bus()
+    set_security_bus(SecurityEventBus())
+    yield
+    set_security_bus(before)
+
+
 @pytest.fixture
 def secret() -> str:
     return "test-secret-key-32-chars-minimum!!"

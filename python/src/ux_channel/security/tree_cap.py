@@ -6,7 +6,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.protocol.capability import CapService
@@ -30,22 +30,24 @@ class TreeEnvelope:
     """
     Capability envelope at a node in the document tree.
 
-    ``scopes`` — what actions/domains are allowed under this node.
-    ``trust`` — sealed key→value the node may pass to controls (ids only).
+    ``scopes`` — what actions/domains are allowed under this node; an empty set
+    allows none, ``*`` (the default) all.
+    ``trust`` — sealed key→value the node may pass to controls (ids only). ``None``
+    binds nothing, an empty mapping lets no trust value through.
     ``max_money`` — optional upper bound for money-related actions (display units).
     ``once`` — child controls may require once caps.
     ``parent_fp`` — fingerprint of parent cap token (optional).
     """
 
-    scopes: frozenset[str] = field(default_factory=frozenset)
-    trust: Mapping[str, Any] = field(default_factory=dict)
+    scopes: frozenset[str] = frozenset({"*"})
+    trust: Optional[Mapping[str, Any]] = None
     max_money: Optional[float] = None
     once: bool = False
     parent_token: Optional[str] = None
     path: str = "root"
 
     def allows_scope(self, scope: str) -> bool:
-        if not self.scopes or "*" in self.scopes:
+        if "*" in self.scopes:
             return True
         if scope in self.scopes:
             return True
@@ -53,6 +55,8 @@ class TreeEnvelope:
         return any(scope.startswith(s + ".") or s.startswith(scope + ".") for s in self.scopes)
 
     def allows_trust(self, key: str, value: Any) -> bool:
+        if self.trust is None:
+            return True
         if key not in self.trust:
             # new trust keys cannot appear below root without grant
             return False
@@ -68,12 +72,14 @@ def nest_envelope(
     once: Optional[bool] = None,
     path: str = "",
 ) -> TreeEnvelope:
-    """Child envelope ⊆ parent (never wider)."""
+    """Child envelope ⊆ parent (never wider). Empty ``scopes`` are refused."""
     child_scopes = frozenset(scopes) if scopes is not None else parent.scopes
-    if parent.scopes and "*" not in parent.scopes:
-        if child_scopes and "*" in child_scopes:
+    if scopes is not None and not child_scopes:
+        raise TreeCapError("child scopes are empty; leave them out to inherit")
+    if "*" not in parent.scopes:
+        if "*" in child_scopes:
             raise TreeCapError("child cannot introduce * under limited parent")
-        if child_scopes and not child_scopes.issubset(parent.scopes):
+        if not child_scopes.issubset(parent.scopes):
             # allow nested scope pay.execute under parent pay
             for s in child_scopes:
                 if s not in parent.scopes and not any(
@@ -81,21 +87,21 @@ def nest_envelope(
                 ):
                     raise TreeCapError(f"scope {s!r} not allowed under parent {sorted(parent.scopes)}")
 
-    parent_trust = dict(parent.trust)
-    child_trust = dict(trust) if trust is not None else dict(parent_trust)
-    for k, v in child_trust.items():
-        if k in parent_trust and parent_trust[k] != v:
-            raise TreeCapError(f"trust {k!r} conflicts with parent")
-        if k not in parent_trust and parent_trust:
-            # cannot invent new trust ids under a locked parent
-            raise TreeCapError(f"trust key {k!r} not granted by parent")
+    child_trust = parent.trust if trust is None else dict(trust)
+    if parent.trust is not None:
+        for k, v in (child_trust or {}).items():
+            if k not in parent.trust:
+                # cannot invent new trust ids under a locked parent
+                raise TreeCapError(f"trust key {k!r} not granted by parent")
+            if parent.trust[k] != v:
+                raise TreeCapError(f"trust {k!r} conflicts with parent")
 
     money = parent.max_money if max_money is None else max_money
     if parent.max_money is not None and money is not None and money > parent.max_money:
         raise TreeCapError("max_money cannot exceed parent")
 
     return TreeEnvelope(
-        scopes=child_scopes if child_scopes else parent.scopes,
+        scopes=child_scopes,
         trust=child_trust,
         max_money=money,
         once=parent.once if once is None else bool(once) or parent.once,
@@ -116,7 +122,7 @@ def validate_control(
     if not env.allows_scope(sc) and not env.allows_scope(action):
         raise TreeCapError(f"action {action!r} not in envelope scopes at {env.path}")
     for k, v in dict(trust or {}).items():
-        if env.trust and not env.allows_trust(k, v):
+        if not env.allows_trust(k, v):
             raise TreeCapError(
                 f"trust {k}={v!r} not allowed under envelope at {env.path}"
             )
