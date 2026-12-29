@@ -1,0 +1,1 @@
+- The tool list for agents is JSON also when an `Enum` of an action parameter has `nan` or `inf` (#383). It has them as text, `"nan"` and `"inf"`, which the action takes. Before, a strict parser refused the whole list.
