@@ -12,6 +12,7 @@ from __future__ import annotations
 import json
 
 from ux_channel.protocol import serde as _serde
+from ux_channel.render.html_safe import attr_values
 
 from typing import Any, Mapping, Optional
 
@@ -89,8 +90,8 @@ def attach_document(channel: Any) -> None:
         webrtc_auto: bool = False,
         webrtc_media: bool | str = False,
         webrtc_ticket: str | None = None,
-        extra: Optional[Mapping[str, str]] = None,
-    ) -> dict[str, str]:
+        extra: Optional[Mapping[str, Any]] = None,
+    ) -> dict[str, str | bool]:
         """
         Attribute **dict** for your document body (Placement data, not HTML).
 
@@ -152,9 +153,7 @@ def attach_document(channel: Any) -> None:
                         "data-channel-webrtc-ws",
                         f"{channel.path.rstrip('/')}/rtc/ws",
                     )
-        if extra:
-            attrs.update({str(k): str(v) for k, v in extra.items()})
-        return attrs
+        return attr_values(attrs, extra or {})
 
     channel.runtime = runtime  # type: ignore[method-assign]
     channel.body_attrs = body_attrs  # type: ignore[method-assign]

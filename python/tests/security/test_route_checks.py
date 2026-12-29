@@ -31,7 +31,7 @@ OTHERS = {
     "GET /push/{topic}": f"{PUSH}; see test_push_security.py",
     "WS /ws": f"{PUSH}; the Origin and a limit; see test_websocket_security.py",
     "GET /rtc": ROOM, "WS /rtc/ws": ROOM, "GET /rtc/ice": ROOM,
-    "GET /dx": "nothing: only there in development or with inspect_enabled",
+    "GET /dx": f"{TRACE}; in production only with inspect_enabled",
     "GET /trace": TRACE, "DELETE /trace": TRACE, "GET /trace/conversations": TRACE, "POST /trace/client": TRACE,
     "GET /mcp/tools": AGENT, "POST /mcp/tools/call": AGENT, "POST /mcp/rpc": AGENT,
     "GET /mcp/resources": AGENT, "GET /mcp/resources/read": AGENT, "GET /mcp/resources/subscribe": AGENT,

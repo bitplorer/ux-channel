@@ -71,6 +71,7 @@
   }
 
   global.uxBridge.register("three", {
+    fills: true,
     mount: function (el, props) {
       return loadThree().then(function (THREE) {
         props = props || {};

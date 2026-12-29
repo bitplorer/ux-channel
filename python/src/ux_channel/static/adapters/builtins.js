@@ -421,6 +421,7 @@
   }
 
   builtin("countup", {
+    fills: true,
     mount: function (el, props) {
       el.style.fontVariantNumeric = "tabular-nums";
       el.style.fontWeight = el.style.fontWeight || "700";

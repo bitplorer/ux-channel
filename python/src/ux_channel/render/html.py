@@ -25,7 +25,7 @@ import html
 import re
 from typing import Any, Mapping, Optional
 
-from ux_channel.render.html_safe import attr_keyword, attr_names
+from ux_channel.render.html_safe import attr_keyword, attr_values
 
 
 def json_attr(value: Any) -> str:
@@ -47,9 +47,14 @@ def attr_escape(value: str) -> str:
     return html.escape(str(value), quote=True)
 
 
+def _written(values: Mapping[str, str | bool]) -> str:
+    texts = {name: "" if value is True else attr_escape(value) for name, value in values.items()}
+    return " ".join(f'{name}="{text}"' for name, text in texts.items())
+
+
 def attrs_html(*given: Mapping[str, Any]) -> str:
-    """``name="value"`` for each attribute, named by ``attr_names``."""
-    return " ".join(f'{k}="{attr_escape(v)}"' for k, v in attr_names(*given).items())
+    """``name="value"`` for each attribute, with the names and values of ``attr_values``."""
+    return _written(attr_values(*given))
 
 
 class ControlAttrs:
@@ -76,7 +81,7 @@ class ControlAttrs:
         trust: Optional[Mapping[str, Any]] = None,
         cap: Optional[str] = None,
         target: Optional[str] = None,
-        extra: Optional[Mapping[str, str]] = None,
+        extra: Optional[Mapping[str, Any]] = None,
     ) -> None:
         m: dict[str, str] = {"data-channel-action": str(action)}
         if trust is not None:
@@ -85,8 +90,8 @@ class ControlAttrs:
             m["data-channel-cap"] = str(cap)
         if target:
             m["data-channel-target"] = str(target)
-        self._map = {k: str(v) for k, v in attr_names(m, extra or {}).items()}
-        self._parts = " ".join(f'{k}="{attr_escape(v)}"' for k, v in self._map.items())
+        self._map = attr_values(m, extra or {})
+        self._parts = _written(self._map)
 
     def __str__(self) -> str:
         return self._parts
@@ -97,12 +102,14 @@ class ControlAttrs:
     def __render__(self, *a: Any, **k: Any) -> str:
         return self._parts
 
-    def as_dict(self) -> dict[str, str]:
+    def as_dict(self) -> dict[str, str | bool]:
         """Raw attribute map for **kwargs** (ux-dom / builders that HTML-escape).
 
         Values are **not** HTML-escaped. Do **not** embed with
         ``f'{k}="{v}"'`` — JSON in ``data-channel-args`` will break the
         attribute and the browser client will send empty args (401 cap mismatch).
+
+        ``True`` stands for an attribute without a text, such as ``hidden``.
 
         For raw HTML strings use ``str(attrs)`` / ``attr_string`` (escaped).
         """
@@ -127,7 +134,7 @@ class ControlAttrs:
         """Action name bound on this control."""
         return self._map.get("data-channel-action", "")
 
-    def as_ux_dom(self) -> dict[str, str]:
+    def as_ux_dom(self) -> dict[str, str | bool]:
         """
         Underscore form: ``data_channel_action`` (if your tag lib maps _ → -).
         """
@@ -146,7 +153,7 @@ def action_attrs(
     trust: Optional[Mapping[str, Any]] = None,
     cap: Optional[str] = None,
     target: Optional[str] = None,
-    extra: Optional[Mapping[str, str]] = None,
+    extra: Optional[Mapping[str, Any]] = None,
 ) -> str:
     """String form of control attrs (for f-strings). Prefer ``ControlAttrs``."""
     return str(
@@ -163,7 +170,7 @@ def button(
     target: Optional[str] = None,
     type: str = "button",
     class_name: str = "",
-    **attrs: str,
+    **attrs: Any,
 ) -> str:
     """
     Demo-only HTML button. Real apps: ux-dom/your button + ``ch.control(...)``.
@@ -183,7 +190,7 @@ def form_open(
     method: str = "post",
     class_name: str = "",
     uid_id: Optional[str] = None,
-    **attrs: str,
+    **attrs: Any,
 ) -> str:
     """Open form tag with protocol attrs — still not a full form widget.
 

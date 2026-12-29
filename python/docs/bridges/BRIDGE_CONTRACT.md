@@ -36,7 +36,7 @@ Stability is a **named contract** (package key + method strings + wire version),
 
 ```text
 1. npm adapter registered in the browser (once)
-     uxBridge.register("chart.js", { mount, update, call?, destroy? })
+     uxBridge.register("chart.js", { mount, fills?, update?, call?, destroy? })
 
 2. Python places host data (not a live object)
      spec = ch.bridge.mount_spec("chart-1", package="chart.js", props={...})
@@ -66,7 +66,9 @@ Python **never** holds a Chart.js instance. It only holds **ids + JSON**.
 | Wire shape | **Protocol version** `v: "1"` + op names | Additive ops only without major bump |
 | Idempotent **actions** | **Python** `@ch.on(idempotent=True)` + idempotency keys | Protects *server* re-POST; does **not** auto-dedupe client `bridge.call` |
 | Idempotent **mount** | **JS** | Remount destroys previous instance for same `id` |
-| One **mount** at a time per `id` | **JS** | It lasts until `adapter.mount` and `handle.ready` (if any) resolve. Other ops for the `id` wait, and nothing else on the page does: the next op of the Result runs at once. An update that waits while its host is replaced is dropped, because the new host brings its own props; a host removed meanwhile is destroyed then; after a failure the next scan retries |
+| One **mount** at a time per `id` | **JS** | It lasts until `adapter.mount` and `handle.ready` (if any) resolve. Other ops for the `id` wait, and nothing else on the page does: the next op of the Result runs at once. A host removed meanwhile is destroyed then; after a failure the next scan retries |
+| A **paint** around a mounted widget (`morph`, `swap`, a push; with or without Idiomorph) | **JS** | The adapter says whose the inside of the host is. With **`fills: true`** it is the library's: a host that comes back with the same `id`, package and tag stays the same element, with what the library built, its focus and scroll. HTML that the server paints inside it is not used. The server's attributes arrive, and a class or style that the library set stays; where both set the same style property, a changed `style` of the server wins. Changed props go once to `update(handle, props, true)`, equal ones not at all; without an `update` the widget is ended and mounted again. **Without the word** the inside is the server's: the widget is ended before the paint and mounted again after it, also with equal props. In both cases the next mount waits for an async `destroy` |
+| `bridge.update` | **JS** | Also writes the merged props to the host, where any script can read them (no secrets in props). The next paint is compared with them. Paint the new props on the server too, or a later paint takes the widget back to the old ones |
 | npm API drift | **You** (adapter + tests) | Pin `chart.js@x` in app; adapter is the anti-corruption layer |
 
 ### What is NOT enforced today
@@ -107,6 +109,7 @@ def reset_chart():
 ```js
 // adapter — single source of method names (JS side)
 uxBridge.register("chart.js", {
+  fills: true, // mount fills the host itself, so a paint around it keeps what is in it
   mount(el, props) { return new Chart(el, props); },
   update(chart, props) { /* ... */ },
   call(chart, method, args) {
@@ -118,6 +121,53 @@ uxBridge.register("chart.js", {
   },
 });
 ```
+
+**`fills: true` or not?** Write it if your `mount` builds the whole inside of the host, as most
+libraries do: a paint then leaves the widget alone. Leave it out if you only add to what the server
+painted, such as an overlay on a card: the bridge cannot tell your elements from the server's, so it
+ends the widget before each paint around it and mounts it again on the new content.
+
+- `destroy` leaves the host element itself in the page: the paint may be for that element.
+- A kept widget keeps what the visitor typed, also when a paint is for another signed-in user. If that
+  must not stay, give the host another `id` for each user, or load the page anew after a sign-in.
+
+### Events: what the visitor does in the widget
+
+The third argument of `mount` runs an action, as a button does:
+
+```js
+mount(el, props, emit) {
+  return new Sortable(el, { onEnd() { emit("change", { order: ids(el) }); } });
+}
+```
+
+The control for it is a hidden input next to the host, never inside it, with the attributes of a button:
+
+```python
+ch.bridge.register("sortablejs", methods=("update",), events=("change",))
+attrs = ch.bridge.event_attrs("tasks", "change", bind(self.reorder), package="sortablejs")
+# <div data-channel-bridge-id="tasks" ...></div> <input {attrs}>
+
+@action
+def reorder(self, order: list[str]):
+    if sorted(order) != sorted(self.ids):  # it comes from the browser
+        raise ValueError("Unknown task")
+```
+
+- **The values are user input.** They arrive as unsigned arguments with the names that the adapter gives
+  them. The Cap covers the action and its signed arguments, which no value can replace. The same checks
+  and limits apply as for a form, so a list has at most 500 entries. Send texts, numbers, bools and lists of them.
+- **The last value wins.** One call at a time for each event. What comes meanwhile replaces what waits.
+  Until the last answer is here, paints and `bridge.update` do not change the widget.
+- **After the last answer the server is right.** If it paints, it brings its props to the widget, also if it
+  refused. A push that came before it does not, and its props
+  count as seen: the widget follows again when they change the next time. A refusal without a paint takes the widget back to the props on its host. An accepted answer
+  without a paint leaves it as it is.
+- **No echo.** `emit` does nothing during `mount`, `update` and `call`, until the promise that they return
+  ends, and nothing after `destroy`. If your library reports a change later than that, set the value silently.
+- Emit at the end: when the item is dropped, not for each pixel.
+- `data-channel-on` does not apply to an event.
+- An event without a control does nothing. Text next to the widget is not sent and stays as typed.
 
 **Keep method strings identical** in:
 1. `ch.bridge.register(..., methods=(...))`  

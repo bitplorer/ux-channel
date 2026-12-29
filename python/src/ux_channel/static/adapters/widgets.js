@@ -74,6 +74,7 @@
     });
   }
   reg("leaflet", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.style.minHeight = el.style.minHeight || "16rem";
@@ -131,6 +132,7 @@
     });
   }
   reg("codemirror", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -170,6 +172,7 @@
     });
   }
   reg("tom-select", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -225,6 +228,7 @@
     });
   }
   reg("flatpickr", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -266,6 +270,7 @@
     });
   }
   reg("sortablejs", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -326,6 +331,7 @@
     });
   }
   reg("swiper", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -395,6 +401,7 @@
     });
   }
   reg("mermaid", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -437,6 +444,7 @@
     q.setContents(q.clipboard.convert({ html: html || "" }));
   }
   reg("quill", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.innerHTML = "";
@@ -470,6 +478,7 @@
       "sha512-jEnuDt6jfecCjthQAJ+ed0MTVA++5ZKmlUcmDGBv2vUI/REn6FuIdixLNnQT+vKusE2hhTk2is3cFvv5wA+Sgg==").then(function () { return global.lottie; });
   }
   reg("lottie-web", {
+    fills: true,
     mount: function (el, props) {
       props = props || {};
       el.style.background = props.background || "transparent";
