@@ -39,7 +39,7 @@ ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 | `GET /rtc/ice` | yes | yes | yes |
 | `POST /whip/{room}`, `POST /whep/{room}` (`whip_enabled`) | yes | yes; `/whip` also needs `publish=True` | yes |
 | `POST /sfu/token` | yes | yes; media and data only with `publish=True` | yes |
-| `GET /rtc/metrics` | no | no: public, totals only, never a room name | no |
+| `GET /rtc/metrics` | without a `trace_token` | no, the [`trace_token`](../asgi/OBSERVABILITY.md#operator-routes): totals only, never a room name | no |
 
 The ticket check runs only with `webrtc_require_ticket`, which `production()` turns on. The origin
 check always runs: to let in a page of another site, name that site in `allowed_origins`. It may then also call the

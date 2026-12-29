@@ -87,8 +87,8 @@ per worker only.
 | **GET** | `/ux-channel/ready` | Readiness |
 | **GET** | `/ux-channel/version` | Library / protocol info |
 | **GET** | `/ux-channel/static/*` | Client JS (`ux-channel.js`, bridge, inspector) |
-| **GET** | `/ux-channel/catalog` | Action catalog (when enabled) |
-| **GET** | `/ux-channel/metrics` | Prometheus (if configured) |
+| **GET** | `/ux-channel/catalog` | Action catalog: only in development, or with `health_list_actions=True` |
+| **GET** | `/ux-channel/metrics` | Prometheus, if configured ([token in production](OBSERVABILITY.md#operator-routes)) |
 | **GET** | `/ux-channel/push/{topic}` | SSE push |
 | **GET/POST** | `/ux-channel/trace*` | Inspector (token in production) |
 

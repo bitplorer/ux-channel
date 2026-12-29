@@ -253,7 +253,7 @@ class ChannelConfig:
     trace_http: bool = False
     bind_cap_to_principal: bool = False
     require_principal: bool = False
-    # Gate GET/POST /trace* when set (Bearer or ?token=)
+    # Asked for by /trace*, /metrics, /rtc/metrics and /dx (Bearer or ?token=); only development does without
     trace_token: Optional[str] = None
     trace_sample_rate: float = 1.0
     # Agent / MCP HTTP surface

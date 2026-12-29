@@ -178,6 +178,19 @@ Optional later: generate both from one `contract.json` in `packages/@ux-channel/
 
 ---
 
+## A package with bridges
+
+It needs no Channel to register its adapter and to build the attributes:
+
+```python
+from ux_channel.bridge import BridgePlane
+
+bridge = BridgePlane()
+bridge.register("my-lib", events=("change",))
+bridge.mount_spec("tasks", package="my-lib", props={...}).attrs
+bridge.event_attrs("tasks", "change", control, package="my-lib")
+```
+
 ## Mental model
 
 ```text

@@ -15,6 +15,7 @@ from ux_channel.wire.negotiate import encode_http_body
 from ux_channel.wire.core import MEDIA_TYPES
 
 import functools
+import hmac
 import logging
 import math
 import secrets
@@ -83,20 +84,19 @@ except ImportError as exc:  # pragma: no cover
 CHANNEL_JSON = MEDIA_TYPES["json"]  # default; binary via Accept/Content-Type
 
 def _trace_authorized(request: Request, config: Any) -> bool:
-    """The trace_token (Bearer or ?token=). Without one: not in production, nor from another site."""
-    token = getattr(config, "trace_token", None) if config is not None else None
+    """For every operator route: the trace_token (Bearer or ?token=).
+
+    Without one configured: only if the config says development, and not from another site.
+    """
+    token = getattr(config, "trace_token", None)
     if not token:
-        # production without token: deny trace HTTP if environment is production
-        env = getattr(config, "environment", "development") if config else "development"
-        if env == "production":
-            return False
-        return origin_refused(headers_from_starlette(request.headers), config) is None
-    auth = request.headers.get("authorization") or ""
-    if auth.lower().startswith("bearer ") and auth.split(" ", 1)[1].strip() == token:
-        return True
-    if request.query_params.get("token") == token:
-        return True
-    return False
+        development = getattr(config, "environment", None) == "development"
+        return development and origin_refused(headers_from_starlette(request.headers), config) is None
+    scheme, _, bearer = (request.headers.get("authorization") or "").partition(" ")
+    given = [request.query_params.get("token") or ""]
+    if scheme.lower() == "bearer":
+        given.append(bearer.strip())
+    return any(hmac.compare_digest(g.encode(), token.encode()) for g in given)
 
 
 def static_dir() -> Path:
@@ -403,8 +403,10 @@ def mount_channel(
         )
 
     @router.get("/metrics")
-    async def metrics_endpoint():
+    async def metrics_endpoint(request: Request):
         """Prometheus text if app.state.ux_channel_metrics is set."""
+        if not _trace_authorized(request, config):
+            return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
         m = getattr(app.state, "ux_channel_metrics", None)
         if m is None or not hasattr(m, "render_prometheus"):
             return Response("# no metrics configured\n", media_type="text/plain")
@@ -412,8 +414,8 @@ def mount_channel(
 
     @router.get("/catalog")
     async def action_catalog_endpoint(request: Request):
-        """List registered actions (disabled in production unless health_list_actions)."""
-        if not health_list and getattr(config, "environment", "") == "production":
+        """List registered actions (only in development, or with health_list_actions)."""
+        if not health_list and getattr(config, "environment", None) != "development":
             return JSONResponse({"ok": False, "error": "catalog disabled"}, status_code=404)
         from ux_channel.host.action_catalog import action_catalog
         return {"ok": True, "actions": action_catalog(registry)}
@@ -879,8 +881,8 @@ def mount_channel(
     if trace_http:
         
         @router.get("/dx")
-        async def ux_dashboard():
-            """Development DX dashboard HTML (disabled feel in production via config)."""
+        async def ux_dashboard(request: Request):
+            """DX dashboard HTML; in production only with inspect_enabled and the trace_token."""
             from fastapi.responses import HTMLResponse
 
             from ux_channel.devtools.dashboard import build_dashboard_model, render_dashboard_html
@@ -891,6 +893,8 @@ def mount_channel(
                     "<!doctype html><title>dx off</title><p>DX dashboard is off in production.</p>",
                     status_code=404,
                 )
+            if not _trace_authorized(request, config):
+                return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
             doc = {}
             try:
                 # registry-bound channel may not exist; lightweight model
@@ -1601,8 +1605,10 @@ def mount_channel(
 
 # WebRTC metrics + WHIP/WHEP (optional)
     @router.get("/rtc/metrics")
-    async def uid_rtc_metrics():
+    async def uid_rtc_metrics(request: Request):
         """JSON snapshot of WebRTC signaling counters (P1)."""
+        if not _trace_authorized(request, config):
+            return JSONResponse({"ok": False, "error": "unauthorized"}, status_code=401)
         from ux_channel.realtime.webrtc_metrics import rtc_metrics
 
         return JSONResponse(rtc_metrics.snapshot())

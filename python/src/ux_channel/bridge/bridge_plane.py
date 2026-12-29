@@ -38,10 +38,12 @@ BRIDGE_PUBLIC_API = (
 
 
 class BridgePlane:
-    """Widget bridge façade — ops + placement data only."""
+    """
+    Widget bridge façade — ops + placement data only.
 
-    def __init__(self, channel: Any) -> None:
-        self.channel = channel
+    ``ch.bridge`` is one. A package with bridges makes its own, ``BridgePlane()``: it needs no
+    Channel, and what is registered on one counts for all.
+    """
 
     def mount_spec(
         self,
@@ -392,6 +394,5 @@ class BridgePlane:
 
 
 def attach_bridge(channel: Any) -> BridgePlane:
-    plane = BridgePlane(channel)
-    channel.bridge = plane
-    return plane
+    channel.bridge = BridgePlane()
+    return channel.bridge

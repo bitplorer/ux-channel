@@ -25,6 +25,10 @@ NAMES = {
     "_type": "type",
     "aria_expanded": "aria-expanded",
     "data_open_state": "data-open-state",
+    "data_a__b": "data-a:b",
+    "data_a_dot_b": "data-a.b",
+    "data-a--b": "data-a--b",
+    "data-polka-dot-count": "data-polka-dot-count",
     "hx_get": "hx-get",
     "http_equiv": "http-equiv",
     "xlink_href": "xlink:href",
@@ -32,6 +36,19 @@ NAMES = {
     "viewBox": "viewBox",
     "hidden": "hidden",
     "_": "_",
+}
+HX_ON = {
+    "hx_on_click": "hx-on:click",
+    "hx_on__after_request": "hx-on::after-request",
+    "hx_on_button__press": "hx-on:button:press",
+    "hx_on_shown_dot_bs_dot_modal": "hx-on:shown.bs.modal",
+    "data_hx_on_click": "data-hx-on-click",
+    "data_hx_on_htmx__after_request": "data-hx-on-htmx:after-request",
+    "data_hx_on__after_request": "data-hx-on::after-request",
+    "hx_on_htmx__after_request": "hx-on:htmx:after-request",
+    "hx_on_htmx_after_request": "hx-on:htmx-after-request",
+    "hx-on--after-request": "hx-on--after-request",
+    "hx-on::after-request": "hx-on::after-request",
 }
 
 
@@ -41,10 +58,10 @@ def test_the_name(given, name):
     assert op["attrs"] == {name: "x"}
 
 
-@pytest.mark.parametrize("given", NAMES)
-def test_ux_dom_gives_the_same(given):
+@pytest.mark.parametrize("given, name", (NAMES | HX_ON).items())
+def test_ux_dom_gives_the_same(given, name):
     tags = pytest.importorskip("ux_dom.dom.src.ext").Tags
-    assert tags.clean_attribute(given) == NAMES[given]
+    assert tags.clean_attribute(given) == name
 
 
 @pytest.mark.parametrize("name", ["href_", "_href", "xlink_href"])
@@ -193,20 +210,20 @@ def test_the_words_are_those_of_ux_dom():
         assert (attr_value(name, True), attr_value(name, False)) == wanted, name
 
 
-HX_ON = {
-    "hx_on_click": "hx-on:click",
-    "hx_on__after_request": "hx-on::after-request",
-    "data_hx_on__after_request": "data-hx-on::after-request",
-    "hx_on_htmx__after_request": "hx-on:htmx:after-request",
-    "hx_on_htmx_after_request": "hx-on:htmx-after-request",
-    "hx-on--after-request": "hx-on--after-request",
-    "hx-on::after-request": "hx-on::after-request",
-}
-
-
 @pytest.mark.parametrize("given, name", HX_ON.items())
 def test_hx_on_names_the_event_that_htmx_hears(ch, given, name):
     """Tried in Chrome with htmx 2.0.4: one colon before ``after-request`` is an event nothing sends."""
     assert name in _written(button("Go", "Go", **{given: "run()"}))
     ux_dom = pytest.importorskip("ux_dom.dom")
     assert name in _written(str(ux_dom.button("Go", **ch.control("Go", extra={given: "run()"}).as_ux_dom())))
+
+
+@pytest.mark.parametrize("given", [
+    *(name for name in NAMES if name.startswith(("data", "aria"))),
+    "data-x-bind-a", "data-v-bind", "data-transition-enter", "data_transition_leave_to", "data-intersect-enter",
+])
+def test_a_name_is_the_same_as_text_and_through_ux_dom(ch, given):
+    name, control = attr_name(given), ch.control("Go", extra={given: "1"})
+    assert name in _written(f"<i {control}>")
+    ux_dom = pytest.importorskip("ux_dom.dom")
+    assert name in _written(str(ux_dom.button("Go", **control.as_ux_dom())))

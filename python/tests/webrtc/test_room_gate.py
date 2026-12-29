@@ -305,12 +305,12 @@ def test_a_socket_cannot_signal_into_another_room_or_as_another_peer():
 
 
 @pytest.mark.parametrize("path", ["/rtc/metrics", "/metrics", "/health", "/ready", "/version"])
-def test_public_status_routes_do_not_name_rooms(path):
-    ch, client = _boot()
+def test_status_routes_do_not_name_rooms(path):
+    ch, client = _boot(trace_token="t")
     params = {"room": "secret-board-meeting", "peer": "member",
               "ticket": ch.webrtc.sign_ticket("secret-board-meeting")}
     assert client.get(f"{BASE}/rtc", params=params).status_code == 200
-    r = client.get(BASE + path)
+    r = client.get(BASE + path, headers={"Authorization": "Bearer t"})
     assert r.status_code == 200 and "secret-board" not in r.text
     if path == "/rtc/metrics":
         assert set(r.json()["gauges"]) <= {"room_peers_max"}
