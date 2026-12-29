@@ -77,6 +77,14 @@ def test_the_result_is_the_one_of_inject_uids():
         assert cache.inject(_page(name), prefix="p") == inject_uids(_page(name), prefix="p")
 
 
+def test_another_key_or_prefix_is_another_layout():
+    cache = CompileCache()
+    pages = [{"tag": "ul", "children": [{"tag": "li", "key": key}]} for key in ("a", "b")]
+    for page in pages:
+        for prefix in ("p", "q"):
+            assert cache.inject(page, prefix=prefix) == inject_uids(page, prefix=prefix)
+
+
 def test_a_change_to_a_result_stays_out_of_the_next_one():
     cache = CompileCache()
     tree, slots = cache.inject(_tree())
