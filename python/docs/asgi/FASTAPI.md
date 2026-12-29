@@ -383,6 +383,19 @@ def admin_only():
 
 `auth=True` reads the principal from the dispatch ContextVar (no need for a `principal` parameter on the handler).
 
+## What an add-on opens
+
+An add-on gives what it opens, such as a store with a thread or a connection, to the registry:
+
+```python
+rooms = ch.registry.keep("rooms", MyRooms(ch.registry.redis_url), shared=True)
+```
+
+`rooms.close()`, if there is one, runs in a thread when the app stops, after the Channel's own stores.
+It runs again after each further start of the app. One that raises is logged, and the others still
+close. `shared` says if all workers see the same data. With `shared=False`, `ch.doctor()` names it in
+its `one_process` row.
+
 ## Starlette
 
 ```python
