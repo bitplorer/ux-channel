@@ -1,0 +1,1 @@
+- **Security:** the inspector shows what a trace frame holds as text, never as HTML (#392). The server cuts the kind, the action and the ids of a frame at 128 characters and its summary at 500, because a caller writes them before its request is checked. `detail` keeps its limit, `TraceConfig.max_detail_bytes`.
