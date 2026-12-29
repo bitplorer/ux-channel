@@ -33,6 +33,18 @@ NAMES = {
     "hidden": "hidden",
     "_": "_",
 }
+HX_ON = {
+    "hx_on_click": "hx-on:click",
+    "hx_on__after_request": "hx-on::after-request",
+    "hx_on_button__press": "hx-on:button:press",
+    "data_hx_on_click": "data-hx-on-click",
+    "data_hx_on_htmx__after_request": "data-hx-on-htmx:after-request",
+    "data_hx_on__after_request": "data-hx-on::after-request",
+    "hx_on_htmx__after_request": "hx-on:htmx:after-request",
+    "hx_on_htmx_after_request": "hx-on:htmx-after-request",
+    "hx-on--after-request": "hx-on--after-request",
+    "hx-on::after-request": "hx-on::after-request",
+}
 
 
 @pytest.mark.parametrize("given, name", NAMES.items())
@@ -41,10 +53,10 @@ def test_the_name(given, name):
     assert op["attrs"] == {name: "x"}
 
 
-@pytest.mark.parametrize("given", NAMES)
-def test_ux_dom_gives_the_same(given):
+@pytest.mark.parametrize("given, name", (NAMES | HX_ON).items())
+def test_ux_dom_gives_the_same(given, name):
     tags = pytest.importorskip("ux_dom.dom.src.ext").Tags
-    assert tags.clean_attribute(given) == NAMES[given]
+    assert tags.clean_attribute(given) == name
 
 
 @pytest.mark.parametrize("name", ["href_", "_href", "xlink_href"])
@@ -191,17 +203,6 @@ def test_the_words_are_those_of_ux_dom():
     for name in [*words._TRUE_FALSE_WORDS, "aria-x", "data-x", "ARIA-X", "hidden", "title"]:
         wanted = words.true_false_words(name) or (True, None)
         assert (attr_value(name, True), attr_value(name, False)) == wanted, name
-
-
-HX_ON = {
-    "hx_on_click": "hx-on:click",
-    "hx_on__after_request": "hx-on::after-request",
-    "data_hx_on__after_request": "data-hx-on::after-request",
-    "hx_on_htmx__after_request": "hx-on:htmx:after-request",
-    "hx_on_htmx_after_request": "hx-on:htmx-after-request",
-    "hx-on--after-request": "hx-on--after-request",
-    "hx-on::after-request": "hx-on::after-request",
-}
 
 
 @pytest.mark.parametrize("given, name", HX_ON.items())
