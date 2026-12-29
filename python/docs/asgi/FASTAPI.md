@@ -273,6 +273,36 @@ Production JSON POSTs require:
 
 The shipped client (`ux-channel.js`) sends the channel header automatically.
 
+## Routes of an add-on
+
+A library that brings its own routes under the Channel's path adds them with `add_route`. The checks
+run first, and the route is called only if they pass. The same call works on Starlette.
+
+```python
+from ux_channel.asgi import add_route
+
+async def has_ticket(request):              # None lets it in; it cannot read the body
+    if not ticket_ok(request.headers.get("x-my-ticket")):
+        return JSONResponse({"error": "no ticket"}, status_code=403)
+
+async def join(request, body, address):     # body: the JSON object
+    return JSONResponse({"room": body.get("room")})
+
+add_route(app, ch.registry, "/join", join, per_minute=60, access=has_ticket)
+```
+
+| Check | Turned off by |
+|-------|---------------|
+| The Origin, by the rule of the config | nothing |
+| `X-Channel: 1`, as for `ch.csrf_guard`; not for a GET | `without={"header": "why"}` |
+| `per_minute` calls of one address, per worker | `without={"limit": "why"}`, or the app's `address_limit_per_minute=0` |
+| `access`: who may call it | `without={"access": "why"}` |
+| The size of the body: `max_request_bytes`, or less with `max_bytes` | nothing |
+| A JSON body | `without={"json": "why"}`; `body` is then bytes |
+
+A route that names no limit or no `access`, and does not turn it off, is a `ValueError` at the start.
+What is turned off is logged with its reason. Give `trusted_proxy` the same value as for the mount.
+
 ## Auth with FastAPI
 
 `/action` and `/batch` give their request to `ch.registry.auth_resolver`. When your own route
