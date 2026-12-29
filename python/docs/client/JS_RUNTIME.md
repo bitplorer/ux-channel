@@ -39,7 +39,7 @@ ux-channel.js → ux-bridge.js → ux-inspector? → ux-webrtc?
 
 * Inspector wraps `postIntent` / bridge apply for the dock.
 * WebRTC `bootAuto` only runs if `data-channel-webrtc-auto` is on `<body>`.
-* widgets.js may pull CDN CSS/JS **on first mount** of that package (leaflet, quill, …) — network errors there do not break the channel.
+* widgets.js may pull CDN CSS/JS **on first mount** of that package (leaflet, quill, …) — network errors there do not break the channel. Each file is an exact version with its hash, and the browser refuses any other content.
 * Confetti/particles append canvases **inside** their host only.
 * Spotlight overlay is a pack-private `.ux-spotlight` child — not a `data-channel-*` attribute.
 
