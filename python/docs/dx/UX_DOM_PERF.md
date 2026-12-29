@@ -9,7 +9,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 1. **Morph small regions** — never re-render the full page when one badge changes  
 2. **Stable structure** — list keys → stable uids → cache-friendly  
-3. **Cache compiles** — structure hash, not content hash  
+3. **Cache uids** — by structure hash. Only uids are kept, never a tree, a text or an attribute value  
 4. **Dict trees on hot paths** — avoid duck-object walks when already dicts  
 5. **Batch fragments** — many cards → one cache  
 
