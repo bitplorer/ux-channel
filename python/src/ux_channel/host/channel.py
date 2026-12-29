@@ -830,7 +830,7 @@ class Channel:
         return self.sign_push(topic, sub=sub, max_age=max_age, **kwargs)
 
     def revoke_ticket(self, ticket: str, *, ttl_s: float | None = None) -> None:
-        """Revoke a push, WS, RTC or workplace ticket of this Channel (logout / ban).
+        """Revoke a ticket of this Channel or of an add-on (logout / ban).
 
         It stays revoked for at least 30 days and for any configured ticket age.
         Without Redis or a shared state store, only in this process and until it restarts.

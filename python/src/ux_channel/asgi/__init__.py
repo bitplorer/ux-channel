@@ -28,8 +28,10 @@ except Exception:  # pragma: no cover
 
 try:
     from ux_channel.asgi.routes import add_route, add_socket
+    from ux_channel.asgi.starlette import trace_authorized
+    from ux_channel.host.off_loop import off_loop
 
-    __all__.extend(["add_route", "add_socket"])
+    __all__.extend(["add_route", "add_socket", "off_loop", "trace_authorized"])
 except Exception:  # pragma: no cover
     pass
 

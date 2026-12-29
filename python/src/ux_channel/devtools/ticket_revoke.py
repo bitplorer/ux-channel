@@ -17,6 +17,10 @@ USAGE
     ch.revoke_ticket(ticket)
     ch.revoke_subject("user-7")  # every ticket signed for this ``sub`` so far
     assert ch.registry.revocations.is_revoked(ticket)
+
+An add-on gets tickets of its own that both calls end, see ``TicketKind``::
+
+    seats = ch.registry.revocations.add_kind("my-addon-seat-v1", max_age=300)
 """
 
 from __future__ import annotations
@@ -25,13 +29,15 @@ import functools
 import hashlib
 import inspect
 import logging
+import math
+import secrets
 import threading
 import time
-from typing import Any, Callable, Optional, Protocol
+from typing import Any, Callable, Iterable, Optional, Protocol
 
 from itsdangerous import URLSafeTimedSerializer
 from itsdangerous.encoding import base64_decode, base64_encode
-from itsdangerous.exc import BadData
+from itsdangerous.exc import BadData, SignatureExpired
 
 logger = logging.getLogger("ux_channel.ticket_revoke")
 
@@ -51,6 +57,7 @@ PUSH_TICKET_SALT = "ux-channel-push-ticket"
 RTC_TICKET_SALT = "ux-channel-rtc-v1"
 WORKPLACE_TICKET_SALT = "ux-channel-workplace-v1"
 MCP_TICKET_SALT = "ux-channel-mcp-session-v1"
+_SALTS = (PUSH_TICKET_SALT, RTC_TICKET_SALT, WORKPLACE_TICKET_SALT, MCP_TICKET_SALT)
 
 
 def _token_id(ticket: str) -> str:
@@ -158,11 +165,11 @@ class StateRevocationStore:
         return [mark and mark[0] for mark in held]
 
 
-def _signer(config: Any, ticket: str) -> Optional[URLSafeTimedSerializer]:
-    """What signed this push, RTC, workplace or MCP session ticket; None if ``config`` did not."""
-    secrets = [getattr(config, "secret", None), *(getattr(config, "previous_secrets", ()) or ())]
-    for secret in filter(None, secrets):
-        for salt in (PUSH_TICKET_SALT, RTC_TICKET_SALT, WORKPLACE_TICKET_SALT, MCP_TICKET_SALT):
+def _signer(config: Any, ticket: str, salts: Iterable[str] = _SALTS) -> Optional[URLSafeTimedSerializer]:
+    """What signed this ticket of one of the kinds ``salts``; None if ``config`` did not."""
+    keys = [getattr(config, "secret", None), *(getattr(config, "previous_secrets", ()) or ())]
+    for secret in filter(None, keys):
+        for salt in salts:
             serializer = URLSafeTimedSerializer(str(secret), salt=salt)
             # validate() checks the signature only; loads_unsafe() also unpacks an unsigned payload.
             if serializer.make_signer(salt).validate(ticket):
@@ -186,6 +193,7 @@ class TicketRevocationList:
         self.store: RevocationStore = store or MemoryRevocationStore()
         self.min_ttl_s = min_ttl_s
         self._config: Any = None  # reads the subject of a ticket
+        self._salts = _SALTS
         # Kept: an open stream asks before each item, and a signature costs 0.2 ms.
         self._signed_ref = functools.lru_cache(4096)(self._read_ref)
         self._hook_lock = threading.Lock()
@@ -205,6 +213,21 @@ class TicketRevocationList:
         )
         self.min_ttl_s = max(self.min_ttl_s, max(ages) + _SKEW_S)
 
+    def add_kind(self, name: str, *, max_age: float) -> TicketKind:
+        """Tickets of an add-on, accepted for ``max_age`` seconds.
+
+        Call it in every process that signs, reads or revokes: one that does not know the kind may
+        forget a revoke too early. ``ValueError`` if another add-on here has that ``name``.
+        """
+        salt = f"ux-channel-kind:{name}"  # never what signs something of the Channel
+        if not name or salt in self._salts:
+            raise ValueError(f"a kind of tickets needs a name of its own, not {name!r}")
+        if not 0 < max_age < math.inf:
+            raise ValueError("max_age must be a positive number of seconds")
+        self._salts += (salt,)
+        self.min_ttl_s = max(self.min_ttl_s, max_age + _SKEW_S)
+        return TicketKind(self, salt, max_age)
+
     def ref(self, ticket: str) -> str:
         """What ``ref_revoked`` needs to know of a ticket: neither the ticket nor its subject in clear."""
         signed, _, sig = ticket.encode("utf-8").rpartition(b".")
@@ -215,7 +238,7 @@ class TicketRevocationList:
             return _token_id(ticket)
 
     def _read_ref(self, ticket: str) -> str:
-        signer = self._config and _signer(self._config, ticket)
+        signer = self._config and _signer(self._config, ticket, self._salts)
         if not signer:  # raised, because the cache would keep what anyone sends
             raise BadData("not signed here")
         claims, issued = signer.loads(ticket, return_timestamp=True)
@@ -293,6 +316,45 @@ class TicketRevocationList:
         except UnicodeEncodeError:  # a lone surrogate from JSON: no ticket has one
             return True
         return self.ref_revoked(ref)
+
+
+class TicketKind:
+    """The tickets of one add-on. Only ``TicketRevocationList.add_kind`` makes one."""
+
+    def __init__(self, revocations: TicketRevocationList, salt: str, max_age: float) -> None:
+        self._revocations, self._salt, self._max_age = revocations, salt, max_age
+
+    def sign(self, sub: str, **claims: Any) -> str:
+        """A new ticket for ``sub``, whom ``ch.revoke_subject`` signs out; ``""`` if it is nobody's.
+
+        Its holder can read ``claims``, but not change them. No two tickets are alike.
+        """
+        if not isinstance(sub, str):
+            raise TypeError(f"sub must be a text, not {type(sub).__name__}")
+        secret = getattr(self._revocations._config, "secret", None)
+        if not secret:
+            raise RuntimeError("a ticket needs the config of its Channel: mount it first")
+        signer = URLSafeTimedSerializer(str(secret), salt=self._salt)
+        return signer.dumps({**claims, "sub": sub, "jti": secrets.token_urlsafe(16)})
+
+    def read(self, ticket: Any) -> dict[str, Any]:
+        """The claims, with ``sub`` and ``jti``. Raises ``PermissionError("why")``, as ``add_socket`` wants it.
+
+        Refused are a ticket of another kind, one that is too old, and one that is revoked.
+        A store error is raised too. It waits for the store: in an ``async def`` call it in a thread.
+        """
+        try:
+            signer = isinstance(ticket, str) and _signer(self._revocations._config, ticket, (self._salt,))
+            claims = signer and signer.loads(ticket, max_age=self._max_age)
+        except SignatureExpired:
+            raise PermissionError("ticket expired") from None
+        except (BadData, UnicodeEncodeError):  # a lone surrogate from JSON
+            claims = None
+        if not claims:
+            raise PermissionError("invalid ticket")
+        if self._revocations.is_revoked(ticket):
+            raise PermissionError("ticket revoked")
+        return claims
 
 
 def ticket_revoked(revocations: Optional[TicketRevocationList], ticket: str) -> bool:

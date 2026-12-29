@@ -44,6 +44,7 @@ from typing import Any, Callable, Optional, Sequence, Union
 
 from ux_channel.host.context import action_signature
 from ux_channel.host.off_loop import Later
+from ux_channel.security.limits import log_text
 
 Handler = Callable[..., Any]
 log = logging.getLogger("ux_channel.region")
@@ -289,7 +290,7 @@ class Region:
             except Exception:
                 log.warning(
                     "region push publish failed topic=%s region=%s",
-                    topic,
+                    log_text(topic),
                     getattr(self, "uid", None),
                     exc_info=True,
                 )
@@ -371,7 +372,7 @@ class Region:
                     except Exception:
                         log.warning(
                             "region action push failed topic=%s action=%s",
-                            topic,
+                            log_text(topic),
                             action_name,
                             exc_info=True,
                         )

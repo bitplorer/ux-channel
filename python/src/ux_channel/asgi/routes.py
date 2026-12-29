@@ -53,6 +53,13 @@ def _limiter(per_minute: Optional[int]) -> Optional[MemoryRateLimiter]:
     return None if per_minute is None else MemoryRateLimiter(rate_per_minute=per_minute, burst=per_minute)
 
 
+def _behind_proxy(app: Any, trusted_proxy: Optional[bool]) -> bool:
+    """``trusted_proxy``, or else what ``mount_channel`` of the same app was given."""
+    if trusted_proxy is None:
+        return getattr(getattr(app, "state", None), "ux_channel_trusted_proxy", False)
+    return trusted_proxy
+
+
 def _counted_address(cfg: Any, scope: Any, trusted_proxy: bool) -> Optional[str]:
     """The address that a limit counts; None if the app turned the limits per address off."""
     if cfg is not None and not cfg.address_limit_per_minute:
@@ -78,7 +85,7 @@ def add_route(
     access: Optional[Callable[[Request], Awaitable[Optional[Response]]]] = None,
     max_bytes: Optional[int] = None,
     without: Mapping[str, str] = {},
-    trusted_proxy: bool = False,
+    trusted_proxy: Optional[bool] = None,
     config: Any = None,
 ) -> None:
     """Add ``{path}{route}`` to a FastAPI or Starlette app. *handler* runs only if every check passed.
@@ -94,6 +101,7 @@ def add_route(
     ``without`` turns checks off: ``header``, ``limit``, ``access`` or ``json`` (*body* is then bytes),
     each with the reason. The Origin and the size are always checked. A route that names neither a
     limit nor ``without={"limit": ...}`` is a ValueError; the same for ``access``.
+    ``trusted_proxy`` is what ``mount_channel`` of this app got, unless you give it.
     """
     _check_settings(route, without, _CAN_BE_OFF, per_minute, access)
     path = mount_path(path, getattr(registry, "config", None) or config)
@@ -103,7 +111,7 @@ def add_route(
     async def endpoint(request: Request) -> Response:
         # Read here: the Channel may get its config after this mount.
         cfg = getattr(registry, "config", None) or config
-        address = _counted_address(cfg, request.scope, trusted_proxy)
+        address = _counted_address(cfg, request.scope, _behind_proxy(app, trusted_proxy))
         refused = (csrf_refused if asks_header else origin_refused)(headers_from_starlette(request.headers), cfg)
         if not refused and limiter and address:
             refused = rate_limited(limiter, address)
@@ -224,7 +232,7 @@ def add_socket(
     per_minute: Optional[int] = None,
     access: Optional[Callable[[HTTPConnection], Awaitable[str]]] = None,
     without: Mapping[str, str] = {},
-    trusted_proxy: bool = False,
+    trusted_proxy: Optional[bool] = None,
     config: Any = None,
 ) -> None:
     """Add a WebSocket ``{path}{route}`` to a FastAPI or Starlette app: ``add_route`` for sockets.
@@ -247,7 +255,8 @@ def add_socket(
         cfg = getattr(registry, "config", None) or config
         # Without receive and send: only the socket below reads and answers.
         request = HTTPConnection(websocket.scope)
-        address = _counted_address(cfg, websocket.scope, trusted_proxy)
+        behind = _behind_proxy(app, trusted_proxy)
+        address = _counted_address(cfg, websocket.scope, behind)
         refused = origin_refused(headers_from_starlette(websocket.headers), cfg)
         if not refused and limiter and address:
             refused = rate_limited(limiter, address)
@@ -268,7 +277,7 @@ def add_socket(
         if registry.ws_limiter is None:  # one that cannot be built refuses the socket
             registry.ws_limiter = ws_limiter_from_config(cfg, redis_url=registry.redis_url)
         revocations = registry.revocations
-        whose = f"ticket:{revocations.ref(ticket)}" if ticket else f"ip:{client_ip_from_scope(websocket.scope, trusted_proxy)}"
+        whose = f"ticket:{revocations.ref(ticket)}" if ticket else f"ip:{client_ip_from_scope(websocket.scope, behind)}"
         socket = Socket(websocket, request, registry, cfg, ticket, f"{route}:{whose}")
         revocations.on_revoke(ticket, socket._stop)
         try:

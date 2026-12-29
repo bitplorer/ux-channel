@@ -1,0 +1,1 @@
+- An add-on has tickets of its own: `ch.registry.revocations.add_kind(name, max_age=...)` gives `sign` and `read`. `ch.revoke_ticket` and `ch.revoke_subject` end them like the Channel's, and `read` refuses a ticket of any other kind (#400).
