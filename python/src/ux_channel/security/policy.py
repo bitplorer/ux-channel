@@ -15,8 +15,11 @@ USAGE
 
 from __future__ import annotations
 
+import logging
 import threading
 from typing import Any, Callable, List, Optional, Tuple
+
+_log = logging.getLogger(__name__)
 
 ActionRule = Callable[[Any, Any], bool]
 TopicRule = Callable[[str, Any], bool]
@@ -38,8 +41,9 @@ class PolicyEngine:
             try:
                 if not rule(intent, principal):
                     return False, "policy denied action"
-            except Exception as exc:  # noqa: BLE001
-                return False, f"policy error: {type(exc).__name__}"
+            except Exception:  # noqa: BLE001
+                _log.exception("a policy rule failed; denying")
+                return False, "policy error"
         return True, "ok"
 
     def check_topic(self, topic: str, principal: Any = None) -> Tuple[bool, str]:
@@ -47,8 +51,9 @@ class PolicyEngine:
             try:
                 if not rule(topic, principal):
                     return False, "policy denied topic"
-            except Exception as exc:  # noqa: BLE001
-                return False, f"policy error: {type(exc).__name__}"
+            except Exception:  # noqa: BLE001
+                _log.exception("a policy rule failed; denying")
+                return False, "policy error"
         return True, "ok"
 
 

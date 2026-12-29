@@ -14,6 +14,7 @@ Maintainer tools: :mod:`ux_channel.profiling` and ``scripts/profile_p95.py``.
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
 import threading
 from concurrent.futures import ThreadPoolExecutor
@@ -48,6 +49,8 @@ __all__ = [
     "dispatch_batch_async",
     "DEFAULT_MAX_BATCH",
 ]
+
+_log = logging.getLogger(__name__)
 
 IntentLike = Union[Intent, Mapping[str, Any]]
 
@@ -186,10 +189,11 @@ def dispatch_parallel(
     def one(raw: IntentLike) -> Result:
         try:
             return registry.dispatch(raw, principal=principal)
-        except Exception as exc:  # pragma: no cover
+        except Exception as exc:
+            _log.exception("parallel dispatch failed")
             return Result.failure(
                 "internal",
-                f"parallel dispatch error: {exc}",
+                registry._internal_message(exc),
                 retryable=True,
             )
 
@@ -218,10 +222,11 @@ async def dispatch_parallel_async(
     async def one(raw: IntentLike) -> Result:
         try:
             return await registry.async_dispatch(raw, principal=principal)
-        except Exception as exc:  # pragma: no cover
+        except Exception as exc:
+            _log.exception("parallel dispatch failed")
             return Result.failure(
                 "internal",
-                f"parallel async dispatch error: {exc}",
+                registry._internal_message(exc),
                 retryable=True,
             )
 

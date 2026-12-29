@@ -922,9 +922,11 @@ class ActionRegistry:
             _sec(
                 "auth_resolver_failed",
                 action="",
-                reason=str(exc) or type(exc).__name__,
+                reason=type(exc).__name__,
             )
-            raise AuthResolverFailed(str(exc) or type(exc).__name__) from exc
+            # The caller sees this text: what the resolver said is for the log.
+            why = f": {self._internal_message(exc)}" if self.expose_internal_errors else ""
+            raise AuthResolverFailed(f"auth_resolver failed{why}") from exc
 
     def _prepare(
         self, intent: Intent | Mapping[str, Any]
@@ -1012,7 +1014,7 @@ class ActionRegistry:
                 args,
                 Result.failure(
                     "unauthorized",
-                    f"auth_resolver failed: {exc}",
+                    str(exc),
                     **{k: v for k, v in meta_base.items() if v is not None},
                 ),
                 None,
