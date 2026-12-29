@@ -13,16 +13,29 @@ class PrometheusMetrics:
     def __init__(self) -> None:
         self.counters: Dict[str, float] = {}
         self.timings: Dict[str, tuple[float, int]] = {}  # sum, count
+        self._owners: Dict[str, tuple[str, str]] = {}  # the metric and kind of each name in the text
         self._lock = threading.Lock()
+
+    def _claim(self, key: str, kind: str, *suffixes: str) -> None:
+        """A name in the text is of one metric only, as in prometheus_client."""
+        name = key.partition("{")[0]
+        series = [name, *(name + suffix for suffix in suffixes)]
+        for s in series:
+            owner, its_kind = self._owners.get(s, (name, kind))
+            if (owner, its_kind) != (name, kind):
+                raise ValueError(f"metric {name!r}, a {kind}: {s!r} is taken by the {its_kind} {owner}")
+        self._owners.update(dict.fromkeys(series, (name, kind)))
 
     def incr(self, name: str, value: float = 1.0, **tags: str) -> None:
         key = _key(name, tags)
         with self._lock:
+            self._claim(key, "counter")
             self.counters[key] = self.counters.get(key, 0.0) + value
 
     def timing(self, name: str, ms: float, **tags: str) -> None:
         key = _key(name, tags)
         with self._lock:
+            self._claim(key, "summary", "_sum", "_count")
             total, count = self.timings.get(key, (0.0, 0))
             self.timings[key] = (total + ms, count + 1)
 

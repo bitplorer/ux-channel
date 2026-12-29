@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+import pytest
+
 from ux_channel.devtools.metrics_prom import PrometheusMetrics
 
 NAME = r"[a-zA-Z_:][a-zA-Z0-9_:]*"
@@ -51,3 +53,21 @@ def test_the_whole_text_is_valid():
         ("_2_way__calls", None): 3,
         ("odd", r'gr__e="é",label="a \"b\"\\\n{c}, d=\"e\""'): 1,
     }
+
+
+@pytest.mark.parametrize("second", ["a.b", "a.b_sum", "a.b_count"])
+def test_one_name_is_not_two_metrics(second):
+    m = PrometheusMetrics()
+    m.timing("a.b", 2)
+    with pytest.raises(ValueError, match="taken by the summary a_b"):
+        m.incr(second)
+    m.incr("a.b_total", x="1")
+    with pytest.raises(ValueError, match="taken by the counter a_b_total"):
+        m.timing("a_b.total", 1)
+    m.incr("c_sum")
+    with pytest.raises(ValueError):
+        m.timing("c", 1)
+    m.incr("c")  # a refused metric takes no name
+    m.timing("a.b", 3, x="1")
+    m.incr("a.b_total")
+    assert len(read(m.render_prometheus())) == 8
