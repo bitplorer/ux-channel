@@ -177,7 +177,7 @@ def add():
     "form": '''\
 @ch.on(idempotent=True)
 def save(ctx, title: str = ""):
-    ch.draft.set("title", title)
+    ch.draft.set("title", title)  # one value for every visitor; state(ch).session has one per visitor
     return ch.done(notice="saved")
 
 # open form:  ux_channel.render.kit.demo_form(ch, save)  → demo only

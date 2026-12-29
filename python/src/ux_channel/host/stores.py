@@ -3,7 +3,8 @@ State / draft stores — ephemeral UI memory, not your database.
 
 First principles
 ----------------
-``ch.draft`` holds **session/UI** values (counters, wizard step, flash).
+``ch.draft`` holds UI values, **one for every visitor** (a counter, a board).
+Those of one visitor (a wizard step, a typed form) go into ``state(ch).session``.
 Business truth lives in your DB; regions ``load`` it when painting.
 
 Under concurrency use atomic APIs::
@@ -273,8 +274,8 @@ class MemoryStateStore:
             async with ch.draft.edit("n", default=0) as slot:
                 slot.value += 1
 
-            with ch.draft.edit("form", default={}) as slot:
-                slot.value["email"] = email
+            with ch.draft.edit("board", default={}) as slot:
+                slot.value["title"] = title
 
         Lock is **not** held during the block (safe for short pure logic).
         On concurrent writers, raises ``StateConflict`` — retry the block.

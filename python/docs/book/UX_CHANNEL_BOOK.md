@@ -55,6 +55,8 @@ Full matrix: [../SECURITY_AUDIT.md](../security/SECURITY_AUDIT.md).
 
 Use `ch.draft.edit` / `change` / `merge`. Do not compose bare `get`+`set` under threads.
 
+`ch.draft` holds one value for every visitor. What belongs to one visitor goes into `st.session`.
+
 ## 6. Async
 
 `async def` actions and hooks are supported. Prefer `async with ch.draft.edit(...)` inside async actions.

@@ -545,7 +545,7 @@ ch = Channel.boot(app, config=get_channel_config())
 @ch.region
 def counter(ctx):
     """Live counter badge. ``ctx`` is reserved for future request scope."""
-    n = ch.draft.get("n", 0)
+    n = ch.draft.get("n", 0)  # one value for every visitor; state(ch).session has one per visitor
     return f'<strong>{{n}}</strong>'
 
 
@@ -621,6 +621,7 @@ ch = Channel.boot(app, config=get_channel_config())
 
 @ch.region
 def stats(ctx):
+    # ch.draft holds one value for every visitor; state(ch).session has one per visitor.
     clicks = int(ch.draft.get("clicks", 0) or 0)
     return f'Clicks: <b>{{clicks}}</b>'
 
