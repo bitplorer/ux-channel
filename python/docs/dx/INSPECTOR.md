@@ -10,3 +10,5 @@ Development can enable action/bridge tracing:
 - HTTP: `GET /ux-channel/trace` (denied in production without token)
 
 **Production:** leave trace off or require a strong `trace_token`. Never enable payload capture on public internet.
+
+A caller fills a frame before its request is checked, so a frame is not proof of who sent it. The inspector shows it as text, and the server cuts long texts.
