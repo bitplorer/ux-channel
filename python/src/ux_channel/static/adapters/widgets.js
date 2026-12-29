@@ -23,6 +23,14 @@
   global.__UX_WIDGETS_LOADED__ = true;
   var reg = global.uxBridge.register.bind(global.uxBridge);
 
+  // HTML for a value of the app: a plain value is text, only {html: ...} is markup.
+  function markup(value) {
+    if (value && value.html != null) return String(value.html);
+    var box = document.createElement("div");
+    box.textContent = value == null ? "" : value;
+    return box.innerHTML;
+  }
+
   // An exact version and its hash: the browser refuses a file that is not this one.
   function loadCss(href, id, integrity) {
     if (id && document.getElementById(id)) return;
@@ -74,7 +82,7 @@
         ready: loadLeaflet().then(function (L) {
           map = L.map(el).setView(props.center || [20, 0], props.zoom || 2);
           L.tileLayer(props.tiles || "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-            attribution: props.attribution || "&copy; OpenStreetMap",
+            attribution: markup(props.attribution || "© OpenStreetMap"),
           }).addTo(map);
           handle._applyMarkers(props.markers || [], props.fitMarkers);
           setTimeout(handle.invalidateSize, 50);
@@ -87,7 +95,7 @@
             var ll = m.latlng || m.center || [m.lat, m.lng];
             if (!ll || ll[0] == null) return;
             var mk = global.L.marker(ll);
-            if (m.popup) mk.bindPopup(m.popup);
+            if (m.popup) mk.bindPopup(markup(m.popup));
             mk.addTo(map);
             markers.push(mk);
           });
@@ -270,7 +278,7 @@
           var li = document.createElement("div");
           li.dataset.id = it.id;
           li.style.cssText = "padding:.75rem 1rem;margin:.35rem 0;border-radius:.75rem;background:rgba(30,41,59,.9);border:1px solid rgba(148,163,184,.2);cursor:grab";
-          li.innerHTML = it.html || it.label || it.id;
+          li.innerHTML = markup(it.html ? it : it.label || it.id);
           el.appendChild(li);
         });
       }
@@ -344,7 +352,7 @@
           var slide = document.createElement("div");
           slide.className = "swiper-slide";
           slide.style.cssText = "padding:1.5rem;box-sizing:border-box";
-          slide.innerHTML = (s && s.html) || s || "";
+          slide.innerHTML = markup(s);
           wrap.appendChild(slide);
         });
       }
@@ -423,6 +431,10 @@
         "sha256-5q7uUOOlr88Io5YhQk3lgYcoB/P3+5Awq1lf0rRa7+Y=").then(function () { return global.Quill; });
     });
   }
+  // Through Quill's own reader, which keeps only what the editor can hold: no handler runs.
+  function write(q, html) {
+    q.setContents(q.clipboard.convert({ html: html || "" }));
+  }
   reg("quill", {
     mount: function (el, props) {
       props = props || {};
@@ -438,11 +450,11 @@
             readOnly: !!props.readOnly,
             modules: { toolbar: props.toolbar === false ? false : true },
           });
-          if (props.html) q.root.innerHTML = props.html;
+          if (props.html) write(q, props.html);
           return q;
         }),
-        update: function (p) { props = p || props; if (q && p && p.html != null) q.root.innerHTML = p.html; },
-        setContents: function (html) { if (q) q.root.innerHTML = html; },
+        update: function (p) { props = p || props; if (q && p && p.html != null) write(q, p.html); },
+        setContents: function (html) { if (q) write(q, html); },
         setText: function (t) { if (q) q.setText(t); },
         enable: function (on) { if (q) q.enable(on !== false); },
         destroy: function () { el.innerHTML = ""; q = null; },

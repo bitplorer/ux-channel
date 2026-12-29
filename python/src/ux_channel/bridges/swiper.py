@@ -11,7 +11,7 @@ SWIPER_METHODS = ("update", "destroy", "slideTo", "slideNext", "slidePrev")
 
 @dataclass
 class _State:
-    slides: list = field(default_factory=list)  # strings (html/text) or {html, title}
+    slides: list = field(default_factory=list)  # text, or {"html": ...}
     loop: bool = True
     autoplay_ms: int = 0
     pagination: bool = True
@@ -41,9 +41,9 @@ class SwiperBridge(BridgeFactoryMixin):
         slides = []
         for s in st.slides:
             if isinstance(s, dict):
-                slides.append({"html": s.get("html", s.get("content", "")), "title": s.get("title", "")})
+                slides.append({"html": s["html"]} if s.get("html") is not None else str(s.get("content", "")))
             else:
-                slides.append({"html": str(s)})
+                slides.append(str(s))
         return {
             "slides": slides,
             "loop": bool(st.loop),

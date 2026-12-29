@@ -93,7 +93,7 @@ def test_select_datepicker_sortable_swiper_mermaid():
     assert [i["id"] if isinstance(i, dict) else i for i in sort._state.items][0] in ("b", "a")
 
     sw = SwiperBridge(ch)("hero", slides=["One", {"html": "<b>Two</b>"}])
-    assert len(sw.props()["slides"]) == 2
+    assert sw.props()["slides"] == ["One", {"html": "<b>Two</b>"}]
     r = sw.slide_to(1)
     assert any(o.get("method") == "slideTo" for o in r.ops)
 

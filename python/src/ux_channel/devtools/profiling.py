@@ -15,6 +15,7 @@ import pstats
 import statistics
 import time
 from dataclasses import asdict, dataclass, field
+from html import escape
 from pathlib import Path
 from typing import Any, Callable, Sequence
 
@@ -146,34 +147,34 @@ def write_html_report(path, *, title, latencies, pstats_text="", notes=""):
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
     rows = "".join(
-        f"<tr><td>{r.name}</td><td>{r.n}</td><td>{r.p50_ms}</td>"
+        f"<tr><td>{escape(r.name)}</td><td>{r.n}</td><td>{r.p50_ms}</td>"
         f"<td><b>{r.p95_ms}</b></td><td>{r.p99_ms}</td>"
         f"<td>{r.mean_ms}</td><td>{r.min_ms}</td><td>{r.max_ms}</td></tr>"
         for r in latencies
     )
     max_p95 = max((r.p95_ms for r in latencies), default=1.0) or 1.0
     bars = "".join(
-        f'<div><span style="display:inline-block;width:14rem">{r.name}</span>'
+        f'<div><span style="display:inline-block;width:14rem">{escape(r.name)}</span>'
         f'<span style="display:inline-block;background:#7c3aed;color:#fff;'
         f'padding:2px 8px;border-radius:4px;width:{max(2, int(80 * r.p95_ms / max_p95))}%">'
         f"p95 {r.p95_ms} ms</span></div>"
         for r in latencies
     )
-    html = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>{title}</title>
+    html = f"""<!DOCTYPE html><html><head><meta charset="utf-8"><title>{escape(title)}</title>
 <style>body{{font-family:system-ui,sans-serif;margin:2rem}}
 table{{border-collapse:collapse;width:100%}}
 th,td{{border:1px solid #e2e8f0;padding:.4rem .6rem}}
 th{{background:#f8fafc}}
 pre{{background:#0f172a;color:#e2e8f0;padding:1rem;overflow:auto;font-size:.75rem}}
 .note{{color:#64748b}}</style></head><body>
-<h1>{title}</h1>
+<h1>{escape(title)}</h1>
 <p class="note">Users do not configure concurrency — bulkhead/parallel are internal.
 Open <code>profile.speedscope.json</code> in speedscope.app for a flamegraph.</p>
-<p class="note">{notes}</p>
+<p class="note">{escape(notes)}</p>
 <table><tr><th>name</th><th>n</th><th>p50</th><th>p95</th><th>p99</th>
 <th>mean</th><th>min</th><th>max</th></tr>{rows}</table>
 <h2>p95</h2>{bars}
-<pre>{pstats_text.replace('<','<')}</pre></body></html>"""
+<pre>{escape(pstats_text)}</pre></body></html>"""
     path.write_text(html, encoding="utf-8")
     return path
 

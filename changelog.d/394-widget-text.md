@@ -1,0 +1,2 @@
+- **Breaking, security:** the widgets show a value of the app as text (#394): the label and the id of a Sortable item, a Swiper slide that is a string or has `content`, and the popups and the `attribution` of Leaflet. Pass markup as `{"html": ...}`, and never put text of a visitor into it unescaped. Quill reads `html` with its own parser.
+- **Security:** the HTML report of `uxchannel profile` escapes its texts (#394).
