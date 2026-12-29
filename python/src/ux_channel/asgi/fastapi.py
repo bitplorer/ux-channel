@@ -30,7 +30,6 @@ from ux_channel.asgi.pipeline import (
     headers_from_starlette,
     is_form,
     json_object,
-    origin_refused,
     preflight_action,
     rate_limited,
     warn_without_forms,
