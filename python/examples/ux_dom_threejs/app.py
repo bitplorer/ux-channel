@@ -444,4 +444,4 @@ def index():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "package": "three", "ux_channel": "0.1.0"}
+    return {"ok": True}

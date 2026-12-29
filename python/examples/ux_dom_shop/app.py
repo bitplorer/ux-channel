@@ -289,7 +289,7 @@ def index(request: Request):
 
 @app.get("/health")
 def health():
-    return {"ok": True, "orders": len(DB["orders"]), "stock": DB["stock"]}
+    return {"ok": True}
 
 
 def reset_db():

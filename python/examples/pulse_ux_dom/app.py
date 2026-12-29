@@ -219,7 +219,7 @@ def render_page(*, active: str, body: Component, webrtc: str | bool = False) -> 
 
 @app.get("/health")
 def health():
-    return {"ok": True, "app": "pulse_ux_dom", "webrtc": ch.webrtc.diagnose()}
+    return {"ok": True}
 
 
 @app.get("/", response_class=HTMLResponse)

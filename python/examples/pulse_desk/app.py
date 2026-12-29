@@ -283,13 +283,7 @@ def _layout(*, title: str, active: str, body: str, body_attrs: str = "") -> str:
 
 @app.get("/health")
 def health():
-    return {
-        "ok": True,
-        "app": "pulse_desk",
-        "version": "0.1.0",
-        "webrtc": ch.webrtc.diagnose(),
-        "pulses": ch.draft.get("pulses", 0),
-    }
+    return {"ok": True}
 
 
 @app.get("/", response_class=HTMLResponse)

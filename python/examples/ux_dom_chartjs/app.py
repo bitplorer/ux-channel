@@ -421,9 +421,4 @@ def index():
 
 @app.get("/health")
 def health():
-    return {
-        "ok": True,
-        "chart_package": "chart.js",
-        "bridge": ch.bridge.packages(),
-        "stack": ["ux_dom", "ux-channel", "chart.js"],
-    }
+    return {"ok": True}

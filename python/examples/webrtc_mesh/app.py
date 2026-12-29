@@ -180,4 +180,4 @@ def index():
 
 @app.get("/health")
 def health():
-    return {"ok": True, "webrtc": ch.webrtc.diagnose(), "planes": ["signaling", "data", "media"]}
+    return {"ok": True}

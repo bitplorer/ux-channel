@@ -645,5 +645,4 @@ def index():
 
 @app.get("/health")
 def health():
-    m = _market()
-    return {"ok": True, "city": m["city"], "gold_24": m["gold_24"], "ticks": m["ticks"]}
+    return {"ok": True}
