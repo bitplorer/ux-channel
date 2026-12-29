@@ -15,6 +15,7 @@ from ux_channel.devtools.intent_log import MemoryIntentLog
 from ux_channel.devtools.metrics_prom import PrometheusMetrics
 from ux_channel.devtools.observability import InMemoryMetrics, observability_after_hook
 from ux_channel.host import live
+from ux_channel.host.region_component import Region
 from ux_channel.protocol.types import Intent, Result
 
 LONG = "x" * 50_000
@@ -139,7 +140,25 @@ def _late_push(reg, monkeypatch):
     assert not RedisPushBackend(fakeredis.FakeRedis())._is_newer(EVIL, "worker", 0)
 
 
+def _region_push(call):
+    def run(reg, monkeypatch):
+        class Box(Region):
+            @Region.action
+            def save(self):
+                return None
+
+        ch = Channel.boot(config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx"))
+        monkeypatch.setattr(ch, "live", None, raising=False)
+        monkeypatch.setattr("ux_channel.host.region_component._publish_refresh", lambda *a: 1 / 0)
+        box = Box(uid="box").broadcast_on(EVIL).mount(ch)
+        call(ch, box)
+
+    return run
+
+
 @pytest.mark.parametrize("call, start", [
+    (_region_push(lambda ch, box: box._fanout_broadcast(["box"])), "region push publish failed"),
+    (_region_push(lambda ch, box: ch.registry._actions["box.save"].fn()), "region action push failed"),
     (_form_page, "form_page failed"),
     (_finish_after_cancel, "finalize after cancel"),
     (_audit, "audit_failed"),

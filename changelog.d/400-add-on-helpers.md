@@ -1,0 +1,3 @@
+- For an add-on: `off_loop` and `trace_authorized` of `ux_channel.asgi`, and `rate_limiter` of `ux_channel.security`, a budget that all workers share when the Channel has a Redis (#400).
+- `add_route`, `add_socket` and `mount_enhance_routes` count addresses with the `trusted_proxy` of `mount_channel` when they get none of their own. If it was forgotten, all visitors behind a proxy shared one limit.
+- The push topic in two log lines of a region is escaped and cut, as in the others (#425).

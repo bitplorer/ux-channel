@@ -30,7 +30,7 @@ The route needs no login. The host refuses:
 
 - a hello over 4 KB (413)
 - more than 30 hellos a minute from one address (429), unless `address_limit_per_minute` is 0. Behind
-  a proxy, give `mount_enhance_routes` the same `trusted_proxy` as `mount_channel`
+  a proxy, the address is counted as `mount_channel` of the same app was told with `trusted_proxy`
 - a new session while 2,000 others are in use, or 200 from the same address (503 with `Retry-After`).
   A hello never pushes out a session that was used in the last 10 minutes. The limit per address is
   off with `address_limit_per_minute=0` too
