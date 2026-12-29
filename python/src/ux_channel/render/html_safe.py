@@ -50,9 +50,9 @@ def attr_name(name: str) -> str:
     name = name.removeprefix("_").removesuffix("_") or name  # hyperscript uses the attribute "_"
     if name.startswith(("aria_", "data_", "hx_")) or name == "http_equiv":
         name = name.replace("_", "-")
-        if name.startswith(("hx-on-", "data-hx-on-")):  # for htmx hx-on::x is the event htmx:x, and hx-on:x another one
-            name = name.replace("hx-on--", "hx-on::", 1).replace("--", ":").replace("-dot-", ".")
-            name = re.sub("^hx-on-", "hx-on:", name)
+        name = re.sub("^(data-)?hx-on--", r"\1hx-on::", name)  # for htmx hx-on::x is the event htmx:x, and hx-on:x another one
+        name = name.replace("--", ":").replace("-dot-", ".")
+        name = re.sub("^hx-on-", "hx-on:", name)
     elif name.startswith(("xlink_", "xml_", "xmlns_")):
         name = name.replace("_", ":", 1)
     if not re.fullmatch(r"[^\s\x00-\x1f\x7f\"'<>/=]+", name):
@@ -77,8 +77,9 @@ def attr_names(*given: Mapping[str, Any]) -> dict[str, Any]:
 def attr_keyword(name: str) -> str:
     """``data_x`` for ``data-x``; a name that ``attr_name`` would not give back stays as it is."""
     keyword = name.replace("-", "_")
-    # ux-dom writes ``data_a__b`` as ``data-a:b`` and ``data_a_dot_b`` as ``data-a.b``, so these stay as they are.
-    return keyword if attr_name(keyword) == name and not re.search("--|-dot-", name) else name
+    # In a keyword ux-dom reads these as Alpine and Vue names; a name with dashes it leaves alone.
+    respelled = re.search("[vx]-bind|(transition|intersect)-(enter|leave)", name)
+    return keyword if attr_name(keyword) == name and not respelled else name
 
 
 # On these a word for "off" has a meaning. ux-channel.js and true_false_words of ux-dom have the same list.

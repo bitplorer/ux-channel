@@ -25,6 +25,10 @@ NAMES = {
     "_type": "type",
     "aria_expanded": "aria-expanded",
     "data_open_state": "data-open-state",
+    "data_a__b": "data-a:b",
+    "data_a_dot_b": "data-a.b",
+    "data-a--b": "data-a--b",
+    "data-polka-dot-count": "data-polka-dot-count",
     "hx_get": "hx-get",
     "http_equiv": "http-equiv",
     "xlink_href": "xlink:href",
@@ -214,9 +218,12 @@ def test_hx_on_names_the_event_that_htmx_hears(ch, given, name):
     assert name in _written(str(ux_dom.button("Go", **ch.control("Go", extra={given: "run()"}).as_ux_dom())))
 
 
-@pytest.mark.parametrize("given, name", [("data_polka_dot_count", "data-polka-dot-count"), ("data_a__b", "data-a--b")])
-def test_a_data_name_is_the_same_as_text_and_through_ux_dom(ch, given, name):
-    control = ch.control("Go", extra={given: "1"})
+@pytest.mark.parametrize("given", [
+    *(name for name in NAMES if name.startswith(("data", "aria"))),
+    "data-x-bind-a", "data-v-bind", "data-transition-enter", "data_transition_leave_to", "data-intersect-enter",
+])
+def test_a_name_is_the_same_as_text_and_through_ux_dom(ch, given):
+    name, control = attr_name(given), ch.control("Go", extra={given: "1"})
     assert name in _written(f"<i {control}>")
     ux_dom = pytest.importorskip("ux_dom.dom")
     assert name in _written(str(ux_dom.button("Go", **control.as_ux_dom())))
