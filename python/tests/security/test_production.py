@@ -22,7 +22,6 @@ def test_production_rejects_weak_secret():
 def test_production_config_ok():
     sec = secrets.token_urlsafe(48)
     cfg = ChannelConfig.production(sec)
-    assert cfg.expose_internal_errors is False
     assert cfg.require_cap is True
 
 

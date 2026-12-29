@@ -91,7 +91,6 @@ _VARIABLES: dict[str, tuple[str, Callable[[str], object]]] = {
     "max_result_bytes": ("MAX_RESULT_BYTES", int),
     "max_request_bytes": ("MAX_REQUEST_BYTES", int),
     "action_timeout_s": ("ACTION_TIMEOUT_S", float),
-    "expose_internal_errors": ("EXPOSE_ERRORS", _flag),
     "path": ("PATH", str),
     "allowed_origins": ("ALLOWED_ORIGINS", _names),
     "rate_limit_per_minute": ("RATE_LIMIT_PER_MINUTE", int),
@@ -214,8 +213,6 @@ class ChannelConfig:
     # Wire JSON codec, for the whole process too: auto|orjson|ujson|stdlib.
     # None = UX_CHANNEL_WIRE_ENGINE, else auto (best available)
     wire_engine: str | None = None
-    # Never leak exception strings to clients in production
-    expose_internal_errors: bool = False
     # HTTP
     path: str = "/ux-channel"  # public HTTP mount (never dunder-private)
     allowed_origins: tuple[str, ...] = ()
@@ -387,10 +384,6 @@ class ChannelConfig:
                 raise ValueError(
                     'observe="dev" does nothing in production: set trace_enabled=True '
                     "(and trace_http=True for the /trace routes)"
-                )
-            if self.expose_internal_errors:
-                raise ValueError(
-                    "expose_internal_errors must be False in production"
                 )
             if not self.require_cap:
                 warnings.warn(
@@ -575,6 +568,9 @@ class ChannelConfig:
         secret = os.environ.get(f"{prefix}SECRET", "")
         if not secret and env == "production":
             raise ValueError(f"{prefix}SECRET environment variable is required")
+
+        if os.environ.get(f"{prefix}EXPOSE_ERRORS"):
+            raise ValueError(f"{prefix}EXPOSE_ERRORS was removed: the text of an exception is in the log. Unset it")
 
         given: dict[str, object] = {}
         for name, (variable, parse) in _VARIABLES.items():

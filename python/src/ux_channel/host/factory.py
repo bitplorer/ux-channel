@@ -177,7 +177,6 @@ def create_channel(
     renderer: Any = None,
     require_cap: bool | None = None,
     load_entry_points: bool = False,
-    expose_internal_errors: bool | None = None,
     environment: str | None = None,
     redis_url: str | None = None,
     max_in_flight: int | None = None,
@@ -190,8 +189,8 @@ def create_channel(
     Set ``REDIS_URL`` or ``redis_url=`` for multi-worker stores (optional).
 
     ``None`` means "not given" for every argument. With ``config=``, a
-    ``secret``, ``path``, ``environment``, ``require_cap`` or
-    ``expose_internal_errors`` that says something else than the config raises
+    ``secret``, ``path``, ``environment`` or ``require_cap`` that says
+    something else than the config raises
     ``ValueError``; ``redis_url``, ``max_in_flight`` and ``mount_agent_mcp``
     win over it. ``trusted_proxy``, ``static_path`` and ``mount_agent_mcp`` go
     to the host mount. Any other option that cannot be used raises
@@ -210,7 +209,6 @@ def create_channel(
             "secret": secret,
             "environment": environment,
             "require_cap": require_cap,
-            "expose_internal_errors": expose_internal_errors,
         }
         clash = [k for k, v in given.items() if v is not None and v != getattr(config, k)]
         if clash:
@@ -269,7 +267,6 @@ def create_channel(
             cfg = ChannelConfig.production(
                 secret,
                 require_cap=require_cap,
-                expose_internal_errors=bool(expose_internal_errors),
                 path=path,
                 redis_url=resolve_redis_url(redis_url),
                 max_in_flight=max_in_flight,
@@ -287,7 +284,6 @@ def create_channel(
                 secret,
                 renderer=renderer or hub.chain_renderer(),
                 require_cap=require_cap,
-                expose_internal_errors=bool(expose_internal_errors),
                 nonce_store=nonce_store,
                 idempotency_store=idempotency_store,
                 auth_resolver=auth_resolver,

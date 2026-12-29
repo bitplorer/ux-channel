@@ -120,7 +120,6 @@ def test_production_without_config_uses_config_fields(boot):
         ("path", "/other"),
         ("environment", "production"),
         ("require_cap", False),
-        ("expose_internal_errors", True),
         ("secret", "another-secret-key-32chars-minimum!!"),
     ],
 )
@@ -152,15 +151,11 @@ def test_auth_resolver_works_in_production_without_config(boot):
 
 
 @both
-def test_expose_internal_errors_in_production_raises(boot):
-    with pytest.raises(ValueError, match="expose_internal_errors"):
-        boot(
-            None,
-            secret=SECRET,
-            environment="production",
-            allow_memory_stores=True,
-            expose_internal_errors=True,
-        )
+@pytest.mark.parametrize("value", [True, False])
+@pytest.mark.parametrize("more", [{}, {"environment": "production", "allow_memory_stores": True}, {"config": _cfg()}])
+def test_the_removed_expose_internal_errors_raises(boot, more, value):
+    with pytest.raises(TypeError, match="expose_internal_errors"):
+        boot(None, secret=SECRET, expose_internal_errors=value, **more)
 
 
 def test_boot_without_secret_uses_path_and_require_cap():
@@ -170,8 +165,8 @@ def test_boot_without_secret_uses_path_and_require_cap():
 
 
 def test_boot_without_a_config_takes_config_fields():
-    ch = Channel.boot(secret=SECRET, expose_internal_errors=True, max_ops=5)
-    assert (ch.registry.expose_internal_errors, ch.registry.max_ops) == (True, 5)
+    ch = Channel.boot(secret=SECRET, action_timeout_s=5.0, max_ops=5)
+    assert (ch.registry.action_timeout_s, ch.registry.max_ops) == (5.0, 5)
     with pytest.raises(TypeError, match="no_such_option: unknown option"):
         Channel.boot(secret=SECRET, no_such_option=1)
 

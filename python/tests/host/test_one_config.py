@@ -118,7 +118,7 @@ def test_a_registry_without_a_config_takes_all_of_the_first(give, cek):
 
 ARGUMENTS = {
     "secret": SECRET + "x", "require_cap": False, "max_cap_age": 5, "max_html_bytes": 5, "max_ops": 5,
-    "max_result_bytes": 5, "expose_internal_errors": True, "action_timeout_s": 5.0,
+    "max_result_bytes": 5, "action_timeout_s": 5.0,
     "require_principal": True, "previous_secrets": (SECRET + "old",),
 }
 
@@ -159,7 +159,7 @@ def test_a_setting_changed_on_the_registry_is_not_overwritten_in_silence():
 @pytest.mark.parametrize("refused", [
     ChannelConfig.production(SECRET),  # no shared stores
     _with(ChannelConfig.development(SECRET), "previous_secrets", (SECRET + "old",)),  # cek=require
-    _with(ChannelConfig.production(SECRET, allow_memory_stores=True), "expose_internal_errors", True),
+    _with(ChannelConfig.production(SECRET, allow_memory_stores=True), "push_open", True),
     *(
         _with(ChannelConfig.development(SECRET, address_limit_per_minute=1), name, value)
         for name, value in {

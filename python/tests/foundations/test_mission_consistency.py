@@ -89,4 +89,3 @@ def test_production_security_defaults_not_weakened():
     cfg = ChannelConfig.production("prod-secret-key-at-least-32-chars!!")
     assert cfg.require_cap is True
     assert cfg.webrtc_require_ticket is True
-    assert cfg.expose_internal_errors is False
