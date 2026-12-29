@@ -7,7 +7,7 @@ import logging
 
 import pytest
 
-from ux_channel import ActionRegistry, Channel
+from ux_channel import ActionError, ActionRegistry, Channel
 from ux_channel.host.config import ChannelConfig
 from ux_channel.mcp.resources import read_resource
 from ux_channel.protocol.types import Result
@@ -64,6 +64,25 @@ def test_auth_resolver(ch, caplog, how):
     assert DETAIL not in str(result.to_dict())
     assert DETAIL in caplog.text
     assert DETAIL not in str(get_security_bus().recent())
+
+
+@pytest.mark.parametrize("make", [
+    lambda **kw: Channel(ActionRegistry.from_config(ChannelConfig.development(allow_memory_stores=True, **kw))),
+    lambda **kw: Channel.boot(**kw),
+])
+def test_development_keeps_the_text_of_an_action_in_the_log(make, caplog):
+    ch = make(secret="app-error-text-secret-32-chars-min", require_cap=False, cek="off")
+    ch.action("ping")(fails)
+
+    @ch.action("refuse")
+    def refuse():
+        raise ActionError("conflict", "This name is taken")
+
+    result = dispatch(ch, "sync")
+    assert (result.error.code, result.error.message) == ("internal", "internal error")
+    assert DETAIL not in str(result.to_dict()) and DETAIL in caplog.text
+    # What the author wrote for the visitor still arrives.
+    assert ch.registry.dispatch({"action": "refuse"}).error.message == "This name is taken"
 
 
 def test_auth_resolver_shows_the_text_when_errors_are_exposed(ch):

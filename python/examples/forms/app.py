@@ -15,7 +15,7 @@ from ux_channel.render.html import attr_escape
 
 SECRET = "dev-only-change-me"
 # Form posts put fields in intent.form; cap is signed with empty args
-reg = ActionRegistry(secret=SECRET, require_cap=True, expose_internal_errors=True)
+reg = ActionRegistry(secret=SECRET, require_cap=True)
 
 
 def login_form_html(email: str = "", errors: dict | None = None) -> str:

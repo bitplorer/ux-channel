@@ -535,7 +535,6 @@ class ChannelConfig:
         sec = secret or ("dev-" + secrets.token_urlsafe(24))
         traced = _observe(kwargs.get("observe", "dev")) != "off"
         kw = {
-            "expose_internal_errors": True,
             "health_list_actions": True,
             "rate_limit_per_minute": 120_000,  # high for local/demo stress
             "rate_limit_burst": 50_000,
