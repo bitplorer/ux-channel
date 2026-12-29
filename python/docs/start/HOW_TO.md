@@ -75,6 +75,9 @@ ch.html(cart_badge)           # wrapped fragment
 ch.html("cart_badge")         # by uid string
 ```
 
+A region may return a ux-dom element, and `ch.patch(uid, element)` takes one. It is sent as its HTML, with the text
+in it escaped. In a string of your own, write `{element}` or `str(element)`.
+
 ### Class regions
 
 ```python

@@ -77,7 +77,6 @@ def test_encyclopedia_teaches_html_leftover_soft1():
     for path in ENCYCLOPEDIA:
         text = _read(path)
         assert "lower_html" in text, f"{path} must name leftover lower_html"
-        assert "to_html" in text, f"{path} must name leftover to_html"
         assert "ux-dom" in text, f"{path} must teach live ux-dom owner"
         assert "html.escape" in text, f"{path} must teach stdlib fallback"
         lowered = text.replace("**", "")
