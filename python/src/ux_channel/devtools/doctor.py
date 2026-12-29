@@ -45,11 +45,12 @@ _SHARED_BY_REDIS = {
 
 
 def _kept(registry: Any, channel: Any) -> list[str]:
-    """What this Channel keeps in each worker: in our memory stores, or in an app's subclass of one."""
-    return [
+    """What this Channel keeps in each worker: in our memory stores, in an app's subclass of one, or in an add-on."""
+    own = [
         name for name, store in _SHARED_BY_REDIS.items()
         if any(c.__name__.startswith("Memory") for c in type(store(registry, channel)).__mro__)
     ]
+    return own + [name for name, (_, shared) in registry.kept.items() if not shared]
 
 
 def _one_process(kept: list[str]) -> str:

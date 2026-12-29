@@ -444,6 +444,7 @@ class ActionRegistry:
         self.channel: Any = None  # its first Channel
         # MCP sessions of this Channel; mount_channel sets it with the MCP routes.
         self.mcp_sessions: Any = None
+        self.kept: dict[str, tuple[Any, bool]] = {}  # name -> store of an add-on, and if workers share it
         from ux_channel.devtools.ticket_revoke import TicketRevocationList
 
         # Revoked tickets, in this process until connect_stores (Redis) or
@@ -460,6 +461,19 @@ class ActionRegistry:
             from ux_channel.host.factory import connect_stores
 
             connect_stores(self, config)
+
+    def keep(self, name: str, store: Any, *, shared: bool) -> Any:
+        """Close ``store`` when the app stops, and return it. For what an add-on opens.
+
+        ``shared`` says if all workers see the same data. If not, ``ch.doctor()`` names it. ``store.close()``
+        runs in a thread, after the Channel's own stores, and again after each further start of the app.
+        """
+        if name in self.kept:
+            raise ValueError(f"{name!r} is kept already")
+        if inspect.iscoroutinefunction(getattr(store, "close", None)):
+            raise TypeError(f"{name}: close() runs in a thread, so it cannot be async")
+        self.kept[name] = store, shared
+        return store
 
     @property
     def config(self) -> Optional["ChannelConfig"]:
