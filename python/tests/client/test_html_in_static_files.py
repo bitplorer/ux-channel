@@ -43,7 +43,7 @@ ALLOWED = {
     "ux-bridge.js": [("return copy.outerHTML;", READ)],
     "ux-inspector.js": [("dock.innerHTML = strings;", "fixed markup without a value")],
     "ux-peer-dom-drivers.js": [
-        ("el.innerHTML = channel.guardedHtml(html, el);", GUARDED),
+        ("if (checked !== null) el.innerHTML = checked;", GUARDED),
         ("if (!el._uxcRealHtml) el._uxcRealHtml = el.innerHTML;", READ),
     ],
     "adapters/widgets.js": [
