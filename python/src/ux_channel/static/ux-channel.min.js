@@ -290,7 +290,7 @@
   var modals = []; // bottom to top: { el, opener, shown, closing, holder, again }
 
   function openerNow() {
-    var el = answerTo && answerTo.ctrl && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
+    var el = answerTo && answerTo.ctrl && !answerTo.event && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
     if (!el || el === document.body) return null;
     var under = modals.filter(function (m) { return m.el.contains(el); }).pop();
     return {
@@ -834,7 +834,12 @@
   function snapshotEdits(root) {
     if (!answerTo) return [];
     var fields = qsa("input, textarea, select", root);
-    return fields.filter(function (el) { return editedAfter(el, answerTo.taken); }).map(function (el) {
+    return fields.filter(function (el) {
+      var last = edited.get(el);
+      // The event of a widget did not send the text next to it.
+      return editedAfter(el, answerTo.taken)
+        || (answerTo.event && last && !last.sent && String(fieldState(el)) !== String(paintedState(el)));
+    }).map(function (el) {
       var key = fieldKey(el), thing = belongsTo(el);
       return {
         el: el, key: key, thing: thing, last: Object.assign(edited.get(el), { state: fieldState(el) }),
@@ -2410,10 +2415,10 @@
     return formObj;
   }
 
-  // The values of this moment, and what they are for.
-  function takeForm(ctrl) {
+  // The values of this moment, and what they are for. `event`: of a widget, only its own values.
+  function takeForm(ctrl, event) {
     var thing = belongsTo(ctrl);
-    return { ctrl: ctrl, form: liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live };
+    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event };
   }
 
   function sameSubmit(a, b) {
@@ -2421,7 +2426,7 @@
   }
 
   // `item`: values taken earlier, by a call that had to wait. `waiting`: the ones after it.
-  function fireControl(el, signal, item, waiting) {
+  function fireControl(el, signal, item, waiting, event) {
     var ctrl = controlFromEl(el);
     if (!ctrl || (!item && isControlDisabled(ctrl))) return Promise.resolve();
     var action = ctrl.getAttribute("data-channel-action");
@@ -2437,11 +2442,12 @@
     var inflight = signalInFlight[key];
     if (inflight && !replace && !item && !(inflight.live && inflight.over)) {
       // Its answer may set the field back, so the values are taken now.
-      item = takeForm(ctrl);
+      item = takeForm(ctrl, event);
       if (inflight.live) { // Newest wins.
         dropPending(ctrl);
         if (!inflight.sent && !inflight.passed) inflight.item = item;
         else if (inflight.passed || !sameSubmit(item, inflight.item)) inflight.next = item;
+        else inflight.item.event = event; // the widget may be another one by now
       } else if (!sameSubmit(item, inflight.waiting[inflight.waiting.length - 1] || inflight.item)) {
         if (inflight.waiting.length < WAITING_MAX) {
           dropPending(ctrl);
@@ -2463,7 +2469,7 @@
       return Promise.resolve();
     }
     if (!item || signal === "blur") dropPending(ctrl, true); // this call has the latest text
-    item = item || takeForm(ctrl);
+    item = item || takeForm(ctrl, event);
     if (replace && inflight && inflight.abort) {
       try { inflight.abort(); } catch (eAb) {}
     }
@@ -2488,7 +2494,7 @@
     // Once: leaving the page starts a call that still waits.
     function run() {
       if (holder.sent || holder.passed) return holder.sent || Promise.resolve();
-      holder.edits = fieldsWith(ctrl).map(function (f) { return edited.get(f); })
+      holder.edits = (holder.item.event ? [] : fieldsWith(ctrl)).map(function (f) { return edited.get(f); })
         .filter(function (last) { return last && last.at <= holder.item.taken; });
       holder.edits.forEach(function (last) { last.sent = true; });
       return holder.sent = runAction(action, args, cap, target, {
@@ -2512,6 +2518,7 @@
         ctrl.removeAttribute("aria-busy");
         ctrl.classList.remove("ux-busy");
         delete signalInFlight[key];
+        if (holder.item.event && !holder.next) holder.item.event.over(holder.refused);
         if (holder.live) return;
         if (sendWaiting(holder)) return;
         signalCooling[coolKey] = holder;
@@ -2519,7 +2526,8 @@
           if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
         }, SIGNAL_COOLDOWN_MS);
       });
-    holder.first = Promise.race([answered, done]);
+    // The next value of a widget goes out with the Cap that this answer paints.
+    holder.first = item.event ? done : Promise.race([answered, done]);
     holder.done = done;
     holder.settled = holder.first.then(function () {
       holder.over = true;
@@ -2534,8 +2542,23 @@
     var item = holder.next;
     holder.next = null;
     if (!item) return;
-    if (!item.ctrl.isConnected || capKey(item.ctrl) === item.key) fireControl(item.ctrl, "blur", item);
-    else tellVisitor("Your last change was not sent. The page shows something else now.");
+    var ctrl = item.event ? document.getElementById(item.ctrl.id) : item.ctrl;
+    if (ctrl && (!ctrl.isConnected || capKey(ctrl) === item.key)) fireControl(ctrl, "blur", item);
+    else {
+      tellVisitor("Your last change was not sent. The page shows something else now.");
+      if (item.event) item.event.over(true);
+    }
+  }
+
+  // For ux-bridge.js: a widget's event is a field that is left, with these values. False: no control for it.
+  function sendEvent(id, event, values, over) {
+    var ctrl = document.getElementById(id + "--" + event);
+    if (!ctrl || !ctrl.getAttribute("data-channel-action") || isControlDisabled(ctrl)) {
+      if (isDev()) console.warn("[ux-channel] no control for the event", event, "of", id);
+      return false;
+    }
+    fireControl(ctrl, "blur", null, null, { values: values, over: over });
+    return true;
   }
 
   function fieldsWith(ctrl) {
@@ -3460,6 +3483,7 @@
   global.uxChannel = {
     runAction: runAction,
     applyResult: applyResult,
+    sendEvent: sendEvent,
     postIntent: postIntent,
     peerHello: peerHello,
     subscribePush: subscribePush,
