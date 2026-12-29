@@ -53,6 +53,7 @@ uxchannel dashboard
 ```
 
 Live thin view (dev): `GET /ux-channel/dx` — status/inventory without profile samples.
+Production needs `inspect_enabled=True` and the [`trace_token`](../asgi/OBSERVABILITY.md#operator-routes).
 
 ## Extend (team data only)
 

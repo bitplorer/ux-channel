@@ -72,7 +72,7 @@ use with production-shaped doors (tickets, optional Redis), and emit a
 | p95 action latency | ≤ 100 ms (inline) / ≤ 300 ms (http) |
 | WS hello success | ≥ 98% |
 | Room-full handled | 409 not 5xx |
-| Metrics scrape | 200 always |
+| Metrics scrape | 200 always (production: with the `trace_token`) |
 
 Pass = all enabled scenarios meet SLOs. Fail = any breach (exit code 1).
 

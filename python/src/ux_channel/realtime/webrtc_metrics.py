@@ -72,7 +72,7 @@ def note_auth_fail() -> None:
 
 
 def note_room_size(n: int) -> None:
-    """Rolling max only: GET /rtc/metrics is public and room names are not."""
+    """Rolling max only: GET /rtc/metrics never names a room."""
     with rtc_metrics._lock:
         cur = rtc_metrics.gauges.get("room_peers_max", 0)
         if n > cur:

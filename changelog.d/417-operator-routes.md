@@ -1,0 +1,1 @@
+- **Security, breaking:** `GET /metrics`, `GET /rtc/metrics` and `GET /dx` ask for the `trace_token`, as `/trace` does (#417). Production without one answers 401. Give Prometheus the token as a bearer token, see `python/docs/asgi/OBSERVABILITY.md`. `/health`, `/ready` and `/version` stay open.
