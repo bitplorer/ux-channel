@@ -1,4 +1,4 @@
-"""Every function that writes attributes takes the names that ux-dom takes, and no other."""
+"""Every function that writes attributes takes the names and values that ux-dom takes, and no other."""
 
 from __future__ import annotations
 
@@ -6,11 +6,13 @@ from html.parser import HTMLParser
 
 import pytest
 
+from gate.test_set_attr_booleans import _patched
 from ux_channel import Channel
 from ux_channel.bridges import GenericBridge, LeafletBridge
 from ux_channel.host.channel import UiBuilder
 from ux_channel.render import kit, morph_ir
 from ux_channel.render.html import ControlAttrs, action_attrs, button, form_open
+from ux_channel.render.html_safe import attr_keyword, attr_name, attr_value
 
 NAMES = {
     "class_": "class",
@@ -31,6 +33,18 @@ NAMES = {
     "hidden": "hidden",
     "_": "_",
 }
+HX_ON = {
+    "hx_on_click": "hx-on:click",
+    "hx_on__after_request": "hx-on::after-request",
+    "hx_on_button__press": "hx-on:button:press",
+    "data_hx_on_click": "data-hx-on-click",
+    "data_hx_on_htmx__after_request": "data-hx-on-htmx:after-request",
+    "data_hx_on__after_request": "data-hx-on::after-request",
+    "hx_on_htmx__after_request": "hx-on:htmx:after-request",
+    "hx_on_htmx_after_request": "hx-on:htmx-after-request",
+    "hx-on--after-request": "hx-on--after-request",
+    "hx-on::after-request": "hx-on::after-request",
+}
 
 
 @pytest.mark.parametrize("given, name", NAMES.items())
@@ -39,10 +53,10 @@ def test_the_name(given, name):
     assert op["attrs"] == {name: "x"}
 
 
-@pytest.mark.parametrize("given", NAMES)
-def test_ux_dom_gives_the_same(given):
+@pytest.mark.parametrize("given, name", (NAMES | HX_ON).items())
+def test_ux_dom_gives_the_same(given, name):
     tags = pytest.importorskip("ux_dom.dom.src.ext").Tags
-    assert tags.clean_attribute(given) == NAMES[given]
+    assert tags.clean_attribute(given) == name
 
 
 @pytest.mark.parametrize("name", ["href_", "_href", "xlink_href"])
@@ -83,6 +97,7 @@ WRITERS = {
     "mount_html": lambda ch, a: _written(kit.mount_html({"attrs": a})),
     "elem": lambda ch, a: _written(morph_ir.lower_html(morph_ir.elem("i", **a))),
     "region": lambda ch, a: _written(morph_ir.lower_html(morph_ir.region("Box:root", **a))),
+    "ch.body_attrs": lambda ch, a: ch.body_attrs(extra=a),
     "ui.set_attr": lambda ch, a: UiBuilder().set_attr("Box:root", **a)._ops[0]["attrs"],
 }
 KEYWORDS = {
@@ -136,3 +151,63 @@ def test_the_cap_of_a_control_cannot_be_given_again(ch, write):
 def test_a_control_has_the_same_names_as_text_and_as_dict(ch):
     control = ch.control("Go", extra={"_class_name_": "a"})
     assert _written(f"<i {control}>") == control.as_dict()
+
+
+# What is given, and the text in the page; None is an attribute that is not there.
+VALUES = {
+    "hidden": (False, None),
+    "disabled": (True, ""),
+    "title": (None, None),
+    "lang": ("", ""),
+    "tabindex": (0, "0"),
+    "translate": (False, "no"),
+    "autocomplete": (True, "on"),
+    "draggable": (False, "false"),
+    "hx_push_url": (True, "true"),
+    "aria_expanded": (False, "false"),
+    "aria_label": (None, None),
+    "data_open": (True, "true"),
+    "data_list": (["a"], None),
+    "data_map": ({"a": 1}, None),
+    "data_word": ("False", "False"),
+}
+GIVEN = {name: value for name, (value, _) in VALUES.items()}
+WANTED = {attr_name(name): text for name, (_, text) in VALUES.items()}
+KEPT = {name: text for name, text in WANTED.items() if text is not None}
+
+
+@pytest.mark.parametrize("write", [w for name, w in WRITERS.items() if name != "ui.set_attr"],
+                         ids=[name for name in WRITERS if name != "ui.set_attr"])
+def test_every_writer_gives_the_value_its_meaning(ch, write):
+    texts = {name: "" if text in (True, None) else text for name, text in write(ch, GIVEN).items()}
+    assert {name: text for name, text in texts.items() if name in WANTED} == KEPT
+
+
+@pytest.mark.parametrize("write", KEYWORDS.values(), ids=KEYWORDS)
+def test_ux_dom_gives_these_keywords_the_same_meaning(ch, write):
+    given = write(ch, GIVEN)
+    assert {name for name in given if attr_name(name) in WANTED} == {attr_keyword(name) for name in KEPT}
+    written = _written(str(pytest.importorskip("ux_dom.dom").button("Go", **given)))
+    assert {name: written.get(name) for name in WANTED} == {**WANTED, "disabled": "disabled"}
+
+
+def test_the_browser_gives_set_attr_the_same_meaning():
+    """``ui.set_attr`` sends True, False and None as they are."""
+    [op] = UiBuilder().set_attr("Box:root", **GIVEN)._ops
+    page = f"<button id='a' {' '.join(f'{name}=x' for name in WANTED if not isinstance(GIVEN.get(name.replace('-', '_')), (list, dict)))}>"
+    assert _patched("ux-channel.js", page, op["attrs"])["attrs"] == {"id": "a", **KEPT}
+
+
+def test_the_words_are_those_of_ux_dom():
+    words = pytest.importorskip("ux_dom.dom.src.utils.dom_util")
+    for name in [*words._TRUE_FALSE_WORDS, "aria-x", "data-x", "ARIA-X", "hidden", "title"]:
+        wanted = words.true_false_words(name) or (True, None)
+        assert (attr_value(name, True), attr_value(name, False)) == wanted, name
+
+
+@pytest.mark.parametrize("given, name", HX_ON.items())
+def test_hx_on_names_the_event_that_htmx_hears(ch, given, name):
+    """Tried in Chrome with htmx 2.0.4: one colon before ``after-request`` is an event nothing sends."""
+    assert name in _written(button("Go", "Go", **{given: "run()"}))
+    ux_dom = pytest.importorskip("ux_dom.dom")
+    assert name in _written(str(ux_dom.button("Go", **ch.control("Go", extra={given: "run()"}).as_ux_dom())))

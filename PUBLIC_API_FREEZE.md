@@ -77,7 +77,7 @@ Rust peer: same cap algorithm + CXB decode vs `conformance/`.
 | `security` | `intent_headers`, `attenuate` |
 | `asgi` | `mount_channel` |
 | `realtime` | WebRTC / media |
-| `bridge` / `bridges` | widgets |
+| `bridge` / `bridges` | widgets; `BridgePlane()` for a package with bridges |
 | `devtools` | audit / CLI |
 | `foundations` | Quantity |
 | `workplace` / `agent_runtime` / `mcp` | product planes |

@@ -50,6 +50,9 @@ def attr_name(name: str) -> str:
     name = name.removeprefix("_").removesuffix("_") or name  # hyperscript uses the attribute "_"
     if name.startswith(("aria_", "data_", "hx_")) or name == "http_equiv":
         name = name.replace("_", "-")
+        if name.startswith(("hx-on-", "data-hx-on-")):  # for htmx hx-on::x is the event htmx:x, and hx-on:x another one
+            name = name.replace("hx-on--", "hx-on::", 1).replace("--", ":")
+            name = re.sub("^hx-on-", "hx-on:", name)
     elif name.startswith(("xlink_", "xml_", "xmlns_")):
         name = name.replace("_", ":", 1)
     if not re.fullmatch(r"[^\s\x00-\x1f\x7f\"'<>/=]+", name):
@@ -74,7 +77,34 @@ def attr_names(*given: Mapping[str, Any]) -> dict[str, Any]:
 def attr_keyword(name: str) -> str:
     """``data_x`` for ``data-x``; a name that ``attr_name`` would not give back stays as it is."""
     keyword = name.replace("-", "_")
-    return keyword if attr_name(keyword) == name else name
+    # ux-dom writes ``data_a__b`` as ``data-a:b``, so two dashes stay.
+    return keyword if attr_name(keyword) == name and "--" not in name else name
+
+
+# On these a word for "off" has a meaning. ux-channel.js and true_false_words of ux-dom have the same list.
+_TRUE_FALSE = re.compile(
+    r"aria-.*|data-.*|contenteditable|draggable|focusable|spellcheck|writingsuggestions"
+    r"|hx-(boost|history|push-url|replace-url|validate)",
+    re.I | re.S,
+)
+_OTHER_WORDS = {
+    **dict.fromkeys(("autocapitalize", "autocomplete", "autocorrect"), ("on", "off")),
+    "translate": ("yes", "no"),
+}
+
+
+def attr_value(name: str, value: Any) -> str | bool | None:
+    """What ``set_attr`` makes of a value: its text, True for present without a text, None for left out."""
+    if isinstance(value, bool):
+        words = ("true", "false") if _TRUE_FALSE.fullmatch(name) else _OTHER_WORDS.get(name.lower())
+        return words[not value] if words else value or None
+    return None if value is None or isinstance(value, (list, tuple, dict)) else str(value)
+
+
+def attr_values(*given: Mapping[str, Any]) -> dict[str, str | bool]:
+    """``attr_names`` with each value as ``attr_value`` gives it, without those that are left out."""
+    read = {name: attr_value(name, value) for name, value in attr_names(*given).items()}
+    return {name: value for name, value in read.items() if value is not None}
 
 
 def attr(name: str, value: Any) -> str:
