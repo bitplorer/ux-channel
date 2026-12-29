@@ -239,7 +239,7 @@ def test_peer_range_is_one_major_and_contains_the_cdn_version(tmp_path, key):
     for url in urls:
         cdn = [int(n) for n in re.search(rf"/{npm}[@/](\d+(?:\.\d+)*)", url)[1].split(".")]
         assert cdn[0] == lowest[0], url
-        assert len(cdn) == 1 or cdn >= lowest, url  # "@11" is the newest 11.x
+        assert len(cdn) == 3 and cdn >= lowest, url
 
 
 @pytest.mark.parametrize("name", ["3d-force-graph", "class", "nul"])

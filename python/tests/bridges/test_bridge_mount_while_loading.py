@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from importlib.resources import files
 from pathlib import Path
 
 import pytest
+
+from ux_channel.bridge.bridge_scaffold import _WIDGETS_JS_PACKAGES
 
 _STATIC = Path(str(files("ux_channel"))) / "static"
 
@@ -19,7 +22,7 @@ const vm = require("node:vm");
 const load = (path) => vm.runInThisContext(readFileSync(path, "utf8"), path);
 let hosts = [];
 const host = (name, pkg) => ({
-  name, style: {}, appendChild() {},
+  name, style: {}, classList: { add() {} }, appendChild() {},
   get isConnected() { return hosts.includes(this); },
   getAttribute(a) { return { "data-channel-bridge-id": "w", "data-channel-bridge-package": pkg }[a]; },
 });
@@ -212,6 +215,22 @@ def test_a_shipped_widget_requests_its_library_again_after_a_failure():
         "log.push(`requests ${scripts.length}`);"
     )
     assert _run(scenario, "leaflet") == [["reported offline", "requests 2"], []]
+
+
+@pytest.mark.parametrize("package", _WIDGETS_JS_PACKAGES)
+def test_a_shipped_widget_takes_only_the_file_it_was_written_for(package):
+    scenario = (
+        "const add = document.head.appendChild; const files = [];"
+        "document.head.appendChild = (el) => { files.push(el); add(el); };"
+        "load(process.argv[2] + '/adapters/widgets.js'); await settle(); log.length = 0;"
+        "log.push(...files.map((f) => [f.src || f.href, f.integrity, f.crossOrigin]));"
+    )
+    files, _ = _run(scenario, package)
+    assert files
+    for url, integrity, cross_origin in files:
+        assert re.search(r"[@/]\d+\.\d+\.\d+/.+\.(js|css)$", url), url
+        assert re.fullmatch(r"sha256-[\w+/]{43}=|sha512-[\w+/]{86}==", integrity), url
+        assert cross_origin == "anonymous"  # without it the browser cannot check the hash
 
 
 @pytest.mark.parametrize("package", ["leaflet", "tom-select"])

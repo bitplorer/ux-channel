@@ -1,0 +1,1 @@
+- **Security:** `widgets.js` loads exact versions from the CDN, and the browser checks a hash of every script and stylesheet (#384). Another content is refused and the widget does not load. `swiper` is 11.2.10 and `mermaid` 10.9.8; they were the newest 11.x and 10.x.

@@ -23,17 +23,22 @@
   global.__UX_WIDGETS_LOADED__ = true;
   var reg = global.uxBridge.register.bind(global.uxBridge);
 
-  function loadCss(href, id) {
+  // An exact version and its hash: the browser refuses a file that is not this one.
+  function loadCss(href, id, integrity) {
     if (id && document.getElementById(id)) return;
     var l = document.createElement("link");
     l.rel = "stylesheet";
+    l.integrity = integrity;
+    l.crossOrigin = "anonymous";
     l.href = href;
     if (id) l.id = id;
     document.head.appendChild(l);
   }
-  function loadScript(src) {
+  function loadScript(src, integrity) {
     return new Promise(function (resolve, reject) {
       var s = document.createElement("script");
+      s.integrity = integrity;
+      s.crossOrigin = "anonymous";
       s.src = src;
       s.onload = function () { resolve(); };
       s.onerror = reject;
@@ -54,8 +59,10 @@
   function loadLeaflet() {
     if (global.L) return Promise.resolve(global.L);
     return once("leaflet", function () {
-      loadCss("https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", "ux-leaflet-css");
-      return loadScript("https://unpkg.com/leaflet@1.9.4/dist/leaflet.js").then(function () { return global.L; });
+      loadCss("https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", "ux-leaflet-css",
+        "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=");
+      return loadScript("https://unpkg.com/leaflet@1.9.4/dist/leaflet.js",
+        "sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=").then(function () { return global.L; });
     });
   }
   reg("leaflet", {
@@ -107,9 +114,12 @@
   function loadCM() {
     if (global.CodeMirror) return Promise.resolve(global.CodeMirror);
     return once("codemirror", function () {
-      loadCss("https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css", "ux-cm-css");
-      loadCss("https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css", "ux-cm-theme");
-      return loadScript("https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js").then(function () { return global.CodeMirror; });
+      loadCss("https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css", "ux-cm-css",
+        "sha512-uf06llspW44/LZpHzHT6qBOIVODjWtv4MxCricRxkzvopAlSWnTf6hpZTFxuuZcuNE9CBQhqE0Seu1CoRk84nQ==");
+      loadCss("https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/theme/material-darker.min.css", "ux-cm-theme",
+        "sha512-2OhXH4Il3n2tHKwLLSDPhrkgnLBC+6lHGGQzSFi3chgVB6DJ/v6+nbx+XYO9CugQyHVF/8D/0k3Hx1eaUK2K9g==");
+      return loadScript("https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.js",
+        "sha512-OeZ4Yrb/W7d2W4rAMOO0HQ9Ro/aWLtpW9BUSR2UOWnSV2hprXLkkYnnCGc9NeLUxxE4ZG7zN16UuT1Elqq8Opg==").then(function () { return global.CodeMirror; });
     });
   }
   reg("codemirror", {
@@ -145,8 +155,10 @@
   function loadTom() {
     if (global.TomSelect) return Promise.resolve(global.TomSelect);
     return once("tom-select", function () {
-      loadCss("https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.default.min.css", "ux-ts-css");
-      return loadScript("https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js").then(function () { return global.TomSelect; });
+      loadCss("https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.default.min.css", "ux-ts-css",
+        "sha256-NfDv6QrKTHFPRc1ROdhIffJpHnjU84SsJ/gXOPnWd50=");
+      return loadScript("https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/js/tom-select.complete.min.js",
+        "sha256-KNeF6xW5o/tW1oae5XlS4JCNADoM+RHqrnoUqL6pvHY=").then(function () { return global.TomSelect; });
     });
   }
   reg("tom-select", {
@@ -196,9 +208,12 @@
   function loadFp() {
     if (global.flatpickr) return Promise.resolve(global.flatpickr);
     return once("flatpickr", function () {
-      loadCss("https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css", "ux-fp-css");
-      loadCss("https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/themes/dark.css", "ux-fp-dark");
-      return loadScript("https://cdn.jsdelivr.net/npm/flatpickr@4.6.13").then(function () { return global.flatpickr; });
+      loadCss("https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css", "ux-fp-css",
+        "sha256-GzSkJVLJbxDk36qko2cnawOGiqz/Y8GsQv/jMTUrx1Q=");
+      loadCss("https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/themes/dark.css", "ux-fp-dark",
+        "sha256-R3mLdqOKw6YrGuZYxWbg7TtMvLEVFzrmIPDbiVL5NhI=");
+      return loadScript("https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.js",
+        "sha256-Huqxy3eUcaCwqqk92RwusapTfWlvAasF6p2rxV6FJaE=").then(function () { return global.flatpickr; });
     });
   }
   reg("flatpickr", {
@@ -238,7 +253,8 @@
   function loadSortable() {
     if (global.Sortable) return Promise.resolve(global.Sortable);
     return once("sortablejs", function () {
-      return loadScript("https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js").then(function () { return global.Sortable; });
+      return loadScript("https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js",
+        "sha256-ymhDBwPE9ZYOkHNYZ8bpTSm1o943EH2BAOWjAQB+nm4=").then(function () { return global.Sortable; });
     });
   }
   reg("sortablejs", {
@@ -294,8 +310,10 @@
   function loadSwiper() {
     if (global.Swiper) return Promise.resolve(global.Swiper);
     return once("swiper", function () {
-      loadCss("https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.css", "ux-swiper-css");
-      return loadScript("https://cdn.jsdelivr.net/npm/swiper@11/swiper-bundle.min.js").then(function () { return global.Swiper; });
+      loadCss("https://cdn.jsdelivr.net/npm/swiper@11.2.10/swiper-bundle.min.css", "ux-swiper-css",
+        "sha256-dMpqrlRo28kkeQw7TSGaCJuQo0utU6D3yjpz5ztvWrg=");
+      return loadScript("https://cdn.jsdelivr.net/npm/swiper@11.2.10/swiper-bundle.min.js",
+        "sha256-mF8SJMDu7JnTZ6nbNeWORLIefrnORYMbFbTBCOQf2X8=").then(function () { return global.Swiper; });
     });
   }
   reg("swiper", {
@@ -360,7 +378,8 @@
   function loadMermaid() {
     if (global.mermaid) return Promise.resolve(global.mermaid);
     return once("mermaid", function () {
-      return loadScript("https://cdn.jsdelivr.net/npm/mermaid@10/dist/mermaid.min.js").then(function () {
+      return loadScript("https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js",
+        "sha256-jWB9fvHQd6iqIC4Y5iISv6mSxov+q8XPRdUaEo/mZ10=").then(function () {
         global.mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict" });
         return global.mermaid;
       });
@@ -398,8 +417,10 @@
   function loadQuill() {
     if (global.Quill) return Promise.resolve(global.Quill);
     return once("quill", function () {
-      loadCss("https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.snow.css", "ux-quill-css");
-      return loadScript("https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.js").then(function () { return global.Quill; });
+      loadCss("https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.snow.css", "ux-quill-css",
+        "sha256-YAWsUh9IimrexPGsNujui9SYWqnr0UrXCEJw8bZCgtc=");
+      return loadScript("https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.js",
+        "sha256-5q7uUOOlr88Io5YhQk3lgYcoB/P3+5Awq1lf0rRa7+Y=").then(function () { return global.Quill; });
     });
   }
   reg("quill", {
@@ -432,13 +453,8 @@
 
   function loadLottie() {
     if (global.lottie) return Promise.resolve(global.lottie);
-    return new Promise(function (resolve, reject) {
-      var s = document.createElement("script");
-      s.src = "https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js";
-      s.onload = function () { resolve(global.lottie); };
-      s.onerror = reject;
-      document.head.appendChild(s);
-    });
+    return loadScript("https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js",
+      "sha512-jEnuDt6jfecCjthQAJ+ed0MTVA++5ZKmlUcmDGBv2vUI/REn6FuIdixLNnQT+vKusE2hhTk2is3cFvv5wA+Sgg==").then(function () { return global.lottie; });
   }
   reg("lottie-web", {
     mount: function (el, props) {
