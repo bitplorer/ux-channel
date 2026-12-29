@@ -119,6 +119,22 @@ def test_every_room_route_refuses_what_the_ticket_does_not_cover(route):
     assert route(client, "lobby", {"ticket": good}, OWN) == 403
 
 
+def test_another_site_needs_an_allowed_origin_also_in_development(route):
+    for allowed, status in (((), {403}), (("https://evil.example",), {200, 202, 404})):
+        app = FastAPI()
+        ch = Channel.boot(app, config=ChannelConfig.development(
+            "dev-secret-key-at-least-32-chars!!!", webrtc_require_ticket=True, allowed_origins=allowed,
+            whip_enabled=True, sfu_provider="livekit", sfu_url="wss://sfu.example",
+            sfu_api_key="key", sfu_api_secret="secret-secret-secret-secret-1234",
+        ))
+        client = TestClient(app, base_url="https://app.example.com")
+        ticket = {"ticket": ch.webrtc.sign_ticket("lobby", sub="ann", publish=True)}
+        assert route(client, "lobby", ticket, FOREIGN) in status
+        # OBS, a native WHIP client or a server sends no Origin: the ticket is enough.
+        assert route(client, "lobby", ticket, {}) in (200, 202, 404)
+        assert route(client, "lobby", {}, {}) == 403
+
+
 def test_every_room_route_is_rate_limited(route):
     ch, client = _boot(webrtc_rate_per_minute=1, webrtc_rate_burst=3)
     ticket = {"ticket": ch.webrtc.sign_ticket("lobby", sub="ann")}

@@ -70,5 +70,5 @@ def test_both_modes_take_the_same_room_names(room):
             return None
 
     assert takes("sfu") == takes("mesh")
-    status, body = handle_sfu_token(SimpleNamespace(**{**vars(ch.config), "webrtc_require_ticket": False, "webrtc_require_origin": False}), {"room": room})
+    status, body = handle_sfu_token(SimpleNamespace(**{**vars(ch.config), "webrtc_require_ticket": False}), {"room": room})
     assert (status == 400) == (takes("mesh") is None), body

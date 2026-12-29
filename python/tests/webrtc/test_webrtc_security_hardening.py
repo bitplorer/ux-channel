@@ -71,7 +71,6 @@ def test_poll_ok_long_peer():
 def test_ticket_required_in_production_defaults():
     cfg = ChannelConfig.production("prod-secret-key-at-least-32-chars!!")
     assert cfg.webrtc_require_ticket is True
-    assert cfg.webrtc_require_origin is True
     status, body = handle_rtc_poll(cfg, store=MemoryRtcStore(), room="lobby", peer="peer_ok_1")
     assert status == 403
 

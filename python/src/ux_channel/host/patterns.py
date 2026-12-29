@@ -214,7 +214,6 @@ cfg = ChannelConfig.production(
     redis_url=os.environ["REDIS_URL"],
     webrtc_enabled=True,
     webrtc_require_ticket=True,
-    webrtc_require_origin=True,
     # sfu_provider="livekit", sfu_url=..., sfu_api_key=..., sfu_api_secret=...
 )
 # uxchannel check --env production --secret "$UX_CHANNEL_SECRET"
