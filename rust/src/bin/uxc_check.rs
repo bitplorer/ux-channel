@@ -574,7 +574,7 @@ fn http_get(url: &str) -> Result<String, String> {
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .ok();
-    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n");
+    let req = format!("GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nConnection: close\r\n\r\n");
     stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;
     let mut buf = Vec::new();
     stream.read_to_end(&mut buf).map_err(|e| e.to_string())?;
@@ -589,7 +589,7 @@ fn http_post(url: &str, body: &[u8], content_type: &str) -> Result<String, Strin
         .set_read_timeout(Some(Duration::from_secs(5)))
         .ok();
     let req = format!(
-        "POST {path} HTTP/1.1\r\nHost: {host}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        "POST {path} HTTP/1.1\r\nHost: {host}:{port}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         body.len()
     );
     stream.write_all(req.as_bytes()).map_err(|e| e.to_string())?;

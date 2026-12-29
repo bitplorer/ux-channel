@@ -1,0 +1,1 @@
+- **Security, breaking:** only the page of the Rust `uxc_peer` itself may post to it from a browser. The CORS headers and the answer to `OPTIONS` are gone, a `POST` with another `Origin` gets 403, and so does every request whose `Host` is not the peer. Programs that send no `Origin` work as before.

@@ -15,7 +15,7 @@
 
 use std::env;
 use std::io::{self, ErrorKind, Read, Write};
-use std::net::{Shutdown, TcpListener, TcpStream};
+use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -140,10 +140,11 @@ fn main() {
             continue;
         }
         let peer = Arc::clone(&peer);
+        let host = host.clone();
         let _ = thread::Builder::new().spawn(move || {
             let _slot = slot;
             // An error here is a client that left or was too slow.
-            let _ = serve(stream, &peer, demo_mode);
+            let _ = serve(stream, &peer, demo_mode, &host);
         });
     }
 }
@@ -151,6 +152,8 @@ fn main() {
 struct Request {
     method: String,
     path: String,
+    host: String,
+    origin: Option<String>,
     body: Vec<u8>,
 }
 
@@ -160,19 +163,42 @@ struct Answer {
     body: Vec<u8>,
 }
 
+/// Whether `host` (a Host header, or an Origin without its scheme) names this peer.
+///
+/// A website can give its own name the address of this machine; such a name is not ours.
+fn is_own(host: &str, local: SocketAddr, bound: &str) -> bool {
+    let port = local.port();
+    let host = if host.contains(':') {
+        host.to_string()
+    } else {
+        format!("{host}:80")
+    };
+    let own = [
+        SocketAddr::new(local.ip().to_canonical(), port).to_string(),
+        format!("localhost:{port}"),
+        format!("{bound}:{port}"),
+    ];
+    own.iter().any(|name| name.eq_ignore_ascii_case(&host))
+}
+
 /// One request, one answer, then the connection ends.
-fn serve(mut stream: TcpStream, peer: &Peer, demo_mode: bool) -> io::Result<()> {
+fn serve(mut stream: TcpStream, peer: &Peer, demo_mode: bool, bound: &str) -> io::Result<()> {
     let end = Instant::now() + MAX_TIME;
+    let local = stream.local_addr()?;
+    let own = |host: &str| is_own(host, local, bound);
     let answer = match read_request(&mut stream, end)? {
+        Ok(request) if !own(&request.host) => refuse(403, "forbidden", "unknown Host"),
+        Ok(Request { method, origin: Some(origin), .. })
+            if method == "POST" && !origin.strip_prefix("http://").is_some_and(own) =>
+        {
+            refuse(403, "forbidden", "a page of another origin")
+        }
         Ok(request) => route(peer, demo_mode, &request),
         Err(refused) => refused,
     };
     let reason = if answer.status < 400 { "OK" } else { "Error" };
     let head = format!(
-        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\
-         Access-Control-Allow-Origin: *\r\n\
-         Access-Control-Allow-Headers: Content-Type, Accept\r\n\
-         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\r\n",
+        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
         answer.status,
         answer.content_type,
         answer.body.len(),
@@ -247,6 +273,8 @@ fn read_request(stream: &mut TcpStream, end: Instant) -> io::Result<Result<Reque
     let path = target.split('?').next().unwrap_or("").to_string();
 
     let mut length = None;
+    let mut host = None;
+    let mut origin = None;
     for line in lines {
         let (name, value) = match line.split_once(':') {
             Some(pair) => pair,
@@ -260,18 +288,26 @@ fn read_request(stream: &mut TcpStream, end: Instant) -> io::Result<Result<Reque
         if name.eq_ignore_ascii_case("transfer-encoding") {
             return Ok(Err(refuse(411, "length_required", "send a Content-Length")));
         }
+        let value = value.trim_matches([' ', '\t']);
+        for (known, kept) in [("host", &mut host), ("origin", &mut origin)] {
+            if name.eq_ignore_ascii_case(known) && kept.replace(value.to_string()).is_some() {
+                return bad("a header came twice");
+            }
+        }
         if name.eq_ignore_ascii_case("content-length") {
-            let digits = value.trim_matches([' ', '\t']);
             // `parse` alone would take "+5".
-            if length.is_some() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+            if length.is_some() || !value.bytes().all(|b| b.is_ascii_digit()) {
                 return bad("bad Content-Length");
             }
-            match digits.parse::<usize>() {
+            match value.parse::<usize>() {
                 Ok(n) => length = Some(n),
                 Err(_) => return bad("bad Content-Length"),
             }
         }
     }
+    let Some(host) = host else {
+        return bad("Host is missing");
+    };
     let length = length.unwrap_or(0);
     if length > MAX_BODY {
         return Ok(Err(refuse(413, "payload_too_large", "request too large")));
@@ -285,7 +321,13 @@ fn read_request(stream: &mut TcpStream, end: Instant) -> io::Result<Result<Reque
         }
     }
     body.truncate(length);
-    Ok(Ok(Request { method, path, body }))
+    Ok(Ok(Request {
+        method,
+        path,
+        host,
+        origin,
+        body,
+    }))
 }
 
 fn route(peer: &Peer, demo_mode: bool, request: &Request) -> Answer {
@@ -328,11 +370,6 @@ fn route(peer: &Peer, demo_mode: bool, request: &Request) -> Answer {
             json_answer(200, &body)
         }
         ("POST", "/ux-channel/action") => handle_action(peer, &request.body),
-        ("OPTIONS", _) => Answer {
-            status: 200,
-            content_type: "text/plain",
-            body: Vec::new(),
-        },
         _ => refuse(404, "not_found", "no such route"),
     }
 }

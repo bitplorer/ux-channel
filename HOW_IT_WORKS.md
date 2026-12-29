@@ -486,7 +486,6 @@ flowchart TD
 | `GET` | `/` | Interactive demo HTML | — | Moving demo |
 | `GET` | `/ux-channel/health` | Capability advertisement | — | Always |
 | `POST` | `/ux-channel/action` | **Main product path** Intent→Result | Intent | Always |
-| `OPTIONS` | `*` | CORS preflight | — | Browser demos |
 
 Default bind: host `127.0.0.1` (this machine only), port `8787` (`UXC_HOST` / `UXC_PORT`).
 
