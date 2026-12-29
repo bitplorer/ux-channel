@@ -2,18 +2,22 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
+from starlette.applications import Starlette
+from starlette.requests import Request
 from starlette.testclient import TestClient
 
 from ux_channel import ActionRegistry, Channel, ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
+from ux_channel.asgi.starlette import mount_channel_starlette, ready_response
 from ux_channel.devtools.metrics_prom import PrometheusMetrics
 
 BASE = "/ux-channel"
-ROUTES = ["/metrics", "/rtc/metrics", "/dx", "/trace", "/trace/conversations"]
+ROUTES = ["/metrics", "/rtc/metrics", "/version", "/dx", "/trace", "/trace/conversations"]
 
 
 def _client(environment, **fields):
@@ -58,7 +62,7 @@ def test_development_needs_no_token_but_refuses_another_site(route):
 def test_no_config_is_not_development():
     app = FastAPI()
     mount_channel(app, ActionRegistry(secret="operator-routes-secret-0123456789-abcdef"))
-    for route in ("/metrics", "/rtc/metrics"):  # the others need trace_http
+    for route in ("/metrics", "/rtc/metrics", "/version"):  # the others need trace_http
         assert TestClient(app).get(BASE + route).status_code == 401
 
 
@@ -81,3 +85,22 @@ def test_the_soak_harness_sends_the_token_and_does_not_show_it(monkeypatch):
 def test_dx_stays_off_in_production_without_inspect_enabled():
     http = _client("production", trace_token="t")
     assert http.get(f"{BASE}/dx", headers={"authorization": "Bearer t"}).status_code == 404
+
+
+@pytest.mark.parametrize("mount", [mount_channel, mount_channel_starlette])
+def test_ready_is_open_and_says_more_only_with_the_token(mount):
+    config = ChannelConfig.production("operator-routes-secret-0123456789-abcdef", allow_memory_stores=True, trace_token="t")
+    app = FastAPI() if mount is mount_channel else Starlette()
+    mount(app, ActionRegistry.from_config(config), config=config)
+    http, token = TestClient(app), {"authorization": "Bearer t"}
+    got = http.get(f"{BASE}/ready")
+    assert got.status_code == 200 and got.json() == {"ok": True, "status": "ready"}
+    told = http.get(f"{BASE}/ready", headers=token).json()
+    assert told["ok"] is True and told["version"] and told["has_nonce_store"] is True
+    assert http.get(f"{BASE}/version").status_code == 401
+    assert http.get(f"{BASE}/version", headers=token).json()["version"] == told["version"]
+
+
+def test_not_ready_is_a_503_without_details():
+    got = ready_response(Request({"type": "http", "headers": [], "query_string": b""}), None, None)
+    assert got.status_code == 503 and json.loads(got.body) == {"ok": False, "status": "not_ready"}

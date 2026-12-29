@@ -89,7 +89,7 @@ Attributes: `uid.action`, `uid.request_id`, `uid.ok`, `uid.duration_ms`, …
 ## Operator routes
 
 `GET /metrics` (Prometheus text, if `app.state.ux_channel_metrics` is set), `GET /rtc/metrics` (JSON),
-`GET /dx` and `/trace*` are for whoever runs the app. They ask for `trace_token`
+`GET /version`, `GET /dx` and `/trace*` are for whoever runs the app. They ask for `trace_token`
 (`UX_CHANNEL_TRACE_TOKEN`). Without one configured they answer 401. Only a config that says
 development needs none, and then they refuse other sites.
 
@@ -108,7 +108,8 @@ scrape_configs:
 
 `?token=` works too, but a URL ends up in access logs. The same token opens `/trace`, if `trace_http` is on.
 
-`/health`, `/ready` and `/version` stay open for probes.
+`/health` and `/ready` stay open for probes. `/ready` answers `ok` and `status` with 200 or 503; with the token also
+the version and which protections are on.
 
 ## Separation of concerns
 
