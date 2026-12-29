@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from ux_channel.render.html_safe import _html_escape, _ux_dom_to_html
+from ux_channel.render.html_safe import _html_escape
 from ux_channel.render.morph_ir import elem, lower_html, region, text_node
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -37,7 +37,6 @@ def test_no_root_all_fashion_add_for_html_owner():
 
     assert "lower_html" not in ux_channel.__all__
     assert "_html_escape" not in ux_channel.__all__
-    assert "_ux_dom_to_html" not in ux_channel.__all__
 
 
 def test_lower_html_stdlib_escape_when_ux_dom_absent(monkeypatch):
@@ -62,21 +61,6 @@ def test_lower_html_prefers_ux_dom_escape_when_present(monkeypatch):
     assert seen == ["hi"]
 
 
-def test_ux_dom_serializes_its_own_nodes(monkeypatch):
-    import ux_channel.render.html_safe as html_safe
-
-    class Tree:
-        def __render__(self):
-            raise AssertionError("ux-dom serializes, not the node itself")
-
-    monkeypatch.setattr(
-        html_safe,
-        "_UX_SERIALIZE",
-        (lambda _v: True, lambda _v, *, encoding="utf-8": b"<b>once</b>"),
-    )
-    assert _ux_dom_to_html(Tree()) == "<b>once</b>"
-
-
 def test_region_lower_html_still_projects_ir():
     html = lower_html(region("cart", elem("span", "3 items", class_="n")))
     assert 'data-channel-id="cart"' in html
@@ -88,10 +72,3 @@ def test_html_escape_stdlib_when_owner_absent(monkeypatch):
 
     monkeypatch.setattr(html_safe, "_UX_ESCAPE", None)
     assert "&lt;" in _html_escape("<z>")
-
-
-def test_ux_dom_to_html_none_when_unloadable(monkeypatch):
-    import ux_channel.render.html_safe as html_safe
-
-    monkeypatch.setattr(html_safe, "_UX_SERIALIZE", None)
-    assert _ux_dom_to_html(object()) is None
