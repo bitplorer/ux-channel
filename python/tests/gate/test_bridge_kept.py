@@ -38,6 +38,10 @@ WANT = {
     "a destroy that empties the host around a kept widget": [[], USED, [2, ["a", "b", "s"], 2]],
     "radios of two widgets": ["m", "m"],
     "a style with a variable": ["9px", "20px"],
+    "a library that writes into its props": [
+        [["mount"], ['update {"list":[{"n":2}]}'], []],
+        [{"list": [{"n": 2}], "x": 1}] * 2,
+    ],
     "the library and the server change class and style": ["100px", "blue", "", ["lib", "three"]],
     "an update right after a paint while it loads": [['mount s {"slow":1}', "destroy s", "mount s {}", "update s"], 1],
     "a field of the page with the same name goes": True,

@@ -238,6 +238,17 @@ export const cases = {
     await t.push(morph(host("a", {}, { more: ' style="--p:9px;padding:var(--p)"' })));
     return t.ev("[getComputedStyle(host('a')).paddingTop, host('a').style.minHeight]");
   } },
+  // Chart.js does so: it adds colours to the data that it is given.
+  "a library that writes into its props": { html: box(host("a", { list: [{ n: 1 }] }, { pkg: "writes" })), async run(t) {
+    await start(t);
+    await t.ev(`uxBridge.register("writes", { fills: true, mount(el, props) { props.list[0].color = "red"; props.more = 1; log.push("mount");
+      return { update(p) { log.push("update " + JSON.stringify(p)); if (p.list) p.list[0].color = "red"; } }; } }); uxBridge.scan(document); 0`);
+    await t.painted();
+    const out = [];
+    for (const n of [1, 2, 2]) { await t.push(morph(host("a", { list: [{ n }] }, { pkg: "writes" }))); out.push(await log(t)); }
+    await t.push({ op: "bridge.update", id: "a", props: { x: 1 } });
+    return [out, await t.ev("[uxBridge.instances.a.props, JSON.parse(host('a').dataset.channelBridgeProps)]")];
+  } },
   "the library and the server change class and style": { html: box(host("a", {}, { more: ' class="one two" style="height:100px;color:red;margin:1px"' })), async run(t) {
     await start(t);
     await t.ev("host('a').style.height = '400px'; host('a').classList.remove('two'); 0"); // the library's

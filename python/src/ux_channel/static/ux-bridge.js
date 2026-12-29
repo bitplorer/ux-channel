@@ -99,7 +99,7 @@
           return old && old.dispose();
         })
         .then(function () {
-          if (!gone()) return adapter.mount(el, props);
+          if (!gone()) return adapter.mount(el, ownCopy(props));
         })
         .then(function (handle) {
           var dispose =
@@ -144,11 +144,11 @@
         el.setAttribute("data-channel-bridge-props", JSON.stringify(inst.props));
       });
       if (inst.adapter.update) {
-        return Promise.resolve(inst.adapter.update(inst.handle, op.props, op.replace));
+        return Promise.resolve(inst.adapter.update(inst.handle, ownCopy(op.props), op.replace));
       }
       var handle = inst.handle;
       if (handle && typeof handle.update === "function") {
-        return Promise.resolve(handle.update(op.props, op.replace));
+        return Promise.resolve(handle.update(ownCopy(op.props), op.replace));
       }
       apply({
         op: "bridge.mount",
@@ -187,6 +187,14 @@
       return ended;
     }
     return Promise.resolve();
+  }
+
+  // For the library: Chart.js writes into its props, and then they no longer equal the server's.
+  function ownCopy(value) {
+    if (Array.isArray(value)) return value.map(ownCopy);
+    if (Object.prototype.toString.call(value) !== "[object Object]") return value;
+    if (Object.getPrototypeOf(value) !== Object.prototype) return value; // an object of the page
+    return Object.fromEntries(Object.entries(value).map(function (e) { return [e[0], ownCopy(e[1])]; }));
   }
 
   function readProps(el) {
