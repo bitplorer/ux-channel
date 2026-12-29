@@ -13,7 +13,7 @@
 | Package | Plane |
 |---------|--------|
 | `core/` | Intent → Action → Result, registry, control, caps |
-| `regions/` | Regions, morph, components |
+| `regions/` | Regions, morph |
 | `state/` | Server state / draft / SSR |
 | `asgi/` | FastAPI mount, batch, hooks, HTML helpers |
 | `bridges/` | Bridge contracts, fx/ui, scaffold |

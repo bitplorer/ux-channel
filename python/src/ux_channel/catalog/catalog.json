@@ -42,7 +42,6 @@
     "bridges": "npm / fx / ui preset data (plural). Prefer preset gen over hand copies.",
     "catalog": "Generated package navigator (do not hand-edit catalog.json).",
     "cek": "Channel wrap of cek-runtime Host (default cek=require). Cap machine = cek-runtime only (ADR 0008\u20130011). cek=off is the explicit escape.",
-    "components": "Optional Channel component kit (not default UI path).",
     "devtools": "Audit, CLI, observability, codegen \u2014 L5 free to churn.",
     "enhance": "Additive envelopes (continuations, handshake, delta, recorder). Optional L4; classic IR ignores unknown keys.",
     "foundations": "Quantity, provenance, io_channel \u2014 shared non-UI primitives.",
@@ -78,7 +77,6 @@
     "bridge": "L4",
     "bridges": "L4",
     "realtime": "L4",
-    "components": "L4",
     "io_adapters": "L4",
     "devtools": "L5",
     "enhance": "L4",
@@ -145,22 +143,6 @@
       "project": "ux_channel.cek.project",
       "runtime_host": "ux_channel.cek.runtime_host",
       "surface_adapter": "ux_channel.cek.surface_adapter"
-    },
-    "components": {
-      "badge": "ux_channel.components.badge",
-      "base": "ux_channel.components.base",
-      "compose": "ux_channel.components.compose",
-      "composites": "ux_channel.components.composites",
-      "confirm": "ux_channel.components.confirm",
-      "counter": "ux_channel.components.counter",
-      "flash": "ux_channel.components.flash",
-      "form": "ux_channel.components.form",
-      "list_view": "ux_channel.components.list_view",
-      "modal": "ux_channel.components.modal",
-      "primitive": "ux_channel.components.primitive",
-      "slots": "ux_channel.components.slots",
-      "tabs": "ux_channel.components.tabs",
-      "wizard": "ux_channel.components.wizard"
     },
     "devtools": {
       "agents_api": "ux_channel.devtools.agents_api",

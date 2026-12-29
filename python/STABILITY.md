@@ -35,7 +35,7 @@ ux_channel/
 ```
 
 **Forbidden package names (must not reappear):**  
-`day1`, `ops_dx`, `bridge_meta`, `paint`, `zones`, `security_plane`, `host/dx.py`, `host/state.py` (use `host/stores.py`).
+`day1`, `ops_dx`, `bridge_meta`, `paint`, `zones`, `security_plane`, `components`, `host/dx.py`, `host/state.py` (use `host/stores.py`).
 
 **Leftover (absent / never fashion):** `cli/` — `uxchannel` is
 `ux_channel.devtools.cli:main` (leftover `ux_channel.cli:main`).
@@ -49,9 +49,6 @@ does not own response HTML helpers that belong to ux-dom.
 `uxchannel create-app` — lab FastAPI scaffold, not the product Cap door.
 Product create-app is `uxcompose create-app`. Cap HTTP door is
 `mount_channel` (KEEP). Do not gut `asgi/fastapi.py`.
-`ChannelComponent` / `components/` — leftover kit teaching, not Cap product,
-not a sixth product. Product UI is ux-dom + `ch.control`. Do not port into
-compose `kit/`.
 
 ## Root surface
 

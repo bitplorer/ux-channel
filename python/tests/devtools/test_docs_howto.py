@@ -40,7 +40,6 @@ REQUIRED = [
     ("bridges", "NPM.md"),
     ("client", "INTEROP.md"),
     ("regions", "REGIONS.md"),
-    ("regions", "COMPONENTS.md"),
     ("security", "SECURITY_AUDIT.md"),
     ("production", "PRODUCTION.md"),
     ("production", "ENTERPRISE.md"),
@@ -69,6 +68,7 @@ def test_docs_hub_files_exist():
     assert not (DOCS / "WIDGETS.md").exists()
     assert not (DOCS / "ISLANDS.md").exists()
     assert not (DOCS / "PLANES.md").exists()
+    assert not (DOCS / "regions" / "COMPONENTS.md").exists()
     assert not (DOCS / "book" / "UX_CHANNEL_GUIDE.md").exists()
 
 

@@ -15,7 +15,7 @@ from ux_channel import (
 ```
 
 Optional layers — import from submodules (`ux_channel.quantity`, `ux_channel.bridge_api`,
-`.components`, `.push`, `.agents`, …). See [COURSE.md](COURSE.md) · [LAYERS.md](LAYERS.md).
+`.push`, `.agents`, …). See [COURSE.md](COURSE.md) · [LAYERS.md](LAYERS.md).
 
 # API reference — uxchannel 0.1
 
