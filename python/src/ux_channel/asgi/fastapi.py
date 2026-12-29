@@ -78,15 +78,12 @@ CHANNEL_JSON = MEDIA_TYPES["json"]  # default; binary via Accept/Content-Type
 def _trace_authorized(request: Request, config: Any) -> bool:
     """For every operator route: the trace_token (Bearer or ?token=).
 
-    Without one configured: not in production, nor from another site.
+    Without one configured: only if the config says development, and not from another site.
     """
-    token = getattr(config, "trace_token", None) if config is not None else None
+    token = getattr(config, "trace_token", None)
     if not token:
-        # production without token: deny trace HTTP if environment is production
-        env = getattr(config, "environment", "development") if config else "development"
-        if env == "production":
-            return False
-        return origin_refused(headers_from_starlette(request.headers), config) is None
+        development = getattr(config, "environment", None) == "development"
+        return development and origin_refused(headers_from_starlette(request.headers), config) is None
     scheme, _, bearer = (request.headers.get("authorization") or "").partition(" ")
     given = [request.query_params.get("token") or ""]
     if scheme.lower() == "bearer":

@@ -90,8 +90,8 @@ Attributes: `uid.action`, `uid.request_id`, `uid.ok`, `uid.duration_ms`, …
 
 `GET /metrics` (Prometheus text, if `app.state.ux_channel_metrics` is set), `GET /rtc/metrics` (JSON),
 `GET /dx` and `/trace*` are for whoever runs the app. They ask for `trace_token`
-(`UX_CHANNEL_TRACE_TOKEN`). Production without one answers 401; development needs none, and refuses
-other sites.
+(`UX_CHANNEL_TRACE_TOKEN`). Without one configured they answer 401. Only a config that says
+development needs none, and then they refuse other sites.
 
 Prometheus sends it as a bearer token:
 

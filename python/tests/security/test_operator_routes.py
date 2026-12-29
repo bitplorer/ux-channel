@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import pytest
 from fastapi import FastAPI
 from starlette.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig
+from ux_channel import ActionRegistry, Channel, ChannelConfig
+from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.metrics_prom import PrometheusMetrics
 
 BASE = "/ux-channel"
@@ -50,6 +53,29 @@ def test_development_needs_no_token_but_refuses_another_site(route):
     http = _client("development")
     assert http.get(BASE + route).status_code == 200
     assert http.get(BASE + route, headers={"origin": "https://evil.example"}).status_code == 401
+
+
+def test_no_config_is_not_development():
+    app = FastAPI()
+    mount_channel(app, ActionRegistry(secret="operator-routes-secret-0123456789-abcdef"))
+    for route in ("/metrics", "/rtc/metrics"):  # the others need trace_http
+        assert TestClient(app).get(BASE + route).status_code == 401
+
+
+def test_the_soak_harness_sends_the_token_and_does_not_show_it(monkeypatch):
+    monkeypatch.syspath_prepend(str(Path(__file__).parents[2]))
+    from scripts.soak.report import SloConfig
+    from scripts.soak.scenarios import scenario_metrics_slo
+
+    http = _client("production", trace_token="soak")
+    monkeypatch.delenv("SOAK_TRACE_TOKEN", raising=False)
+    assert scenario_metrics_slo(http, SloConfig()).error == "status 401"
+    monkeypatch.setenv("SOAK_TRACE_TOKEN", "soak\n")
+    assert scenario_metrics_slo(http, SloConfig()).ok
+    monkeypatch.setenv("SOAK_TRACE_TOKEN", "hidden\x01word")
+    with pytest.raises(ValueError) as refused:
+        scenario_metrics_slo(http, SloConfig())
+    assert "hidden" not in str(refused.value)
 
 
 def test_dx_stays_off_in_production_without_inspect_enabled():
