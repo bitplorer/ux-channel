@@ -165,6 +165,6 @@ A value is shown as text. To pass markup, say so with `html`:
 
 **`html` must never hold text of a visitor that is not escaped.** Quill reads its `html` with its own parser and keeps only what the editor can hold.
 
-Two more inputs are code, not text. Leave `security_level` of `MermaidBridge` at `"strict"` when a visitor writes any part of the chart. Give `LottieBridge` only animations of your own, because an animation file can hold expressions that run.
+Two more inputs are code, not text. Leave `security_level` of `MermaidBridge` at `"strict"` when a visitor writes any part of the chart. Even then a label can show simple markup, such as an image. Give `LottieBridge` only animations of your own, because an animation file can hold expressions that run.
 
 Scripts: ``bridge_script_tags()`` (ux-bridge + builtins + widgets), or ``widgets_script_tags()`` / ``builtins_script_tags()``.
