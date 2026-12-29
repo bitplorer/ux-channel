@@ -1,4 +1,4 @@
-//! Who may use the demo peer, and that one client cannot hold it up.
+//! Who may use the demo peer, and that a slow connection does not block it.
 
 use serde_json::json;
 use std::io::{BufRead, BufReader, Lines, Read, Write};
