@@ -1217,7 +1217,7 @@
     },
   };
 
-  if (global.UxWebRTC && global.__UX_WEBRTC_LOADED__) {
+  if (global.UxWebRTC && global.__UX_WEBRTC_LOADED__ === true) {
     try { console.warn("[ux-webrtc] already loaded — skip re-bind"); } catch (e0) {}
     return;
   }

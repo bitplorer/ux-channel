@@ -17,7 +17,7 @@
     console.warn("[widgets] uxBridge missing — load ux-bridge.js first");
     return;
   }
-  if (global.__UX_WIDGETS_LOADED__) {
+  if (global.__UX_WIDGETS_LOADED__ === true) {
     try { console.info("[widgets] re-registering adapters"); } catch (e0) {}
   }
   global.__UX_WIDGETS_LOADED__ = true;
@@ -53,19 +53,23 @@
       document.head.appendChild(s);
     });
   }
+  var loading = Object.create(null);
   function once(key, fn) {
-    global.__UX_WIDGET_LOAD__ = global.__UX_WIDGET_LOAD__ || {};
-    if (!global.__UX_WIDGET_LOAD__[key]) {
-      global.__UX_WIDGET_LOAD__[key] = fn().catch(function (error) {
-        delete global.__UX_WIDGET_LOAD__[key]; // the next mount tries again
+    if (!loading[key]) {
+      loading[key] = fn().catch(function (error) {
+        delete loading[key]; // the next mount tries again
         throw error;
       });
     }
-    return global.__UX_WIDGET_LOAD__[key];
+    return loading[key];
+  }
+  // Only what a script put on window: an element with this id is not an own property.
+  function isLoaded(name) {
+    return Object.prototype.hasOwnProperty.call(global, name) && !!global[name];
   }
 
   function loadLeaflet() {
-    if (global.L) return Promise.resolve(global.L);
+    if (isLoaded("L")) return Promise.resolve(global.L);
     return once("leaflet", function () {
       loadCss("https://unpkg.com/leaflet@1.9.4/dist/leaflet.css", "ux-leaflet-css",
         "sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=");
@@ -121,7 +125,7 @@
   });
 
   function loadCM() {
-    if (global.CodeMirror) return Promise.resolve(global.CodeMirror);
+    if (isLoaded("CodeMirror")) return Promise.resolve(global.CodeMirror);
     return once("codemirror", function () {
       loadCss("https://cdnjs.cloudflare.com/ajax/libs/codemirror/5.65.16/codemirror.min.css", "ux-cm-css",
         "sha512-uf06llspW44/LZpHzHT6qBOIVODjWtv4MxCricRxkzvopAlSWnTf6hpZTFxuuZcuNE9CBQhqE0Seu1CoRk84nQ==");
@@ -163,7 +167,7 @@
   });
 
   function loadTom() {
-    if (global.TomSelect) return Promise.resolve(global.TomSelect);
+    if (isLoaded("TomSelect")) return Promise.resolve(global.TomSelect);
     return once("tom-select", function () {
       loadCss("https://cdn.jsdelivr.net/npm/tom-select@2.3.1/dist/css/tom-select.default.min.css", "ux-ts-css",
         "sha256-NfDv6QrKTHFPRc1ROdhIffJpHnjU84SsJ/gXOPnWd50=");
@@ -217,7 +221,7 @@
   });
 
   function loadFp() {
-    if (global.flatpickr) return Promise.resolve(global.flatpickr);
+    if (isLoaded("flatpickr")) return Promise.resolve(global.flatpickr);
     return once("flatpickr", function () {
       loadCss("https://cdn.jsdelivr.net/npm/flatpickr@4.6.13/dist/flatpickr.min.css", "ux-fp-css",
         "sha256-GzSkJVLJbxDk36qko2cnawOGiqz/Y8GsQv/jMTUrx1Q=");
@@ -263,7 +267,7 @@
   });
 
   function loadSortable() {
-    if (global.Sortable) return Promise.resolve(global.Sortable);
+    if (isLoaded("Sortable")) return Promise.resolve(global.Sortable);
     return once("sortablejs", function () {
       return loadScript("https://cdn.jsdelivr.net/npm/sortablejs@1.15.2/Sortable.min.js",
         "sha256-ymhDBwPE9ZYOkHNYZ8bpTSm1o943EH2BAOWjAQB+nm4=").then(function () { return global.Sortable; });
@@ -322,7 +326,7 @@
   });
 
   function loadSwiper() {
-    if (global.Swiper) return Promise.resolve(global.Swiper);
+    if (isLoaded("Swiper")) return Promise.resolve(global.Swiper);
     return once("swiper", function () {
       loadCss("https://cdn.jsdelivr.net/npm/swiper@11.2.10/swiper-bundle.min.css", "ux-swiper-css",
         "sha256-dMpqrlRo28kkeQw7TSGaCJuQo0utU6D3yjpz5ztvWrg=");
@@ -391,7 +395,7 @@
   });
 
   function loadMermaid() {
-    if (global.mermaid) return Promise.resolve(global.mermaid);
+    if (isLoaded("mermaid")) return Promise.resolve(global.mermaid);
     return once("mermaid", function () {
       return loadScript("https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js",
         "sha256-jWB9fvHQd6iqIC4Y5iISv6mSxov+q8XPRdUaEo/mZ10=").then(function () {
@@ -431,7 +435,7 @@
   });
 
   function loadQuill() {
-    if (global.Quill) return Promise.resolve(global.Quill);
+    if (isLoaded("Quill")) return Promise.resolve(global.Quill);
     return once("quill", function () {
       loadCss("https://cdn.jsdelivr.net/npm/quill@2.0.2/dist/quill.snow.css", "ux-quill-css",
         "sha256-YAWsUh9IimrexPGsNujui9SYWqnr0UrXCEJw8bZCgtc=");
@@ -473,7 +477,7 @@
   });
 
   function loadLottie() {
-    if (global.lottie) return Promise.resolve(global.lottie);
+    if (isLoaded("lottie")) return Promise.resolve(global.lottie);
     return loadScript("https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js",
       "sha512-jEnuDt6jfecCjthQAJ+ed0MTVA++5ZKmlUcmDGBv2vUI/REn6FuIdixLNnQT+vKusE2hhTk2is3cFvv5wA+Sgg==").then(function () { return global.lottie; });
   }
@@ -504,7 +508,7 @@
         update: function (p) {
           props = p || props;
           el.style.background = props.background || "transparent";
-          if (global.lottie) return start(global.lottie);
+          if (isLoaded("lottie")) return start(global.lottie);
           handle.ready = loadLottie().then(start);
           return handle.ready;
         },

@@ -52,6 +52,25 @@ export const cases = Object.fromEntries([
     await t.click("go");
     return t.ev("Object.keys(sentHeaders).filter((k) => /csrf|^[0-9]/i.test(k))");
   } }],
+  // The elements are there before the scripts, as in a page that the server painted.
+  ["loaded flags", { script: false, html: ["UxWebRTC", "__UX_CHANNEL_RUNTIME_LOADED__", "__UX_WEBRTC_LOADED__"].map((id) => `<p id="${id}"></p>`).join(""),
+    async run(t) {
+      for (const name of ["ux-channel.js", "ux-webrtc.js"]) await t.ev(read(name) + ";0");
+      return t.ev("[__UX_CHANNEL_RUNTIME_LOADED__ === true, typeof uxChannel, __UX_WEBRTC_LOADED__ === true, UxWebRTC instanceof Element]");
+    } }],
+  ["library names", { html: `<p id="Quill"></p><p id="__UX_WIDGET_LOAD__"></p><div id="editor"></div>`, async run(t) {
+    await t.ev(read("ux-bridge.js") + ";" + read("adapters/widgets.js") + ";0");
+    await t.ev("document.head.appendChild = (el) => { if (el.src) window.wanted = new URL(el.src).pathname; return el; }; 0");
+    await t.push({ op: "bridge.mount", id: "q", package: "quill", target: "#editor", props: {} });
+    return t.ev("[/quill/.test(window.wanted), Object.keys(document.getElementById('__UX_WIDGET_LOAD__')).length]");
+  } }],
+  ["field remove", { html: LOGIN, async run(t) {
+    await paint(t, `<input form="login" name="remove">`);
+    await t.push({ op: "remove", target: "#login" });
+    await t.ev("document.body.insertAdjacentHTML('beforeend', '<form id=\"two\"><input name=\"remove\"></form>')");
+    await t.push({ op: "swap", target: "#two", html: "", swap: "delete" });
+    return t.ev("document.querySelectorAll('form').length");
+  } }],
   // For the lists in drop_names.json: what our scripts read of document and of a form.
   ["names", { html: "", async run(t) {
     const files = ["", "adapters/"].flatMap((dir) =>

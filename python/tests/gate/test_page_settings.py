@@ -51,6 +51,19 @@ def test_an_element_is_no_setting_of_the_page(seen, morph):
 
 
 @pytest.mark.browser
+@both
+def test_an_element_does_not_stand_in_for_a_loaded_script(seen, morph):
+    assert seen[f"loaded flags {morph}"] == [True, "object", True, False]
+    assert seen[f"library names {morph}"] == [True, 0]
+
+
+@pytest.mark.browser
+@both
+def test_a_form_with_a_field_remove_can_be_removed(seen, morph):
+    assert seen[f"field remove {morph}"] == 0
+
+
+@pytest.mark.browser
 def test_the_lists_hold_every_name_that_our_scripts_read(seen):
     document, form = seen["names plain"]
     assert set(document) <= set(NAMES["document_names"])

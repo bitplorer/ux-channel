@@ -2,3 +2,4 @@
 - **Security:** `morph_html_policy="strict"` drops a `name` or `id` that hides a member of `document` or of a form, see `render/drop_names.json`.
 - **Breaking:** `window.__UX_CHANNEL_CSRF_TOKEN__` has to be a string, and `UidMedia.readClient()` reads a `<script id="ux-media-client">` only, as `ch.media` writes it.
 - A form with a field named `tagName` or `disabled` sends its action.
+- An element whose id is the name of a library or of a 'loaded' flag no longer stands in for it: the scripts start, and the widgets load their library.

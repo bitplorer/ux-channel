@@ -19,7 +19,7 @@
   "use strict";
 
   // Idempotent: a second <script src=ux-channel.js> must not double-bind clicks.
-  if (global.__UX_CHANNEL_RUNTIME_LOADED__) {
+  if (global.__UX_CHANNEL_RUNTIME_LOADED__ === true) { // an element with this id is not true
     try {
       console.warn("[ux-channel] runtime already loaded — skipping re-init");
     } catch (e0) {}
@@ -1087,7 +1087,7 @@
       return;
     }
     if (mode === "outerHTML") return applyMorph(targetSel, html);
-    if (mode === "delete") { target.remove(); reaperBridges(); return; }
+    if (mode === "delete") { Element.prototype.remove.call(target); reaperBridges(); return; }
     if (mode === "none") return;
     var into = mode === "beforebegin" || mode === "afterend" ? nativeRead(global.Node, "parentElement", target) : target;
     // insertAdjacentHTML parses for a body when it inserts into <html>.
@@ -1440,7 +1440,7 @@
         }
         break;
       case "remove":
-        var rm = qs(op.target); if (rm) { rm.remove(); reaperBridges(); }
+        var rm = qs(op.target); if (rm) { Element.prototype.remove.call(rm); reaperBridges(); }
         break;
       case "set_text":
         var te = qs(op.target); if (te) te.textContent = op.text; break;

@@ -16,7 +16,7 @@
     return;
   }
   // Re-register on re-include is intentional (overwrites same package names).
-  if (global.__UX_BUILTINS_LOADED__) {
+  if (global.__UX_BUILTINS_LOADED__ === true) {
     try { console.info("[builtins] re-registering adapters"); } catch (e0) {}
   }
   global.__UX_BUILTINS_LOADED__ = true;
