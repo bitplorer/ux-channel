@@ -22,7 +22,7 @@ Docs are grouped by plane (same ontology as `tests/`):
 docs/
   start/          golden path · API · layers · freeze
   core/           result · errors · wire
-  regions/        regions · components
+  regions/        regions
   state/          session · client · SSR
   asgi/           FastAPI · SSE · WebSocket
   bridges/        contracts · plugins · media

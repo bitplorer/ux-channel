@@ -1,0 +1,1 @@
+- **Breaking:** `ux_channel.components` is gone (#397): `Counter`, `Modal`, `Form`, `Tabs`, `Wizard`, `ChannelComponent`, `Slot` and the rest of that old kit, with the examples `components_demo` and `composites_demo`. Components live in a library of their own, `ux-components`. For a control of your own use `ch.control(...)`, for a region `@ch.region` or `Region`.
