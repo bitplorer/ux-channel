@@ -23,9 +23,19 @@
   global.__UX_WIDGETS_LOADED__ = true;
   var reg = global.uxBridge.register.bind(global.uxBridge);
 
+  // Props can come from an attribute of painted HTML, so their HTML goes through the check of ux-channel.js.
+  function checked(html) {
+    var channel = global.uxChannel;
+    if (!channel || !channel.strictHtml) {
+      console.warn("[widgets] HTML refused: load ux-channel.js first");
+      return "";
+    }
+    return channel.strictHtml(html, document.createElement("div")) || "";
+  }
+
   // HTML for a value of the app: a plain value is text, only {html: ...} is markup.
   function markup(value) {
-    if (value && value.html != null) return String(value.html);
+    if (value && value.html != null) return checked(value.html);
     var box = document.createElement("div");
     box.textContent = value == null ? "" : value;
     return box.innerHTML;
@@ -283,7 +293,7 @@
           var li = document.createElement("div");
           li.dataset.id = it.id;
           li.style.cssText = "padding:.75rem 1rem;margin:.35rem 0;border-radius:.75rem;background:rgba(30,41,59,.9);border:1px solid rgba(148,163,184,.2);cursor:grab";
-          if (it.html) li.innerHTML = it.html;
+          if (it.html) li.innerHTML = markup(it);
           else li.textContent = it.label || it.id;
           el.appendChild(li);
         });
@@ -395,9 +405,15 @@
     return once("mermaid", function () {
       return loadScript("https://cdn.jsdelivr.net/npm/mermaid@10.9.8/dist/mermaid.min.js",
         "sha256-jWB9fvHQd6iqIC4Y5iISv6mSxov+q8XPRdUaEo/mZ10=").then(function () {
-        global.mermaid.initialize({ startOnLoad: false, theme: "dark", securityLevel: "strict" });
         return global.mermaid;
       });
+    });
+  }
+  // The level is one for the page, and a chart is text of anybody: it is set for each chart, and no prop changes it.
+  function drawMermaid(node, theme) {
+    return loadMermaid().then(function (mermaid) {
+      mermaid.initialize({ startOnLoad: false, theme: theme || "dark", securityLevel: "strict" });
+      return mermaid.run({ nodes: [node] });
     });
   }
   reg("mermaid", {
@@ -410,10 +426,7 @@
       pre.textContent = props.chart || "graph TD;A-->B";
       el.appendChild(pre);
       var handle = {
-        ready: loadMermaid().then(function (mermaid) {
-          mermaid.initialize({ startOnLoad: false, theme: props.theme || "dark", securityLevel: props.securityLevel || "strict" });
-          return mermaid.run({ nodes: [pre] });
-        }),
+        ready: drawMermaid(pre, props.theme),
         update: function (p) {
           props = p || props;
           el.innerHTML = "";
@@ -421,7 +434,7 @@
           pre.className = "mermaid";
           pre.textContent = (p && p.chart) || props.chart || "";
           el.appendChild(pre);
-          return loadMermaid().then(function (m) { return m.run({ nodes: [pre] }); });
+          return drawMermaid(pre, props.theme);
         },
         render: function (p) { return handle.update(p || props); },
         destroy: function () { el.innerHTML = ""; },
@@ -441,7 +454,7 @@
   }
   // Through Quill's own reader, which keeps only what the editor can hold: no handler runs.
   function write(q, html) {
-    q.setContents(q.clipboard.convert({ html: html || "" }));
+    q.setContents(q.clipboard.convert({ html: checked(html || "") }));
   }
   reg("quill", {
     fills: true,
@@ -472,10 +485,40 @@
     },
   });
 
+  // The light build: it has no code that runs expressions. It draws svg only, without effects.
   function loadLottie() {
     if (global.lottie) return Promise.resolve(global.lottie);
-    return loadScript("https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie.min.js",
-      "sha512-jEnuDt6jfecCjthQAJ+ed0MTVA++5ZKmlUcmDGBv2vUI/REn6FuIdixLNnQT+vKusE2hhTk2is3cFvv5wA+Sgg==").then(function () { return global.lottie; });
+    return once("lottie-web", function () {
+      return loadScript("https://cdnjs.cloudflare.com/ajax/libs/lottie-web/5.12.2/lottie_light.min.js",
+        "sha512-Pe5arL9TnWlLgXT1VY0d50tfo6J9bh0qM7irYJuACQcGz7mbIahBXZmNeav+46mTQBtPY170Vi89KDa4kd4QVg==").then(function () { return global.lottie; });
+    });
+  }
+  // The page's own build may run expressions: a text in "x" is one. "fPath" loads a stylesheet.
+  function dataOnly(node) {
+    if (!node || typeof node !== "object") return node;
+    Object.keys(node).forEach(function (key) {
+      var value = node[key];
+      var numbers = Array.isArray(value) ? value.every(function (n) { return typeof n === "number"; }) : typeof value !== "string";
+      if (key === "fPath" || (key === "x" && !numbers)) delete node[key];
+      else dataOnly(value);
+    });
+    return node;
+  }
+  function readAnimation(src) {
+    var from = new URL(src, document.baseURI);
+    return fetch(from).then(function (response) {
+      if (!response.ok) throw new Error("[widgets] lottie: " + response.status + " for " + from);
+      return response.json();
+    }).then(function (data) {
+      // Its images are next to the file, not next to the page.
+      (data.assets || []).forEach(function (asset) {
+        if (!asset.p || asset.e) return;
+        asset.p = new URL((asset.u || "") + asset.p, from).href;
+        asset.u = "";
+        asset.e = 1; // "p" is the whole address
+      });
+      return data;
+    });
   }
   reg("lottie-web", {
     fills: true,
@@ -483,15 +526,23 @@
       props = props || {};
       el.style.background = props.background || "transparent";
       var anim = null;
+      var started = 0; // a slow file must not replace a later one
       function start(lottie) {
+        var mine = ++started;
         if (anim) { anim.destroy(); anim = null; }
-        var opts = { container: el, renderer: props.renderer || "svg", loop: props.loop !== false, autoplay: props.autoplay !== false };
-        if (props.animationData) opts.animationData = props.animationData;
-        else if (props.src) opts.path = props.src;
-        else return null;
-        anim = lottie.loadAnimation(opts);
-        if (props.speed) anim.setSpeed(props.speed);
-        return anim;
+        if (!props.animationData && !props.src) return null;
+        return Promise.resolve(props.animationData || readAnimation(props.src)).then(function (data) {
+          if (mine !== started) return null;
+          anim = lottie.loadAnimation({
+            container: el,
+            renderer: props.renderer === "canvas" ? "canvas" : "svg",
+            loop: props.loop !== false,
+            autoplay: props.autoplay !== false,
+            animationData: dataOnly(data),
+          });
+          if (props.speed) anim.setSpeed(props.speed);
+          return anim;
+        });
       }
       var handle = {
         el: el,
@@ -508,7 +559,7 @@
           handle.ready = loadLottie().then(start);
           return handle.ready;
         },
-        destroy: function () { if (anim) anim.destroy(); anim = null; el.innerHTML = ""; },
+        destroy: function () { started++; if (anim) anim.destroy(); anim = null; el.innerHTML = ""; },
       };
       return handle;
     },

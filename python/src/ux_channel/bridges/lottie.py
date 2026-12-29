@@ -26,7 +26,7 @@ class _State:
     loop: bool = True
     autoplay: bool = True
     speed: float = 1.0
-    renderer: str = "svg"  # svg | canvas
+    renderer: str = "svg"  # canvas needs a lottie-web of the page: ours draws svg
     background: str = "transparent"
 
 

@@ -48,9 +48,9 @@ ALLOWED = {
     ],
     "adapters/widgets.js": [
         ("return box.innerHTML;", "reads text back as escaped HTML"),
-        ("if (m.popup) mk.bindPopup(markup(m.popup));", "markup escapes all but {html: ...}"),
-        ("if (it.html) li.innerHTML = it.html;", "the app passes it as html"),
-        ("slide.innerHTML = markup(s);", "markup escapes all but {html: ...}"),
+        ("if (m.popup) mk.bindPopup(markup(m.popup));", "markup escapes text and checks {html: ...}"),
+        ("if (it.html) li.innerHTML = markup(it);", GUARDED),
+        ("slide.innerHTML = markup(s);", "markup escapes text and checks {html: ...}"),
     ],
 }
 
