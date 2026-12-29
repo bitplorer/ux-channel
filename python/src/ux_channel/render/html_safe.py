@@ -8,7 +8,8 @@ Private helpers below are not public API — do not add them to ``__all__``.
 from __future__ import annotations
 
 import html as html_lib
-from typing import Any
+import re
+from typing import Any, Mapping
 
 _Q = chr(34)
 _A = chr(39)
@@ -38,6 +39,43 @@ def esc(value: Any) -> str:
 
 def safe_text(value: Any) -> str:
     return esc(value)
+
+
+def attr_name(name: str) -> str:
+    """The attribute for a Python keyword, by the rule of ux-dom (``clean_attribute``)."""
+    given = name
+    name = {
+        **dict.fromkeys(("cls", "className", "classname", "classes", "class_name"), "class"),
+        **dict.fromkeys(("fr", "html_for", "htmlFor"), "for"),
+    }.get(name, name)
+    name = name.removeprefix("_").removesuffix("_") or name  # hyperscript uses the attribute "_"
+    if name.startswith(("aria_", "data_", "hx_")) or name == "http_equiv":
+        name = name.replace("_", "-")
+    elif name.startswith(("xlink_", "xml_", "xmlns_")):
+        name = name.replace("_", ":", 1)
+    if not re.fullmatch(r"[^\s\x00-\x1f\x7f\"'<>/=]+", name):
+        raise ValueError(f"{given!r} cannot be the name of an HTML attribute")
+    return name
+
+
+def attr_names(*given: Mapping[str, Any]) -> dict[str, Any]:
+    """The attributes of one element under their HTML names. A name given twice is refused."""
+    out: dict[str, Any] = {}
+    seen: set[str] = set()  # HTML does not tell class from CLASS
+    for attrs in given:
+        for keyword, value in attrs.items():
+            name = attr_name(str(keyword))
+            if name.lower() in seen:
+                raise ValueError(f"the attribute {name!r} is given twice")
+            seen.add(name.lower())
+            out[name] = value
+    return out
+
+
+def attr_keyword(name: str) -> str:
+    """``data_x`` for ``data-x``; a name that ``attr_name`` would not give back stays as it is."""
+    keyword = name.replace("-", "_")
+    return keyword if attr_name(keyword) == name else name
 
 
 def attr(name: str, value: Any) -> str:

@@ -25,6 +25,8 @@ import html
 import re
 from typing import Any, Mapping, Optional
 
+from ux_channel.render.html_safe import attr_keyword, attr_names
+
 
 def json_attr(value: Any) -> str:
     """JSON for embedding in a double-quoted HTML attribute."""
@@ -43,6 +45,11 @@ def json_script(value: Any) -> str:
 
 def attr_escape(value: str) -> str:
     return html.escape(str(value), quote=True)
+
+
+def attrs_html(*given: Mapping[str, Any]) -> str:
+    """``name="value"`` for each attribute, named by ``attr_names``."""
+    return " ".join(f'{k}="{attr_escape(v)}"' for k, v in attr_names(*given).items())
 
 
 class ControlAttrs:
@@ -78,10 +85,8 @@ class ControlAttrs:
             m["data-channel-cap"] = str(cap)
         if target:
             m["data-channel-target"] = str(target)
-        if extra:
-            m.update({str(k): str(v) for k, v in extra.items()})
-        self._map = m
-        self._parts = " ".join(f'{k}="{attr_escape(v)}"' for k, v in m.items())
+        self._map = {k: str(v) for k, v in attr_names(m, extra or {}).items()}
+        self._parts = " ".join(f'{k}="{attr_escape(v)}"' for k, v in self._map.items())
 
     def __str__(self) -> str:
         return self._parts
@@ -126,10 +131,7 @@ class ControlAttrs:
         """
         Underscore form: ``data_channel_action`` (if your tag lib maps _ → -).
         """
-        out = {}
-        for k, v in self._map.items():
-            out[k.replace("-", "_")] = v
-        return out
+        return {attr_keyword(k): v for k, v in self._map.items()}
 
     def __add__(self, other: Any) -> str:
         return self._parts + str(other)
@@ -168,15 +170,9 @@ def button(
 
     Kept for golden-path tests and channel-only demos.
     """
-    extra = dict(attrs)
-    if class_name:
-        extra["class"] = class_name
-    extra_s = " ".join(f'{k}="{attr_escape(v)}"' for k, v in extra.items())
-    core = action_attrs(action, trust=trust, cap=cap, target=target)
-    return (
-        f'<button type="{attr_escape(type)}" {core}'
-        f'{(" " + extra_s) if extra_s else ""}>{html.escape(label)}</button>'
-    )
+    core = ControlAttrs(action=action, trust=trust, cap=cap, target=target).as_dict()
+    named = attrs_html({"type": type}, core, {"class": class_name} if class_name else {}, attrs)
+    return f"<button {named}>{html.escape(label)}</button>"
 
 
 def form_open(
@@ -194,13 +190,10 @@ def form_open(
     ux-channel.js posts it. To also work without JavaScript, a form needs ``action=`` and
     hidden fields: python/docs/asgi/FASTAPI.md, "Forms without JavaScript".
     """
-    parts = [f'<form method="{attr_escape(method)}"']
+    own = {"method": method}
     if class_name:
-        parts.append(f' class="{attr_escape(class_name)}"')
-    parts.append(f" {action_attrs(action, cap=cap, target=target)}")
+        own["class"] = class_name
+    own.update(ControlAttrs(action=action, cap=cap, target=target).as_dict())
     if uid_id:
-        parts.append(f' data-channel-id="{attr_escape(uid_id)}"')
-    for k, v in attrs.items():
-        parts.append(f' {k}="{attr_escape(v)}"')
-    parts.append(">")
-    return "".join(parts)
+        own["data-channel-id"] = uid_id
+    return f"<form {attrs_html(own, attrs)}>"
