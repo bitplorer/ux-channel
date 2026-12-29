@@ -29,6 +29,7 @@ NAMES = {
     "aria-label": "aria-label",
     "viewBox": "viewBox",
     "hidden": "hidden",
+    "_": "_",
 }
 
 
@@ -94,8 +95,8 @@ every_writer = pytest.mark.parametrize("write", [*WRITERS.values(), *KEYWORDS.va
 
 @pytest.mark.parametrize("write", WRITERS.values(), ids=WRITERS)
 def test_every_writer_gives_the_html_name(ch, write):
-    given = {"class_": "a", "for_": "b", "data_x": "c", "aria_label": "d", "x-on:click": "e"}
-    wanted = {"class": "a", "for": "b", "data-x": "c", "aria-label": "d", "x-on:click": "e"}
+    given = {"class_": "a", "for_": "b", "data_x": "c", "aria_label": "d", "x-on:click": "e", "_": "f"}
+    wanted = {"class": "a", "for": "b", "data-x": "c", "aria-label": "d", "x-on:click": "e", "_": "f"}
     written = write(ch, given)
     assert wanted.items() <= written.items()
     assert not {"class_", "for_", "data_x", "aria_label"} & set(written)
@@ -109,16 +110,17 @@ def test_keywords_for_ux_dom_give_the_html_name_there(ch, write):
 
 
 @every_writer
-@pytest.mark.parametrize("name", ["", "_", "a b", "a\tb", "a\x00b", "a>b", "a<b", "a=b", "a/b", "a'b", 'a"b'])
+@pytest.mark.parametrize("name", ["", "a b", "a\tb", "a\x00b", "a>b", "a<b", "a=b", "a/b", "a'b", 'a"b'])
 def test_what_cannot_be_a_name_is_refused(ch, write, name):
     with pytest.raises(ValueError, match="cannot be the name"):
         write(ch, {name: "x"})
 
 
 @every_writer
-def test_two_values_for_one_attribute_are_refused(ch, write):
-    with pytest.raises(ValueError, match="'class' is given twice"):
-        write(ch, {"class_": "a", "className": "b"})
+@pytest.mark.parametrize("other", ["className", "CLASS"])
+def test_two_values_for_one_attribute_are_refused(ch, write, other):
+    with pytest.raises(ValueError, match="(?i)'class' is given twice"):
+        write(ch, {"class_": "a", other: "b"})
 
 
 @pytest.mark.parametrize("write", [
@@ -129,3 +131,8 @@ def test_two_values_for_one_attribute_are_refused(ch, write):
 def test_the_cap_of_a_control_cannot_be_given_again(ch, write):
     with pytest.raises(ValueError, match="given twice"):
         write(ch, {"data_channel_cap": "other"})
+
+
+def test_a_control_has_the_same_names_as_text_and_as_dict(ch):
+    control = ch.control("Go", extra={"_class_name_": "a"})
+    assert _written(f"<i {control}>") == control.as_dict()

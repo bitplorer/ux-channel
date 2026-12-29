@@ -86,7 +86,7 @@ class ControlAttrs:
         if target:
             m["data-channel-target"] = str(target)
         self._map = {k: str(v) for k, v in attr_names(m, extra or {}).items()}
-        self._parts = attrs_html(self._map)
+        self._parts = " ".join(f'{k}="{attr_escape(v)}"' for k, v in self._map.items())
 
     def __str__(self) -> str:
         return self._parts

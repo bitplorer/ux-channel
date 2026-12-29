@@ -48,7 +48,7 @@ def attr_name(name: str) -> str:
         **dict.fromkeys(("cls", "className", "classname", "classes", "class_name"), "class"),
         **dict.fromkeys(("fr", "html_for", "htmlFor"), "for"),
     }.get(name, name)
-    name = name.removeprefix("_").removesuffix("_")
+    name = name.removeprefix("_").removesuffix("_") or name  # hyperscript uses the attribute "_"
     if name.startswith(("aria_", "data_", "hx_")) or name == "http_equiv":
         name = name.replace("_", "-")
     elif name.startswith(("xlink_", "xml_", "xmlns_")):
@@ -61,11 +61,13 @@ def attr_name(name: str) -> str:
 def attr_names(*given: Mapping[str, Any]) -> dict[str, Any]:
     """The attributes of one element under their HTML names. A name given twice is refused."""
     out: dict[str, Any] = {}
+    seen: set[str] = set()  # HTML does not tell class from CLASS
     for attrs in given:
         for keyword, value in attrs.items():
             name = attr_name(str(keyword))
-            if name in out:
+            if name.lower() in seen:
                 raise ValueError(f"the attribute {name!r} is given twice")
+            seen.add(name.lower())
             out[name] = value
     return out
 
