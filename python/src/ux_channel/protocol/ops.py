@@ -272,11 +272,18 @@ def dispatch(
     )
 
 
+def signal_path(path: str) -> str:
+    """``path``, or ValueError if a part of it leads out of the browser's signals."""
+    if {"__proto__", "constructor", "prototype"}.intersection(str(path).split(".")):
+        raise ValueError(f"signal path refused: {path!r}")
+    return path
+
+
 def signal_set(
     path: str, value: Any, *, meta: Optional[Mapping[str, Any]] = None
 ) -> Op:
     # value is required: None is sent as null
-    return _op("signal.set", path=path, meta=dict(meta) if meta else None) | {"value": value}
+    return _op("signal.set", path=signal_path(path), meta=dict(meta) if meta else None) | {"value": value}
 
 
 def noop(*, meta: Optional[Mapping[str, Any]] = None) -> Op:
