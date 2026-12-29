@@ -24,6 +24,8 @@ from helpers.waiting import wait_until
 from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.security.security import filter_outbound_ops
 
+pytestmark = pytest.mark.browser
+
 _SECRET = "chrome-nav-secret-32chars-minimum!"
 _TOPIC = "board"
 _STATIC = (

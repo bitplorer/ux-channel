@@ -76,7 +76,7 @@ Name these as leftovers. Do not teach them live. Do not fashion `cli/`.
 | `host/region_cli.py` as L2 | `scaffold/region_cli.py` (`uxchannel region`); runtime stays `host.regions` |
 | Silence: `ops/` / `enhance/` unmapped | Mapped. `ops/` = Wave A composition, **not** `protocol.ops` wire dicts. `enhance/` = additive envelopes (L4) |
 | `host/_ch_g0.py` placeholder transport stub | **Absent.** Not a product. Do not map a ghost. |
-| Channel HTML clone (`lower_html` / `to_html` without owner) | ux-dom serialize (`__render__` / `to_html_bytes`) when present; stdlib `html.escape` if absent. Channel does not own HTML. |
+| Channel HTML clone (`lower_html` without owner) | ux-dom serialize (`__render__` / `to_html_bytes`) when present; stdlib `html.escape` if absent. Channel does not own HTML. |
 | Channel response HTML helpers (`render/response.py` leftover clone) | `ux_dom.response` when present; leftover clone if absent. Channel does not own response HTML helpers that belong to ux-dom. KEEP: `mount_channel`. |
 | `uxchannel create-app` fat FastAPI lab scaffold (dual product door vs compose Clock A) | Product create-app is `uxcompose create-app`. Cap HTTP door is `mount_channel` (KEEP). Leftover: not the product Cap door. Do not gut `asgi/fastapi.py`. |
 | A component (button, form, dialog) in this repo | `ux-components`, a library of its own. Here: `ch.control`, regions, ops ([README](README.md#ownership)). |

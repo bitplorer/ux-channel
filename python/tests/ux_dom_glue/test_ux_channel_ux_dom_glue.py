@@ -7,6 +7,7 @@ from fastapi import FastAPI
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.protocol.capability import CapService
+from ux_channel.protocol.types import Intent
 from ux_channel.security.attenuate import attenuate
 from ux_channel.security.security import _is_url_attr
 from ux_channel_ux_dom import compile_ux_dom, control_ux_dom, paint_ux_dom_region, tree_to_dict
@@ -69,3 +70,24 @@ def test_attenuate_control_glue():
         ch, "pay", parent_cap=parent, caveats=["pay"], trust_order_id="1"
     )
     assert any("cap" in k for k in attrs)
+
+
+@pytest.mark.parametrize("policy", ["strict", "off"])
+def test_an_element_is_sent_as_its_html(policy):
+    tags = pytest.importorskip("ux_dom.dom")
+    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET, morph_html_policy=policy))
+    element = tags.p("<i>3 < 4</i>", class_="note")
+
+    @ch.region("Box:root")
+    def box(ctx):
+        return element
+
+    for name, answer in {
+        "one": lambda: ch.patch("Box:root", element),
+        "several": lambda: ch.patch({"Box:root": element}),
+        "refreshed": lambda: ch.done(refresh=["Box:root"]),
+    }.items():
+        ch.action(name)(answer)
+        [op] = ch.registry.dispatch(Intent(action=name, args={}, cap=ch.mint(name))).ops
+        assert type(op["html"]) is str
+        assert '<p class="note">' in op["html"] and "&lt;i&gt;3 &lt; 4&lt;/i&gt;" in op["html"], name

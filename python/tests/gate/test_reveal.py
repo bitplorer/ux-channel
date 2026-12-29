@@ -9,6 +9,8 @@ import pytest
 
 from gate.test_dialog import run_cases
 
+pytestmark = pytest.mark.browser
+
 SHOWN = ["text", "typed", "true"]
 HIDDEN = ["password", "typed", "false"]
 WANT = {

@@ -15,7 +15,6 @@ _Q = chr(34)
 _A = chr(39)
 _UNSET = object()
 _UX_ESCAPE: Any = _UNSET
-_UX_SERIALIZE: Any = _UNSET
 
 
 class SafeHtml(str):
@@ -108,21 +107,3 @@ def _html_escape(data: Any, *, quote: bool = True) -> str:
     if data is None:
         return ""
     return html_lib.escape(str(data), quote=quote)
-
-
-def _ux_dom_to_html(value: Any) -> str | None:
-    """Owner serialize when ux-dom can render ``value``. None if absent/n/a."""
-    global _UX_SERIALIZE
-    if _UX_SERIALIZE is _UNSET:
-        try:
-            from ux_dom.response.serialize import is_html_renderable, to_html_bytes
-
-            _UX_SERIALIZE = (is_html_renderable, to_html_bytes)
-        except Exception:
-            _UX_SERIALIZE = None
-    if _UX_SERIALIZE is None:
-        return None
-    is_html_renderable, to_html_bytes = _UX_SERIALIZE
-    if not is_html_renderable(value):
-        return None
-    return to_html_bytes(value).decode("utf-8")

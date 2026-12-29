@@ -6,6 +6,8 @@ import pytest
 
 from gate.test_dialog import run_cases
 
+pytestmark = pytest.mark.browser
+
 USED = [True, "typed", True, 1, 300, True]  # same element, text, focus, caret, scroll, the library's class
 KEPT = [[[], USED], [['update a {"n":5} all'], USED], [1, 1, 1]]
 WANT = {

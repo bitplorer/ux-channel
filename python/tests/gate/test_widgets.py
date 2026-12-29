@@ -9,6 +9,8 @@ import pytest
 
 from gate.test_dialog import run_cases
 
+pytestmark = pytest.mark.browser
+
 MARKUP = '<img class=added src=x onerror="window.ran = 1">A & B'
 # What the page shows, the elements that came from a value, and if a handler ran.
 TEXT, BOLD = [[MARKUP], 0, 0], [["bold"], 1, 0]

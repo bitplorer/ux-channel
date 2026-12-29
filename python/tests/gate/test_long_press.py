@@ -9,6 +9,8 @@ import pytest
 
 from gate.test_dialog import run_cases
 
+pytestmark = pytest.mark.browser
+
 HELD = ["open {}"]
 CLICKED = ["open {}", "close {}"]
 WANT = {
