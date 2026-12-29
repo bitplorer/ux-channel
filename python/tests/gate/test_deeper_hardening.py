@@ -100,7 +100,6 @@ def test_production_ws_require_origin_default():
     cfg = ChannelConfig.production(secret="test-only-0123456789-abcdefghijklm")
     assert cfg.ws_require_origin is True
     assert cfg.webrtc_require_ticket is True
-    assert cfg.webrtc_require_origin is True
 
 
 def test_production_navigate_hosts_derived_from_origins():

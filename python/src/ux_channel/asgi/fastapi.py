@@ -25,6 +25,7 @@ from typing import Any, Mapping, Optional, Union
 from urllib.parse import quote
 
 from ux_channel.asgi.core import limited_body
+from ux_channel.asgi.routes import add_route
 from ux_channel.asgi.pipeline import (
     check_body,
     content_type_error,
@@ -54,6 +55,11 @@ from ux_channel.devtools.trace import FrameKind, get_tracer
 _log = logging.getLogger(__name__)
 # Generic close reason: the limiter's own error text can hold a Redis URL.
 _LIMITER_DOWN = "rate limiter unavailable"
+# What the room routes turn off in add_route.
+_ROOM_ROUTE = {
+    "header": "WHIP clients and servers use them too; a ticket lets in, or the Origin where none is required",
+    "limit": "the room gate counts per ticket: webrtc_rate_per_minute",
+}
 
 
 def _rtc_store_error(exc: Exception) -> str:
@@ -1248,9 +1254,10 @@ def mount_channel(
             return StreamingResponse(gen(), media_type="text/event-stream")
 
 
-    async def _rtc_body(request: Request) -> tuple[dict[str, Any], Optional[Response]]:
-        """Body of a room POST, or the refusal. Checks a ticket in the query or its own header first.
+    async def _early_ticket(request: Request) -> Optional[Response]:
+        """Refuse a bad ticket in the query or its own header before the body is read.
 
+        The body can hold the ticket too, and names the room: the handler checks both.
         A bearer token may be the app's login next to a ticket in the body: the handler decides.
         """
         from ux_channel.realtime.webrtc import authorize_rtc
@@ -1270,8 +1277,8 @@ def mount_channel(
                 host=request.headers.get("host"),
             )
             if not ok:
-                return {}, JSONResponse({"ok": False, "error": why}, status_code=403)
-        return await _json_body(request)
+                return JSONResponse({"ok": False, "error": why}, status_code=403)
+        return None
 
     async def _json_body(request: Request) -> tuple[dict[str, Any], Optional[Response]]:
         """The JSON object of a request, for a route whose token, ticket or Origin check comes first."""
@@ -1293,6 +1300,12 @@ def mount_channel(
             return await limited_body(request, max_request), None
         except ValueError:
             return b"", JSONResponse({"ok": False, "error": "request too large"}, status_code=413)
+
+    def room_route(route: str, handler: Any, access: Any, **off: str) -> None:
+        add_route(
+            app, registry, route, handler,
+            path=path, access=access, without={**_ROOM_ROUTE, **off}, trusted_proxy=trusted_proxy,
+        )
 
 # WebRTC signaling (HTTP poll + WebSocket trickle)
     if config is None or getattr(config, "webrtc_enabled", True):
@@ -1362,15 +1375,11 @@ def mount_channel(
                 },
             )
 
-        @router.post("/rtc")
-        async def uid_rtc_post(request: Request):
+        async def uid_rtc_post(request: Request, body: Any, _address: Optional[str]) -> Response:
             """Post WebRTC signal, ice-done, or leave."""
             from ux_channel.realtime.webrtc import get_rtc_store
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, handle_rtc_post
 
-            body, refused = await _rtc_body(request)
-            if refused is not None:
-                return refused
             status, out = await let_in(
                 handle_rtc_post,
                 config,
@@ -1394,6 +1403,8 @@ def mount_channel(
                     "X-Content-Type-Options": "nosniff",
                 },
             )
+
+        room_route("/rtc", uid_rtc_post, _early_ticket)
 
         @router.websocket("/rtc/ws")
         async def uid_rtc_ws(websocket: WebSocket):
@@ -1666,13 +1677,13 @@ def mount_channel(
 
     if config is not None and getattr(config, "whip_enabled", False):
 
-        async def _whip_gate(request: Request, room: str, slot: str):
+        async def _whip_gate(slot: str, request: Request) -> Optional[Response]:
             from ux_channel.realtime.webrtc_http import extract_rtc_ticket, gate_whip
 
-            return await let_in(
+            err, *request.state.whip_peer = await let_in(
                 gate_whip,
                 config,
-                room=room,
+                room=request.path_params["room"],
                 slot=slot,
                 ticket=extract_rtc_ticket(
                     query=dict(request.query_params), headers=dict(request.headers)
@@ -1682,9 +1693,9 @@ def mount_channel(
                 client_key=client_ip_from_scope(request.scope, trusted_proxy),
                 limiter=registry.rtc_limiter,
             )
+            return None if err is None else JSONResponse(err[1], status_code=err[0])
 
-        @router.post("/whip/{room}")
-        async def uid_whip_publish(room: str, request: Request):
+        async def uid_whip_publish(request: Request, raw: bytes, _address: Optional[str]) -> Response:
             """
             WHIP-like publish: store SDP offer for the room's one publisher slot.
 
@@ -1696,12 +1707,8 @@ def mount_channel(
             from ux_channel.realtime.webrtc_http import whip_publisher
             from ux_channel.realtime.whip import is_sdp_offer, parse_sdp_body
 
-            err, pub, ticket_id = await _whip_gate(request, room, "pub")
-            if err is not None:
-                return JSONResponse(err[1], status_code=err[0])
-            raw, refused = await _limited_body(request)
-            if refused is not None:
-                return refused
+            room = request.path_params["room"]
+            pub, ticket_id = request.state.whip_peer
             ctype = (request.headers.get("content-type") or "").lower()
             if "json" in ctype:
                 try:
@@ -1757,8 +1764,7 @@ def mount_channel(
                 content=b"",
             )
 
-        @router.post("/whep/{room}")
-        async def uid_whep_play(room: str, request: Request):
+        async def uid_whep_play(request: Request, raw: bytes, _address: Optional[str]) -> Response:
             """WHEP-like play: same gate as /rtc; returns the publisher's latest offer.
 
             Viewers share the peer ``whip-sub``: its inbox holds only what the
@@ -1768,12 +1774,7 @@ def mount_channel(
             from ux_channel.realtime.webrtc_http import whip_publisher
             from ux_channel.realtime.whip import is_sdp_offer, parse_sdp_body
 
-            err, _viewer, _ticket_id = await _whip_gate(request, room, "sub")
-            if err is not None:
-                return JSONResponse(err[1], status_code=err[0])
-            raw, refused = await _limited_body(request)
-            if refused is not None:
-                return refused
+            room = request.path_params["room"]
             sdp = parse_sdp_body(raw)
             store = get_rtc_store(registry)
 
@@ -1805,16 +1806,16 @@ def mount_channel(
                 return JSONResponse({"error": "no publisher offer yet"}, status_code=404)
             return Response(content=offer, status_code=201, media_type="application/sdp")
 
+        sdp_body = "the body is SDP"
+        room_route("/whip/{room}", uid_whip_publish, functools.partial(_whip_gate, "pub"), json=sdp_body)
+        room_route("/whep/{room}", uid_whep_play, functools.partial(_whip_gate, "sub"), json=sdp_body)
+
     # SFU token mint (optional) — gated like RTC (origin/ticket/rate)
-    @router.post("/sfu/token")
-    async def uid_sfu_token(request: Request):
+    async def uid_sfu_token(request: Request, body: Any, _address: Optional[str]) -> Response:
         """Mint external SFU join token when sfu_provider configured."""
         from ux_channel.realtime.sfu import handle_sfu_token
         from ux_channel.realtime.webrtc_http import extract_rtc_ticket
 
-        body, refused = await _rtc_body(request)
-        if refused is not None:
-            return refused
         origin = request.headers.get("origin")
         host = request.headers.get("host")
         status, payload = await let_in(
@@ -1831,6 +1832,7 @@ def mount_channel(
         )
         return JSONResponse(payload, status_code=status)
 
+    room_route("/sfu/token", uid_sfu_token, _early_ticket)
 
     app.include_router(router)
     app.mount(

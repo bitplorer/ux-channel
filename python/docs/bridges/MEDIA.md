@@ -83,7 +83,7 @@ See [STANDARDS.md](../production/STANDARDS.md) · [WEBRTC_DX.md](../webrtc/WEBRT
 
 Token mint is **gated** like mesh RTC:
 
-* origin when ``webrtc_require_origin``
+* an Origin that is sent must be an allowed one
 * room ticket when ``webrtc_require_ticket`` (or ``sfu_require_ticket``)
 * rate limit (shared RTC limiter)
 * the token joins as the ticket's ``sub``; without one, as ``guest.`` and a random part. ``identity``

@@ -634,7 +634,7 @@ def authorize_rtc(
     """
     Gate /rtc access.
 
-    * ``webrtc_require_origin``, or no ticket required → same origin policy as actions
+    * an Origin that is sent → same origin policy as actions
     * ``webrtc_require_ticket`` → valid HMAC ticket for room
 
     ``room=None``: the request has not named its room yet.
@@ -646,19 +646,16 @@ def authorize_rtc(
             rtc_name(room)
         except ValueError as exc:
             return False, str(exc)
-    require_ticket = getattr(config, "webrtc_require_ticket", False)
-    # Without a ticket the origin is all that tells another site's page from ours.
-    if getattr(config, "webrtc_require_origin", False) or not require_ticket:
-        from ux_channel.security.security import origin_allowed
+    from ux_channel.security.security import origin_allowed
 
-        if not origin_allowed(
-            origin,
-            allowed_origins=tuple(getattr(config, "allowed_origins", ()) or ()),
-            enforce_same_origin=bool(getattr(config, "enforce_same_origin", True)),
-            request_host=host,
-        ):
-            return False, "origin not allowed"
-    if require_ticket:
+    if not origin_allowed(
+        origin,
+        allowed_origins=tuple(getattr(config, "allowed_origins", ()) or ()),
+        enforce_same_origin=bool(getattr(config, "enforce_same_origin", True)),
+        request_host=host,
+    ):
+        return False, "origin not allowed"
+    if getattr(config, "webrtc_require_ticket", False):
         if not ticket:
             try:
                 from ux_channel.realtime.webrtc_metrics import note_auth_fail
@@ -1055,9 +1052,6 @@ class WebRTCPlane:
             "require_ticket": bool(
                 getattr(cfg, "webrtc_require_ticket", False) if cfg else False
             ),
-            "require_origin": bool(
-                getattr(cfg, "webrtc_require_origin", False) if cfg else False
-            ),
             "rate_per_minute": int(
                 getattr(cfg, "webrtc_rate_per_minute", 180) or 0
             )
@@ -1078,9 +1072,6 @@ class WebRTCPlane:
             "security": {
                 "tickets": bool(
                     getattr(cfg, "webrtc_require_ticket", False) if cfg else False
-                ),
-                "origin": bool(
-                    getattr(cfg, "webrtc_require_origin", False) if cfg else False
                 ),
                 "html_ice_has_credentials": False,
                 "dtls_cert_pinning": "unsupported_in_browser_webrtc",

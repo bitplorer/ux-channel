@@ -1203,7 +1203,7 @@
         signalKinds: ["offer", "answer", "ice", "ice-done"],
         iceRule: "iceServers=html STUN; iceUrl=live TURN with ticket",
         recommendations: [
-          "HTTPS + webrtc_require_ticket + webrtc_require_origin",
+          "HTTPS + webrtc_require_ticket + allowed_origins",
           "public_ice_servers only in HTML; fetch TURN via iceUrl /rtc/ice",
           "iceTransportPolicy: 'relay' when IP privacy required",
           "Treat data-channel peers as untrusted input",

@@ -175,7 +175,7 @@ def handle_sfu_token(
     Production-safe SFU join-token mint.
 
     Same mental gate as mesh RTC where applicable:
-    * origin when ``webrtc_require_origin``, and whenever no ticket is required
+    * the origin policy of the actions, if an Origin is sent
     * room ticket when ``webrtc_require_ticket`` (or ``sfu_require_ticket``)
     * rate limit via RTC limiter
 

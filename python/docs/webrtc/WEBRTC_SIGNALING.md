@@ -56,7 +56,7 @@ older ones without telling anyone; an open socket empties it long before that.
 **Auth (optional):**
 
 ```python
-cfg = ChannelConfig.production(secret, webrtc_require_ticket=True, webrtc_require_origin=True)
+cfg = ChannelConfig.production(secret, webrtc_require_ticket=True)
 ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 # one ticket per page or tab: the rate budget belongs to the ticket
 # pass ?ticket=, X-Channel-Rtc-Ticket or Authorization: Bearer / data-channel-webrtc-ticket
@@ -88,7 +88,7 @@ See also [NEXT_STEPS.md](../production/NEXT_STEPS.md).
 | Control | Config / behavior |
 |---------|-------------------|
 | Ticket | `webrtc_require_ticket` (on in `production()`) |
-| Origin | `webrtc_require_origin` (on in `production()`) |
+| Origin | always checked if sent: `allowed_origins`, else the same site |
 | Rate | `webrtc_rate_per_minute` / `webrtc_rate_burst` → HTTP **429**; messages on `/rtc/ws`: `ws_messages_per_minute` |
 | Room, peer id | 1 to 64 letters, digits, `.` `_` `-`, others are refused, also combining marks (accents, vowel signs): use an id, not a display name. With required tickets the server adds the owner's part to the peer id ([security](WEBRTC_SECURITY.md#who-a-ticket-speaks-for)); optional `webrtc_min_peer_len` |
 | Payload | max 32 KiB per signal |

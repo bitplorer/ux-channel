@@ -125,7 +125,6 @@ def test_integration_sfu_token_gated():
         sfu_url="wss://example.livekit.cloud",
         sfu_api_key="APIkey",
         sfu_api_secret="secretsecretsecretsecret12",
-        webrtc_require_origin=True,
     )
     st2, _ = handle_sfu_token(
         cfg,
