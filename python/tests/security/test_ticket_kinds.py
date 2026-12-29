@@ -2,7 +2,10 @@
 
 from __future__ import annotations
 
+import logging
 import math
+import queue
+import threading
 import time
 
 import fakeredis
@@ -175,3 +178,103 @@ def test_revoke_subject_closes_an_open_socket_of_the_add_on(server):
             with pytest.raises(WebSocketDisconnect) as ended:
                 ws.receive_json()
         assert (ended.value.code, ended.value.reason) == (1008, "ticket revoked")
+
+
+DOOR = "test-door-v1"
+
+
+def told_of(ch, name=DOOR):
+    """A kind whose add-on hears of each revoke, and what it heard."""
+    heard = queue.Queue()
+    return ch.registry.revocations.add_kind(name, max_age=300, on_revoke=heard.put), heard
+
+
+def test_an_add_on_hears_of_a_revoke(server):
+    ch, seats, _ = boot()
+    doors, heard = told_of(ch)
+    ticket = doors.sign("ann", room="lobby")
+    ch.revoke_ticket(seats.sign("ann"))  # of another kind
+    ch.revoke_ticket("a.b.c")
+    ch.revoke_ticket(ticket)
+    assert heard.get(timeout=10) == doors_claims(ch, ticket)
+    ch.revoke_subject("ann")
+    assert heard.get(timeout=10) == {"sub": "ann"}
+    assert heard.empty()
+
+
+def doors_claims(ch, ticket):
+    return URLSafeTimedSerializer(SECRET, salt=f"ux-channel-kind:{DOOR}").loads(ticket)
+
+
+def test_an_add_on_hears_of_a_ticket_that_is_too_old_to_enter(server, monkeypatch):
+    ch, _, _ = boot()
+    doors, heard = told_of(ch)
+    ticket, now = doors.sign("ann", room="lobby"), time.time()
+    monkeypatch.setattr(time, "time", lambda: now + 3600)
+    assert why(doors, ticket) == "ticket expired"
+    ch.revoke_ticket(ticket)
+    assert heard.get(timeout=10)["room"] == "lobby"
+
+
+def test_the_ticket_is_refused_before_the_add_on_hears(server):
+    ch, _, _ = boot()
+    seen = queue.Queue()
+    doors = ch.registry.revocations.add_kind(DOOR, max_age=300, on_revoke=lambda claims: seen.put(why(doors, ticket)))
+    ticket = doors.sign("ann")
+    ch.revoke_subject("ann")
+    assert seen.get(timeout=10) == "ticket revoked"
+
+
+def test_only_the_worker_that_revokes_tells_its_add_on(workers):
+    (here, _, _), (there, _, _) = workers
+    (_, heard_here), (_, heard_there) = told_of(here), told_of(there)
+    here.revoke_subject("ann")
+    assert heard_here.get(timeout=10) == {"sub": "ann"}
+    there.revoke_subject("eve")
+    assert heard_there.get(timeout=10) == {"sub": "eve"}  # so nothing of ann came before
+    assert heard_here.empty()
+
+
+def test_a_slow_or_broken_add_on_holds_up_neither_the_revoke_nor_another(server):
+    ch, seats, _ = boot()
+    revocations, go_on = ch.registry.revocations, threading.Event()
+
+    def broken(claims):
+        raise OSError("the other server is away")
+
+    logged = queue.Queue()
+    handler = logging.Handler()
+    handler.emit = logged.put
+    logging.getLogger("ux_channel.ticket_revoke").addHandler(handler)
+    try:
+        revocations.add_kind("slow", max_age=300, on_revoke=lambda claims: go_on.wait(30))
+        revocations.add_kind("broken", max_age=300, on_revoke=broken)
+        _, heard = told_of(ch)
+        ticket = seats.sign("ann")
+        for _ in range(9):  # more than one add-on has threads
+            ch.revoke_subject("ann")
+        assert why(seats, ticket) == "ticket revoked"
+        assert [heard.get(timeout=10) for _ in range(9)] == [{"sub": "ann"}] * 9
+        assert "'broken'" in logged.get(timeout=10).getMessage()
+        assert not go_on.is_set()
+    finally:
+        go_on.set()
+        logging.getLogger("ux_channel.ticket_revoke").removeHandler(handler)
+
+
+def test_an_add_on_hears_also_when_the_store_is_down(server):
+    ch, _, _ = boot(redis_url="redis://cache:6379/0")
+    _, heard = told_of(ch)
+    server.connected = False
+    with pytest.raises(RedisDown):
+        ch.revoke_subject("ann")
+    assert heard.get(timeout=10) == {"sub": "ann"}
+
+
+async def _nobody_awaits(claims): ...
+
+
+@pytest.mark.parametrize("wrong", [_nobody_awaits, "a text"])
+def test_what_hears_is_a_plain_function(wrong):
+    with pytest.raises(TypeError, match="plain function"):
+        TicketRevocationList().add_kind(DOOR, max_age=300, on_revoke=wrong)
