@@ -17,6 +17,11 @@
 (function (global) {
   "use strict";
 
+  // The page's settings are on the real body: the getter of the class, which no element can stand in for.
+  function pageBody() {
+    return Object.getOwnPropertyDescriptor(Document.prototype, "body").get.call(document);
+  }
+
   function qs(sel) {
     if (!sel) return null;
     try { return document.querySelector(sel); } catch (e) { return null; }
@@ -99,7 +104,7 @@
       host = document.createElement("div");
       host.id = "uxc-toast-host";
       host.style.cssText = "position:fixed;bottom:16px;right:16px;z-index:9999;display:flex;flex-direction:column;gap:8px;";
-      document.body.appendChild(host);
+      pageBody().appendChild(host);
     }
     var t = document.createElement("div");
     t.textContent = message || "";

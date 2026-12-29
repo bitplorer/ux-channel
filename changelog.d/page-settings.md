@@ -1,0 +1,4 @@
+- **Security:** the page's settings (endpoint, tickets, WebSocket, WebRTC, inspector, media) are read from the real `body` only, whatever a paint brings.
+- **Security:** `morph_html_policy="strict"` drops a `name` or `id` that hides a member of `document` or of a form, see `render/drop_names.json`.
+- **Breaking:** `window.__UX_CHANNEL_CSRF_TOKEN__` has to be a string, and `UidMedia.readClient()` reads a `<script id="ux-media-client">` only, as `ch.media` writes it.
+- A form with a field named `tagName` or `disabled` sends its action.

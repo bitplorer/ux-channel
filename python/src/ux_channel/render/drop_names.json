@@ -13,5 +13,20 @@
   "void": ["base", "embed", "link", "meta"],
   "animate": ["animate", "animatemotion", "animatetransform", "set"],
   "animate_name": ["href", "xlink:href"],
-  "animate_url": ["by", "from", "to", "values"]
+  "animate_url": ["by", "from", "to", "values"],
+  "document_names": [
+    "activeElement", "addEventListener", "body", "createElement", "dispatchEvent", "documentElement",
+    "elementsFromPoint", "getElementById", "getSelection", "head", "hidden", "querySelector",
+    "querySelectorAll", "readyState", "removeEventListener"
+  ],
+  "form_names": [
+    "addEventListener", "appendChild", "classList", "clientHeight", "cloneNode", "closest", "constructor",
+    "dataset", "dispatchEvent", "firstElementChild", "getAttribute", "getAttributeNames", "getAttributeNode",
+    "getBoundingClientRect", "getClientRects", "hasAttribute", "hasOwnProperty", "hidePopover", "innerHTML",
+    "insertAdjacentHTML", "insertBefore", "isConnected", "isContentEditable", "localName", "moveBefore",
+    "nodeType", "outerHTML", "parentElement", "parentNode", "querySelector", "querySelectorAll",
+    "releasePointerCapture", "removeAttribute", "removeChild", "removeEventListener", "replaceChildren",
+    "replaceWith", "scrollIntoView", "scrollLeft", "scrollTo", "scrollTop", "setAttribute", "setAttributeNode",
+    "setPointerCapture", "showPopover", "textContent", "toString"
+  ]
 }

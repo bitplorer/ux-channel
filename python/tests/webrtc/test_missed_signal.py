@@ -181,7 +181,8 @@ def test_an_open_socket_gets_new_signals_after_redis_lost_data(monkeypatch, come
 
 
 _RUNNER = """
-globalThis.document = {readyState: "complete", body: null, addEventListener() {}};
+globalThis.Document = class { get body() { return null; } };
+globalThis.document = {readyState: "complete", addEventListener() {}};
 globalThis.location = {protocol: "https:", host: "app.example.com"};
 globalThis.setInterval = () => 0;
 let socket;
