@@ -20,14 +20,15 @@ JSON = {"x-channel": "1", "content-type": "application/json"}
 # Routes that do not come from add_route, and what checks them. Do not add one here: use add_route.
 OPEN = "says nothing about a visitor"
 ROOM = "authorize_rtc: a room ticket, or the Origin if none is required, and a limit; see test_room_gate.py"
-TRACE = "_trace_authorized: the trace token, or no production and the Origin"
+TRACE = "trace_authorized: the trace token, or none configured, a config that says development and the Origin"
 AGENT = "resolve_mcp_auth: the agent token or a session ticket"
 PUSH = "a push ticket or token, a public topic, or push_require_auth is off"
 OTHERS = {
     "POST /action": "preflight_action",
     "POST /batch": "preflight_action",
     "GET /health": OPEN, "GET /ready": OPEN, "GET /version": OPEN, "GET /static": OPEN,
-    "GET /metrics": OPEN, "GET /catalog": OPEN, "GET /docs/howto": OPEN, "GET /rtc/metrics": OPEN,
+    "GET /metrics": TRACE, "GET /rtc/metrics": TRACE, "GET /docs/howto": OPEN,
+    "GET /catalog": "nothing: only there in development or with health_list_actions",
     "GET /push/{topic}": f"{PUSH}; see test_push_security.py",
     "WS /ws": f"{PUSH}; the Origin and a limit; see test_websocket_security.py",
     "GET /rtc": ROOM, "POST /rtc": ROOM, "WS /rtc/ws": ROOM, "GET /rtc/ice": ROOM,
