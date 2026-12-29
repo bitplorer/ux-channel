@@ -290,7 +290,7 @@ async def test_jsonrpc_initialize_capabilities():
     reg = _reg()
     clear_verticals()
     register_builtin_verticals(replace=True)
-    policy = AgentPolicy.development()
+    policy = AgentPolicy.development(allow_all=True)
     session = AgentSession(agent_id="bot", policy=policy)
     runner = AgentRunner(reg, session)
     adapter = McpToolAdapter(runner, verticals=("pos", "lab"))

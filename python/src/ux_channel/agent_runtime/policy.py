@@ -58,11 +58,11 @@ class AgentPolicy:
         return any(action.startswith(p) for p in self.confirm_prefixes)
 
     @classmethod
-    def development(cls, *allow: str, **kwargs) -> "AgentPolicy":
-        """Dev convenience: allow listed actions (or all if empty and allow_all)."""
-        if allow:
-            return cls(allow_actions=frozenset(allow), allow_all=False, **kwargs)
-        return cls(allow_all=True, max_calls_per_session=200, **kwargs)
+    def development(cls, *allow: str, allow_all: bool = False, **kwargs) -> "AgentPolicy":
+        """Dev convenience: allow the listed actions, or every action with ``allow_all=True``."""
+        if allow_all:
+            kwargs.setdefault("max_calls_per_session", 200)
+        return cls(allow_actions=frozenset(allow), allow_all=allow_all, **kwargs)
 
     @classmethod
     def production(
