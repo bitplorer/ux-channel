@@ -1,0 +1,1 @@
+- A `PolicyEngine` action rule gets the resolved principal of the call, and a topic rule gets the `sub` of the push ticket that was verified for the topic (#444). The second parameter of `check_topic` is now called `sub`.
