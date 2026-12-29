@@ -1103,6 +1103,9 @@
 
   function setByPath(obj, path, value) {
     var parts = String(path).split(".");
+    if (parts.some(function (part) { return /^(__proto__|constructor|prototype)$/.test(part); })) {
+      throw new Error("signal path refused: " + path); // it leads out of the signals
+    }
     var cur = obj;
     for (var i = 0; i < parts.length - 1; i++) {
       if (!cur[parts[i]] || typeof cur[parts[i]] !== "object") cur[parts[i]] = {};
