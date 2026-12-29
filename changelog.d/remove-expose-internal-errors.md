@@ -1,0 +1,1 @@
+- **Breaking:** the setting `expose_internal_errors` and its variable `UX_CHANNEL_EXPOSE_ERRORS` are gone. An unexpected exception answers `internal error` in every environment, and its text is in the log. Remove the setting: an argument with this name raises `TypeError`, and `ChannelConfig.from_env()` raises `ValueError` while the variable is set.

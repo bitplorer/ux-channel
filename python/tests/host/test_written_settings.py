@@ -33,7 +33,6 @@ _OTHER = {
     "min_client_version": "1",
 }
 _REFUSED = {
-    ("production", "expose_internal_errors"),
     ("production", "push_open"),
     ("production", "mount_agent_mcp"),
     ("development", "trace_enabled"),  # off, next to observe="otel"
@@ -262,7 +261,6 @@ VARIABLES = {
     "CEK": ("off", "cek", "off"),
     "MORPH_HTML_POLICY": ("strict", "morph_html_policy", "strict"),
     "HEALTH_LIST_ACTIONS": ("0", "health_list_actions", False),
-    "EXPOSE_ERRORS": ("1", "expose_internal_errors", True),
 }
 
 
@@ -286,6 +284,13 @@ def test_a_switch_reads_the_usual_words(monkeypatch, raw, value):
 def test_a_value_nobody_can_read_names_its_variable(monkeypatch, name):
     with pytest.raises(ValueError, match=f"UX_CHANNEL_{name}: "):
         _environment(monkeypatch, SECRET=SECRET, **{name: "maybe"})
+
+
+@pytest.mark.parametrize("value", ["1", "0"])
+@pytest.mark.parametrize("env", ["development", "production"])
+def test_the_removed_variable_is_refused(monkeypatch, env, value):
+    with pytest.raises(ValueError, match="UX_CHANNEL_EXPOSE_ERRORS was removed"):
+        _environment(monkeypatch, SECRET=SECRET, ENV=env, EXPOSE_ERRORS=value)
 
 
 def test_agent_scopes_need_the_agent(monkeypatch):

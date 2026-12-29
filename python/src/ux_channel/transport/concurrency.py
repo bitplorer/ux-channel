@@ -189,11 +189,11 @@ def dispatch_parallel(
     def one(raw: IntentLike) -> Result:
         try:
             return registry.dispatch(raw, principal=principal)
-        except Exception as exc:
+        except Exception:
             _log.exception("parallel dispatch failed")
             return Result.failure(
                 "internal",
-                registry._internal_message(exc),
+                "internal error",
                 retryable=True,
             )
 
@@ -222,11 +222,11 @@ async def dispatch_parallel_async(
     async def one(raw: IntentLike) -> Result:
         try:
             return await registry.async_dispatch(raw, principal=principal)
-        except Exception as exc:
+        except Exception:
             _log.exception("parallel dispatch failed")
             return Result.failure(
                 "internal",
-                registry._internal_message(exc),
+                "internal error",
                 retryable=True,
             )
 

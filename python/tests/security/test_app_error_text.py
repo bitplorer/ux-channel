@@ -27,7 +27,7 @@ def ch():
     channel = Channel(
         ActionRegistry.from_config(ChannelConfig.development(
             secret="app-error-text-secret-32-chars-min", allow_memory_stores=True,
-            require_cap=False, cek="off", expose_internal_errors=False,
+            require_cap=False, cek="off",
         ))
     )
 
@@ -83,12 +83,6 @@ def test_development_keeps_the_text_of_an_action_in_the_log(make, caplog):
     assert DETAIL not in str(result.to_dict()) and DETAIL in caplog.text
     # What the author wrote for the visitor still arrives.
     assert ch.registry.dispatch({"action": "refuse"}).error.message == "This name is taken"
-
-
-def test_auth_resolver_shows_the_text_when_errors_are_exposed(ch):
-    ch.registry.expose_internal_errors = True
-    ch.registry.auth_resolver = fails
-    assert dispatch(ch, "sync").error.message == f"auth_resolver failed: {DETAIL}"
 
 
 def test_action_rule(ch, rules, caplog):
