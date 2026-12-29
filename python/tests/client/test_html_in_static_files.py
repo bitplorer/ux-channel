@@ -43,9 +43,8 @@ ALLOWED = {
     "ux-bridge.js": [("return copy.outerHTML;", READ)],
     "ux-inspector.js": [("dock.innerHTML = strings;", "fixed markup without a value")],
     "ux-peer-dom-drivers.js": [
+        ("el.innerHTML = channel.guardedHtml(html, el);", GUARDED),
         ("if (!el._uxcRealHtml) el._uxcRealHtml = el.innerHTML;", READ),
-        ("el.innerHTML = html;", "HTML that the page's own script passes"),
-        ("if (el && op.html != null) el.innerHTML = op.html;", "HTML of a result, without the client's check: #396"),
     ],
     "adapters/widgets.js": [
         ("return box.innerHTML;", "reads text back as escaped HTML"),

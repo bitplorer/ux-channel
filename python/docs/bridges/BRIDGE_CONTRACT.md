@@ -160,7 +160,8 @@ def reorder(self, order: list[str]):
 - **The last value wins.** One call at a time for each event. What comes meanwhile replaces what waits.
   Until the last answer is here, paints and `bridge.update` do not change the widget.
 - **After the last answer the server is right.** If it paints, it brings its props to the widget, also if it
-  refused. A push that came before it does not. A refusal without a paint takes the widget back to the props on its host. An accepted answer
+  refused. A push that came before it does not, and its props
+  count as seen: the widget follows again when they change the next time. A refusal without a paint takes the widget back to the props on its host. An accepted answer
   without a paint leaves it as it is.
 - **No echo.** `emit` does nothing during `mount`, `update` and `call`, until the promise that they return
   ends, and nothing after `destroy`. If your library reports a change later than that, set the value silently.

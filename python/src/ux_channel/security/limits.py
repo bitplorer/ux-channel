@@ -22,6 +22,11 @@ class LimitExceeded(ValueError):
     pass
 
 
+def log_text(value: Any, most: int = 128) -> str:
+    """A text that a caller wrote, for a log line: short, and without control characters."""
+    return ascii(str(value))[1:-1][:most]
+
+
 def enforce_result_limits(
     result: Result,
     *,

@@ -23,6 +23,7 @@
   var VERSION = "0.1.2";
   var frames = [];
   var maxFrames = 400;
+  var clientSeq = 0;
   var selectedReq = null;
   var dock = null;
   var flushTimer = null;
@@ -44,7 +45,7 @@
 
   function pushFrame(f) {
     f.ts = f.ts || Date.now() / 1000;
-    f.seq = frames.length + 1;
+    f.seq = "c" + ++clientSeq; // the server counts its own frames: 1, 2, …
     frames.push(f);
     if (frames.length > maxFrames) frames.shift();
     pendingClient.push(f);
@@ -174,11 +175,7 @@
       }
       var fr = ev.target.closest("[data-seq]");
       if (fr) {
-        var seq = parseInt(fr.getAttribute("data-seq"), 10);
-        var found = frames.filter(function (x) {
-          return x.seq === seq;
-        })[0];
-        showDetail(found);
+        showDetail(fr.frame);
       }
     });
     return dock;
@@ -222,6 +219,7 @@
     fl.replaceChildren.apply(fl, list.map(function (f) {
       var row = make("div", "row");
       row.dataset.seq = f.seq;
+      row.frame = f; // a server counts from 1 again after a restart
       row.append(make("span", "kind", f.kind || ""), " " + (f.summary || ""));
       if (f.duration_ms != null) row.append(" ", make("span", "muted", f.duration_ms + "ms"));
       return row;

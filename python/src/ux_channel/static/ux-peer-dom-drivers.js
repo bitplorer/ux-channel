@@ -4,7 +4,10 @@
  * SEPARATE from kernel and perception. Provides:
  *   applyShadow / clearShadowDom / setPending
  *
+ * HTML goes through the check of ux-channel.js. Without that file it is refused.
+ *
  * Usage:
+ *   <script src="ux-channel.js"></script>
  *   <script src="ux-peer-kernel.js"></script>
  *   <script src="ux-peer-perception.js"></script>
  *   <script src="ux-peer-dom-drivers.js"></script>
@@ -19,6 +22,15 @@
     try { return document.querySelector(sel); } catch (e) { return null; }
   }
 
+  function setHtml(el, html) {
+    var channel = global.uxChannel;
+    if (!channel || !channel.guardedHtml) {
+      console.warn("[ux-peer-dom-drivers] HTML refused: load ux-channel.js first");
+      return;
+    }
+    el.innerHTML = channel.guardedHtml(html, el);
+  }
+
   function applyShadow(target, html) {
     var el = qs(target);
     if (!el) return;
@@ -26,7 +38,7 @@
     el.style.opacity = "0.55";
     if (html != null) {
       if (!el._uxcRealHtml) el._uxcRealHtml = el.innerHTML;
-      el.innerHTML = html;
+      setHtml(el, html);
     }
   }
 
@@ -69,7 +81,7 @@
       if (!op || !op.op) continue;
       var el = qs(op.target);
       if (op.op === "morph" || op.op === "swap") {
-        if (el && op.html != null) el.innerHTML = op.html;
+        if (el && op.html != null) setHtml(el, op.html);
       } else if (op.op === "set_text") {
         if (el && op.text != null) el.textContent = op.text;
       } else if (op.op === "toast") {
