@@ -60,6 +60,13 @@ def test_no_config_is_not_development():
     mount_channel(app, ActionRegistry(secret="operator-routes-secret-0123456789-abcdef"))
     for route in ("/metrics", "/rtc/metrics"):  # the others need trace_http
         assert TestClient(app).get(BASE + route).status_code == 401
+    assert TestClient(app).get(f"{BASE}/catalog").status_code == 404
+
+
+def test_the_catalog_is_for_development_or_who_asks_for_it():
+    assert _client("development").get(f"{BASE}/catalog").status_code == 200
+    assert _client("production").get(f"{BASE}/catalog").status_code == 404
+    assert _client("production", health_list_actions=True).get(f"{BASE}/catalog").status_code == 200
 
 
 def test_the_soak_harness_sends_the_token_and_does_not_show_it(monkeypatch):
