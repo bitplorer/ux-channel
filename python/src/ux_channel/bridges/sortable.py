@@ -12,7 +12,7 @@ SORTABLE_METHODS = ("update", "destroy", "setOrder", "toArray")
 
 @dataclass
 class _State:
-    items: list = field(default_factory=list)  # [{id, html|label}]
+    items: list = field(default_factory=list)  # [{"id", "label"}]: the label is text; "html" instead of it is markup
     animation: int = 150
     handle: str = ""
     ghost_class: str = "opacity-50"
@@ -40,9 +40,10 @@ class SortableBridge(BridgeFactoryMixin):
         items = []
         for it in st.items:
             if isinstance(it, dict):
+                label = it.get("label", it.get("text"))
                 items.append({
                     "id": str(it.get("id", it.get("value", ""))),
-                    "label": it.get("label", it.get("html", it.get("text", str(it.get("id", ""))))),
+                    "label": str(it.get("id", "") if label is None else label),
                     "html": it.get("html"),
                 })
             else:

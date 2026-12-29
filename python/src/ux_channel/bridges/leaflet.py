@@ -14,8 +14,8 @@ class _State:
     center: list[float] = field(default_factory=lambda: [20.0, 0.0])
     zoom: int = 2
     tiles: str = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-    attribution: str = "&copy; OpenStreetMap"
-    markers: list[dict] = field(default_factory=list)
+    attribution: str | dict = "© OpenStreetMap"  # text, or {"html": ...}
+    markers: list[dict] = field(default_factory=list)  # "popup": text, or {"html": ...}
     fit_markers: bool = False
 
 class LeafletBridge(BridgeFactoryMixin):
@@ -30,7 +30,7 @@ class LeafletBridge(BridgeFactoryMixin):
             center=list(center or [20.0, 0.0]),
             zoom=zoom,
             tiles=tiles or "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-            attribution=attribution or "&copy; OpenStreetMap",
+            attribution=attribution or "© OpenStreetMap",
             markers=list(markers or []),
             fit_markers=fit_markers,
             auto_register=auto_register,
