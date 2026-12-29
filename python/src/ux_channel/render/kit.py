@@ -10,7 +10,8 @@ from __future__ import annotations
 from html import escape
 from typing import Any, Mapping, Optional
 
-from ux_channel.render.html import button as html_button, form_open
+from ux_channel.render.html import ControlAttrs, attrs_html, button as html_button, form_open
+from ux_channel.render.html_safe import attr_names
 from ux_channel.render.placement import Placement
 
 __all__ = [
@@ -85,9 +86,9 @@ def attr_string(attrs: Any) -> str:
     else:
         m = attrs
     parts = []
-    for k, v in m.items():
+    for k, v in attr_names(m).items():
         if v == "":
-            parts.append(str(k))
+            parts.append(k)
         else:
             parts.append(f'{k}="{escape(str(v), quote=True)}"')
     return " ".join(parts)
@@ -192,7 +193,6 @@ def demo_link(
     **trust_or_attrs: Any,
 ) -> str:
     from ux_channel.host.channel import sel
-    from ux_channel.render.html import action_attrs
 
     sealed: dict[str, Any] = dict(trust or {})
     html_attrs: dict[str, str] = {}
@@ -216,18 +216,9 @@ def demo_link(
         if target and not str(target).startswith(("[", "#", "."))
         else target
     )
-    attrs = action_attrs(
-        action_name,
-        trust=sealed,
-        cap=cap,
-        target=tgt,
-    )
-    extra = " ".join(f'{k}="{escape(v, quote=True)}"' for k, v in html_attrs.items())
-    cls = f' class="{escape(class_name, quote=True)}"' if class_name else ""
-    return (
-        f'<a href="{escape(href, quote=True)}"{cls} {attrs}'
-        f'{(" " + extra) if extra else ""}>{escape(label)}</a>'
-    )
+    core = ControlAttrs(action=action_name, trust=sealed, cap=cap, target=tgt).as_dict()
+    cls = {"class": class_name} if class_name else {}
+    return f"<a {attrs_html({'href': href}, cls, core, html_attrs)}>{escape(label)}</a>"
 
 
 def demo_form(
@@ -262,15 +253,8 @@ def demo_form(
 
 
 def demo_submit(label: str = "Save", *, class_name: str = "", **attrs: Any) -> str:
-    cls = f' class="{escape(class_name, quote=True)}"' if class_name else ""
-    extra = " ".join(
-        f'{escape(str(k), quote=True)}="{escape(str(v), quote=True)}"'
-        for k, v in attrs.items()
-    )
-    return (
-        f'<button type="submit"{cls}'
-        f'{(" " + extra) if extra else ""}>{escape(label)}</button>'
-    )
+    cls = {"class": class_name} if class_name else {}
+    return f"<button {attrs_html({'type': 'submit'}, cls, attrs)}>{escape(label)}</button>"
 
 
 def _part_html(part: Any) -> str:

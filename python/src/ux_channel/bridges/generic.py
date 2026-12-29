@@ -123,22 +123,3 @@ class GenericBridge(BridgeFactoryMixin):
             else:
                 self.configure(**props)
         return self._result_with_ops(self.update_ops(), notice=notice)
-
-    def mount_attrs(
-        self,
-        *,
-        class_name: str = "",
-        style: str = "",
-        css: Mapping[str, str] | None = None,
-        **extra: str,
-    ) -> dict[str, str]:
-        """
-        Mount-element attribute dict (underscore keys)::
-
-            Div(**editor.mount_attrs(class_name="h-80 rounded-xl"))
-        """
-        spec = self.mount_spec(class_name=class_name, style=style, css=css)
-        out = dict(spec.attrs_py)
-        for k, v in extra.items():
-            out[k.replace("-", "_")] = v
-        return out
