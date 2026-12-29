@@ -23,6 +23,12 @@ TopicRule = Callable[[str, Any], bool]
 
 
 class PolicyEngine:
+    """Rules that can only refuse. Without a known caller a rule gets ``None``, so one that
+    names who may not enter must refuse ``None`` as well::
+
+        eng.allow_topic(lambda topic, sub: sub is not None and sub not in banned)
+    """
+
     def __init__(self) -> None:
         self._action_rules: List[ActionRule] = []
         self._topic_rules: List[TopicRule] = []
