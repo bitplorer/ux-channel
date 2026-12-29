@@ -59,7 +59,9 @@ fn send(addr: &str, request: &str, wait: u64) -> TcpStream {
 
 fn answer(mut stream: TcpStream) -> String {
     let mut text = String::new();
-    stream.read_to_string(&mut text).expect("no answer in time");
+    stream
+        .read_to_string(&mut text)
+        .expect("no answer in time");
     text
 }
 
@@ -89,11 +91,54 @@ fn an_unfinished_request_holds_up_nobody_and_ends() {
 }
 
 #[test]
-fn a_body_without_a_length_is_refused() {
+fn a_request_with_two_readings_is_refused() {
     let peer = start(Some("127.0.0.1"));
-    let post = "POST /ux-channel/action HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n0\r\n\r\n";
-    let refused = answer(send(&peer.addr, post, 20));
-    assert!(refused.starts_with("HTTP/1.1 411"), "{refused}");
+    let long = format!("X: {}\r\n", "a".repeat(30_000));
+    for (headers, status) in [
+        ("Transfer-Encoding: chunked\r\n", "411"),
+        ("Content-Length: 5\r\nTransfer-Encoding: chunked\r\n", "411"),
+        ("Transfer-Encoding: chunked\r\nContent-Length: 5\r\n", "411"),
+        ("Content-Length: 5\r\nContent-Length: 6\r\n", "400"),
+        ("Content-Length: 5\r\nContent-Length: 5\r\n", "400"),
+        ("Content-Length: +5\r\n", "400"),
+        ("Content-Length: 5, 5\r\n", "400"),
+        ("Content-Length:\r\n", "400"),
+        ("Content-Length: 99999999999999999999999\r\n", "400"),
+        ("Content-Length : 5\r\n", "400"),
+        ("X: a\r\n Content-Length: 5\r\n", "400"),
+        ("X: a\nContent-Length: 5\r\n", "400"),
+        ("no colon\r\n", "400"),
+        ("Content-Length: 300000\r\n", "413"),
+        (long.as_str(), "431"),
+    ] {
+        let post = format!("POST /ux-channel/action HTTP/1.1\r\nHost: x\r\n{headers}\r\n");
+        let refused = answer(send(&peer.addr, &post, 20));
+        let shown = &headers[..headers.len().min(60)];
+        assert!(
+            refused.starts_with(&format!("HTTP/1.1 {status} ")),
+            "{shown:?}: {refused}"
+        );
+    }
+    for line in ["GET /ux-channel/health", "GET  / HTTP/1.1", "GET / HTTP/2.0"] {
+        let refused = answer(send(&peer.addr, &format!("{line}\r\nHost: x\r\n\r\n"), 20));
+        assert!(refused.starts_with("HTTP/1.1 400 "), "{line}: {refused}");
+    }
+}
+
+#[test]
+fn one_connection_gets_one_answer() {
+    let peer = start(Some("127.0.0.1"));
+    let get = "GET /ux-channel/health HTTP/1.1\r\nHost: x\r\n\r\n";
+    let text = answer(send(&peer.addr, &get.repeat(2), 20));
+    assert_eq!(text.matches("HTTP/1.1 200").count(), 1, "{text}");
+}
+
+#[test]
+fn a_connection_over_the_limit_is_closed() {
+    let peer = start(Some("127.0.0.1"));
+    let _open: Vec<TcpStream> = (0..64).map(|_| send(&peer.addr, "GET", 20)).collect();
+    // Well before the 5 seconds of the open ones are over.
+    assert_eq!(answer(send(&peer.addr, "", 3)), "");
 }
 
 #[test]

@@ -34,6 +34,7 @@ const MAX_HEAD: usize = 16_384;
 const MAX_TIME: Duration = Duration::from_secs(5);
 
 /// Connections served at one time. One more is closed without an answer.
+// shortcut: one limit for all clients together, a limit per address when the peer is more than a demo.
 const MAX_CONNECTIONS: usize = 64;
 
 /// Resolve classic-floor verify secret.
@@ -162,7 +163,6 @@ struct Answer {
 /// One request, one answer, then the connection ends.
 fn serve(mut stream: TcpStream, peer: &Peer, demo_mode: bool) -> io::Result<()> {
     let end = Instant::now() + MAX_TIME;
-    stream.set_write_timeout(Some(MAX_TIME))?;
     let answer = match read_request(&mut stream, end)? {
         Ok(request) => route(peer, demo_mode, &request),
         Err(refused) => refused,
@@ -177,8 +177,8 @@ fn serve(mut stream: TcpStream, peer: &Peer, demo_mode: bool) -> io::Result<()> 
         answer.content_type,
         answer.body.len(),
     );
-    stream.write_all(head.as_bytes())?;
-    stream.write_all(&answer.body)?;
+    write_all(&mut stream, head.as_bytes(), end)?;
+    write_all(&mut stream, &answer.body, end)?;
     // Closing with unread input would reset the connection, and the answer could be lost.
     stream.shutdown(Shutdown::Write)?;
     let mut rest = [0u8; 8192];
@@ -186,24 +186,44 @@ fn serve(mut stream: TcpStream, peer: &Peer, demo_mode: bool) -> io::Result<()> 
     Ok(())
 }
 
-/// Read what has arrived. An error once `end` has passed, however often a byte came.
-fn read_some(stream: &mut TcpStream, buf: &mut [u8], end: Instant) -> io::Result<usize> {
+/// Time left until `end`. An error once it has passed, however often a byte came.
+fn time_left(end: Instant) -> io::Result<Option<Duration>> {
     let left = end.saturating_duration_since(Instant::now());
     if left.is_zero() {
         return Err(ErrorKind::TimedOut.into());
     }
-    stream.set_read_timeout(Some(left))?;
+    Ok(Some(left))
+}
+
+fn read_some(stream: &mut TcpStream, buf: &mut [u8], end: Instant) -> io::Result<usize> {
+    stream.set_read_timeout(time_left(end)?)?;
     stream.read(buf)
 }
 
+fn write_all(stream: &mut TcpStream, mut data: &[u8], end: Instant) -> io::Result<()> {
+    while !data.is_empty() {
+        stream.set_write_timeout(time_left(end)?)?;
+        match stream.write(data)? {
+            0 => return Err(ErrorKind::WriteZero.into()),
+            n => data = &data[n..],
+        }
+    }
+    Ok(())
+}
+
 /// The request, or the answer that refuses it. An error means: close without an answer.
+///
+/// Only one reading of a request is accepted; whatever another HTTP program could read
+/// differently is refused. Nothing after the body is ever read as a second request.
 fn read_request(stream: &mut TcpStream, end: Instant) -> io::Result<Result<Request, Answer>> {
     let mut data = Vec::new();
     let mut chunk = [0u8; 8192];
+    let mut searched = 0usize;
     let head_end = loop {
-        if let Some(at) = data.windows(4).position(|w| w == b"\r\n\r\n") {
-            break at;
+        if let Some(at) = data[searched..].windows(4).position(|w| w == b"\r\n\r\n") {
+            break searched + at;
         }
+        searched = data.len().saturating_sub(3);
         if data.len() > MAX_HEAD {
             return Ok(Err(refuse(431, "headers_too_large", "request headers too large")));
         }
@@ -213,25 +233,46 @@ fn read_request(stream: &mut TcpStream, end: Instant) -> io::Result<Result<Reque
         }
     };
 
-    let head = String::from_utf8_lossy(&data[..head_end]).into_owned();
+    let bad = |message: &str| Ok(Err(refuse(400, "validation", message)));
+    let head = match std::str::from_utf8(&data[..head_end]) {
+        Ok(head) => head.to_string(),
+        Err(_) => return bad("bad request headers"),
+    };
     let mut lines = head.split("\r\n");
-    let mut first = lines.next().unwrap_or("").split(' ');
-    let method = first.next().unwrap_or("").to_string();
-    let target = first.next().unwrap_or("");
+    let first: Vec<&str> = lines.next().unwrap_or("").split(' ').collect();
+    let (method, target) = match first[..] {
+        [method, target, "HTTP/1.1" | "HTTP/1.0"] => (method.to_string(), target),
+        _ => return bad("bad request line"),
+    };
     let path = target.split('?').next().unwrap_or("").to_string();
 
-    let mut length = 0usize;
-    for (name, value) in lines.filter_map(|line| line.split_once(':')) {
+    let mut length = None;
+    for line in lines {
+        let (name, value) = match line.split_once(':') {
+            Some(pair) => pair,
+            None => return bad("bad request header"),
+        };
+        let token = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
+        // A lone CR or LF, a folded line, or a space before the colon.
+        if name.is_empty() || !name.bytes().all(token) || value.contains(['\r', '\n', '\0']) {
+            return bad("bad request header");
+        }
         if name.eq_ignore_ascii_case("transfer-encoding") {
             return Ok(Err(refuse(411, "length_required", "send a Content-Length")));
         }
         if name.eq_ignore_ascii_case("content-length") {
-            match value.trim().parse() {
-                Ok(n) => length = n,
-                Err(_) => return Ok(Err(refuse(400, "validation", "bad Content-Length"))),
+            let digits = value.trim_matches([' ', '\t']);
+            // `parse` alone would take "+5".
+            if length.is_some() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return bad("bad Content-Length");
+            }
+            match digits.parse::<usize>() {
+                Ok(n) => length = Some(n),
+                Err(_) => return bad("bad Content-Length"),
             }
         }
     }
+    let length = length.unwrap_or(0);
     if length > MAX_BODY {
         return Ok(Err(refuse(413, "payload_too_large", "request too large")));
     }
