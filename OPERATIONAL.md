@@ -32,7 +32,7 @@ They are easy to miss if you only read the IR SPEC.
 |----------|----------|---------|
 | `UXC_CAP_SECRET` | **Production: yes** | Signing/verification secret (≥ 16 chars). Must not equal the public oracle secret unless allow-listed. |
 | `UXC_ALLOW_ORACLE_SECRET` | Demo only | Set to `1` / `true` to permit the public conformance oracle secret (or empty/unset secret fallback). |
-| `UXC_HOST` | no | Bind host (default `0.0.0.0`) |
+| `UXC_HOST` | no | Bind host (default `127.0.0.1`: this machine only) |
 | `UXC_PORT` | no | Bind port (default `8787`) |
 
 `uxc_check` and unit tests use the oracle path on purpose; they are not production servers.  

@@ -39,7 +39,7 @@ def hash_args(args: dict[str, Any]) -> str:
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()[:32]
 
 
-def mint_cap_python(action: str, args: dict[str, Any], *, sub: str = "user:42") -> str:
+def mint_cap_python(action: str, args: dict[str, Any]) -> str:
     """Classic-floor itsdangerous mint — demo hop only, not product Cap."""
     if URLSafeTimedSerializer is None:
         raise RuntimeError("itsdangerous not installed")
@@ -50,7 +50,6 @@ def mint_cap_python(action: str, args: dict[str, Any], *, sub: str = "user:42") 
         "action": action,
         "args_hash": hash_args(args),
         "iat": int(time.time()),
-        "sub": sub,
         "scopes": ["cart:write"],
     }
     return ser.dumps(payload)

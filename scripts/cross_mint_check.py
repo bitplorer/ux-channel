@@ -88,14 +88,20 @@ def main() -> int:
     # Peer does not mint.
     svc = CapService(ORACLE, max_age=3600)
     args = {"sku": "cross-py", "qty": 2}
-    token = svc.mint("Cart.add", args, sub="user:cross", scopes=["cart:write"])
-    st, result = http_json(
-        "POST",
-        "/ux-channel/action",
-        {"v": "1", "action": "Cart.add", "args": args, "cap": token},
-    )
+
+    def send(token: str):
+        intent = {"v": "1", "action": "Cart.add", "args": args, "cap": token}
+        return http_json("POST", "/ux-channel/action", intent)
+
+    st, result = send(svc.mint("Cart.add", args, scopes=["cart:write"]))
     if st != 200 or not result.get("ok"):
         print("cross_mint: Rust rejected classic-floor cap", st, result, file=sys.stderr)
+        return 1
+
+    # The peer knows no caller, so a Cap that names one is refused.
+    st, result = send(svc.mint("Cart.add", args, sub="user:cross"))
+    if st != 401:
+        print("cross_mint: Rust took a subject-bound cap", st, result, file=sys.stderr)
         return 1
 
     print("cross_mint: Channel Host mint + Rust Peer verify-only OK")

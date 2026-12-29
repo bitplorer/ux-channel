@@ -325,7 +325,7 @@ fn check_peer_inprocess() -> Result<usize, String> {
         .mint(
             "Cart.add",
             &args,
-            Some("user:42"),
+            None,
             Some(&["cart:write".into()]),
         )
         .map_err(|e| e.to_string())?;
@@ -492,7 +492,7 @@ fn check_http_peer(base: &str) -> Result<usize, String> {
         .mint(
             "Cart.add",
             &args,
-            Some("user:42"),
+            None,
             Some(&["cart:write".into()]),
         )
         .map_err(|e| e.to_string())?;

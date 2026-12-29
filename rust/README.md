@@ -106,7 +106,9 @@ Expected check output: `All checks passed`.
 
 Peer does **not** mint. Mint via Channel / cek-runtime Host (product) or classic `CapService` when that machine is the test subject.
 
-Default bind: `0.0.0.0:8787` (`UXC_HOST` / `UXC_PORT`).
+Default bind: `127.0.0.1:8787` (`UXC_HOST` / `UXC_PORT`). A client has 5 seconds for its request and
+the answer, and 64 connections are served at one time. A Cap that names a subject is refused, because
+the peer knows no caller.
 
 ### Secret policy (fail closed)
 
