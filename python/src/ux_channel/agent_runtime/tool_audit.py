@@ -9,6 +9,8 @@ import threading
 from dataclasses import asdict, dataclass, field
 from typing import Any, List, Optional, Protocol
 
+from ux_channel.security.limits import log_text
+
 logger = logging.getLogger("ux_channel.agent_runtime.tool_audit")
 
 
@@ -41,9 +43,9 @@ class LoggingAuditSink:
     def write(self, event: AuditEvent) -> None:
         logger.info(
             "agent_audit session=%s agent=%s action=%s ok=%s duration_ms=%.2f err=%s dry_run=%s",
-            event.session_id,
-            event.agent_id,
-            event.action,
+            log_text(event.session_id),
+            log_text(event.agent_id),
+            log_text(event.action),
             event.ok,
             event.duration_ms,
             event.error_code,

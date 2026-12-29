@@ -78,6 +78,7 @@ from ux_channel.security.ratelimit import (
     visitor_key,
 )
 from ux_channel.security.limits import (
+    log_text,
     DEFAULT_MAX_HTML_BYTES,
     DEFAULT_MAX_OPS,
     DEFAULT_MAX_RESULT_BYTES,
@@ -108,8 +109,8 @@ def _sec(kind: str, **kw) -> None:
 def _hook_failed(intent: Intent, hook: Any) -> None:
     """Log the error of an after-hook. The action has run, so the Result stays and the other hooks run."""
     logger.exception(
-        "after_hook_failed action=%r hook=%r",
-        intent.action,
+        "after_hook_failed action=%s hook=%r",
+        log_text(intent.action),
         getattr(hook, "__name__", type(hook).__name__),
     )
 
@@ -122,11 +123,6 @@ def _cancelled(intent: Intent) -> Result:
         action=intent.action,
         request_id=intent.request_id,
     )
-
-
-def _shown(name: Any) -> str:
-    """A name that a caller wrote, for a log line: short, and without control characters."""
-    return ascii(str(name))[1:-1][:128]
 
 
 def _log_unseen(task: "asyncio.Task[Result]") -> None:
@@ -873,7 +869,7 @@ class ActionRegistry:
             wait = self.action_limiter.wait(f"{visitor}:{intent.action}")
         except Exception:
             # Not let through: without the shared count nothing limits the caller.
-            logger.exception("rate limiter failed; refusing action=%s", _shown(intent.action))
+            logger.exception("rate limiter failed; refusing action=%s", log_text(intent.action))
             return Result.failure("unavailable", "rate limiter unavailable", retryable=True)
         if not wait:
             return None
@@ -1275,7 +1271,7 @@ class ActionRegistry:
         if out is not None and not isinstance(out, Result):
             logger.warning(
                 "after_hook_ignored action=%s hook=%s returned %s (expected Result)",
-                intent.action,
+                log_text(intent.action),
                 getattr(hook, "__name__", repr(hook)),
                 type(out).__name__,
             )
@@ -1286,7 +1282,7 @@ class ActionRegistry:
             hook_name = getattr(hook, "__name__", repr(hook))
             logger.warning(
                 "after_hook_refusal_kept action=%s hook=%s turned %s into ok",
-                intent.action,
+                log_text(intent.action),
                 hook_name,
                 refusal.error.code if refusal.error else "a failure",
             )
@@ -1322,7 +1318,7 @@ class ActionRegistry:
                 max_result_bytes=self.max_result_bytes,
             )
         except LimitExceeded as exc:
-            logger.error("payload_too_large action=%s err=%s", _shown(intent.action), exc)
+            logger.error("payload_too_large action=%s err=%s", log_text(intent.action), exc)
             _trace_api().get_tracer().emit(
                 _trace_api().FrameKind.LIMIT,
                 f"payload_too_large: {exc}",
@@ -1341,7 +1337,7 @@ class ActionRegistry:
                 )
             )
         except TypeError as exc:  # its ops are not ops: nobody could check them
-            logger.error("bad_ops action=%s err=%s", _shown(intent.action), exc)
+            logger.error("bad_ops action=%s err=%s", log_text(intent.action), exc)
             from ux_channel.protocol.error_map import ensure_error_meta
 
             return ensure_error_meta(

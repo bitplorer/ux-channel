@@ -1,3 +1,3 @@
 - **Breaking, security:** `ux-peer-dom-drivers.js` puts HTML into the page only through the check of `ux-channel.js`, which is now `uxChannel.guardedHtml(html, element)` (#396). Load `ux-channel.js` first; without it the drivers refuse HTML and warn.
 - **Fixed:** the inspector shows the detail of the frame that was clicked. Frames of the browser are numbered `c1`, `c2`, … (#396).
-- **Security:** the log lines for a result over the limit, for bad ops and for a failed rate limiter write at most 128 characters of the action name, and no control characters (#396).
+- **Security:** log lines write at most 128 characters of an action name, a push topic or a tool name, and no control characters, also for a refused call (#396). The security event bus keeps at most 500 characters of each text.
