@@ -237,29 +237,48 @@ def test_only_the_worker_that_revokes_tells_its_add_on(workers):
 
 def test_a_slow_or_broken_add_on_holds_up_neither_the_revoke_nor_another(server):
     ch, seats, _ = boot()
-    revocations, go_on = ch.registry.revocations, threading.Event()
+    go_on, late = threading.Event(), []
 
-    def broken(claims):
-        raise OSError("the other server is away")
+    def slow(claims):
+        go_on.wait(5)
+        late.append(claims)
 
-    logged = queue.Queue()
-    handler = logging.Handler()
-    handler.emit = logged.put
-    logging.getLogger("ux_channel.ticket_revoke").addHandler(handler)
     try:
-        revocations.add_kind("slow", max_age=300, on_revoke=lambda claims: go_on.wait(30))
-        revocations.add_kind("broken", max_age=300, on_revoke=broken)
+        ch.registry.revocations.add_kind("slow", max_age=300, on_revoke=slow)
+        ch.registry.revocations.add_kind("broken", max_age=300, on_revoke=lambda claims: 1 / 0)
         _, heard = told_of(ch)
         ticket = seats.sign("ann")
         for _ in range(9):  # more than one add-on has threads
             ch.revoke_subject("ann")
         assert why(seats, ticket) == "ticket revoked"
-        assert [heard.get(timeout=10) for _ in range(9)] == [{"sub": "ann"}] * 9
-        assert "'broken'" in logged.get(timeout=10).getMessage()
-        assert not go_on.is_set()
+        assert [heard.get(timeout=4) for _ in range(9)] == [{"sub": "ann"}] * 9
+        assert not late
     finally:
         go_on.set()
-        logging.getLogger("ux_channel.ticket_revoke").removeHandler(handler)
+
+
+async def _nobody_awaits(claims): ...
+
+
+def _leaves(claims):
+    raise SystemExit
+
+
+@pytest.mark.parametrize("wrong", [lambda claims: 1 / 0, _leaves, lambda claims: _nobody_awaits(claims)],
+                         ids=["raises", "exits", "async"])
+@pytest.mark.filterwarnings("ignore:coroutine:RuntimeWarning")
+def test_what_goes_wrong_in_an_add_on_is_logged(server, wrong):
+    ch, _, _ = boot()
+    logged, handler = queue.Queue(), logging.Handler()
+    handler.emit = logged.put
+    log = logging.getLogger("ux_channel.ticket_revoke")
+    log.addHandler(handler)
+    try:
+        ch.registry.revocations.add_kind("wrong", max_age=300, on_revoke=wrong)
+        ch.revoke_subject("ann")
+        assert "'wrong'" in logged.get(timeout=10).getMessage()
+    finally:
+        log.removeHandler(handler)
 
 
 def test_an_add_on_hears_also_when_the_store_is_down(server):
@@ -269,9 +288,6 @@ def test_an_add_on_hears_also_when_the_store_is_down(server):
     with pytest.raises(RedisDown):
         ch.revoke_subject("ann")
     assert heard.get(timeout=10) == {"sub": "ann"}
-
-
-async def _nobody_awaits(claims): ...
 
 
 @pytest.mark.parametrize("wrong", [_nobody_awaits, "a text"])

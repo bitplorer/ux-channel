@@ -363,7 +363,7 @@ seats = ch.registry.revocations.add_kind("my-addon-seat-v1", max_age=300, on_rev
 - It runs once for each `ch.revoke_ticket` of such a ticket, also an expired one, and for each
   `ch.revoke_subject`, whether or not that person has a ticket of this kind.
 - **Only in the process where the revoke is called.** So each process that may revoke has to add
-  the kind with `on_revoke`; the other workers are not told.
+  the kind with `on_revoke`; the other workers are not told, nor another Channel in this process.
 - It runs in a thread, after the revoke is stored. The revoke does not wait for it, and neither do
   other add-ons. An error is logged and not tried again. Give your requests a time limit: four run
   at once, the next ones wait, and the process waits for them when it ends.

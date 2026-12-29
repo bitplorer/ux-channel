@@ -194,8 +194,9 @@ class _Told(NamedTuple):
     def tell(self, claims: dict[str, Any]) -> None:
         def run() -> None:
             try:
-                self.call(claims)
-            except Exception:
+                if inspect.isawaitable(self.call(claims)):  # a lambda around an async function, for example
+                    raise TypeError("on_revoke returned something to await, and nobody does")
+            except BaseException:  # else a SystemExit would go unseen here
                 logger.exception("on_revoke of %r failed", self.name)
 
         try:
@@ -247,8 +248,8 @@ class TicketRevocationList:
         ``on_revoke(claims)`` is for what runs outside this app and has to be told. It gets the
         claims of a revoked ticket of this kind, also an expired one, or only ``{"sub": ...}`` for
         ``revoke_subject``, whether or not that person has a ticket. It runs once for each call, only
-        in the process where that call was made, in a thread, after the revoke is stored or has
-        failed. The revoke does not wait for it, and its errors are only logged.
+        in the process and for the Channel where that call was made, in a thread, after the revoke
+        is stored or has failed. The revoke does not wait for it, and its errors are only logged.
         """
         if on_revoke is not None and (not callable(on_revoke) or inspect.iscoroutinefunction(on_revoke)):
             raise TypeError("on_revoke must be a plain function: it runs in a thread")
