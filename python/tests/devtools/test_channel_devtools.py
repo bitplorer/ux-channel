@@ -74,7 +74,7 @@ def test_ui_sends_the_region_and_then_the_other_ops():
     morph, url, event, toast = r.ops
     assert (morph["op"], morph["target"], morph["html"]) == ("morph", sel("Cat:list"), "<ul></ul>")
     assert (url["op"], url["href"]) == ("push_url", "/cat?page=2")
-    assert (event["op"], event["detail"]) == ("dispatch_event", {"page": 2})
+    assert (event["op"], event["detail"]) == ("dispatch", {"page": 2})
     assert (toast["op"], toast["message"]) == ("toast", "Page 2")
 
 
