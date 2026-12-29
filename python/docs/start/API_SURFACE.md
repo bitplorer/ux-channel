@@ -66,12 +66,12 @@ from ux_channel import Channel, ChannelConfig, Region, agents, state, attach_aud
 | `ch.control(...)` | Signed attrs for your button/form |
 | `ch.runtime()` | Client runtime script URLs (`demo_scripts(ch)` in `render.kit` makes the tags) |
 | `ch.body_attrs(...)` | Body data-* as a dict (SSE/WS/WebRTC) |
-| `ch.draft` | Ephemeral UI state |
+| `ch.draft` | Ephemeral UI state, one value for every visitor |
 | `ch.done` / `ch.fail` / `ch.refresh` | Result verbs |
 | `ch.webrtc` | P2P plane (tickets, paths) |
 | `ch.diagnose()` | Health, no secrets |
 | `agents(ch)` | **AX** — tools / situation / dispatch / effects |
-| `state(ch)` | session / client / db guards |
+| `state(ch)` | session (one value per visitor) / client / db guards |
 | `attach_audit(ch)` | intent log + forensics façade |
 
 ## Foundations — organic modules

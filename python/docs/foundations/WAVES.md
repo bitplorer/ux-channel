@@ -26,8 +26,8 @@ vary.
 | `ch.live.bind` / `publish` | bind = in-process topic→regions map (**not** Redis sub); publish → PushBus |
 | Region `state_get/set/change` | namespaced draft keys |
 | Region `broadcast=` | fan-out after action |
-| Policy on **actions** | `PolicyEngine.allow_action` + before-hook |
-| Policy on **topics** | `allow_topic` enforced in `authorize_push_subscribe` |
+| Policy on **actions** | `PolicyEngine.allow_action` + before-hook; a rule gets the call's principal |
+| Policy on **topics** | `allow_topic` enforced in `authorize_push_subscribe`; a rule gets the `sub` of the verified ticket |
 | Tenant topic prefix | `tenant_topic_prefix` enforced for non-public topics |
 | Security events | cap fail, push deny, WS origin/rate/connect/subscribe deny |
 | Presence | `touch_presence` on WS subscribe; `ch.live.presence_*` |

@@ -39,13 +39,13 @@ def _action_allowed_by_claim(action: str, claim: IoRoomClaim) -> bool:
     True if claim may intent this action name.
 
     Rules (stable, conservative):
-    * empty claim scopes → allow all (open desk; app should set scopes in prod)
+    * no claim scopes → allow nothing
     * action name or its dotted prefix matches a claim scope
     * scope ``*`` allows all
     """
     if not claim.alive():
         return False
-    if not claim.scopes or "*" in claim.scopes:
+    if "*" in claim.scopes:
         return True
     a = str(action)
     if claim.allows_scope(a):
@@ -110,7 +110,7 @@ class Workplace:
         return self
 
     def narrow(self, scopes: Sequence[str]) -> "Workplace":
-        """Attenuate claim scopes only (fail if widen)."""
+        """Attenuate claim scopes only (fail if widen, or if none would be left)."""
         self.claim = self.claim.narrow(frozenset(str(s) for s in scopes))
         return self
 
@@ -226,9 +226,9 @@ class Workplace:
     def _agents(self) -> Agents:
         return agents_facade(self.ch)
 
-    def peer(self, id: Optional[str] = None, *, scopes: Sequence[str] = ()):
+    def peer(self, id: Optional[str] = None, *, scopes: Optional[Sequence[str]] = None):
         """Agent peer attributed to this room; scopes default to claim scopes."""
-        sc = tuple(scopes) if scopes else tuple(sorted(self.claim.scopes))
+        sc = tuple(sorted(self.claim.scopes)) if scopes is None else tuple(scopes)
         return self._agents().peer(id or self.claim.peer_id, scopes=sc)
 
     def tools_for(self, **kwargs: Any) -> list[dict[str, Any]]:
@@ -314,12 +314,11 @@ class Workplace:
         if enforce:
             self.ensure_action(action_name)
         sc = list(scopes) if scopes is not None else list(sorted(self.claim.scopes))
-        if self.claim.scopes and "*" not in self.claim.scopes:
+        if "*" not in self.claim.scopes:
             sc = [s for s in sc if self.claim.allows_scope(s) or s in self.claim.scopes]
         if cap is None and mint_cap:
-            emptied = not sc and (scopes is not None or self.claim.scopes)
             narrowed = replace(self.claim, scopes=frozenset(sc))
-            if emptied or not _action_allowed_by_claim(action_name, narrowed):
+            if not _action_allowed_by_claim(action_name, narrowed):
                 raise WorkplaceError(
                     f"no Cap for {action_name!r}: scopes {sorted(sc)} do not allow it, "
                     f"or the claim on room {self.claim.room!r} expired"
@@ -345,10 +344,19 @@ class Workplace:
         max_age: Optional[int] = None,
         sub: Optional[str] = None,
     ) -> str:
-        """Re-mint a workplace ticket for this claim (refresh / handoff)."""
-        sc = scopes if scopes is not None else sorted(self.claim.scopes)
-        if self.claim.scopes and "*" not in self.claim.scopes:
+        """Re-mint a workplace ticket for this claim (refresh / handoff).
+
+        ``scopes`` that the claim does not hold are left out. Raises ``WorkplaceError``
+        when none is left, or when the claim is expired.
+        """
+        self.require_alive()
+        sc = list(self.claim.scopes if scopes is None else scopes)
+        if "*" not in self.claim.scopes:
             sc = [s for s in sc if s in self.claim.scopes]
+        if not sc:
+            raise WorkplaceError(
+                f"no ticket for room {self.claim.room!r}: the claim holds none of the scopes"
+            )
         tok = sign_workplace_ticket(
             self.ch.config,
             self.claim.room,
@@ -383,7 +391,7 @@ class Workplace:
             "alive": self.claim.alive(),
             "adapters": sorted(self._adapters.keys()),
             "protocols": sorted(self.gate.protocols.keys()),
-            "action_allow": sorted(self._action_allow) if self._action_allow else None,
+            "action_allow": None if self._action_allow is None else sorted(self._action_allow),
             "action_deny": sorted(self._action_deny),
             "has_membership_ticket": bool(self.membership_ticket),
         }

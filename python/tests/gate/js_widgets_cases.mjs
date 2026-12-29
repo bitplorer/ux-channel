@@ -17,7 +17,14 @@ const LIBRARIES = `
   window.Quill = class {
     constructor(el) { this.root = el; this.clipboard = { convert: ({ html }) => ({ read: html }) }; }
     setContents(delta) { this.root.textContent = "read by Quill: " + delta.read; }
-  };0`;
+  };
+  window.mermaid = { initialize: (o) => { window.level = o.securityLevel; }, run: async ({ nodes }) => { nodes[0].textContent = "level " + level; } };
+  // As the full build does it: a text in "x" is code.
+  window.lottie = { loadAnimation({ container, animationData, path }) {
+    container.textContent = JSON.stringify({ animationData, path });
+    (function look(n) { if (!n || typeof n !== "object") return; if (n.x) { try { eval(String(n.x)); } catch (e) {} } Object.values(n).forEach(look); })(animationData);
+    return { destroy() {}, setSpeed() {} };
+  } };0`;
 
 const shows = (name, props, update) => ({ html: `<div id="w"></div>`, async run(t) {
   await t.ev(LIBRARIES);
@@ -27,6 +34,23 @@ const shows = (name, props, update) => ({ html: `<div id="w"></div>`, async run(
   if (update) await t.ev(`uxBridge.apply(${JSON.stringify({ op: "bridge.update", id: "w", props: update })})`);
   await t.painted();
   return t.ev(`[document.body.innerText.trim().split(/\\n+/), document.querySelectorAll(".added").length, window.ran || 0]`);
+} });
+
+// Each part is refused by the strict policy, and none of them is a handler.
+const PARTS = { html: `<b class=added>bold</b><iframe class=added src="/x"></iframe><base class=added href="https://other.test/">
+  <form name=body class=kept></form><svg><style>b{}</style></svg>` };
+const parts = (name, props) => ({ html: `<div id="w"></div>`, async run(t) {
+  await shows(name, props).run(t);
+  return t.ev(`[[...document.querySelectorAll("#w .added, body > div .added")].map((el) => el.localName), document.querySelectorAll(".kept[name], svg style").length, document.baseURI]`);
+} });
+const CODE = "window.ran = 1";
+const ANIMATION = { fonts: { list: [{ fName: "a", fPath: "https://other.test/a.css" }] },
+  layers: [{ ks: { o: { k: 1, x: CODE }, r: { k: 1, x: [CODE] }, p: { s: true, x: { k: 5 }, y: { k: 6 } } } }, { i: { x: [0.8], y: [1] } }], assets: [] };
+const lottie = (props, answer) => ({ html: `<div id="w"></div>`, async run(t) {
+  await t.ev(`window.fetch = async (url) => { window.asked = String(url); return new Response(${JSON.stringify(JSON.stringify(answer || {}))}); }; 0`);
+  await shows("lottie-web", props).run(t);
+  const { animationData } = JSON.parse(await t.ev("document.getElementById('w').textContent"));
+  return [await t.ev("[window.ran || 0, window.asked || '']"), animationData.fonts.list, animationData.layers, animationData.assets];
 } });
 
 const BOLD = { html: "<b class=added>bold</b>" };
@@ -44,4 +68,14 @@ export const cases = {
   "leaflet html": shows("leaflet", { attribution: BOLD, markers: [{ ...POINT, popup: BOLD }] }),
   "quill html": shows("quill", { html: MARKUP }),
   "quill update": shows("quill", {}, { html: MARKUP }),
+  "sortable handler": shows("sortablejs", { items: [{ id: "a", html: MARKUP }] }),
+  "swiper handler": shows("swiper", { slides: [{ html: MARKUP }], navigation: false }),
+  "leaflet handler": shows("leaflet", { attribution: { html: MARKUP }, markers: [{ ...POINT, popup: { html: MARKUP } }] }),
+  "sortable parts": parts("sortablejs", { items: [{ id: "a", ...PARTS }] }),
+  "swiper parts": parts("swiper", { slides: [PARTS], navigation: false }),
+  "leaflet parts": parts("leaflet", { attribution: PARTS }),
+  "mermaid": shows("mermaid", { chart: "A", securityLevel: "loose" }),
+  "mermaid update": shows("mermaid", { chart: "A" }, { chart: "B", securityLevel: "loose" }),
+  "lottie data": lottie({ animationData: ANIMATION }),
+  "lottie file": lottie({ src: "/files/a.json" }, { ...ANIMATION, assets: [{ id: "i", u: "images/", p: "b.png" }] }),
 };

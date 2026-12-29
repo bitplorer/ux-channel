@@ -87,16 +87,17 @@ def event_to_intent_args(
     event: str,
     payload: Mapping[str, Any] | None = None,
     *,
-    allow_keys: Sequence[str] = (),
+    allow_keys: Optional[Sequence[str]] = None,
 ) -> dict[str, Any]:
     """
-    Guest events → Intent args. Only allowlisted keys pass (never raw quantity authority).
+    Guest events → Intent args. Only keys in ``allow_keys`` pass; without that list all
+    but quantity-like ones do (never raw quantity authority).
     """
     from ux_channel.foundations.quantity import QuantityError, refuse_client_quantity
 
     out: dict[str, Any] = {"event": event}
     for k, v in dict(payload or {}).items():
-        if allow_keys and k not in allow_keys:
+        if allow_keys is not None and k not in allow_keys:
             continue
         try:
             refuse_client_quantity(k, v)

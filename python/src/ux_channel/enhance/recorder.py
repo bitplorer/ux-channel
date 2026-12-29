@@ -66,10 +66,10 @@ class SessionRecorder:
         at: float | None = None,
     ) -> None:
         """Keep one event, without Caps and other secrets."""
-        from ux_channel.devtools.trace import TraceConfig, _name, _redact
+        from ux_channel.devtools.trace import MAX_NAME, TraceConfig, _name, _redact, _shown
 
         if self.payloads:
-            payload = _redact(dict(payload), TraceConfig.redact_keys)
+            payload, peer = _redact(payload, TraceConfig.redact_keys), _shown(peer, MAX_NAME)
         else:
             payload, peer = _outline(payload), _name(peer)
         self.events.append(

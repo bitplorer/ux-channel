@@ -95,11 +95,13 @@ def save(email: str = ""):
 
 ## Draft concurrency
 
+`ch.draft` holds one value for every visitor; `st.session` has one per visitor.
+
 ```python
 # good
 ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
-with ch.draft.edit("form", default={}) as s:
-    s.value["email"] = email
+with ch.draft.edit("board", default={}) as s:
+    s.value["title"] = title
 
 # bad under threads
 n = ch.draft.get("n", 0)

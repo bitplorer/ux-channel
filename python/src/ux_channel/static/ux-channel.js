@@ -1113,6 +1113,9 @@
 
   function setByPath(obj, path, value) {
     var parts = String(path).split(".");
+    if (parts.some(function (part) { return /^(__proto__|constructor|prototype)$/.test(part); })) {
+      throw new Error("signal path refused: " + path); // it leads out of the signals
+    }
     var cur = obj;
     for (var i = 0; i < parts.length - 1; i++) {
       if (!cur[parts[i]] || typeof cur[parts[i]] !== "object") cur[parts[i]] = {};
@@ -1241,32 +1244,73 @@
   // scripts. It would never show, so HTML with one is refused.
   // Refused attributes go and the rest stays. null: all of it is refused, and
   // the caller leaves the page as it is. The console gets the names without the
-  // values, which may hold a secret. target: where the HTML goes.
-  function guardedHtml(html, context, target) {
+  // values, which may hold a secret. target: where the HTML goes. strict: also
+  // without the elements that the server's strict policy drops.
+  function guardedHtml(html, context, target, strict) {
     var raw = String(html == null ? "" : html);
     if (!raw) return raw;
     var refused = [];
     var safe = null;
     try {
-      safe = checkedHtml(raw, context, refused);
+      safe = checkedHtml(raw, context, refused, strict);
     } catch (eGuard) {
       refused = ["the check cannot run"];
     }
     if (safe === null) console.warn("[ux-channel] blocked unsafe html, nothing painted", target, refused.join(", "));
-    else if (refused.length) console.warn("[ux-channel] blocked unsafe attributes in html", target, refused.join(", "));
+    else if (refused.length) console.warn("[ux-channel] blocked unsafe " + (strict ? "parts" : "attributes") + " in html", target, refused.join(", "));
     return safe;
   }
 
-  function checkedHtml(raw, context, refused) {
+  function checkedHtml(raw, context, refused, strict) {
     if (hasNoscript(raw, refused)) return null;
     var root = guardRoot(raw, context);
+    if (strict) stripStrict(root, refused);
     stripRefusedAttrs(root, refused);
     if (treeHasRefused(root)) return null;
     if (!refused.length) return raw;
     var cleaned = nativeRead(global.Element, "innerHTML", root);
     // The page parses this text, not raw.
     if (hasNoscript(cleaned, refused)) return null;
-    return treeHasRefused(guardRoot(cleaned, context)) ? null : cleaned;
+    var again = guardRoot(cleaned, context);
+    if (strict && stripStrict(again, refused)) return null;
+    return treeHasRefused(again) ? null : cleaned;
+  }
+
+  // HTML that comes as data, such as the props of a widget: the server's policy has not seen it.
+  function strictHtml(html, context) {
+    return guardedHtml(html, context, "of a widget", true);
+  }
+
+  // True if there was something to take out.
+  function stripStrict(root, refused) {
+    var before = refused.length;
+    elementList(root).forEach(function (el) {
+      var tag = nativeRead(global.Element, "localName", el).toLowerCase();
+      if ([].concat(DROP_CONTENT, DROP_VOID, DROP_ANIMATE).indexOf(tag) !== -1 || (tag === "style" && styleRefused(el))) {
+        refused.push(tag);
+        global.Element.prototype.remove.call(el);
+        return;
+      }
+      ["name", "id"].forEach(function (name) {
+        if (!hidesMember(tag, global.Element.prototype.getAttribute.call(el, name))) return;
+        refused.push(tag + " " + name);
+        global.Element.prototype.removeAttribute.call(el, name);
+      });
+    });
+    return refused.length > before;
+  }
+
+  // As _style_refused of the server.
+  function styleRefused(el) {
+    return nativeRead(global.Element, "namespaceURI", el) !== "http://www.w3.org/1999/xhtml"
+      || /<[a-z\/!?]/i.test(nativeRead(global.Node, "textContent", el));
+  }
+
+  // A form or an image answers for its name on document, a field on its form. Ours read methods and camelCase there.
+  function hidesMember(tag, value) {
+    if (!value) return false;
+    return ((tag === "form" || tag === "img") && value in global.Document.prototype)
+      || (/^closest$|[a-z][A-Z]/.test(value) && value in global.HTMLFormElement.prototype);
   }
 
   function hasNoscript(html, refused) {
@@ -3572,7 +3616,8 @@
     signals: signals,
     version: VERSION,
     reaperBridges: reaperBridges,
-    guardedHtml: guardedHtml,
+    guardedHtml: function (html, element, target) { return guardedHtml(html, element, target); },
+    strictHtml: strictHtml,
     optimisticMorph: function (uid, html) {
       var sel = '[data-channel-id="' + uid + '"]';
       var el = document.querySelector(sel);

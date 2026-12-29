@@ -99,7 +99,8 @@ await asyncio.to_thread(ch.revoke_subject, sub) # in an async def: it waits for 
   own sign-in must not accept that `sub` for longer.
 - **An MCP session** has the `sub` of its agent, `agent_principal.id`.
 - **Not reached:** connections without a ticket or with one that has no `sub`, for example
-  through the shared `push_token`, and SFU or TURN credentials already handed out.
+  through the shared `push_token`, a LiveKit call, and SFU or TURN credentials already handed
+  out. Remove the person on that server.
 - **Caps** need no revoke: one with a subject runs only for a request signed in as that
   subject. If the same `sub` signs in again, its old Caps work again until they expire.
 

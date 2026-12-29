@@ -43,7 +43,7 @@ def desk(request):
     return post
 
 
-@pytest.mark.parametrize("scopes", [["pos", "add"], ["add_line"], ["*"], []])
+@pytest.mark.parametrize("scopes", [["pos", "add"], ["add_line"], ["*"]])
 def test_allowed_action_runs(desk, scopes):
     r = desk(scopes)
     assert r.status_code == 200, r.text
@@ -66,7 +66,8 @@ def test_claim_scopes_are_signed_but_are_not_cap_scopes(desk):
         (["pos"], {"action": "kv.write", "args": {"key": "claim:pos"}}),
         (["pos"], {"action": "kv.write", "args": {"key": "pos"}}),
         (["add"], {"exp": 1.0}),
-        ([], {"exp": 1.0}),  # an expired claim without scopes is not an open desk
+        ([], {}),
+        (["*"], {"exp": 1.0}),
     ],
 )
 def test_no_cap_without_the_needed_claim_scope(desk, scopes, kw, enforce):

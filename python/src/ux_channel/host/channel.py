@@ -844,6 +844,10 @@ class Channel:
         Tickets signed later work again, from 5 seconds after the call on. For a ``sub`` that is
         never used again pass ``for_good=True``, which refuses those too. Kept as long, and as
         far, as ``revoke_ticket``. Waits for the store: in an ``async def`` call it in a thread.
+
+        It does not end a LiveKit call, nor a LiveKit token or TURN password already handed out:
+        remove the person on that server. Nor does it end a connection without a ticket, or with
+        one that has no ``sub``.
         """
         self.registry.revocations.revoke_subject(sub, for_good=for_good)
 
@@ -940,7 +944,7 @@ class Channel:
                 sealed,
                 sub=sub,
                 once=once,
-                scopes=list(scopes) if scopes else None,
+                scopes=scopes,
                 extra=cap_extra,
             )
         return ControlAttrs(action=action_name, trust=sealed, cap=cap, target=tgt, extra=extra)

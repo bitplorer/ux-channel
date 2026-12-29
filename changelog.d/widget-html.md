@@ -1,0 +1,3 @@
+- **Security:** the HTML in the props of a widget (sortable, swiper, leaflet, quill) goes through the client's check and loses what the strict policy refuses. New for your own adapter: `uxChannel.strictHtml(html, element)`.
+- **Security:** a Lottie animation is data only: no expression runs and no font is loaded by address.
+- **Breaking:** `MermaidBridge(security_level=...)` is gone, the level is always `strict`. `widgets.js` loads the light build of lottie-web, which draws svg only and has no effects.

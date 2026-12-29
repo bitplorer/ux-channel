@@ -64,14 +64,17 @@ def attenuate(
     * Root (no parent): caveats become the scope set.
     * Child: the parent's verified claims, narrowed. Same action and args, its
       subject, its expiry and its ``extra``. Caveats must be scopes the parent
-      holds (any, if it holds ``*``); omitted, they are inherited.
+      holds (any, if it holds ``*``); omitted, they are inherited. An empty
+      list is refused.
     * A child of a once Cap shares its ``jti``: parent and children are one use.
     * ``extra=`` is for roots only. It is opaque, so a new key could grant as well
       as restrict, and nothing here can tell which.
     * ``parent_fp`` sealed into extra so verify can bind the chain.
     """
     cave = [str(s) for s in caveats or () if s]
-    claims: dict[str, Any] = {"sub": sub, "scopes": cave, "once": once, "extra": extra}
+    if caveats is not None and not cave:
+        raise AttenuationError("caveats are empty; leave them out to inherit")
+    claims: dict[str, Any] = {"sub": sub, "scopes": cave or None, "once": once, "extra": extra}
     if parent_token is not None:
         if extra:
             raise AttenuationError("extra cannot be set on a child capability")
