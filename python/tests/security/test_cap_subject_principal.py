@@ -25,7 +25,7 @@ def _channel(cek: str, bind: bool) -> Channel:
         secret=SECRET, cek=cek, bind_cap_to_principal=bind
     )
     ch = Channel.boot(config=cfg)
-    assert ch.registry._cek_require_owns_once() == (cek == "require")
+    assert ch.registry.uses_cap_host() == (cek == "require")
     ch.seen = []
 
     @ch.registry.action("Order.pay")

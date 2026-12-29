@@ -29,8 +29,8 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
     returns an awaitable, the record is lost and logged as `audit_failed`. To hand work on, use a thread-safe
     queue such as `queue.Queue`, not `asyncio.Queue`.
   - A record that still waits for a thread when the process shuts down is lost.
-- Permissions: `ch.policies.set("Order.refund", ActionPolicy(scopes=("orders:write",)))`, from
-  `ux_channel.devtools.enterprise`. The registry checks the policy at dispatch, for every Cap and transport:
+- Permissions: `ch.policies.set("Order.refund", ActionPolicy(scopes=("orders:write",)))`, with
+  `from ux_channel import ActionPolicy`. The registry checks the policy at dispatch, for every Cap and transport:
   - `scopes`: the authenticated `Principal` holds all of them (or `"*"`). They are not Cap `scopes`, which
     select resources, and scopes signed into a Cap (a room's `claim_scopes`) do not count.
   - `roles`: the principal has any one of them.

@@ -48,6 +48,8 @@ with `Principal(id=..., guest=True)`: see the limits in [HOW_TO](../start/HOW_TO
 | A task an action started, after that action's dispatch has ended | the default | `NoSessionSubject` |
 | A task started inside `reading_as(subject)`, after that block has ended | the default | `NoSessionSubject` |
 
+`from ux_channel.host import reading_as, no_visitor`. Inside `no_visitor()` a read gives the default.
+
 End the `reading_as` block before the answer is sent, if you can. A block that
 stays open for a streamed body or a background task can reach the next request
 of the same connection, because uvicorn may start that one from inside the task

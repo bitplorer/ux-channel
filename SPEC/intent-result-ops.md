@@ -83,7 +83,7 @@ Common core ops (must be understood by any DOM surface):
 | `clear_errors` | Clear field errors | |
 | `noop` | Explicit no-op (with optional reason) | `reason?` |
 | `bridge.*` | Bridge lifecycle | see bridge contract |
-| `dispatch` | Client event | `name`, `detail?` |
+| `dispatch` | `CustomEvent` on the element `target`, else on `body`. It bubbles unless `bubbles` is `false` | `name`, `target?`, `detail?`, `bubbles?` |
 
 **Extension rules**
 - New op types are free strings.

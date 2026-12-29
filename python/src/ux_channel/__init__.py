@@ -113,6 +113,7 @@ __all__ = [
     "ActionContext",
     "Principal",
     "VerifiedContext",
+    "ActionPolicy",
     "state",
     "attach_state",
     "agents",
@@ -131,6 +132,7 @@ __all__ = [
 ]
 
 _LAZY: dict[str, tuple[str, str]] = {
+    "ActionPolicy": ("ux_channel.devtools.enterprise", "ActionPolicy"),
     "state": ("ux_channel.host.state_api", "state"),
     "attach_state": ("ux_channel.host.state_api", "attach_state"),
     "agents": ("ux_channel.devtools.agents_api", "agents"),

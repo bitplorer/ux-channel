@@ -14,7 +14,7 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel, ChannelConfig, Principal, state
-from ux_channel.host.ssr_state import reading_as
+from ux_channel.host import reading_as
 from ux_channel.render.kit import attr_string, demo_button, script_tags
 
 app = FastAPI(title="uid-state")
