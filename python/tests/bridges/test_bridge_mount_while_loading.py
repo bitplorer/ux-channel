@@ -22,7 +22,7 @@ const vm = require("node:vm");
 const load = (path) => vm.runInThisContext(readFileSync(path, "utf8"), path);
 let hosts = [];
 const host = (name, pkg) => ({
-  name, style: {}, appendChild() {},
+  name, style: {}, classList: { add() {} }, appendChild() {},
   get isConnected() { return hosts.includes(this); },
   getAttribute(a) { return { "data-channel-bridge-id": "w", "data-channel-bridge-package": pkg }[a]; },
 });
@@ -222,7 +222,6 @@ def test_a_shipped_widget_takes_only_the_file_it_was_written_for(package):
     scenario = (
         "const add = document.head.appendChild; const files = [];"
         "document.head.appendChild = (el) => { files.push(el); add(el); };"
-        "document.createElement = () => ({ style: {}, appendChild() {} });"
         "load(process.argv[2] + '/adapters/widgets.js'); await settle(); log.length = 0;"
         "log.push(...files.map((f) => [f.src || f.href, f.integrity, f.crossOrigin]));"
     )
