@@ -121,24 +121,24 @@ class Ticker(Region):
         hist_g = s.get("history_g") or [s["gold"]] * 16
         hist_s = s.get("history_s") or [s["silver"]] * 16
         return div(
-            {"class": "card ticker"},
-            div({"class": "row"}, h2("Live ticker"), span({"class": "pill"}, "WS topic")),
+            div(h2("Live ticker"), span("WS topic", className="pill"), className="row"),
             div(
-                {"class": "prices"},
                 div(
-                    {"class": "price gold"},
-                    span({"class": "lbl"}, "Gold"),
-                    span({"class": "val"}, _inr(s["gold"])),
+                    span("Gold", className="lbl"),
+                    span(_inr(s["gold"]), className="val"),
                     raw(_spark(hist_g, "#e8b84a")),
+                    className="price gold",
                 ),
                 div(
-                    {"class": "price silver"},
-                    span({"class": "lbl"}, "Silver"),
-                    span({"class": "val"}, _inr(s["silver"])),
+                    span("Silver", className="lbl"),
+                    span(_inr(s["silver"]), className="val"),
                     raw(_spark(hist_s, "#9aa7b8")),
+                    className="price silver",
                 ),
+                className="prices",
             ),
-            p({"class": "meta"}, f"ticks {s['ticks']} · {s.get('last_event', '—')}"),
+            p(f"ticks {s['ticks']} · {s.get('last_event', '—')}", className="meta"),
+            className="card ticker",
         )
 
 
@@ -151,17 +151,17 @@ class Tape(Region):
             # Plain text only — ux-dom escapes; do not pre-escape (double-entity bug)
             items.append(
                 div(
-                    {"class": "tape-line"},
-                    span({"class": "t"}, sh.get("t", "")),
-                    span({"class": "m"}, str(sh.get("msg", ""))),
+                    span(sh.get("t", ""), className="t"),
+                    span(str(sh.get("msg", "")), className="m"),
+                    className="tape-line",
                 )
             )
         if not items:
-            items = [p({"class": "empty"}, "Shouts & feeder events appear here over WebSocket…")]
+            items = [p("Shouts & feeder events appear here over WebSocket…", className="empty")]
         return div(
-            {"class": "card tape"},
-            div({"class": "row"}, h2("Event tape"), span({"class": "pill"}, TOPIC_TAPE)),
-            div({"class": "tape-body"}, *items),
+            div(h2("Event tape"), span(TOPIC_TAPE, className="pill"), className="row"),
+            div(*items, className="tape-body"),
+            className="card tape",
         )
 
 
@@ -170,17 +170,21 @@ class LinkStatus(Region):
         s = _state()
         run = s.get("running", True)
         return div(
-            {"class": "card status"},
-            div({"class": "row"}, h2("Channel status"), span(
-                {"class": "pill " + ("on" if run else "off")},
-                "FEEDER ON" if run else "FEEDER PAUSED",
-            )),
-            p(s.get("conn_hint", "")),
-            p({"class": "meta"}, f"private pulse count: {s.get('private_n', 0)}"),
-            p(
-                {"class": "meta mono"},
-                f"topics: {TOPIC_TICKER}, {TOPIC_TAPE}, {TOPIC_STATUS}, {TOPIC_CONTROLS}",
+            div(
+                h2("Channel status"),
+                span(
+                    "FEEDER ON" if run else "FEEDER PAUSED",
+                    className="pill " + ("on" if run else "off"),
+                ),
+                className="row",
             ),
+            p(s.get("conn_hint", "")),
+            p(f"private pulse count: {s.get('private_n', 0)}", className="meta"),
+            p(
+                f"topics: {TOPIC_TICKER}, {TOPIC_TAPE}, {TOPIC_STATUS}, {TOPIC_CONTROLS}",
+                className="meta mono",
+            ),
+            className="card status",
         )
 
 
@@ -191,10 +195,10 @@ class PrivatePulse(Region):
         s = _state()
         n = s.get("private_n", 0)
         return div(
-            {"class": "card private"},
-            div({"class": "row"}, h2("Private pulse"), span({"class": "pill lock"}, "ticket")),
+            div(h2("Private pulse"), span("ticket", className="pill lock"), className="row"),
             p(f"Updates only if your page ticket authorizes «{TOPIC_PRIVATE}»."),
-            p({"class": "big"}, str(n)),
+            p(str(n), className="big"),
+            className="card private",
         )
 
 
@@ -203,39 +207,39 @@ class Controls(Region):
         s = _state()
         run = s.get("running", True)
         return div(
-            {"class": "card controls"},
             h2("Actions (Intent → Result)"),
             p(
                 "Signed caps on buttons (POST /action). Live morphs also fan out "
                 "on the open WebSocket so every tab stays in sync."
             ),
             div(
-                {"class": "btns"},
                 button(
-                    {"type": "button", "class": "btn", **ch.control(self.toggle).as_ux_dom()},
                     "Pause feeder" if run else "Resume feeder",
+                    type="button",
+                    className="btn",
+                    **ch.control(self.toggle).as_ux_dom(),
                 ),
                 button(
-                    {"type": "button", "class": "btn primary", **ch.control(self.bump).as_ux_dom()},
                     "Bump gold +10",
+                    type="button",
+                    className="btn primary",
+                    **ch.control(self.bump).as_ux_dom(),
                 ),
                 button(
-                    {
-                        "type": "button",
-                        "class": "btn",
-                        **ch.control(self.shout, trust_msg="order filled").as_ux_dom(),
-                    },
                     'Shout "filled"',
+                    type="button",
+                    className="btn",
+                    **ch.control(self.shout, trust_msg="order filled").as_ux_dom(),
                 ),
                 button(
-                    {
-                        "type": "button",
-                        "class": "btn accent",
-                        **ch.control(self.pulse_private).as_ux_dom(),
-                    },
                     "Private +1",
+                    type="button",
+                    className="btn accent",
+                    **ch.control(self.pulse_private).as_ux_dom(),
                 ),
+                className="btns",
             ),
+            className="card controls",
         )
 
     @Region.action(refresh=["ws.ticker", "ws.status", "ws.tape", "ws.controls"])
@@ -470,30 +474,28 @@ def _page() -> str:
         dev=True,
     ))
     body_inner = div(
-        {"class": "wrap"},
         raw("<header>"),
         h1("WebSocket live board"),
         p(
-            {"class": "lead"},
             "ux-dom renders the page; uxchannel owns regions, signed actions, "
             "and a single duplex WebSocket for multi-topic live morphs.",
+            className="lead",
         ),
-        span({"class": "badge"}, "examples/ws_live_board · uxchannel 0.1"),
+        span("examples/ws_live_board · uxchannel 0.1", className="badge"),
         raw("</header>"),
         div(
-            {"class": "ws-bar", "id": "ws-bar"},
-            span({"class": "dot", "aria-hidden": "true"}),
-            span({"class": "lab"}, "WebSocket:"),
-            span({"id": "ws-state"}, "connecting..."),
-            button({"type": "button", "class": "btn", "id": "ws-ping"}, "Ping socket"),
+            span(className="dot", aria_hidden="true"),
+            span("WebSocket:", className="lab"),
+            span("connecting...", id="ws-state"),
+            button("Ping socket", type="button", className="btn", id="ws-ping"),
+            className="ws-bar",
+            id="ws-bar",
         ),
         div(
-            {"class": "grid"},
             div(
                 raw(ticker.html()),
                 raw(controls.html()),
                 div(
-                    {"class": "hint"},
                     raw(
                         "<strong>Try:</strong> leave the tab open — ticker morphs over WS. "
                         "Use <em>Bump</em> / <em>Shout</em>. "
@@ -503,15 +505,18 @@ def _page() -> str:
                         + html_lib.escape(topics)
                         + "</code>"
                     ),
+                    className="hint",
                 ),
             ),
             div(
                 raw(status.html()),
                 raw(tape.html()),
                 raw(private.html()),
-                div({"id": "ws-log", "aria-label": "websocket log"}),
+                div(id="ws-log", aria_label="websocket log"),
             ),
+            className="grid",
         ),
+        className="wrap",
     )
     return f"""<!DOCTYPE html>
 <html lang="en">
