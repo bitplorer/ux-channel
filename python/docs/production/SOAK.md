@@ -72,7 +72,7 @@ use with production-shaped doors (tickets, optional Redis), and emit a
 | p95 action latency | ≤ 100 ms (inline) / ≤ 300 ms (http) |
 | WS hello success | ≥ 98% |
 | Room-full handled | 409 not 5xx |
-| Metrics scrape | 200 always |
+| Metrics scrape | 200 always; production needs `SOAK_TRACE_TOKEN`, its `trace_token` |
 
 Pass = all enabled scenarios meet SLOs. Fail = any breach (exit code 1).
 
@@ -116,6 +116,7 @@ python scripts/soak/harness.py --mode inline --duration 15
 # Staging
 export BASE_URL=https://staging.example
 export SOAK_SECRET=...
+export SOAK_TRACE_TOKEN=...   # the app's trace_token, for the metrics
 python scripts/soak/harness.py --mode http --duration 120 --peers 16
 
 # Local multi-worker (Redis required)

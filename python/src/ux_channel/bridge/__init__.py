@@ -13,17 +13,20 @@ Implementation
     Preferred::
 
         from ux_channel.bridge import attach_bridge
+
+    A package with bridges of its own uses ``BridgePlane()``, without a Channel.
 """
 from __future__ import annotations
 
 from typing import Any
 
-__all__ = ["attach_bridge", "BRIDGE_PUBLIC_API"]
+__all__ = ["attach_bridge", "BridgePlane", "BRIDGE_PUBLIC_API"]
 
 # PEP 562 — importing ux_channel.bridge (e.g. factory → bridge.plugins)
 # must not load bridge_plane. Public names stay identical.
 _LAZY = {
     "attach_bridge": ("ux_channel.bridge.bridge_plane", "attach_bridge"),
+    "BridgePlane": ("ux_channel.bridge.bridge_plane", "BridgePlane"),
     "BRIDGE_PUBLIC_API": ("ux_channel.bridge.bridge_plane", "BRIDGE_PUBLIC_API"),
 }
 

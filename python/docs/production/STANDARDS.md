@@ -65,7 +65,7 @@ Not claimed: SIP (RFC 3261), Jingle, full WHIP media ingestion.
 | SSE push | HTML SSE (`text/event-stream`) | Server → client ops |
 | Ops WebSocket | RFC 6455 | Separate from RTC WS path |
 | RTC JSON | `application/json` + `no-store` | No caching of tickets/signals |
-| Origin | Browser Origin / same-origin policy | `webrtc_require_origin`, action origin checks |
+| Origin | Browser Origin / same-origin policy | one check for actions and rooms: `allowed_origins`, `enforce_same_origin` |
 
 ---
 

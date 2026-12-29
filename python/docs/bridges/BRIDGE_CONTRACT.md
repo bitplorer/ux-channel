@@ -131,6 +131,44 @@ ends the widget before each paint around it and mounts it again on the new conte
 - A kept widget keeps what the visitor typed, also when a paint is for another signed-in user. If that
   must not stay, give the host another `id` for each user, or load the page anew after a sign-in.
 
+### Events: what the visitor does in the widget
+
+The third argument of `mount` runs an action, as a button does:
+
+```js
+mount(el, props, emit) {
+  return new Sortable(el, { onEnd() { emit("change", { order: ids(el) }); } });
+}
+```
+
+The control for it is a hidden input next to the host, never inside it, with the attributes of a button:
+
+```python
+ch.bridge.register("sortablejs", methods=("update",), events=("change",))
+attrs = ch.bridge.event_attrs("tasks", "change", bind(self.reorder), package="sortablejs")
+# <div data-channel-bridge-id="tasks" ...></div> <input {attrs}>
+
+@action
+def reorder(self, order: list[str]):
+    if sorted(order) != sorted(self.ids):  # it comes from the browser
+        raise ValueError("Unknown task")
+```
+
+- **The values are user input.** They arrive as unsigned arguments with the names that the adapter gives
+  them. The Cap covers the action and its signed arguments, which no value can replace. The same checks
+  and limits apply as for a form, so a list has at most 500 entries. Send texts, numbers, bools and lists of them.
+- **The last value wins.** One call at a time for each event. What comes meanwhile replaces what waits.
+  Until the last answer is here, paints and `bridge.update` do not change the widget.
+- **After the last answer the server is right.** If it paints, it brings its props to the widget, also if it
+  refused. A push that came before it does not, and its props
+  count as seen: the widget follows again when they change the next time. A refusal without a paint takes the widget back to the props on its host. An accepted answer
+  without a paint leaves it as it is.
+- **No echo.** `emit` does nothing during `mount`, `update` and `call`, until the promise that they return
+  ends, and nothing after `destroy`. If your library reports a change later than that, set the value silently.
+- Emit at the end: when the item is dropped, not for each pixel.
+- `data-channel-on` does not apply to an event.
+- An event without a control does nothing. Text next to the widget is not sent and stays as typed.
+
 **Keep method strings identical** in:
 1. `ch.bridge.register(..., methods=(...))`  
 2. adapter `call` switch / allowlist  
@@ -139,6 +177,19 @@ ends the widget before each paint around it and mounts it again on the new conte
 Optional later: generate both from one `contract.json` in `packages/@ux-channel/adapter-chartjs`.
 
 ---
+
+## A package with bridges
+
+It needs no Channel to register its adapter and to build the attributes:
+
+```python
+from ux_channel.bridge import BridgePlane
+
+bridge = BridgePlane()
+bridge.register("my-lib", events=("change",))
+bridge.mount_spec("tasks", package="my-lib", props={...}).attrs
+bridge.event_attrs("tasks", "change", control, package="my-lib")
+```
 
 ## Mental model
 

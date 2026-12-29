@@ -98,7 +98,7 @@ element with `role="alert"`.
 
 ## Op isolation
 
-If one op throws (bad selector, bridge crash), remaining ops still run; `channel:opError` fires; toast only in **dev**.
+If one op throws (bad selector, bridge crash) or the client refuses all of its HTML, remaining ops still run; `channel:opError` fires; toast only in **dev**.
 
 ## Cancel apply
 

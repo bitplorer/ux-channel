@@ -89,6 +89,30 @@ Attributes: `uid.action`, `uid.request_id`, `uid.ok`, `uid.duration_ms`, …
 | `dev` | Channel trace ring (DX) |
 | `otel` | Trace + soft OTel attach |
 
+## Operator routes
+
+`GET /metrics` (Prometheus text, if `app.state.ux_channel_metrics` is set), `GET /rtc/metrics` (JSON),
+`GET /dx` and `/trace*` are for whoever runs the app. They ask for `trace_token`
+(`UX_CHANNEL_TRACE_TOKEN`). Without one configured they answer 401. Only a config that says
+development needs none, and then they refuse other sites.
+
+Prometheus sends it as a bearer token:
+
+```yaml
+scrape_configs:
+  - job_name: my-app
+    scheme: https
+    metrics_path: /ux-channel/metrics
+    authorization:
+      credentials_file: /etc/prometheus/ux-channel-token
+    static_configs:
+      - targets: ["app.example.com"]
+```
+
+`?token=` works too, but a URL ends up in access logs. The same token opens `/trace`, if `trace_http` is on.
+
+`/health`, `/ready` and `/version` stay open for probes.
+
 ## Separation of concerns
 
 ```text

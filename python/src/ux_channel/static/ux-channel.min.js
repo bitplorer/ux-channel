@@ -290,7 +290,7 @@
   var modals = []; // bottom to top: { el, opener, shown, closing, holder, again }
 
   function openerNow() {
-    var el = answerTo && answerTo.ctrl && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
+    var el = answerTo && answerTo.ctrl && !answerTo.event && answerTo.ctrl.tagName !== "FORM" ? answerTo.ctrl : document.activeElement;
     if (!el || el === document.body) return null;
     var under = modals.filter(function (m) { return m.el.contains(el); }).pop();
     return {
@@ -834,7 +834,12 @@
   function snapshotEdits(root) {
     if (!answerTo) return [];
     var fields = qsa("input, textarea, select", root);
-    return fields.filter(function (el) { return editedAfter(el, answerTo.taken); }).map(function (el) {
+    return fields.filter(function (el) {
+      var last = edited.get(el);
+      // The event of a widget did not send the text next to it.
+      return editedAfter(el, answerTo.taken)
+        || (answerTo.event && last && !last.sent && String(fieldState(el)) !== String(paintedState(el)));
+    }).map(function (el) {
       var key = fieldKey(el), thing = belongsTo(el);
       return {
         el: el, key: key, thing: thing, last: Object.assign(edited.get(el), { state: fieldState(el) }),
@@ -933,6 +938,7 @@
     return painting > 0 && (!last || !!last.sent);
   }
 
+  // false, as for applySwap: the HTML was refused and the page is as it was.
   function applyMorph(targetSel, html) {
     // Reason: a morph started from a connectedCallback must not wipe the
     // outer list, or one field warns again for the same throw.
@@ -966,12 +972,13 @@
   }
 
   function applyMorphBody(targetSel, html) {
-    html = guardedHtml(html);
     var target = qs(targetSel);
     if (!target) {
       console.warn("[ux-channel] morph target not found:", targetSel);
       return null;
     }
+    html = guardedHtml(html, null, targetSel);
+    if (html === null) return false;
     var scrollSnap = snapshotScroll(targetSel);
     var painted = aroundWidgets(target, function (root, inWidget) {
       return morphInto(root, targetSel, html, inWidget);
@@ -989,7 +996,9 @@
     tpl.innerHTML = String(html).trim();
     var next = tpl.content.firstElementChild;
     if (!next) {
-      target.innerHTML = guardedHtml(html, target);
+      var checked = guardedHtml(html, target, targetSel);
+      if (checked === null) return false;
+      target.innerHTML = checked;
       restoreEdits(target, editSnap);
       restoreFocus(focusSnap);
       return target;
@@ -1042,21 +1051,25 @@
     if (!target) return;
     mode = mode || "outerHTML";
     if (mode === "innerHTML") {
+      var checked = guardedHtml(html, target, targetSel);
+      if (checked === null) return false;
       aroundWidgets(target, function (root) {
         var editSnap = snapshotEdits(root);
-        root.innerHTML = guardedHtml(html, root);
+        root.innerHTML = checked;
         restoreEdits(root, editSnap);
       });
       reaperBridges();
       return;
     }
-    if (mode === "outerHTML") { applyMorph(targetSel, html); return; }
+    if (mode === "outerHTML") return applyMorph(targetSel, html);
     if (mode === "delete") { target.remove(); reaperBridges(); return; }
     if (mode === "none") return;
     var into = mode === "beforebegin" || mode === "afterend" ? nativeRead(global.Node, "parentElement", target) : target;
     // insertAdjacentHTML parses for a body when it inserts into <html>.
     if (into && nativeRead(global.Element, "localName", into) === "html") into = document.createElement("body");
-    target.insertAdjacentHTML(mode, guardedHtml(html, into));
+    var checkedBeside = guardedHtml(html, into, targetSel);
+    if (checkedBeside === null) return false;
+    target.insertAdjacentHTML(mode, checkedBeside);
     reaperBridges();
   }
 
@@ -1201,23 +1214,40 @@
   // check parses it where it will be parsed. Only noscript is still another
   // thing there: elements in this inert document, text in a page that runs
   // scripts. It would never show, so HTML with one is refused.
-  function guardedHtml(html, context) {
+  // Refused attributes go and the rest stays. null: all of it is refused, and
+  // the caller leaves the page as it is. The console gets the names without the
+  // values, which may hold a secret. target: where the HTML goes.
+  function guardedHtml(html, context, target) {
     var raw = String(html == null ? "" : html);
     if (!raw) return raw;
+    var refused = [];
+    var safe = null;
     try {
-      if (typeof DOMParser !== "function" || /<noscript[\s\/>]/i.test(raw)) return "";
-      var root = guardRoot(raw, context);
-      if (!root) return "";
-      var stripped = stripRefusedAttrs(root);
-      if (treeHasRefused(root)) return "";
-      if (!stripped) return raw;
-      var cleaned = nativeRead(context ? global.Element : global.HTMLTemplateElement, "innerHTML", root);
-      var again = guardRoot(cleaned, context);
-      if (!again || treeHasRefused(again)) return "";
-      return cleaned;
+      safe = checkedHtml(raw, context, refused);
     } catch (eGuard) {
-      return "";
+      refused = ["the check cannot run"];
     }
+    if (safe === null) console.warn("[ux-channel] blocked unsafe html, nothing painted", target, refused.join(", "));
+    else if (refused.length) console.warn("[ux-channel] blocked unsafe attributes in html", target, refused.join(", "));
+    return safe;
+  }
+
+  function checkedHtml(raw, context, refused) {
+    if (hasNoscript(raw, refused)) return null;
+    var root = guardRoot(raw, context);
+    stripRefusedAttrs(root, refused);
+    if (treeHasRefused(root)) return null;
+    if (!refused.length) return raw;
+    var cleaned = nativeRead(global.Element, "innerHTML", root);
+    // The page parses this text, not raw.
+    if (hasNoscript(cleaned, refused)) return null;
+    return treeHasRefused(guardRoot(cleaned, context)) ? null : cleaned;
+  }
+
+  function hasNoscript(html, refused) {
+    var found = /<noscript[\s\/>]/i.test(html);
+    if (found) refused.push("noscript");
+    return found;
   }
 
   function guardRoot(raw, context) {
@@ -1253,8 +1283,7 @@
     return list;
   }
 
-  function stripRefusedAttrs(root) {
-    var changed = false;
+  function stripRefusedAttrs(root, refused) {
     var all = elementList(root);
     var i;
     var el;
@@ -1281,11 +1310,11 @@
         }
         if (isEventOrSrcdoc(name) || dangerousUrlValue(name, attrValue, nativeRead(global.Element, "tagName", el))) {
           global.Element.prototype.removeAttribute.call(el, name);
-          changed = true;
+          var what = nativeRead(global.Element, "localName", el) + " " + name;
+          if (refused.indexOf(what) === -1) refused.push(what);
         }
       }
     }
-    return changed;
   }
 
   function treeHasRefused(root) {
@@ -1379,8 +1408,12 @@
     if (!op || !op.op) return;
     if (renewal && op.target) touched.push(op.target);
     switch (op.op) {
-      case "morph": applyMorph(op.target, op.html); break;
-      case "swap": applySwap(op.target, op.html, op.swap); break;
+      case "morph":
+      case "swap":
+        if ((op.op === "morph" ? applyMorph(op.target, op.html) : applySwap(op.target, op.html, op.swap)) === false) {
+          throw new Error("unsafe html refused");
+        }
+        break;
       case "remove":
         var rm = qs(op.target); if (rm) { rm.remove(); reaperBridges(); }
         break;
@@ -1667,8 +1700,14 @@
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             answerTo = applyOpts.sent || null;
             var r;
+            var event = answerTo && answerTo.event;
             painting++;
-            try { r = applyOp(op); syncModals(); } finally { answerTo = null; painting--; }
+            if (event) event.applying = true;
+            try { r = applyOp(op); syncModals(); } finally {
+              answerTo = null;
+              painting--;
+              if (event) event.applying = false;
+            }
             if (r && typeof r.then === "function") {
               var done = Promise.resolve(r).then(function (v) {
                 emitChannel("channel:afterOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
@@ -2410,10 +2449,11 @@
     return formObj;
   }
 
-  // The values of this moment, and what they are for.
-  function takeForm(ctrl) {
+  // The values of this moment, and what they are for. `event`: of a widget, only its own values.
+  // It is { values, over(refused), applying }, see ux-bridge.js.
+  function takeForm(ctrl, event) {
     var thing = belongsTo(ctrl);
-    return { ctrl: ctrl, form: liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live };
+    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event };
   }
 
   function sameSubmit(a, b) {
@@ -2421,12 +2461,13 @@
   }
 
   // `item`: values taken earlier, by a call that had to wait. `waiting`: the ones after it.
-  function fireControl(el, signal, item, waiting) {
+  function fireControl(el, signal, item, waiting, event) {
     var ctrl = controlFromEl(el);
     if (!ctrl || (!item && isControlDisabled(ctrl))) return Promise.resolve();
     var action = ctrl.getAttribute("data-channel-action");
     if (!action) return Promise.resolve();
-    var opts = signalOpts(ctrl, signal);
+    // What data-channel-on says around a widget is for fields, such as "blur once".
+    var opts = event || (item && item.event) ? {} : signalOpts(ctrl, signal);
     var key = hostKey(ctrl) + "|" + action + "|" + (signal || "");
     if (opts.once && signalThrottleAt[key + "|once"]) return Promise.resolve();
     // Live fields: later input/change of the same control aborts the in-flight
@@ -2437,11 +2478,12 @@
     var inflight = signalInFlight[key];
     if (inflight && !replace && !item && !(inflight.live && inflight.over)) {
       // Its answer may set the field back, so the values are taken now.
-      item = takeForm(ctrl);
+      item = takeForm(ctrl, event);
       if (inflight.live) { // Newest wins.
         dropPending(ctrl);
         if (!inflight.sent && !inflight.passed) inflight.item = item;
         else if (inflight.passed || !sameSubmit(item, inflight.item)) inflight.next = item;
+        else inflight.item.event = event; // the widget may be another one by now
       } else if (!sameSubmit(item, inflight.waiting[inflight.waiting.length - 1] || inflight.item)) {
         if (inflight.waiting.length < WAITING_MAX) {
           dropPending(ctrl);
@@ -2463,7 +2505,7 @@
       return Promise.resolve();
     }
     if (!item || signal === "blur") dropPending(ctrl, true); // this call has the latest text
-    item = item || takeForm(ctrl);
+    item = item || takeForm(ctrl, event);
     if (replace && inflight && inflight.abort) {
       try { inflight.abort(); } catch (eAb) {}
     }
@@ -2488,7 +2530,7 @@
     // Once: leaving the page starts a call that still waits.
     function run() {
       if (holder.sent || holder.passed) return holder.sent || Promise.resolve();
-      holder.edits = fieldsWith(ctrl).map(function (f) { return edited.get(f); })
+      holder.edits = (holder.item.event ? [] : fieldsWith(ctrl)).map(function (f) { return edited.get(f); })
         .filter(function (last) { return last && last.at <= holder.item.taken; });
       holder.edits.forEach(function (last) { last.sent = true; });
       return holder.sent = runAction(action, args, cap, target, {
@@ -2512,6 +2554,7 @@
         ctrl.removeAttribute("aria-busy");
         ctrl.classList.remove("ux-busy");
         delete signalInFlight[key];
+        if (holder.item.event && !holder.next) holder.item.event.over(holder.refused);
         if (holder.live) return;
         if (sendWaiting(holder)) return;
         signalCooling[coolKey] = holder;
@@ -2521,12 +2564,16 @@
       });
     holder.first = Promise.race([answered, done]);
     holder.done = done;
-    holder.settled = holder.first.then(function () {
+    // The next value of a widget goes out with the Cap that this answer paints. Others wait
+    // for that only while there is a next value: applying an answer may never end.
+    if (item.event) holder.rest = done.then(goOn);
+    holder.settled = holder.first.then(item.event ? function () { return holder.next ? holder.rest : undefined; } : goOn);
+    function goOn() {
       holder.over = true;
       sendNext(holder);
       var now = signalInFlight[key];
       return now && now !== holder ? now.settled : undefined;
-    });
+    }
     return done;
   }
 
@@ -2534,8 +2581,23 @@
     var item = holder.next;
     holder.next = null;
     if (!item) return;
-    if (!item.ctrl.isConnected || capKey(item.ctrl) === item.key) fireControl(item.ctrl, "blur", item);
-    else tellVisitor("Your last change was not sent. The page shows something else now.");
+    var ctrl = item.event ? document.getElementById(item.ctrl.id) : item.ctrl;
+    if (ctrl && (!ctrl.isConnected || capKey(ctrl) === item.key)) fireControl(ctrl, "blur", item);
+    else {
+      tellVisitor("Your last change was not sent. The page shows something else now.");
+      if (item.event) item.event.over(true);
+    }
+  }
+
+  // For ux-bridge.js: a widget's event is a field that is left, with these values. False: no control for it.
+  function sendEvent(id, event, asked) {
+    var ctrl = document.getElementById(id + "--" + event);
+    if (!ctrl || !ctrl.getAttribute("data-channel-action") || isControlDisabled(ctrl)) {
+      if (isDev()) console.warn("[ux-channel] no control for the event", event, "of", id);
+      return false;
+    }
+    fireControl(ctrl, "blur", null, null, asked);
+    return true;
   }
 
   function fieldsWith(ctrl) {
@@ -2627,7 +2689,7 @@
       .filter(function (h) {
         return h.live && h.settled && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
       })
-      .map(function (h) { return live ? h.first : h.settled; })
+      .map(function (h) { return live ? h.first : (h.next && h.rest) || h.settled; })
       .concat(live ? [] : closing.map(function (entry) { return entry.holder && entry.holder.done; }));
     return running.length && !leaving ? Promise.all(running).then(run) : run();
   }
@@ -3460,6 +3522,7 @@
   global.uxChannel = {
     runAction: runAction,
     applyResult: applyResult,
+    sendEvent: sendEvent,
     postIntent: postIntent,
     peerHello: peerHello,
     subscribePush: subscribePush,

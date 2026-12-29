@@ -30,7 +30,7 @@ if str(_ROOT / "src") not in sys.path:
 
 def main(argv: list[str] | None = None) -> int:
     from scripts.soak.report import SoakReport, SloConfig
-    from scripts.soak.scenarios import DEFAULT_SCENARIOS, SCENARIOS
+    from scripts.soak.scenarios import DEFAULT_SCENARIOS, SCENARIOS, rtc_metrics
 
     p = argparse.ArgumentParser(
         prog="soak-harness",
@@ -155,7 +155,7 @@ def main(argv: list[str] | None = None) -> int:
 
         # end metrics
         try:
-            mr = client.get("/ux-channel/rtc/metrics")
+            mr = rtc_metrics(client)
             if mr.status_code == 200:
                 report.metrics_end = mr.json()
         except Exception:

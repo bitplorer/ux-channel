@@ -120,7 +120,6 @@ Media is negotiated inside SDP payloads (`kind: offer|answer`); ICE is `kind: ic
 | `webrtc_max_peers` | `8` | Room soft cap (mesh O(N²)) |
 | `webrtc_peer_ttl_s` | `30` | Drop silent peers |
 | `webrtc_signal_ttl_s` | `60` | Drop old SDP/ICE |
-| `webrtc_require_origin` | `True` | Origin check on `/rtc`. Always on where no ticket is required |
 
 Optional client: pass `iceServers` into `UxWebRTC.join` (e.g. your TURN).
 
