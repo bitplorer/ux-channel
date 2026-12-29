@@ -21,6 +21,7 @@ from urllib.parse import urlparse, urlsplit
 
 from ux_channel.protocol.types import map_ops
 from ux_channel.render.morph_policy import apply_morph_policy
+from ux_channel.security.host_csrf import CHANNEL_CSRF_HEADER, CHANNEL_CSRF_VALUE
 
 logger = logging.getLogger("ux_channel.security.security")
 
@@ -122,7 +123,7 @@ def channel_header_ok(
 
     Orthogonal to host/framework CSRF (any meta/header name). Presence of a
     framework token does **not** satisfy this check; both may be sent.
-    See ``ux_channel.host_csrf``.
+    See ``ux_channel.security.host_csrf``, which names the header and its value.
     """
     if not required:
         return True
@@ -133,8 +134,8 @@ def channel_header_ok(
             return str(v) if v is not None else ""
         return ""
 
-    val = _get("x-channel") or _get("X-Channel")
-    return val.strip() in ("1", "true", "yes")
+    val = _get(CHANNEL_CSRF_HEADER.lower()) or _get(CHANNEL_CSRF_HEADER)
+    return val.strip() == CHANNEL_CSRF_VALUE
 
 
 def _strip_url_noise(text: str) -> str:

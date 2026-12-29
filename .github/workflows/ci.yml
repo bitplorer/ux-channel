@@ -82,7 +82,7 @@ jobs:
           python3 -m pytest tests -q --tb=line -ra
           --ignore=tests/gate --ignore=tests/core
       - name: Install ux-dom (peer package, not on PyPI)
-        run: python3 -m pip install -q "ux-dom @ git+https://github.com/bitplorer/ux-dom.git@d6004277d7a0f0c4a912dc01a585a193d512f59c"
+        run: python3 -m pip install -q "ux-dom @ git+https://github.com/bitplorer/ux-dom.git@88bd63ba1c43879818d8fc9829afe462d4c2fa55"
       - name: pytest what needs ux-dom
         working-directory: python
         env:
@@ -90,7 +90,7 @@ jobs:
         # Without ux-dom these tests skip, so the import comes first.
         run: |
           python3 -c "import ux_dom"
-          python3 -m pytest tests/devtools/test_example_apps.py tests/ux_dom_glue -q --tb=line -ra
+          python3 -m pytest tests/devtools/test_example_apps.py tests/ux_dom_glue tests/gate/test_ui_attr_names.py -q --tb=line -ra
 
   browser:
     name: browser tests

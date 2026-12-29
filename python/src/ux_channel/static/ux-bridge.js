@@ -14,6 +14,9 @@
  * Update: adapter.update(handle, props) → handle.update(props) → remount.
  * Call:   adapter.call(handle, method, args) → handle[method](...args).
  * Adapters put methods on the handle; they should not re-wrap these verbs.
+ * Event:  mount(el, props, emit) -> emit("change", { order: [...] }) runs the action of the
+ * signed control next to the host (ch.bridge.event_attrs). What an update or a call of the
+ * server changes is not an event.
  *
  * Paint: an adapter with ``fills: true`` fills its host itself. Such a host, if it comes
  * back with the same id, package and tag, stays the same element with all that is in it.
@@ -88,6 +91,8 @@
         props: props,
         // The host as the server painted it, to tell its attributes from the library's.
         painted: before && before.el === el ? before.painted : el.cloneNode(false),
+        asking: {}, // event -> its last one, until the answer is applied
+        quiet: 0, // updates and calls that run
       });
       var gone = function () {
         return mount.stale || (attached && !el.isConnected);
@@ -99,7 +104,7 @@
           return old && old.dispose();
         })
         .then(function () {
-          if (!gone()) return adapter.mount(el, ownCopy(props));
+          if (!gone()) return adapter.mount(el, ownCopy(props), emitter(mount));
         })
         .then(function (handle) {
           var dispose =
@@ -143,12 +148,18 @@
       [inst.el, inst.painted].forEach(function (el) {
         el.setAttribute("data-channel-bridge-props", JSON.stringify(inst.props));
       });
+      // The visitor is ahead of these props: after the answer to the last event.
+      if (asks(inst)) {
+        // Only that answer knows what the visitor did, no push and no earlier answer.
+        inst.late = inst.late || Object.values(inst.asking).some(function (asked) { return asked.applying; });
+        return Promise.resolve();
+      }
       if (inst.adapter.update) {
-        return Promise.resolve(inst.adapter.update(inst.handle, ownCopy(op.props), op.replace));
+        return quietly(inst, function () { return inst.adapter.update(inst.handle, ownCopy(op.props), op.replace); });
       }
       var handle = inst.handle;
       if (handle && typeof handle.update === "function") {
-        return Promise.resolve(handle.update(ownCopy(op.props), op.replace));
+        return quietly(inst, function () { return handle.update(ownCopy(op.props), op.replace); });
       }
       apply({
         op: "bridge.mount",
@@ -163,13 +174,11 @@
       var inst2 = instances[id];
       if (!inst2) return Promise.resolve();
       if (inst2.adapter.call) {
-        return Promise.resolve(
-          inst2.adapter.call(inst2.handle, op.method, op.args || [])
-        );
+        return quietly(inst2, function () { return inst2.adapter.call(inst2.handle, op.method, op.args || []); });
       }
       var h = inst2.handle;
       if (h && typeof h[op.method] === "function") {
-        return Promise.resolve(h[op.method].apply(h, op.args || []));
+        return quietly(inst2, function () { return h[op.method].apply(h, op.args || []); });
       }
       console.warn("[ux-bridge] method not found", op.method);
       return Promise.resolve();
@@ -187,6 +196,37 @@
       return ended;
     }
     return Promise.resolve();
+  }
+
+  function asks(m) {
+    return Object.keys(m.asking).length > 0;
+  }
+
+  // Many libraries report as an event what code changed: that must not go to the server.
+  function quietly(m, run) {
+    m.quiet++;
+    var done = new Promise(function (resolve) { resolve(run()); });
+    var end = function () { m.quiet--; };
+    done.then(end, end);
+    return done;
+  }
+
+  function emitter(m) {
+    return function emit(event, values) {
+      var channel = global.uxChannel;
+      // Not before the mount has settled, and nothing after its end.
+      if (instances[m.id] !== m || m.quiet || !channel || !channel.sendEvent) return;
+      var asked = { values: ownCopy(values || {}), over: over, applying: false };
+      if (channel.sendEvent(m.id, event, asked)) m.asking[event] = asked;
+      // The last answer is applied. If it refused or painted, the server's props are right.
+      function over(refused) {
+        delete m.asking[event];
+        m.late = m.late || refused;
+        if (instances[m.id] !== m || !m.late || asks(m)) return;
+        m.late = false;
+        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true });
+      }
+    };
   }
 
   // For the library: Chart.js writes into its props, and then they no longer equal the server's.
@@ -331,7 +371,7 @@
         var differs = !sameProps(props, m.props);
         var loads = instances[m.id] !== m;
         var updates = loads || m.adapter.update || (m.handle && typeof m.handle.update === "function");
-        if (!now || now.localName !== m.el.localName || (pkg && pkg !== m.package) || (differs && !updates)) {
+        if (!now || now.localName !== m.el.localName || (pkg && pkg !== m.package) || (differs && !updates && !asks(m))) {
           m.el.remove();
           end(m);
           return false;
@@ -341,7 +381,7 @@
         takeAttributes(m.el, m.painted, now);
         m.painted = now.cloneNode(false);
         m.props = props;
-        return differs;
+        return differs || asks(m);
       });
       aside.remove();
       scrolled.forEach(function (s) {

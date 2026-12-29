@@ -1,6 +1,8 @@
 """``ch.csrf_guard``: the cross-site check of ``/action``, on a route of the app."""
 from __future__ import annotations
 
+from itertools import product
+
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from starlette.applications import Starlette
@@ -9,6 +11,8 @@ from starlette.routing import Route
 from starlette.testclient import TestClient
 
 from ux_channel import ActionRegistry, Channel, ChannelConfig
+from ux_channel.asgi.fastapi import mount_channel
+from ux_channel.asgi.starlette import mount_channel_starlette
 from ux_channel.security.security_events import get_security_bus
 
 SECRET = "s" * 40
@@ -128,6 +132,44 @@ def test_it_is_one_object_so_a_test_can_override_it():
     app = _fastapi_route(ch)
     app.dependency_overrides[ch.csrf_guard] = lambda: None
     assert TestClient(app).post("/save").status_code == 200
+
+
+def _action(app_type, mount):
+    def app(ch):
+        ch.registry.register("Ping", lambda: None)
+        app = app_type()
+        mount(app, ch.registry, config=ch.config)
+        return app
+
+    return app, "/ux-channel/action"
+
+
+JSON, FORM, MULTIPART = (
+    ("application/json", b'{"action": "Ping"}'),
+    ("application/x-www-form-urlencoded", b"_ux_action=Ping"),
+    ("multipart/form-data; boundary=b",
+     b'--b\r\nContent-Disposition: form-data; name="_ux_action"\r\n\r\nPing\r\n--b--\r\n'),
+)
+
+
+@pytest.mark.parametrize("make, path", [
+    _action(FastAPI, mount_channel), _action(Starlette, mount_channel_starlette),
+    (_fastapi_route, "/save"), (_starlette, "/save"),
+], ids=["fastapi action", "starlette action", "fastapi guard", "starlette guard"])
+def test_every_host_gives_the_same_answers(make, path):
+    config = _dev(require_channel_header=True, require_cap=False)
+    http = TestClient(make(Channel(ActionRegistry(SECRET, config=config), config=config)))
+    wrong = []
+    for origin, body, header in product(
+        (None, OURS, FOREIGN, "null"), (JSON, FORM, MULTIPART), (None, "1", " 1 ", "0", "true", "yes", "1, 1"),
+    ):
+        # The header has one value, "1". Only a form of an own page may come without it.
+        passes = origin in (None, OURS) and header in ("1", " 1 ") or origin == OURS and body is not JSON
+        sent = {"content-type": body[0], "origin": origin, "x-channel": header}
+        answer = http.post(path, content=body[1], headers={k: v for k, v in sent.items() if v is not None})
+        if answer.status_code != (200 if passes else 403):
+            wrong.append((origin, body[0], header, answer.status_code, answer.text))
+    assert not wrong
 
 
 def test_action_has_the_same_rule_for_forms():

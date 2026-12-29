@@ -39,7 +39,7 @@ ux-bridge always uses the same lifecycle:
 
 | Step | Op | Adapter |
 |------|-----|---------|
-| create | `bridge.mount` | `mount(el, props)` |
+| create | `bridge.mount` | `mount(el, props, emit)` |
 | patch | `bridge.update` | `update(handle, props)` |
 | invoke | `bridge.call` | `call(handle, method, args)` |
 | teardown | `bridge.destroy` | `destroy(handle)` |
