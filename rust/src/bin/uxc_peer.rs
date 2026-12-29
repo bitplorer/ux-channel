@@ -7,23 +7,35 @@
 //! Peer is verify-only (ADR 0011). Product mint is Channel / cek-runtime Host.
 //! Classic `CapService::mint` here is **demo / conformance only** (cut #5C).
 //!
-//! Bind: UXC_HOST (default 0.0.0.0) + UXC_PORT (default 8787).
+//! Bind: UXC_HOST (default 127.0.0.1) + UXC_PORT (default 8787).
 //!
 //! **Secrets (see repo OPERATIONAL.md):**
 //! - Production: set `UXC_CAP_SECRET` to a private high-entropy value (≥ 16 chars).
 //! - Oracle secret is PUBLIC (conformance only). Refused unless `UXC_ALLOW_ORACLE_SECRET=1`.
 
 use std::env;
-use std::io::Read;
+use std::io::{self, ErrorKind, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde_json::{json, Value};
-use tiny_http::{Header, Method, Response, Server, StatusCode};
 use ux_channel_rs::cap::{CapService, ORACLE_SECRET};
 use ux_channel_rs::Peer;
 
 /// Largest request body, as `max_request_bytes` in Python.
-const MAX_BODY: u64 = 256_000;
+const MAX_BODY: usize = 256_000;
+
+/// Largest request line and headers.
+const MAX_HEAD: usize = 16_384;
+
+/// Time for a client to send its request and take the answer.
+const MAX_TIME: Duration = Duration::from_secs(5);
+
+/// Connections served at one time. One more is closed without an answer.
+// shortcut: one limit for all clients together, a limit per address when the peer is more than a demo.
+const MAX_CONNECTIONS: usize = 64;
 
 /// Resolve classic-floor verify secret.
 ///
@@ -90,7 +102,7 @@ fn resolve_secret() -> Result<(CapService, bool), String> {
 }
 
 fn main() {
-    let host = env::var("UXC_HOST").unwrap_or_else(|_| "0.0.0.0".into());
+    let host = env::var("UXC_HOST").unwrap_or_else(|_| "127.0.0.1".into());
     let port: u16 = env::var("UXC_PORT")
         .ok()
         .and_then(|s| s.parse().ok())
@@ -105,7 +117,7 @@ fn main() {
         }
     };
     let peer = Arc::new(Peer::new(caps));
-    let server = Server::http(&addr).unwrap_or_else(|e| {
+    let listener = TcpListener::bind(&addr).unwrap_or_else(|e| {
         eprintln!("failed to bind {addr}: {e}");
         std::process::exit(1);
     });
@@ -120,114 +132,229 @@ fn main() {
         eprintln!("  mode: secret from UXC_CAP_SECRET");
     }
 
-    for mut request in server.incoming_requests() {
-        let method = request.method().clone();
-        let url = request.url().to_string();
-        let path = url.split('?').next().unwrap_or(&url).to_string();
-
-        let mut body = Vec::new();
-        if method == Method::Post {
-            let _ = request.as_reader().take(MAX_BODY + 1).read_to_end(&mut body);
+    // One clone per connection counts them.
+    let open = Arc::new(());
+    for stream in listener.incoming().flatten() {
+        let slot = Arc::clone(&open);
+        if Arc::strong_count(&open) > MAX_CONNECTIONS + 1 {
+            continue;
         }
-
-        let response = match (method, path.as_str()) {
-            (Method::Get, "/") => Response::from_string(demo_html(&peer.caps, demo_mode))
-                .with_header(header("Content-Type", "text/html; charset=utf-8")),
-            (Method::Get, "/ux-channel/health") => {
-                // Honest advertisement: HTTP action is JSON-only today.
-                // Library codecs (JSON + CXB) are listed separately so clients
-                // do not assume Accept: +cxb works on /action yet.
-                let body = json!({
-                    "ok": true,
-                    "peer": peer.name,
-                    "ir": "1",
-                    "demo_mode": demo_mode,
-                    "actions": ["Cart.add", "Counter.inc", "Counter.get"],
-                    "formats": ["application/ux-channel+json"],
-                    "codecs": ["json", "cxb"],
-                    "http": {
-                        "action": {
-                            "path": "/ux-channel/action",
-                            "content_type": "application/ux-channel+json",
-                            "accept_response": ["application/ux-channel+json"],
-                        },
-                    },
-                    "cap_required": ["Cart.add"],
-                    "policy": {
-                        "present_cap_must_verify": true,
-                        "once_jti_enforced": true,
-                    },
-                    "notes": if demo_mode {
-                        "DEMO: capability secret is public oracle or explicitly allowed. Classic CapService mint is demo-only. JSON only on HTTP."
-                    } else {
-                        "HTTP surface speaks JSON only; CXB is library-side optional. Classic CapService mint is demo-only — product mint is Channel / cek-runtime Host."
-                    },
-                });
-                json_response(StatusCode(200), &body)
-            }
-            (Method::Post, _) if body.len() as u64 > MAX_BODY => {
-                let body = json!({
-                    "ok": false,
-                    "ops": [],
-                    "error": {"code": "payload_too_large", "message": "request too large"}
-                });
-                json_response(StatusCode(413), &body)
-            }
-            (Method::Post, "/ux-channel/action") => handle_action(&peer, &body),
-            (Method::Options, _) => Response::from_data(vec![])
-                .with_status_code(StatusCode(204))
-                .with_header(header("Access-Control-Allow-Origin", "*"))
-                .with_header(header(
-                    "Access-Control-Allow-Headers",
-                    "Content-Type, Accept",
-                ))
-                .with_header(header(
-                    "Access-Control-Allow-Methods",
-                    "GET, POST, OPTIONS",
-                )),
-            _ => {
-                let body = json!({
-                    "ok": false,
-                    "ops": [],
-                    "error": {"code": "not_found", "message": "no such route"}
-                });
-                json_response(StatusCode(404), &body)
-            }
-        };
-
-        let _ = request.respond(with_cors(response));
+        let peer = Arc::clone(&peer);
+        let _ = thread::Builder::new().spawn(move || {
+            let _slot = slot;
+            // An error here is a client that left or was too slow.
+            let _ = serve(stream, &peer, demo_mode);
+        });
     }
 }
 
-fn handle_action(peer: &Peer, body: &[u8]) -> Response<std::io::Cursor<Vec<u8>>> {
+struct Request {
+    method: String,
+    path: String,
+    body: Vec<u8>,
+}
+
+struct Answer {
+    status: u16,
+    content_type: &'static str,
+    body: Vec<u8>,
+}
+
+/// One request, one answer, then the connection ends.
+fn serve(mut stream: TcpStream, peer: &Peer, demo_mode: bool) -> io::Result<()> {
+    let end = Instant::now() + MAX_TIME;
+    let answer = match read_request(&mut stream, end)? {
+        Ok(request) => route(peer, demo_mode, &request),
+        Err(refused) => refused,
+    };
+    let reason = if answer.status < 400 { "OK" } else { "Error" };
+    let head = format!(
+        "HTTP/1.1 {} {reason}\r\nContent-Type: {}\r\nContent-Length: {}\r\nConnection: close\r\n\
+         Access-Control-Allow-Origin: *\r\n\
+         Access-Control-Allow-Headers: Content-Type, Accept\r\n\
+         Access-Control-Allow-Methods: GET, POST, OPTIONS\r\n\r\n",
+        answer.status,
+        answer.content_type,
+        answer.body.len(),
+    );
+    write_all(&mut stream, head.as_bytes(), end)?;
+    write_all(&mut stream, &answer.body, end)?;
+    // Closing with unread input would reset the connection, and the answer could be lost.
+    stream.shutdown(Shutdown::Write)?;
+    let mut rest = [0u8; 8192];
+    while read_some(&mut stream, &mut rest, end)? > 0 {}
+    Ok(())
+}
+
+/// Time left until `end`. An error once it has passed, however often a byte came.
+fn time_left(end: Instant) -> io::Result<Option<Duration>> {
+    let left = end.saturating_duration_since(Instant::now());
+    if left.is_zero() {
+        return Err(ErrorKind::TimedOut.into());
+    }
+    Ok(Some(left))
+}
+
+fn read_some(stream: &mut TcpStream, buf: &mut [u8], end: Instant) -> io::Result<usize> {
+    stream.set_read_timeout(time_left(end)?)?;
+    stream.read(buf)
+}
+
+fn write_all(stream: &mut TcpStream, mut data: &[u8], end: Instant) -> io::Result<()> {
+    while !data.is_empty() {
+        stream.set_write_timeout(time_left(end)?)?;
+        match stream.write(data)? {
+            0 => return Err(ErrorKind::WriteZero.into()),
+            n => data = &data[n..],
+        }
+    }
+    Ok(())
+}
+
+/// The request, or the answer that refuses it. An error means: close without an answer.
+///
+/// Only one reading of a request is accepted; whatever another HTTP program could read
+/// differently is refused. Nothing after the body is ever read as a second request.
+fn read_request(stream: &mut TcpStream, end: Instant) -> io::Result<Result<Request, Answer>> {
+    let mut data = Vec::new();
+    let mut chunk = [0u8; 8192];
+    let mut searched = 0usize;
+    let head_end = loop {
+        if let Some(at) = data[searched..].windows(4).position(|w| w == b"\r\n\r\n") {
+            break searched + at;
+        }
+        searched = data.len().saturating_sub(3);
+        if data.len() > MAX_HEAD {
+            return Ok(Err(refuse(431, "headers_too_large", "request headers too large")));
+        }
+        match read_some(stream, &mut chunk, end)? {
+            0 => return Err(ErrorKind::UnexpectedEof.into()),
+            n => data.extend_from_slice(&chunk[..n]),
+        }
+    };
+
+    let bad = |message: &str| Ok(Err(refuse(400, "validation", message)));
+    let head = match std::str::from_utf8(&data[..head_end]) {
+        Ok(head) => head.to_string(),
+        Err(_) => return bad("bad request headers"),
+    };
+    let mut lines = head.split("\r\n");
+    let first: Vec<&str> = lines.next().unwrap_or("").split(' ').collect();
+    let (method, target) = match first[..] {
+        [method, target, "HTTP/1.1" | "HTTP/1.0"] => (method.to_string(), target),
+        _ => return bad("bad request line"),
+    };
+    let path = target.split('?').next().unwrap_or("").to_string();
+
+    let mut length = None;
+    for line in lines {
+        let (name, value) = match line.split_once(':') {
+            Some(pair) => pair,
+            None => return bad("bad request header"),
+        };
+        let token = |b: u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~".contains(&b);
+        // A lone CR or LF, a folded line, or a space before the colon.
+        if name.is_empty() || !name.bytes().all(token) || value.contains(['\r', '\n', '\0']) {
+            return bad("bad request header");
+        }
+        if name.eq_ignore_ascii_case("transfer-encoding") {
+            return Ok(Err(refuse(411, "length_required", "send a Content-Length")));
+        }
+        if name.eq_ignore_ascii_case("content-length") {
+            let digits = value.trim_matches([' ', '\t']);
+            // `parse` alone would take "+5".
+            if length.is_some() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return bad("bad Content-Length");
+            }
+            match digits.parse::<usize>() {
+                Ok(n) => length = Some(n),
+                Err(_) => return bad("bad Content-Length"),
+            }
+        }
+    }
+    let length = length.unwrap_or(0);
+    if length > MAX_BODY {
+        return Ok(Err(refuse(413, "payload_too_large", "request too large")));
+    }
+
+    let mut body = data.split_off(head_end + 4);
+    while body.len() < length {
+        match read_some(stream, &mut chunk, end)? {
+            0 => return Err(ErrorKind::UnexpectedEof.into()),
+            n => body.extend_from_slice(&chunk[..n]),
+        }
+    }
+    body.truncate(length);
+    Ok(Ok(Request { method, path, body }))
+}
+
+fn route(peer: &Peer, demo_mode: bool, request: &Request) -> Answer {
+    match (request.method.as_str(), request.path.as_str()) {
+        ("GET", "/") => Answer {
+            status: 200,
+            content_type: "text/html; charset=utf-8",
+            body: demo_html(&peer.caps, demo_mode).into_bytes(),
+        },
+        ("GET", "/ux-channel/health") => {
+            // Honest advertisement: HTTP action is JSON-only today.
+            // Library codecs (JSON + CXB) are listed separately so clients
+            // do not assume Accept: +cxb works on /action yet.
+            let body = json!({
+                "ok": true,
+                "peer": peer.name,
+                "ir": "1",
+                "demo_mode": demo_mode,
+                "actions": ["Cart.add", "Counter.inc", "Counter.get"],
+                "formats": ["application/ux-channel+json"],
+                "codecs": ["json", "cxb"],
+                "http": {
+                    "action": {
+                        "path": "/ux-channel/action",
+                        "content_type": "application/ux-channel+json",
+                        "accept_response": ["application/ux-channel+json"],
+                    },
+                },
+                "cap_required": ["Cart.add"],
+                "policy": {
+                    "present_cap_must_verify": true,
+                    "once_jti_enforced": true,
+                },
+                "notes": if demo_mode {
+                    "DEMO: capability secret is public oracle or explicitly allowed. Classic CapService mint is demo-only. JSON only on HTTP."
+                } else {
+                    "HTTP surface speaks JSON only; CXB is library-side optional. Classic CapService mint is demo-only — product mint is Channel / cek-runtime Host."
+                },
+            });
+            json_answer(200, &body)
+        }
+        ("POST", "/ux-channel/action") => handle_action(peer, &request.body),
+        ("OPTIONS", _) => Answer {
+            status: 200,
+            content_type: "text/plain",
+            body: Vec::new(),
+        },
+        _ => refuse(404, "not_found", "no such route"),
+    }
+}
+
+fn handle_action(peer: &Peer, body: &[u8]) -> Answer {
     // Peer::handle_json always returns a ResultDoc-shaped body (wire errors
     // are mapped into ok=false). HTTP status is secondary to Result.ok.
     match peer.handle_json(body) {
         Ok(bytes) => {
-            let parsed = serde_json::from_slice::<serde_json::Value>(&bytes).ok();
-            let ok = parsed
-                .as_ref()
-                .and_then(|v| v.get("ok").and_then(|x| x.as_bool()))
-                .unwrap_or(false);
-            let code = parsed
-                .as_ref()
-                .and_then(|v| v.get("error"))
-                .and_then(|e| e.get("code"))
-                .and_then(|c| c.as_str())
-                .unwrap_or("");
-            let status = if ok {
-                StatusCode(200)
-            } else if code == "unauthorized" {
-                StatusCode(401)
+            let parsed: Value = serde_json::from_slice(&bytes).unwrap_or_default();
+            let status = if parsed["ok"] == true {
+                200
+            } else if parsed["error"]["code"] == "unauthorized" {
+                401
             } else {
-                StatusCode(400)
+                400
             };
-            Response::from_data(bytes)
-                .with_status_code(status)
-                .with_header(header(
-                    "Content-Type",
-                    "application/ux-channel+json",
-                ))
+            Answer {
+                status,
+                content_type: "application/ux-channel+json",
+                body: bytes,
+            }
         }
         Err(e) => {
             // Only encode failures should land here.
@@ -241,7 +368,7 @@ fn handle_action(peer: &Peer, body: &[u8]) -> Response<std::io::Cursor<Vec<u8>>>
                 },
                 "meta": {"action": "unknown", "runtime": "ux_channel_rs"},
             });
-            json_response(StatusCode(500), &doc)
+            json_answer(500, &doc)
         }
     }
 }
@@ -257,21 +384,17 @@ fn demo_html(caps: &CapService, demo_mode: bool) -> String {
     DEMO_HTML.replace("{{DEMO_CAP}}", &cap.replace('\\', "\\\\").replace('\'', "\\'"))
 }
 
-fn json_response(status: StatusCode, value: &Value) -> Response<std::io::Cursor<Vec<u8>>> {
-    let bytes = serde_json::to_vec(value).unwrap_or_else(|_| b"{}".to_vec());
-    Response::from_data(bytes)
-        .with_status_code(status)
-        .with_header(header("Content-Type", "application/json"))
+fn json_answer(status: u16, value: &Value) -> Answer {
+    Answer {
+        status,
+        content_type: "application/json",
+        body: value.to_string().into_bytes(),
+    }
 }
 
-fn header(name: &str, value: &str) -> Header {
-    Header::from_bytes(name.as_bytes(), value.as_bytes()).expect("header")
-}
-
-fn with_cors(
-    response: Response<std::io::Cursor<Vec<u8>>>,
-) -> Response<std::io::Cursor<Vec<u8>>> {
-    response.with_header(header("Access-Control-Allow-Origin", "*"))
+fn refuse(status: u16, code: &str, message: &str) -> Answer {
+    let error = json!({"code": code, "message": message});
+    json_answer(status, &json!({"ok": false, "ops": [], "error": error}))
 }
 
 const DEMO_HTML: &str = r#"<!DOCTYPE html>

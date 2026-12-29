@@ -488,7 +488,7 @@ flowchart TD
 | `POST` | `/ux-channel/action` | **Main product path** Intent→Result | Intent | Always |
 | `OPTIONS` | `*` | CORS preflight | — | Browser demos |
 
-Default bind: host `0.0.0.0`, port `8787` (`UXC_HOST` / `UXC_PORT`).
+Default bind: host `127.0.0.1` (this machine only), port `8787` (`UXC_HOST` / `UXC_PORT`).
 
 ---
 

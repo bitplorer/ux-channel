@@ -530,7 +530,7 @@ These prove the IR works. **Replace them** without an IR major as long as perman
 |----------|----|------|
 | **`UXC_CAP_SECRET`** | Private secret | Signs/verifies caps (≥ 16 chars production) |
 | **`UXC_ALLOW_ORACLE_SECRET`** | Demo allow flag | Permits public oracle secret |
-| **`UXC_HOST`** | Bind host | Default `0.0.0.0` |
+| **`UXC_HOST`** | Bind host | Default `127.0.0.1` |
 | **`UXC_PORT`** | Bind port | Default `8787` |
 
 ---

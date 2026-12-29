@@ -9,7 +9,7 @@ cd "$ROOT/rust"
 if curl -sf -o /dev/null --max-time 2 http://127.0.0.1:8787/ux-channel/health; then
   exit 0
 fi
-export UXC_HOST=0.0.0.0
+export UXC_HOST=127.0.0.1
 export UXC_PORT=8787
 # Local smoke / conformance only — not production.
 export UXC_ALLOW_ORACLE_SECRET="${UXC_ALLOW_ORACLE_SECRET:-1}"

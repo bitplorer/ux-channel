@@ -16,7 +16,6 @@ hmac = "0.12"
 base64 = "0.22"
 flate2 = "1"
 hex = "0.4"
-tiny_http = "0.12"
 crc32fast = "1.4"
 rmp-serde = "1.3"
 

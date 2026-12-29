@@ -6,6 +6,7 @@
 //! - `Cart.add` always requires a valid cap.
 //! - If any Intent carries a `cap` field, it is verified against action+args
 //!   (present-cap-must-verify — never silently ignored).
+//! - A cap bound to a subject is refused: this peer knows no caller (SPEC/capability.md §3).
 //! - once/jti is enforced: mint_once tokens consume jti atomically before
 //!   handlers; no store → refuse (Peer::new installs MemoryNonceStore).
 //! - Peer is verify-only. `caps.mint` is conformance/demo only (cut #5C).
@@ -106,6 +107,11 @@ impl Peer {
             return Err(CapError::Missing);
         }
         let args_val = args_to_value(intent.args.as_ref());
+        // Before `verify`, which uses up a once cap.
+        let claims = self.caps.verify_inspect(token, &intent.action, &args_val)?;
+        if claims.sub.is_some() {
+            return Err(CapError::PrincipalMismatch);
+        }
         self.caps
             .verify(token, &intent.action, &args_val)
             .map(|_| ())

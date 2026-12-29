@@ -34,7 +34,7 @@ Read [START_HERE.md](START_HERE.md) first if you are new. This is Layer 2 (encyc
 
 ## 2. HTTP API (Rust `uxc_peer`)
 
-**Default bind:** `http://0.0.0.0:8787` (`UXC_HOST` / `UXC_PORT`).  
+**Default bind:** `http://127.0.0.1:8787` (`UXC_HOST` / `UXC_PORT`).  
 **Demo start:** `UXC_ALLOW_ORACLE_SECRET=1 cargo run --bin uxc_peer` (see OPERATIONAL).
 
 ### 2.1 `GET /ux-channel/health`
