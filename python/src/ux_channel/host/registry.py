@@ -923,12 +923,16 @@ class ActionRegistry:
 
     def _with_new_cap(self, result: Result, ops: ClientOps) -> Result:
         """``result``; refused values that used up a once-Cap bring a new one, for the corrected call.
+        No other failure can be sent again then.
 
         After the hooks, so no log or trace has it.
         """
         result.meta.pop("once_cap", None)  # of a dispatch inside the action, for another control
-        if ops.next_cap and result.error is not None and result.error.code == "validation":
-            result.meta["once_cap"] = ops.next_cap
+        if ops.next_cap and result.error is not None:
+            if result.error.code == "validation":
+                result.meta["once_cap"] = ops.next_cap
+            if result.error.retryable:  # the same call would be refused for its Cap
+                result.error.retryable = False
         return result
 
     def _over_budget(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]:

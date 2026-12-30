@@ -86,6 +86,20 @@ def test_an_error_that_the_app_marks_keeps_the_mark(ch):
     assert ch.registry.dispatch(intent(ch)).error.retryable
 
 
+@pytest.mark.parametrize("how", ["def", "async def"])
+def test_a_once_cap_that_is_used_up_cannot_be_sent_again(ch, how):
+    def pay():
+        raise ActionError("unavailable", "The bank is closed", retryable=True)
+
+    async def pay_async():
+        pay()
+
+    ch.on("pay")(pay if how == "def" else pay_async)
+    call = {**intent(ch), "cap": ch.mint("pay", once=True)}
+    error = asyncio.run(ch.registry.async_dispatch(call)).error
+    assert (error.message, error.retryable) == ("The bank is closed", False)
+
+
 def test_a_call_that_never_got_its_lock_can_be_sent_again(ch):
     ch.registry.sync_lock_timeout_s = 0
     entered, release, runs = threading.Event(), threading.Event(), []
