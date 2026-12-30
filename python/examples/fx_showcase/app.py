@@ -116,10 +116,5 @@ def index():
       </div>
     </div>
   </div>
-  <script>
-    document.addEventListener("DOMContentLoaded", function () {{
-      if (window.uxBridge && window.uxBridge.scan) window.uxBridge.scan();
-    }});
-  </script>
 </body>
 </html>"""

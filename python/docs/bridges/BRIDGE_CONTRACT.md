@@ -61,7 +61,8 @@ Python **never** holds a Chart.js instance. It only holds **ids + JSON**.
 | Concern | Enforcer | How |
 |---------|----------|-----|
 | Method allowlist | **Python** `BridgeManifest` | `ch.bridge.register("chart.js", methods=("resetZoom",))` then `call(..., package="chart.js")` raises if method unknown |
-| Adapter present | **JS** runtime | Missing adapter → console warn, no throw (page stays up) |
+| Adapter present | **JS** runtime | Missing adapter → console warn, no throw (page stays up). The host waits: `register` mounts it, however late, with the newest props of the page, `bridge.mount` and `bridge.update`. A `bridge.call` before that does nothing and is not kept: send state as props |
+| Hosts that your own script adds | **You** | Call `uxBridge.scan(document)` after it. Hosts in the page or in the HTML of a Result are found without it |
 | Method exists on instance | **JS** runtime | `adapter.call` or `handle[method]`; else warn |
 | Wire shape | **Protocol version** `v: "1"` + op names | Additive ops only without major bump |
 | Idempotent **actions** | **Python** `@ch.on(idempotent=True)` + idempotency keys | Protects *server* re-POST; does **not** auto-dedupe client `bridge.call` |

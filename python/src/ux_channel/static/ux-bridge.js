@@ -13,7 +13,9 @@
  * one, handle.ready resolve; until then scan skips the id and its other ops wait.
  * Nothing else on the page waits: ux-channel.js goes on after a mount op.
  * Update: adapter.update(handle, props) → handle.update(props) → remount.
+ *         Before the mount it changes the props that the mount starts with.
  * Call:   adapter.call(handle, method, args) → handle[method](...args).
+ *         Nothing happens before the adapter is there: a call is not kept.
  * Adapters put methods on the handle; they should not re-wrap these verbs.
  * Event:  mount(el, props, emit) -> emit("change", { order: [...] }) runs the action of the
  * signed control next to the host (ch.bridge.event_attrs). What an update or a call of the
@@ -39,6 +41,7 @@
   var instances = Object.create(null);
   var loading = Object.create(null); // id -> promise, until that mount has settled
   var hosts = Object.create(null); // id -> its mount, also while it loads
+  var waiting = Object.create(null); // id -> its mount op, until the adapter is there
 
   function register(name, adapter) {
     if (!name || !adapter || typeof adapter.mount !== "function") {
@@ -47,7 +50,14 @@
     adapters[name] = adapter;
     // Its script may come long after the page was scanned: mount the hosts that wait for it.
     // After the script, so that the last register of a name counts.
-    Promise.resolve().then(function () { scan(document, name); });
+    Promise.resolve().then(function () {
+      Object.keys(waiting).forEach(function (id) {
+        var op = waiting[id];
+        var el = op.package === name && hostFor(op);
+        if (el) apply(Object.assign({}, op, { props: readProps(el, op.props) }));
+      });
+      scan(document, name);
+    });
   }
 
   function hostFor(op) {
@@ -77,8 +87,14 @@
       var adapter = adapters[op.package];
       if (!adapter) {
         console.warn("[ux-bridge] no adapter for package:", op.package);
+        var later = !op._el && hostFor(op);
+        if (later) {
+          waiting[id] = Object.assign({}, op);
+          writeProps(later, op.props || {});
+        }
         return Promise.resolve();
       }
+      delete waiting[id];
       var el = hostFor(op);
       if (!el) {
         console.warn("[ux-bridge] host not found for", id);
@@ -145,13 +161,21 @@
     if (op.op === "bridge.update") {
       var inst = instances[id];
       if (!inst) {
-        console.warn("[ux-bridge] update missing instance", id);
+        var asked = waiting[id];
+        var host = hostFor(asked || op);
+        if (!host || !(asked || host.hasAttribute("data-channel-bridge-package"))) {
+          console.warn("[ux-bridge] update missing instance", id);
+          return Promise.resolve();
+        }
+        // Not mounted yet: its mount starts with these props.
+        var next = op.replace ? op.props || {} : Object.assign({}, readProps(host, asked && asked.props), op.props);
+        writeProps(host, next);
+        if (asked) asked.props = next;
         return Promise.resolve();
       }
       inst.props = op.replace ? op.props || {} : Object.assign({}, inst.props, op.props);
-      [inst.el, inst.painted].forEach(function (el) {
-        el.setAttribute("data-channel-bridge-props", JSON.stringify(inst.props));
-      });
+      writeProps(inst.el, inst.props);
+      writeProps(inst.painted, inst.props);
       // The visitor is ahead of these props: after the answer to the last event.
       if (asks(inst)) {
         // Only that answer knows what the visitor did, no push and no earlier answer.
@@ -188,6 +212,7 @@
       return Promise.resolve();
     }
     if (op.op === "bridge.destroy") {
+      delete waiting[id];
       var inst3 = instances[id];
       if (!inst3) return Promise.resolve();
       // Now, not later: a second call for this id must not end it again.
@@ -241,7 +266,13 @@
     return Object.fromEntries(Object.entries(value).map(function (e) { return [e[0], ownCopy(e[1])]; }));
   }
 
-  function readProps(el) {
+  function writeProps(el, props) {
+    el.setAttribute("data-channel-bridge-props", JSON.stringify(props));
+  }
+
+  // other: for a host without the attribute, whose props came with an op
+  function readProps(el, other) {
+    if (!el.hasAttribute("data-channel-bridge-props")) return other || {};
     try {
       return JSON.parse(el.getAttribute("data-channel-bridge-props")) || {};
     } catch (e) {
@@ -370,8 +401,7 @@
           return el.getAttribute("data-channel-bridge-id") === m.id && elsewhere.indexOf(el) === -1;
         })[0];
         var pkg = now && now.getAttribute("data-channel-bridge-package");
-        // Without the attribute the page says nothing about props: they came with an op.
-        var props = now && now.hasAttribute("data-channel-bridge-props") ? readProps(now) : m.props;
+        var props = now ? readProps(now, m.props) : m.props;
         var differs = !sameProps(props, m.props);
         var loads = instances[m.id] !== m;
         var updates = loads || m.adapter.update || (m.handle && typeof m.handle.update === "function");

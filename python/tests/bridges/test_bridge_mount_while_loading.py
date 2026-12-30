@@ -21,10 +21,10 @@ const { readFileSync } = require("node:fs");
 const vm = require("node:vm");
 const load = (path) => vm.runInThisContext(readFileSync(path, "utf8"), path);
 let hosts = [];
-const host = (name, pkg) => ({
-  name, style: {}, classList: { add() {} }, appendChild() {}, setAttribute() {}, cloneNode() { return this; },
+const host = (name, pkg, attrs = { "data-channel-bridge-id": "w", "data-channel-bridge-package": pkg }) => ({
+  name, style: {}, classList: { add() {} }, appendChild() {}, cloneNode() { return this; },
   get isConnected() { return hosts.includes(this); },
-  getAttribute(a) { return { "data-channel-bridge-id": "w", "data-channel-bridge-package": pkg }[a]; },
+  getAttribute: (a) => attrs[a] ?? null, hasAttribute: (a) => a in attrs, setAttribute(a, v) { attrs[a] = v; },
 });
 const scripts = [];
 globalThis.document = {
@@ -275,3 +275,77 @@ _LATE = "const late = (n) => bridge.register('late', { mount(el) { log.push(`mou
 )
 def test_register_mounts_the_hosts_that_wait_for_it(scenario, log):
     assert _run(_LATE + scenario, "late")[0] == log
+
+
+# A host that a mount op names: only the op says its package.
+_OPS = """
+const id = { "data-channel-bridge-id": "w" }, props = "data-channel-bridge-props";
+const bare = host("bare", null, { ...id });
+const full = host("full", null, { ...id, "data-channel-bridge-package": "late", [props]: '{"a":1,"b":1}' });
+const op = (name, more) => bridge.apply({ op: "bridge." + name, id: "w", ...more });
+const mount = (values, more) => op("mount", { package: "late", props: values, ...more });
+const late = async (name = "late") => {
+  bridge.register(name, { mount(el, p) { log.push(`mount ${el.name} ${JSON.stringify(p)}`); return handle(el.name); } });
+  await settle();
+};
+"""
+
+
+@pytest.mark.parametrize(
+    ("scenario", "log"),
+    [
+        pytest.param(
+            "hosts = [full]; await scan(); await op('update', { props: { b: 2 } });",
+            ['mount full {"a":1,"b":2}'],
+            id="an update is merged into the props of the host",
+        ),
+        pytest.param(
+            "hosts = [full]; await op('update', { props: { b: 2 }, replace: true });",
+            ['mount full {"b":2}'],
+            id="an update that replaces them",
+        ),
+        pytest.param("hosts = [full]; await mount({ c: 3 });", ['mount full {"c":3}'], id="a mount op"),
+        pytest.param(
+            "hosts = [bare]; await mount({ c: 3 }); await op('update', { props: { d: 4 } });",
+            ['mount bare {"c":3,"d":4}'],
+            id="a mount op and an update for a host without a package",
+        ),
+        pytest.param(
+            "hosts = [bare]; await mount({ c: 3 }); await op('update', { props: { d: 4 } });"
+            "hosts = [host('painted', null, { ...id })];",
+            ['mount painted {"c":3,"d":4}'],
+            id="a paint without props keeps those of the ops",
+        ),
+        pytest.param(
+            "hosts = [full]; await mount({ c: 3 }); full.setAttribute(props, '{\"n\":1}');",
+            ['mount full {"n":1}'],
+            id="the props of a later paint count",
+        ),
+        pytest.param(
+            "hosts = [bare]; await mount({ c: 3 }); await op('destroy');", [], id="a destroyed one does not come back"
+        ),
+        pytest.param(
+            "hosts = [bare]; await mount({ c: 3 }); await late('other'); await mount({ d: 4 }, { package: 'other' });",
+            ['mount bare {"d":4}'],
+            id="a mount of another package takes its place",
+        ),
+        pytest.param("hosts = [bare]; await mount({ c: 3 }); hosts = [];", [], id="a host that is gone"),
+        pytest.param(
+            "hosts = [full]; await mount({ c: 3 }); late(); bridge.scan(document);",
+            ['mount full {"c":3}'],
+            id="an adapter that scans itself mounts it once",
+        ),
+    ],
+)
+def test_a_waiting_host_starts_with_the_newest_props(scenario, log):
+    seen = _run(_OPS + scenario + "await late(); await scan();", "late")[0]
+    assert [line for line in seen if not line.startswith("[ux-bridge] no adapter")] == log
+
+
+def test_an_adapter_that_fails_for_one_host_mounts_the_others():
+    scenario = (
+        "hosts = ['1', '2', '3'].map((n) => host(n, null, { 'data-channel-bridge-id': n, 'data-channel-bridge-package': 'late' }));"
+        "bridge.register('late', { mount(el) { if (el.name === '1') throw new Error('bad host'); return handle(el.name); } });"
+        "await settle();"
+    )
+    assert _run(scenario, "late") == [["reported bad host"], ["2", "3"]]
