@@ -3771,7 +3771,8 @@
   function setOffline(offline) {
     var root = document.documentElement;
     if (root.hasAttribute(OFFLINE_ATTR) === offline) return;
-    root.toggleAttribute(OFFLINE_ATTR, offline);
+    if (offline) root.setAttribute(OFFLINE_ATTR, "");
+    else root.removeAttribute(OFFLINE_ATTR);
     emitChannel("channel:connection", { online: !offline });
   }
 
