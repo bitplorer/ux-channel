@@ -180,9 +180,9 @@
     Object.keys(fields).forEach(function (name) {
       var msgs = fields[name];
       var text = Array.isArray(msgs) ? msgs.join(" ") : String(msgs || "");
-      var nodes = qsa('[data-channel-error="' + name.replace(/"/g, "") + '"]', root);
+      var nodes = qsa(having("data-channel-error", name), root);
       if (!nodes.length) {
-        var input = qs('[name="' + name.replace(/"/g, "") + '"]', root);
+        var input = qs(having("name", name), root);
         if (input && input.parentNode) {
           var sib = input.parentNode.querySelector("[data-channel-error]");
           if (sib) nodes = [sib];
@@ -193,7 +193,7 @@
         n.hidden = !text;
         n.setAttribute("role", "alert");
       });
-      var field = qs('[name="' + name.replace(/"/g, "") + '"]', root);
+      var field = qs(having("name", name), root);
       if (field) {
         field.setAttribute("aria-invalid", text ? "true" : "false");
         if (text) field.classList.add("ux-field-error");
@@ -252,8 +252,18 @@
     try { return JSON.parse(raw); } catch (e) { return fallback; }
   }
 
+  // "#id" takes the id as it is: "#a.b", "#a:b" and "#1x" are other selectors for CSS, or none.
+  // Only if there is no such element, CSS decides.
   function qs(sel, root) {
-    try { return (root || document).querySelector(sel); } catch (e) { return null; }
+    var page = root || document;
+    var el = /^#\S+$/.test(sel) && page.getElementById && page.getElementById(sel.slice(1));
+    if (el) return el;
+    try { return page.querySelector(sel); } catch (e) { return null; }
+  }
+
+  // The selector for an attribute with this value, whatever characters it has.
+  function having(attr, value) {
+    return "[" + attr + '="' + String(value).replace(/["\\]/g, "\\$&") + '"]';
   }
 
   function qsa(sel, root) {
@@ -1470,7 +1480,7 @@
     if (!global.uxBridge || !global.uxBridge.instances) return;
     var inst = global.uxBridge.instances;
     Object.keys(inst).forEach(function (id) {
-      var host = document.querySelector('[data-channel-bridge-id="' + id + '"]');
+      var host = qs(having("data-channel-bridge-id", id));
       if (!host) {
         if (global.uxBridge.apply) {
           global.uxBridge.apply({ op: "bridge.destroy", id: id });
@@ -1936,6 +1946,7 @@
       case "focus":
         var fe = qs(op.target);
         if (fe && fe.focus) { fe.focus(); if (op.select && fe.select) fe.select(); }
+        else console.warn("[ux-channel] focus target not found:", op.target);
         break;
       case "scroll":
         if (op.target) {
@@ -3648,7 +3659,7 @@
   // The regions that pushes paint, from a page loaded just now.
   function takeRegions(page) {
     var targets = parseJSON(pageBody().getAttribute(PUSH_REGIONS_ATTR), [])
-      .map(function (uid) { return '[data-channel-id="' + uid + '"]'; });
+      .map(function (uid) { return having("data-channel-id", uid); });
     var ops = [];
     targets.concat(Object.keys(pushed)).forEach(function (target, i, all) {
       var now = qs(target), fresh = qs(target, page);
@@ -4066,8 +4077,8 @@
     guardedHtml: function (html, element, target) { return guardedHtml(html, element, target); },
     strictHtml: strictHtml,
     optimisticMorph: function (uid, html) {
-      var sel = '[data-channel-id="' + uid + '"]';
-      var el = document.querySelector(sel);
+      var sel = having("data-channel-id", uid);
+      var el = qs(sel);
       if (!el) return null;
       var prev = paintedHtml(el);
       applyMorph(sel, html);

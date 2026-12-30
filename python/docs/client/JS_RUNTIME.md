@@ -345,6 +345,13 @@ The visitor sees "Copied.", and a screen reader reads it out. If the browser ref
 page has no HTTPS, they see that it was not copied, and `channel:error` has the code
 `copy_failed`. Show the text on the page too, so that they can select it.
 
+### The target of an op
+
+`target` is a CSS selector. Only `#` and an id without spaces is more: it takes the id as it is, so
+`#user.a@b.c`, `#row:7` and `#1x` find the elements with these ids. If there is no such
+element, CSS reads it: `#cart.open` is then the element `cart` with the class `open`. An op whose
+target is not there changes nothing; `morph` and `focus` say so in the console.
+
 ### Expired Caps
 
 A Cap ends after `max_cap_age`, 15 minutes in production. A page that is open for
