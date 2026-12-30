@@ -1,0 +1,112 @@
+{
+ "ux_channel.host.turns": {
+  "consumers": [],
+  "doc": "One action at a time for each key, in the order of arrival. In one server process only.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.host.registry"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "collections",
+     "concurrent.futures",
+     "contextvars",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/turns.py",
+  "public": [
+   "Turn",
+   "TurnTimeout",
+   "Turns",
+   "held"
+  ],
+  "symbols": {
+   "Turn": {
+    "bases": [],
+    "doc": "The place of one call in the line for its key. The first one runs.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: Hashable, action: str, who: Optional[str]) -> None"
+     }
+    },
+    "public": true
+   },
+   "TurnTimeout": {
+    "bases": [
+     "TimeoutError"
+    ],
+    "doc": "The call did not get its turn, so its action has not started.",
+    "kind": "class",
+    "methods": {},
+    "public": true
+   },
+   "Turns": {
+    "bases": [],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "join": {
+      "doc": "A place at the end of the line. None inside an action that has this key: it goes on under that turn.",
+      "kind": "function",
+      "signature": "(self, key: Hashable, action: str, who: Optional[str]=None, most: Optional[int]=None) -> Optional[Turn]"
+     },
+     "leave": {
+      "doc": "End the turn, or give up the place. The next one in the line runs. A second call does nothing.",
+      "kind": "function",
+      "signature": "(self, turn: Optional[Turn]) -> None"
+     },
+     "runs": {
+      "doc": "The action that has the key now, for the log.",
+      "kind": "function",
+      "signature": "(self, key: Hashable) -> str"
+     },
+     "wait": {
+      "doc": "Block until it is this call's turn. Every way out of here but the return gives the place back.",
+      "kind": "function",
+      "signature": "(self, turn: Turn, limit_s: float) -> None"
+     },
+     "wait_async": {
+      "doc": "``wait`` that holds no thread.",
+      "kind": "async function",
+      "signature": "(self, turn: Turn, limit_s: float) -> None"
+     }
+    },
+    "public": true
+   },
+   "held": {
+    "doc": "",
+    "kind": "function",
+    "public": true,
+    "signature": "() -> list[Turn]"
+   }
+  }
+ }
+}

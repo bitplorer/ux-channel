@@ -31,7 +31,7 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | `upgrade_required` | 426 | protocol | no |
 | `conflict` | 409 | protocol | no |
 | `rate_limited` | 429 | network | **yes** |
-| `timeout` | 504 | network | no; **yes** if it only waited for the lock of its owner |
+| `timeout` | 504 | network | no; **yes** if it only [waited for its turn](#one-action-after-the-other) |
 | `unavailable` | 503 | network | no; **yes** from ux-channel itself, before the action |
 | `render_error` | 500 | refresh | no |
 | `internal` | 500 | protocol | no |

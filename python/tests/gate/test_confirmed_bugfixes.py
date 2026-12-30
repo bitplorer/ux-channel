@@ -1053,7 +1053,7 @@ def test_taskgroup_sibling_error_keeps_the_success() -> None:
     asyncio.run(_run())
 
 
-def test_slotted_owner_lock_is_not_bad_request() -> None:
+def test_slotted_owners_do_not_wait_for_each_other() -> None:
     reg = ActionRegistry(_SECRET, require_cap=False)
     reg.sync_lock_timeout_s = 0.2
     entered = threading.Event()
@@ -1088,11 +1088,7 @@ def test_slotted_owner_lock_is_not_bad_request() -> None:
     release.set()
     held = box.get(timeout=1)
     assert held.ok, held.error
-    assert other_result.ok is False
-    assert other_result.error is not None
-    assert other_result.error.code == "timeout"
-    assert "lock" in other_result.error.message
-    assert other_result.error.code != "bad_request"
+    assert other_result.ok, other_result.error
 
 
 def test_slotted_bound_action_self_is_not_bad_request() -> None:
