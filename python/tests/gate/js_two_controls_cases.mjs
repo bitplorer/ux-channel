@@ -107,6 +107,14 @@ const enters = (ops, second = ["Enter"], key = "Enter", result = {}) => ({ html:
   for (const next of second) await t.key(next);
   return seen(t);
 } });
+// Escape closes the list with the control that also opens it. Its answer is there, and then the visitor goes on.
+const escaped = (...next) => ({ html: choice(true), async run(t) {
+  await t.ev(`document.querySelector("[role=option]").focus()`);
+  await t.key("Escape");
+  await t.answer([paint(choice(false))]);
+  for (const key of next) await (key === "answer" ? t.answer() : key === "mouse" ? press(t, 0) : t.key(key));
+  return [...await seen(t), await t.focus()];
+} });
 const link = `<a id="x" href="#there">There</a>`;
 const box = `<input type="checkbox" id="x" name="all" ${act("all")} data-channel-on="change">`;
 
@@ -133,9 +141,25 @@ export const cases = {
   } },
   "one option twice": { html: options, run: (t) => twice(t, options) },
   "one option twice with the keyboard": { html: options, async run(t) {
+    await enter(t, 0); await t.answer([paint(options)]);
+    await t.ev(`document.querySelectorAll("#r button")[0].focus()`); await t.key("Enter");
+    return [await t.sent(), await said(t)];
+  } },
+  "one option tapped twice": { html: options, async run(t) {
+    await (await holds.touch(t, 0))(); await t.painted(); await t.answer([paint(options)]);
+    await (await holds.touch(t, 0))(); await t.painted();
+    return [await t.sent(), await said(t)];
+  } },
+  "one option twice, Tab in between": { html: options, async run(t) {
     await enter(t, 0); await t.answer([paint(options)]); await enter(t, 0);
     return [await t.sent(), await said(t)];
   } },
+  "after Escape: up": escaped("ArrowUp"),
+  "after Escape: Shift, then up": escaped("Shift", "ArrowUp"),
+  "after Escape: Enter": escaped("Enter"),
+  "after Escape: a click": escaped("mouse"),
+  "after Escape: up twice": escaped("ArrowUp", "answer", "ArrowUp"),
+  "after Escape: a double click": escaped("mouse", "answer", "mouse"),
   "the next row came under the pointer": { html: rows([1, 2]), run: (t) => twice(t, rows([2])) },
   "the next row came under the pointer, with ids": { html: rows([1, 2], "row"), run: (t) => twice(t, rows([2], "row")) },
   "the next form came under the pointer": { html: submits(1, 2), run: (t) => twice(t, submits(2)) },
