@@ -170,6 +170,16 @@ export const cases = {
     await t.until("uxBridge.instances.a");
     return [before, await log(t), await t.ev("Object.keys(uxBridge.instances)")];
   } },
+  "a paint while a mount of another package waits": { html: box(host("a", { n: 1 })), async run(t) {
+    await start(t);
+    await log(t);
+    await t.push({ op: "bridge.mount", id: "a", package: "absent", props: { x: 1 } });
+    await t.push(morph("1" + host("a", { n: 2 })));
+    const painted = await log(t);
+    await t.ev(`uxBridge.register("absent", widget(true)); 0`);
+    await t.until("uxBridge.instances.a && uxBridge.instances.a.package === 'absent'");
+    return [painted, await log(t)];
+  } },
   "an adapter that nobody has": { html: box(host("a", { n: 1 })), async run(t) {
     await start(t);
     await log(t);

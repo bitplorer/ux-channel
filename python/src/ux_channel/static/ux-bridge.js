@@ -52,9 +52,8 @@
     // After the script, so that the last register of a name counts.
     Promise.resolve().then(function () {
       Object.keys(waiting).forEach(function (id) {
-        var op = waiting[id];
-        var el = op.package === name && hostFor(op);
-        if (el) apply(Object.assign({}, op, { props: waitingProps(op, el) }));
+        var op = waits(id);
+        if (op && op.package === name) apply(Object.assign({}, op, { props: waitingProps(op, hostFor(op)) }));
       });
       scan(document, name);
     });
@@ -89,7 +88,7 @@
         console.warn("[ux-bridge] no adapter for package:", op.package);
         var later = !op._el && hostFor(op);
         if (later) {
-          waiting[id] = Object.assign({}, op);
+          waiting[id] = Object.assign({}, op, { named: later.getAttribute("data-channel-bridge-package") });
           keepProps(waiting[id], later, op.props || {});
         }
         return Promise.resolve();
@@ -161,7 +160,7 @@
     }
     if (op.op === "bridge.update") {
       var inst = instances[id];
-      var asked = !op._el && waiting[id]; // with _el it is for the mounted widget
+      var asked = !op._el && waits(id); // with _el it is for the mounted widget
       if (asked || !inst) {
         var host = hostFor(asked || op);
         if (!host || !(asked || host.hasAttribute("data-channel-bridge-package"))) {
@@ -268,6 +267,16 @@
 
   function writeProps(el, props) {
     el.setAttribute("data-channel-bridge-props", JSON.stringify(props));
+  }
+
+  // The mount op that waits for this id. It ends when its host is gone, or when a paint names
+  // a package that the host did not name at the time of the op: then the page is newer.
+  function waits(id) {
+    var op = waiting[id];
+    var el = op && hostFor(op);
+    var pkg = el && el.getAttribute("data-channel-bridge-package");
+    if (!el || (pkg && pkg !== op.package && pkg !== op.named)) delete waiting[id];
+    return waiting[id];
   }
 
   // The props of a mount op that waits. On its host a later paint can replace them, but a host
@@ -477,6 +486,7 @@
 
   // only: just the hosts of this package
   function scan(root, only) {
+    Object.keys(waiting).forEach(waits);
     var nodes = (root || document).querySelectorAll(
       "[data-channel-bridge-id][data-channel-bridge-package]"
     );
