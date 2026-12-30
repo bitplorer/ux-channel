@@ -284,5 +284,4 @@
       if (handle && handle.destroy) handle.destroy();
     },
   });
-  global.uxBridge.scan(document);
 })(typeof window !== "undefined" ? window : globalThis);
