@@ -312,6 +312,7 @@
   function openerNow() {
     var active = document.activeElement;
     var ctrl = answerTo && answerTo.ctrl && !answerTo.event && !isForm(answerTo.ctrl) ? answerTo.ctrl : active;
+    if (answerTo && answerTo.pageKey && active !== pageBody()) ctrl = active; // back to the text, not to the button
     var opener = asOpener(ctrl);
     // The item of a menu goes with the menu. The focus is then on what opened that.
     if (opener && !opener.under && ctrl !== active) opener.under = asOpener(active);
@@ -662,7 +663,7 @@
   function enterPanel(panel) {
     var opener = openerOf(panel), active = document.activeElement, ctrl = answerTo && answerTo.ctrl;
     // Safari does not focus a clicked button, and a paint may have replaced it.
-    var opened = opener && acceptedControl(panel) && saysOpen(opener, panel) && (opener === active || (active === pageBody() && ctrl
+    var opened = opener && acceptedControl(panel) && saysOpen(opener, panel) && (opener === active || (ctrl && (active === pageBody() || answerTo.pageKey)
       && (ctrl === opener || (!!opener.id && ctrl.getAttribute("id") === opener.id))));
     var items = opened ? panelItems(panel) : [];
     var chosen = items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0];
@@ -763,6 +764,37 @@
     if (ev.repeat || isControlDisabled(item)) return;
     choosing = true;
     try { item.click(); } finally { choosing = false; }
+  }
+
+  // --- Page keys ---------------------------------------------------------
+  // <button aria-keyshortcuts="Control+K Meta+K" data-channel-shortcut>: this key clicks it, wherever
+  // the focus is. Meta counts on a Mac, where Control edits text, and Control elsewhere.
+  var warnedKeys = {};
+
+  function onPageKey(ev) {
+    var mac = /^(Mac|iP)/.test(navigator.platform);
+    if (ev.defaultPrevented || ev.isComposing || ev.altKey || ev.ctrlKey === mac || ev.metaKey !== mac) return;
+    // With letters of another script the place of the key counts.
+    var key = (/^[!-~]$/.test(ev.key) ? ev.key : String(ev.code).replace(/^(Key|Digit)/, "")).toUpperCase();
+    if (!/^[A-Z0-9/]$/.test(key) || (ev.shiftKey && key !== "/")) return;
+    var name = (mac ? "META+" : "CONTROL+") + key;
+    var dialog = modals.filter(function (m) { return m.shown; }).pop();
+    var found = qsa("button[data-channel-action][data-channel-shortcut]", dialog ? dialog.el : document).filter(function (el) {
+      return el.getClientRects().length && (el.getAttribute("aria-keyshortcuts") || "").toUpperCase().split(/\s+/).indexOf(name) !== -1;
+    });
+    if (!found.length) return;
+    var edits = /^[ACVXYZ]$/.test(key);
+    if ((edits || found.length > 1) && !warnedKeys[name]) {
+      warnedKeys[name] = true;
+      console.warn("[ux-channel] data-channel-shortcut: " + (edits ? "this key edits text, so it stays with the browser:" : "more than one button has this key:"), name, found);
+    }
+    if (edits) return;
+    ev.preventDefault();
+    var button = found.filter(function (el) { return !isControlDisabled(el) && !runningLike(el); })[0];
+    if (ev.repeat || !button) return;
+    button.click();
+    var running = runningLike(button);
+    if (running) running.item.pageKey = true;
   }
 
   // Opt-in live value. Copies onto an element the morph already left in the
@@ -4117,6 +4149,7 @@
     document.addEventListener("pointerdown", onPopoverPress, true);
     document.addEventListener("pointerup", onPopoverPress, true);
     document.addEventListener("keydown", onGroupKey);
+    document.addEventListener("keydown", onPageKey);
     document.addEventListener("focusin", onGroupFocus);
     document.addEventListener("focusout", onGroupFocus);
     closeOnBackdrop();
