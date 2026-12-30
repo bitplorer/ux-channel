@@ -145,6 +145,18 @@ export const cases = {
     await answer(t, 3, [], no("forbidden"));
     return chosen(t);
   } },
+  "radio: an old answer after a refused one": { html: radios("a"), async run(t) {
+    await t.click("b");
+    await count(t, 1);
+    await t.click("c");
+    await answer(t, 2, []);
+    await t.click("a");
+    await answer(t, 3, [], no("forbidden"));
+    await answer(t, 1, []); // older than c
+    await t.click("a");
+    await answer(t, 4, [], no("forbidden"));
+    return chosen(t);
+  } },
   "outcome not known": { html: list, async run(t) {
     const seen = [];
     let n = 0;

@@ -1200,8 +1200,8 @@
 
   // The server painted these fields, or one of them.
   function paintedAnew(root) {
-    [root].concat(qsa("input, select", root)).filter(function (el) { return accepted.has(el); }).forEach(function (field) {
-      choicesOf(field).forEach(function (c) { accepted.delete(c.el); });
+    [root].concat(qsa("input, select", root)).forEach(function (field) {
+      if (accepted.has(field)) choicesOf(field).forEach(function (c) { accepted.delete(c.el); });
     });
   }
 

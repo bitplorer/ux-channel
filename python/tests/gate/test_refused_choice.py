@@ -30,6 +30,7 @@ WANT = {
     "select: painted by itself": "y",
     "radio: set by set_attr": "a",
     "radio: answered in the other order": "c",
+    "radio: an old answer after a refused one": "c",
     "outcome not known": ["z", "x", "z", "x"],
     "not started": "y",
     "connection lost": ["z", LOST],
