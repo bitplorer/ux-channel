@@ -662,8 +662,10 @@
   // Only for the visitor who opened it: a push must not take the focus from a text.
   function enterPanel(panel) {
     var opener = openerOf(panel), active = document.activeElement, ctrl = answerTo && answerTo.ctrl;
+    // After a page key the focus is still in the text: only if the visitor did nothing there since.
+    var byPageKey = answerTo && answerTo.pageKey === steps && answerTo.taken === edits;
     // Safari does not focus a clicked button, and a paint may have replaced it.
-    var opened = opener && acceptedControl(panel) && saysOpen(opener, panel) && (opener === active || (ctrl && (active === pageBody() || answerTo.pageKey)
+    var opened = opener && acceptedControl(panel) && saysOpen(opener, panel) && (opener === active || (ctrl && (active === pageBody() || byPageKey)
       && (ctrl === opener || (!!opener.id && ctrl.getAttribute("id") === opener.id))));
     var items = opened ? panelItems(panel) : [];
     var chosen = items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0];
@@ -774,27 +776,31 @@
   function onPageKey(ev) {
     var mac = /^(Mac|iP)/.test(navigator.platform);
     if (ev.defaultPrevented || ev.isComposing || ev.altKey || ev.ctrlKey === mac || ev.metaKey !== mac) return;
-    // With letters of another script the place of the key counts.
-    var key = (/^[!-~]$/.test(ev.key) ? ev.key : String(ev.code).replace(/^(Key|Digit)/, "")).toUpperCase();
+    // With letters of another script the place of the key counts, and for digits: a French keyboard has signs there.
+    var place = String(ev.code).replace(/^(Key|Digit)/, "");
+    var key = (ev.key === "/" || (/^[!-~]$/.test(ev.key) && !/^\d$/.test(place)) ? ev.key : place).toUpperCase();
     if (!/^[A-Z0-9/]$/.test(key) || (ev.shiftKey && key !== "/")) return;
     var name = (mac ? "META+" : "CONTROL+") + key;
-    var dialog = modals.filter(function (m) { return m.shown; }).pop();
-    var found = qsa("button[data-channel-action][data-channel-shortcut]", dialog ? dialog.el : document).filter(function (el) {
-      return el.getClientRects().length && (el.getAttribute("aria-keyshortcuts") || "").toUpperCase().split(/\s+/).indexOf(name) !== -1;
+    // click() also works on what the visitor can not press: behind a dialog, inert, invisible.
+    var dialogs = qsa("dialog:modal");
+    var found = qsa("button[data-channel-action][data-channel-shortcut]").filter(function (el) {
+      return (el.getAttribute("aria-keyshortcuts") || "").toUpperCase().split(/\s+/).indexOf(name) !== -1
+        && dialogs.every(function (d) { return d.contains(el); }) && !el.closest("[inert]")
+        && el.getClientRects().length && getComputedStyle(el).visibility === "visible";
     });
     if (!found.length) return;
     var edits = /^[ACVXYZ]$/.test(key);
     if ((edits || found.length > 1) && !warnedKeys[name]) {
       warnedKeys[name] = true;
-      console.warn("[ux-channel] data-channel-shortcut: " + (edits ? "this key edits text, so it stays with the browser:" : "more than one button has this key:"), name, found);
+      console.warn("[ux-channel] data-channel-shortcut: " + (edits ? "this key edits text, so it stays with the browser:" : "more than one button has this key, so none is clicked:"), name, found);
     }
     if (edits) return;
     ev.preventDefault();
-    var button = found.filter(function (el) { return !isControlDisabled(el) && !runningLike(el); })[0];
-    if (ev.repeat || !button) return;
-    button.click();
+    if (found.length > 1) return; // one of them may be HTML of a visitor
+    var button = found[0];
+    if (!ev.repeat && !isControlDisabled(button) && !runningLike(button)) button.click();
     var running = runningLike(button);
-    if (running) running.item.pageKey = true;
+    if (running) running.item.pageKey = steps; // see enterPanel
   }
 
   // Opt-in live value. Copies onto an element the morph already left in the

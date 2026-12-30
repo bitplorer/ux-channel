@@ -15,6 +15,17 @@ const pressed = (html, ...keys) => ({ html, async run(t) {
   return [...await seen(t), await t.ev("warned")];
 } });
 const dialog = `<dialog open id="d" data-channel-modal="x"><input id="q" autofocus><button id="x" ${act("close")}>x</button></dialog>`;
+// `then`: what the visitor does before the answer. It leaves the text alone, so that this is the same
+// element without Idiomorph too.
+const opensList = (then) => ({ html: page(button("o", "open", `aria-expanded="false" aria-controls="p"`)) + `<input id="next">`, async run(t) {
+  await watch(t);
+  await t.key("k", CTRL);
+  await then(t);
+  const list = `<div id="p" role="listbox" data-channel-keys data-channel-popover="o"><button role="option" id="one" ${act("pick")}>One</button></div>`;
+  await t.answer([paint2("#o", button("o", "open", `aria-expanded="true" aria-controls="p"`) + list)]);
+  return t.focus();
+} });
+const paint2 = (target, html) => ({ op: "swap", target, html, swap: "outerHTML" });
 
 export const cases = {
   "opens a dialog, and back to the text": { html: page(), async run(t) {
@@ -25,14 +36,14 @@ export const cases = {
     await t.key("Escape");
     return [inside, await t.focus(), await t.sent(), await t.ev("text.value")];
   } },
-  "opens a list": { html: page(button("o", "open", `aria-expanded="false" aria-controls="p"`)), async run(t) {
-    await watch(t);
-    await t.key("k", CTRL);
-    await t.answer([paint(page(button("o", "open", `aria-expanded="true" aria-controls="p"`) + `<div id="p" role="listbox" data-channel-keys data-channel-popover="o"><button role="option" id="one" ${act("pick")}>One</button></div>`))]);
-    return t.focus();
-  } },
+  "opens a list": opensList(async () => {}),
+  "opens a list, held": opensList((t) => t.key("k", { ...CTRL, autoRepeat: true })),
+  "opens a list, but typed on": opensList((t) => t.key("x")),
+  "opens a list, but went on": opensList((t) => t.key("Tab")),
   "other keys": pressed(page(), ["k", {}], ["j"], ["K", { modifiers: 2 | 8 }], ["k", { modifiers: 1 | 2 }], ["k", { modifiers: 4 }], ["k", { modifiers: 2 | 4 }]),
   "a key of another script": pressed(page(), ["\u043b", { ...CTRL, code: "KeyK" }]),
+  "a digit on a French keyboard": pressed(page(button("o", "open", "", "Control+1")), ["&", { ...CTRL, code: "Digit1" }]),
+  "a slash on a digit": pressed(page(button("o", "open", "", "Control+/")), ["/", { modifiers: 2 | 8, code: "Digit7" }]),
   "a slash with shift": pressed(page(button("o", "open", "", "Control+/")), ["/", { modifiers: 2 | 8 }]),
   "on a Mac": { html: `<script>Object.defineProperty(navigator, "platform", { value: "MacIntel" });</script>` + page(), async run(t) {
     await watch(t);
@@ -55,11 +66,20 @@ export const cases = {
   "disabled": pressed(page(button("o", "open", "disabled")), ["k"]),
   "aria-disabled": pressed(page(button("o", "open", `aria-disabled="true"`)), ["k"]),
   "hidden": pressed(page(button("o", "open", "hidden")), ["k"]),
+  "invisible": pressed(page(button("o", "open", `style="visibility:hidden"`)), ["k"]),
+  "inert": pressed(page(`<div inert>${button("o", "open")}</div>`), ["k"]),
+  "one of two is hidden": pressed(page(button("a", "narrow", "hidden") + button("b", "wide")), ["k"]),
   "two buttons": pressed(page(button("a", "off", "disabled") + button("b", "first") + button("c", "second")), ["k"], ["k"]),
   "copying stays": pressed(page(button("o", "open", "", "Control+C")), ["c"], ["c"]),
   "a link, or no attribute": pressed(page(`<a href="#x" ${act("go")} data-channel-shortcut aria-keyshortcuts="Control+K">x</a><button ${act("no")} aria-keyshortcuts="Control+K">x</button>`), ["k"]),
   "behind a dialog": { html: page(button("o", "open") + dialog), async run(t) {
     await watch(t);
+    await t.key("k", CTRL);
+    return seen(t);
+  } },
+  "behind a dialog of the app": { html: page() + `<dialog id="own"><input id="q"></dialog>`, async run(t) {
+    await watch(t);
+    await t.ev("own.showModal()");
     await t.key("k", CTRL);
     return seen(t);
   } },
