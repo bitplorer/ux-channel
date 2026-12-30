@@ -33,6 +33,8 @@ WANT = {
     "hidden": [[False], [], 0],
     "invisible": [[False], [], 0],
     "inert": [[False], [], 0],
+    "in closed details": [[False], [], 0],
+    "in open details": [[True], ["open {}"], 0],
     "one of two is hidden": [[True], ["wide {}"], 0],
     "two buttons": [[True, True], [], 1],
     "copying stays": [[False, False], [], 1],

@@ -1,0 +1,3 @@
+- **Breaking:** the op that sets a client signal is `signal.set` with `path` everywhere (#315). The SPEC, the conformance vectors 06 and 07 and the Rust peer called it `signal_set` with `name`, which the browser does not know. The Python builder keeps its name `signal_set(path, value)`.
+- The `signals` that an agent gets for a Result over MCP were always empty; they hold what `signal.set` sends.
+- The Result schema allows the optional `reason` of `noop`, as the SPEC does.

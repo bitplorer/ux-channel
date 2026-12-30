@@ -27,7 +27,7 @@ these must not, except via a major IR version (see `BREAKING_CHANGE_POLICY.md`).
 
 11. Integer sealed fields used by demo handlers (`qty`, `by`) reject non-integers — no silent string→number coercion.
 12. Free-form strings embedded in **morph HTML** and **toast display text** are HTML-escaped (ampersand, angle brackets, double/single quotes).  
-    **`signal_set` values stay raw** (semantic data, not markup) — that is intentional, not a hole in #12.
+    **`signal.set` values stay raw** (semantic data, not markup) — that is intentional, not a hole in #12.
 13. Wire/parse failures on the action path still yield a **Result-shaped** body (`ok: false`), not a bare transport error body.
 
 ## Wire honesty

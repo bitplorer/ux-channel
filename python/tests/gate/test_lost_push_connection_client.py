@@ -68,6 +68,8 @@ class Line {
 }
 win.EventSource = win.WebSocket = Line;
 win.eval(src);
+const signs = [];
+win.uxChannel.on("channel:connection", (d) => signs.push(d.online));
 win.uxChannel.on("channel:error", (d) => told.push(d.entry.code));
 
 const $ = (sel) => win.document.querySelector(sel);
@@ -79,6 +81,8 @@ const env = { win, $, page, board, tickets, lines, gets, posts, told, settle, tu
   back: async () => { const t = timers.pop(); if (t) { t.fn(); await settle(); return t.ms; } },
   morph: (id, html) => [{ op: "morph", target: `[data-channel-id="${id}"]`, html }],
   type: (text) => { $("input").value = text; $("input").dispatchEvent(new win.Event("input", { bubbles: true })); },
+  net: (name) => { win.dispatchEvent(new win.Event(name)); return settle(); },
+  sign: () => $("html").hasAttribute("data-channel-offline"), signs,
   show: (yes) => { hidden = !yes; win.document.dispatchEvent(new win.Event("visibilitychange")); return settle(); } };
 
 (async () => {
@@ -290,6 +294,107 @@ def test_a_socket_that_the_app_closed_stays_closed_until_it_asks_again(run):
       return [closed, timers().length];
     """)
     assert out == [[0, 0], 1]
+
+
+@pytest.mark.parametrize("answer", ["fail()", "reply(503, '')"])
+def test_the_page_shows_that_the_server_is_away_until_it_is_back(run, answer):
+    out = run(f"""
+      await lines[0].lost();
+      const dropped = sign();
+      await back(); await gets[0].{answer};
+      const away = sign();
+      await back(); await gets[1].{answer};
+      await back(); await gets[2].html(page(7, tickets.ann2));
+      const loaded = sign();
+      await lines[1].opened();
+      return [dropped, away, loaded, sign(), signs];
+    """)
+    assert out == [False, True, True, False, [False, True]]
+
+
+def test_a_connection_that_only_drops_shows_nothing(run):
+    out = run("""
+      await lines[0].lost(); await back(); await gets[0].html(page(7, tickets.ann2)); await lines[1].opened();
+      return signs;
+    """)
+    assert out == []
+
+
+@pytest.mark.parametrize("end", ["html(page(7, tickets.eve))", "refused"])
+def test_the_sign_goes_when_the_updates_end(run, end):
+    out = run(f"""
+      await lines[0].lost(); await back(); await gets[0].fail();
+      if ("{end}" === "refused") for (let i = 1; i < 7; i++) {{ await back(); await gets[i].html(page(7, tickets.ann2)); await lines[i].lost(); }}
+      else {{ await back(); await gets[1].{"fail()" if end == "refused" else end}; }}
+      return [signs, told];
+    """)
+    assert out == [[False, True], ["push_ended"]]
+
+
+@pytest.mark.parametrize("run", ["sse"], indirect=True)
+def test_the_sign_goes_when_the_app_ends_the_lost_stream(run):
+    out = run("""
+      await lines[0].lost(); await back(); await gets[0].fail();
+      win.uxChannel.unsubscribePush("board");
+      return signs;
+    """)
+    assert out == [False, True]
+
+
+@pytest.mark.parametrize("run", ["sse"], indirect=True)
+@pytest.mark.parametrize("app", ['unsubscribePush("board")', 'subscribePush("board"); await lines[1].opened()'])
+def test_a_load_that_fails_for_a_line_that_is_gone_shows_nothing(run, app):
+    out = run(f"""
+      await lines[0].lost(); await back();
+      win.uxChannel.{app};
+      await gets[0].fail();
+      return signs;
+    """)
+    assert out == []
+
+
+@pytest.mark.parametrize("run", ["sse"], indirect=True)
+def test_the_app_ends_a_stream_while_the_network_is_gone(run):
+    out = run("""
+      Object.defineProperty(win.navigator, "onLine", { get: () => false });
+      await net("offline"); win.uxChannel.unsubscribePush("board");
+      const gone = sign();
+      await net("online");
+      return [gone, signs];
+    """)
+    assert out == [True, [False, True]]
+
+
+def test_no_network_shows_at_once_and_a_lost_line_is_tried_at_once(run):
+    out = run("""
+      await net("offline"); await net("offline");
+      const gone = sign();
+      await lines[0].lost(); await net("online");
+      const tried = [sign(), gets.length];
+      await gets[0].html(page(7, tickets.ann2)); await lines[1].opened();
+      return [gone, tried, signs];
+    """)
+    assert out == [True, [True, 1], [False, True]]
+
+
+def test_no_network_for_a_moment_that_no_line_noticed(run):
+    out = run("""
+      await net("offline"); await net("online");
+      return [signs, gets.length];
+    """)
+    assert out == [[False, True], 0]
+
+
+@pytest.mark.parametrize("run", ["sse"], indirect=True)
+def test_a_page_without_a_line_believes_the_browser_and_no_failed_call(run):
+    out = run("""
+      win.uxChannel.unsubscribePush("board");
+      win.document.querySelector("button").click(); await settle(); await posts[0].fail();
+      const failed = [...signs];
+      await net("offline"); await net("online");
+      return [told, failed, signs, gets.length];
+    """)
+    assert out == [["network"], [], [False, True], 0]
 
 
 def test_the_body_names_the_regions_of_its_topics(ch):
