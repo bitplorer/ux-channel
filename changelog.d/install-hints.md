@@ -1,1 +1,1 @@
-- The messages for a missing package show the GitHub address of ux-channel, because it is not on PyPI yet.
+- The messages for a missing package and the `requirements.txt` of a new app show the GitHub address of ux-channel, because it is not on PyPI yet.

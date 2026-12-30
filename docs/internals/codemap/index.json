@@ -782,6 +782,7 @@
    "render"
   ],
   "scaffold": [
+   "_version",
    "bridge",
    "devtools"
   ],
