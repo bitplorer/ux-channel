@@ -30,6 +30,7 @@
    "module_level": [
     "ux_channel.bridge.bridge_api",
     "ux_channel.host.channel",
+    "ux_channel.host.registry",
     "ux_channel.host.state_planes",
     "ux_channel.ops.catalog",
     "ux_channel.protocol",

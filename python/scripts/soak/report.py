@@ -23,8 +23,8 @@ class SloConfig:
     action_success: float = 0.99
     rtc_success: float = 0.99
     ticket_deny: float = 1.0  # fraction of unauthed that must be denied
-    p95_rtc_ms: float = 200.0
-    p95_action_ms: float = 100.0
+    p95_rtc_ms: float | None = 200.0  # None: only report the time
+    p95_action_ms: float | None = 100.0
     ws_hello: float = 0.98
 
     @classmethod
@@ -40,6 +40,10 @@ def p95(values: list[float]) -> float:
     xs = sorted(values)
     idx = max(0, int(round(0.95 * (len(xs) - 1))))
     return float(xs[idx])
+
+
+def within(ms: float, limit: float | None) -> bool:
+    return limit is None or ms <= limit
 
 
 def rate(ok: int, total: int) -> float:
