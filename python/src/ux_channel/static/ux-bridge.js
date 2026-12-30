@@ -2,7 +2,8 @@
 /**
  * ux-bridge — island mount registry for ux-channel.
  * Load once. A second include is a no-op (keeps adapters + instances).
- * Load adapters (builtins.js / widgets.js) *after* this file.
+ * Load adapters (builtins.js / widgets.js) *after* this file, at any time: register
+ * mounts the hosts that wait for them.
  *
  * Public surface: register / apply / scan / instances / version.
  * keep / html are for ux-channel.js: a mounted host survives a paint around it.
@@ -44,6 +45,9 @@
       throw new Error("uxBridge.register(name, { mount, fills?, update?, call?, destroy? })");
     }
     adapters[name] = adapter;
+    // Its script may come long after the page was scanned: mount the hosts that wait for it.
+    // After the script, so that the last register of a name counts.
+    Promise.resolve().then(function () { scan(document, name); });
   }
 
   function hostFor(op) {
@@ -425,14 +429,15 @@
     names.forEach(function (name) { copyAttribute(hosts[id].painted, el, name); });
   }
 
-  function scan(root) {
+  // only: just the hosts of this package
+  function scan(root, only) {
     var nodes = (root || document).querySelectorAll(
       "[data-channel-bridge-id][data-channel-bridge-package]"
     );
     Array.prototype.forEach.call(nodes, function (el) {
       var id = el.getAttribute("data-channel-bridge-id");
       var pkg = el.getAttribute("data-channel-bridge-package");
-      if (!id || !pkg || loading[id]) return;
+      if (!id || !pkg || loading[id] || (only && pkg !== only)) return;
       // Skip a mounted id, unless its host was replaced by this one.
       if (instances[id] && instances[id].el.isConnected !== false) return;
       apply({

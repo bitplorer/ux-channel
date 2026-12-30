@@ -552,11 +552,4 @@
       };
     },
   });
-
-  try {
-    if (global.uxBridge && typeof global.uxBridge.scan === "function") {
-      global.uxBridge.scan(document);
-    }
-  } catch (eScan) {}
-
 })(typeof window !== "undefined" ? window : globalThis);

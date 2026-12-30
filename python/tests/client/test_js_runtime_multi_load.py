@@ -15,15 +15,10 @@ def test_channel_and_bridge_are_idempotent():
     assert "already loaded" in ch
     assert "already loaded" in br
     assert "function scanBridges" in ch
-    assert "setTimeout(scanBridges" in ch
 
 
-def test_adapters_rescan_after_register():
-    builtins = (STATIC / "adapters/builtins.js").read_text()
-    widgets = (STATIC / "adapters/widgets.js").read_text()
-    assert "uxBridge.scan" in builtins
-    assert "uxBridge.scan" in widgets
-    assert "uxBridge missing" in builtins
+def test_builtins_say_that_the_bridge_is_missing():
+    assert "uxBridge missing" in (STATIC / "adapters/builtins.js").read_text()
 
 
 def test_min_matches_channel():
