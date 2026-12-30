@@ -12,7 +12,7 @@ import pytest
 from gate.test_dialog import run_cases
 from ux_channel.bridge.bridge_api import mount_ops
 from ux_channel.devtools.agents_api import Agents
-from ux_channel.host.channel import UiBuilder, sel
+from ux_channel.host.channel import Channel, UiBuilder, sel
 from ux_channel.mcp.effects import region_uid_from_target
 from ux_channel.protocol.encode import encode_result
 from ux_channel.protocol.types import Result
@@ -57,6 +57,14 @@ def test_an_agent_is_told_the_id_itself():
     told = Agents(None).effects(Result(ok=True, ops=[{"op": "morph", "target": sel(uid)} for uid in IDS]))
     assert list(told.changed) == IDS
     assert region_uid_from_target("[data-channel-id='a']") == region_uid_from_target("[data-channel-id=a]") == "a"
+
+
+@pytest.mark.parametrize("uid", IDS)
+def test_a_region_that_is_there_is_not_wrapped_again(uid):
+    ch = Channel.boot(secret="s" * 32)
+    own, bare = html("data-channel-id", uid), "<i>data-channel-id=&quot;x&quot;</i>"
+    assert ch.patch({uid: own}).ops[0]["html"] == own
+    assert ch.patch({uid: bare}).ops[0]["html"] == ch.wrap(uid, bare)
 
 
 def test_a_plain_id_keeps_its_short_selector():

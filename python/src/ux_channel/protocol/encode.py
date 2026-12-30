@@ -18,11 +18,11 @@ See: python/docs/core/RESULT.md.
 from __future__ import annotations
 
 import re
-from html import unescape
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.protocol.errors import ActionError
-from ux_channel.protocol.ops import having, morph, navigate
+from ux_channel.protocol.ops import morph, navigate
+from ux_channel.protocol.targets import attributes_in, having
 from ux_channel.protocol.types import Result
 
 
@@ -151,15 +151,10 @@ def encode_result(
     )
 
 
-_START_TAG = re.compile(r"""<[a-zA-Z](?:[^<>"']++|"[^"]*"|'[^']*')*+>""")
-_ATTRIBUTE = re.compile(r"""(?<=[\s"'])([^\s"'<>/=]+)=("[^"]*"|'[^']*')""")
-
-
 def _guess_target_from_html(html: str) -> Optional[str]:
     """The first data-channel-id of an element in the fragment, or else the first id."""
     uid = None
-    for tag in _START_TAG.finditer(html):
-        attrs = {name: unescape(value[1:-1]) for name, value in _ATTRIBUTE.findall(tag[0])}
+    for attrs in attributes_in(html):
         if attrs.get("data-channel-id"):
             return having("data-channel-id", attrs["data-channel-id"])
         uid = uid or attrs.get("id")

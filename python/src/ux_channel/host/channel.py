@@ -26,7 +26,6 @@ from ux_channel.protocol.ops import (
     clear_errors,
     dispatch as op_dispatch,
     focus,
-    having,
     morph,
     navigate,
     push_url,
@@ -37,6 +36,7 @@ from ux_channel.protocol.ops import (
     toast,
 )
 from ux_channel.host.registry import ActionRegistry
+from ux_channel.protocol.targets import attributes_in, having
 from ux_channel.protocol.types import Result
 
 Handler = Callable[..., Any]
@@ -1038,9 +1038,7 @@ class Channel:
             b = self.ui
             for rid, h0 in regions.items():
                 h = str(h0)
-                marker = f'data-channel-id="{rid}"'
-                marker2 = f"data-channel-id='{rid}'"
-                if marker not in h and marker2 not in h:
+                if not any(attrs.get("data-channel-id") == str(rid) for attrs in attributes_in(h)):
                     h = self.wrap(str(rid), h)
                 b.region(rid, h)
             for op in extra_ops:

@@ -979,6 +979,7 @@
   "ux_channel.protocol.navigate_markers": "protocol",
   "ux_channel.protocol.ops": "protocol",
   "ux_channel.protocol.serde": "protocol",
+  "ux_channel.protocol.targets": "protocol",
   "ux_channel.protocol.types": "protocol",
   "ux_channel.realtime": "realtime",
   "ux_channel.realtime.media": "realtime",

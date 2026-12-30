@@ -31,7 +31,8 @@ from ux_channel.protocol import serde as _serde
 import html
 from typing import Any, Optional, Sequence
 
-from ux_channel.protocol.ops import Op, bridge_call, bridge_destroy, bridge_mount, bridge_update, having
+from ux_channel.protocol.ops import Op, bridge_call, bridge_destroy, bridge_mount, bridge_update
+from ux_channel.protocol.targets import having
 from ux_channel.bridge.plugins import BridgeManifest, get_hub
 
 

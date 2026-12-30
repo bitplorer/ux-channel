@@ -18,6 +18,7 @@ from dataclasses import dataclass, field
 from typing import Any, Mapping, Optional
 
 from ux_channel.host.context import Principal
+from ux_channel.protocol.targets import having
 from ux_channel.protocol.types import Intent, Result
 
 
@@ -54,7 +55,7 @@ class CallResult:
                 continue
             t = str(op.get("target") or "")
             html = str(op.get("html") or "")
-            if uid_id in t or f'[data-channel-id="{uid_id}"]' == t or uid_id in html:
+            if uid_id in t or having("data-channel-id", uid_id) == t or uid_id in html:
                 targets.append(op)
                 if contains is not None and contains not in html:
                     raise AssertionError(
@@ -86,7 +87,7 @@ class CallResult:
         for op in self.ops:
             if op.get("op") in ("morph", "swap"):
                 t = str(op.get("target") or "")
-                if uid_id in t or f'[data-channel-id="{uid_id}"]' in t:
+                if uid_id in t or having("data-channel-id", uid_id) in t:
                     return str(op.get("html") or "")
         return ""
 

@@ -27,7 +27,8 @@
    "module_level": [
     "ux_channel.bridge.plugins",
     "ux_channel.protocol.ops",
-    "ux_channel.protocol.serde"
+    "ux_channel.protocol.serde",
+    "ux_channel.protocol.targets"
    ],
    "type_checking": []
   },

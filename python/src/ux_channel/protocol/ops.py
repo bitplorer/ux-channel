@@ -12,12 +12,6 @@ from ux_channel.security.security import _sanitize_attr_map, safe_href
 Op = dict[str, Any]
 
 
-def having(attr: str, value: Any) -> str:
-    """The selector for an attribute with this value, whatever characters it has."""
-    quoted = str(value).translate({92: r"\\", 34: r'\"', 10: r"\a ", 12: r"\c ", 13: r"\d "})
-    return f'[{attr}="{quoted}"]'
-
-
 def _op(op_type: str, **fields: Any) -> Op:
     """Build an op dict. First arg is the op kind (must not be named ``name`` —
     event dispatch ops use a field ``name`` for the event name)."""

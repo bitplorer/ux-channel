@@ -16,7 +16,6 @@
    "module_level": {
     "stdlib": [
      "__future__",
-     "html",
      "re",
      "typing"
     ]
@@ -31,6 +30,7 @@
     "ux_channel.protocol.errors",
     "ux_channel.protocol.navigate_markers",
     "ux_channel.protocol.ops",
+    "ux_channel.protocol.targets",
     "ux_channel.protocol.types"
    ],
    "type_checking": []

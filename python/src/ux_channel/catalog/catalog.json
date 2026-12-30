@@ -241,6 +241,7 @@
       "navigate_markers": "ux_channel.protocol.navigate_markers",
       "ops": "ux_channel.protocol.ops",
       "serde": "ux_channel.protocol.serde",
+      "targets": "ux_channel.protocol.targets",
       "types": "ux_channel.protocol.types"
     },
     "realtime": {

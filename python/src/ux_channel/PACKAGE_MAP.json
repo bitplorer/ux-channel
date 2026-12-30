@@ -193,6 +193,7 @@
       "navigate_markers",
       "ops",
       "serde",
+      "targets",
       "types"
     ],
     "realtime": [
@@ -393,6 +394,7 @@
     "protocol.navigate_markers": "protocol",
     "protocol.ops": "protocol",
     "protocol.serde": "protocol",
+    "protocol.targets": "protocol",
     "protocol.types": "protocol",
     "realtime.media": "realtime",
     "realtime.sfu": "realtime",
@@ -580,5 +582,5 @@
       "extension_doors_A_to_G"
     ]
   },
-  "module_count": 180
+  "module_count": 181
 }

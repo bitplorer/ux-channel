@@ -7,7 +7,8 @@ from __future__ import annotations
 from typing import Any, Optional
 
 from ux_channel.render.morph_ir import MorphNode, lower_html, project_agent, project_json
-from ux_channel.protocol.ops import having, morph as morph_op
+from ux_channel.protocol.ops import morph as morph_op
+from ux_channel.protocol.targets import having
 
 __all__ = [
     "project_html",

@@ -70,6 +70,7 @@
     "ux_channel.host.registry",
     "ux_channel.protocol.navigate_markers",
     "ux_channel.protocol.ops",
+    "ux_channel.protocol.targets",
     "ux_channel.protocol.types",
     "ux_channel.render.html",
     "ux_channel.render.html_safe"
