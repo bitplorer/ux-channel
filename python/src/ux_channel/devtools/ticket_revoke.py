@@ -40,6 +40,8 @@ from itsdangerous import URLSafeTimedSerializer
 from itsdangerous.encoding import base64_decode, base64_encode
 from itsdangerous.exc import BadData, SignatureExpired
 
+from ux_channel.host.stores import SECURITY_PREFIX
+
 logger = logging.getLogger("ux_channel.ticket_revoke")
 
 # How long a revoked ticket is remembered: raising a ticket age to 30 days later
@@ -141,8 +143,7 @@ class StateRevocationStore:
 
     _wraps = "state"
 
-    # "/" never appears in a state key, so no st.shared / st.session key can touch it.
-    PREFIX = "ticket/revoked/"
+    PREFIX = SECURITY_PREFIX + "revoked/"
 
     def __init__(self, state: Any) -> None:
         try:

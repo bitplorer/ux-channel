@@ -1,0 +1,1 @@
+- In a shared state store, used Caps, used nonces and revoked tickets have their keys under one prefix, `sec/` (#146): `sec/once/`, `sec/nonce/` and `sec/revoked/` instead of `cek/once/`, `nonce/` and `ticket/revoked/`. Code that empties the app's state keeps every key under it (`ux_channel.host.stores.SECURITY_PREFIX`). Records under the old keys are not read.
