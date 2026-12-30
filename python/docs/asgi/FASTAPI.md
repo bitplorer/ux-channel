@@ -314,6 +314,9 @@ the roles, the rules for the files, a place, the limit per visitor and the befor
 | `max_uploads_per_visitor` | those of one visitor: the principal, or the address when nobody is signed in. An office behind one address shares them | 2 |
 | `upload_min_bytes_per_s` | the lowest speed. An upload may last 30 seconds plus its size divided by this, and 30 seconds without a byte end it | 32000 |
 
+The places protect the disk, not the uploads of others: a few addresses can keep all of them busy. If people who
+are not signed in can upload, limit the connections in the proxy too.
+
 An upload keeps its place until its files are closed, so the disk holds at most `max_uploads` ×
 `max_files` × `max_bytes`. Files over 1 MB are in the temporary folder of the system. The slot of
 `max_in_flight` is asked for only when all bytes are there; if none is free, the visitor has to send again.

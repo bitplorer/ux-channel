@@ -669,7 +669,7 @@ def test_the_handler_needs_the_parameter_and_a_new_handler_its_own_rule():
 
 @pytest.mark.parametrize("name, shown", [
     ("a.pdf", "a.pdf"), ("/etc/passwd", "passwd"), ("C:\\x\\b.png", "b.png"), ("a/", "file"), ("..", "file"),
-    ("", "file"), (None, "file"), ("a\r\nb\0.pdf", "ab.pdf"), ("a\u202egnp.exe", "agnp.exe"),
+    ("", "file"), (None, "file"), ("a\r\nb\0.pdf", "ab.pdf"), ("a\u202egnp.exe", "agnp.exe"), ("a\u061cb.pdf", "ab.pdf"),
     ("रसीद\u200d.pdf", "रसीद\u200d.pdf"), ("x" * 300 + ".pdf", "x" * 251 + ".pdf"), ("a\ud800.pdf", "a.pdf"),
 ])
 def test_a_name_is_only_text_to_show(name, shown):

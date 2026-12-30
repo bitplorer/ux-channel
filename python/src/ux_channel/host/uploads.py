@@ -14,7 +14,7 @@ from ux_channel.protocol.types import Result
 
 # Control characters, half surrogate pairs, and what turns the direction of a text around: a name
 # with one of those can look as if it had another ending.
-_NOT_IN_A_NAME = re.compile("[\x00-\x1f\x7f-\x9f\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
+_NOT_IN_A_NAME = re.compile("[\x00-\x1f\x7f-\x9f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]")
 
 
 def is_file(value: Any) -> bool:

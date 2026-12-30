@@ -13,6 +13,7 @@ from starlette.testclient import TestClient
 from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.asgi.core import handle_action_asgi
 from ux_channel.asgi.enhance_routes import MAX_HELLO_BYTES, mount_enhance_routes
+from ux_channel.asgi.upload import UPLOAD_TYPE
 from ux_channel.host.context import Principal, _identity, _request_var
 
 SECRET = "body-limit-secret-key-32-bytes-min!"
@@ -79,7 +80,7 @@ def test_the_list_of_routes_is_complete():
 
 
 @pytest.mark.parametrize("app, path, content_type", [
-    *((fastapi_app, path, "application/json") for path in POST_ROUTES),
+    *((fastapi_app, path, UPLOAD_TYPE if path.endswith("/upload") else "application/json") for path in POST_ROUTES),
     (fastapi_app, "/ux-channel/action", "application/x-www-form-urlencoded"),
     (fastapi_app, "/ux-channel/action", "multipart/form-data; boundary=x"),
     (starlette_app, "/ux-channel/action", "application/json"),
@@ -100,7 +101,8 @@ def test_an_endless_body_is_a_413_at_the_limit(app, path, content_type, headers)
     status, error = post(app(), path, receive, content_type, *headers)
     assert status == 413
     assert error in ("request too large", {"code": "payload_too_large", "message": "request too large"})
-    limit = MAX_HELLO_BYTES if path.endswith("/hello") else LIMIT
+    # An upload begins with the length of its JSON, so the first bytes say enough.
+    limit = {"hello": MAX_HELLO_BYTES, "upload": 0}.get(path.rpartition("/")[2], LIMIT)
     assert taken == (limit // CHUNK + 1) * CHUNK
 
 
