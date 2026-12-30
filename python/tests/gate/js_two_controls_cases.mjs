@@ -277,6 +277,18 @@ export const cases = {
     await over(t); await t.key("Enter");
     return [await t.ev("taken"), ...await seen(t)];
   } },
+  "the event of a widget that got the focus": { html: choice(false), async run(t) {
+    await first(t);
+    await t.answer(goes(`<div id="w"><button type="button" id="x">w</button></div><button type="button" hidden id="w--change" ${act("move")}></button>`));
+    await t.ev(`window.ended = 0; x.addEventListener("click", () => uxChannel.sendEvent("w", "change", { values: {}, over: () => ended++ }))`);
+    await t.key("Enter"); await t.answer();
+    return [await t.sent(), await t.ev("ended")];
+  } },
+  "a text that is left while Enter is down": { html: region(`<form><input name="note" id="i" ${act("note")} data-channel-on="blur"><button ${act("save")}>Save</button></form>`) + other, async run(t) {
+    await t.ev("i.focus()"); await t.key("a"); await half(t, "keyDown", "Enter");
+    await t.answer(); await t.ev("y.focus()"); await half(t, "keyUp", "Enter"); await t.painted();
+    return seen(t);
+  } },
   // The second save waits for the first one. When it goes out the visitor is on another control.
   "a call that waited": { html: region(`<form ${act("save")}><input name="item" id="i"><button>Save</button></form><button type="button" id="z" ${act("other")}>z</button>`), async run(t) {
     await t.ev("i.focus()"); await t.key("a"); await t.key("Enter"); await t.key("b"); await t.key("Enter");

@@ -195,7 +195,8 @@ one: the default of the event is prevented. A `click` listener of your own on su
 still runs, so look at `event.defaultPrevented` if you add one to the document. The key counts
 again as soon as the visitor presses any other key or the pointer, or changes a field of the
 form. The first press must have been a key: after a mouse click that opens a menu, the first
-Enter chooses. A `click()` of a script is no key press, also while a key is down.
+Enter chooses. A `click()` of a script is no key press, also while a key is down. Only a click
+or a submit is dropped, never the event of a widget or the text of a field that is left.
 
 A press counts from where and when it goes down. Mouse, finger or space held past the end of
 the 280 ms is still a press of these 280 ms. One that went down before the answer belongs to the

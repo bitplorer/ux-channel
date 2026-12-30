@@ -3045,7 +3045,8 @@
       }
       return Promise.resolve();
     }
-    var given = !replace && !item && givenByAnswer(ctrl, key, action);
+    // Not a blur: the text of a field and the event of a widget are never a second press.
+    var given = !item && (signal === "click" || signal === "submit") && givenByAnswer(ctrl, key, action);
     var again = replace || item ? null : repeated(ctrl, key, action, signal) || (given && { moved: true });
     if (again) {
       if (again.moved) tellVisitor(MOVED_TEXT);

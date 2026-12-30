@@ -52,6 +52,8 @@ WANT = {
     "a checkbox twice": [False, ["all {}", 'all {"on":1}'], ""],
     "a script clicks while Enter is down": ["#there", ["toggle {}", 'pick {"key":"One"}'], ""],
     "a focus op: a form without an action": [[True, False], ["toggle {}"], MOVED],
+    "the event of a widget that got the focus": [["toggle {}", "move {}"], 1],
+    "a text that is left while Enter is down": [["save {}", "note {}"], ""],
     "a call that waited": [["save {}", "save {}", "other {}"], ""],
     "two rows without args": [["save {}"] * 2, ""],
     "the next row came under the focus": [['del {"i":1}'], True],
