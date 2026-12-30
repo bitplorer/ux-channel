@@ -2,7 +2,8 @@
 /**
  * ux-bridge — island mount registry for ux-channel.
  * Load once. A second include is a no-op (keeps adapters + instances).
- * Load adapters (builtins.js / widgets.js) *after* this file.
+ * Load adapters (builtins.js / widgets.js) *after* this file, at any time: register
+ * mounts the hosts that wait for them.
  *
  * Public surface: register / apply / scan / instances / version.
  * keep / html are for ux-channel.js: a mounted host survives a paint around it.
@@ -12,7 +13,9 @@
  * one, handle.ready resolve; until then scan skips the id and its other ops wait.
  * Nothing else on the page waits: ux-channel.js goes on after a mount op.
  * Update: adapter.update(handle, props) → handle.update(props) → remount.
+ *         Before the mount it changes the props that the mount starts with.
  * Call:   adapter.call(handle, method, args) → handle[method](...args).
+ *         Nothing happens before the adapter is there: a call is not kept.
  * Adapters put methods on the handle; they should not re-wrap these verbs.
  * Event:  mount(el, props, emit) -> emit("change", { order: [...] }) runs the action of the
  * signed control next to the host (ch.bridge.event_attrs). What an update or a call of the
@@ -38,12 +41,22 @@
   var instances = Object.create(null);
   var loading = Object.create(null); // id -> promise, until that mount has settled
   var hosts = Object.create(null); // id -> its mount, also while it loads
+  var waiting = Object.create(null); // id -> its mount op, until the adapter is there
 
   function register(name, adapter) {
     if (!name || !adapter || typeof adapter.mount !== "function") {
       throw new Error("uxBridge.register(name, { mount, fills?, update?, call?, destroy? })");
     }
     adapters[name] = adapter;
+    // Its script may come long after the page was scanned: mount the hosts that wait for it.
+    // After the script, so that the last register of a name counts.
+    Promise.resolve().then(function () {
+      Object.keys(waiting).forEach(function (id) {
+        var op = waits(id);
+        if (op && op.package === name) apply(Object.assign({}, op, { props: waitingProps(op, hostFor(op)) }));
+      });
+      scan(document, name);
+    });
   }
 
   function hostFor(op) {
@@ -73,8 +86,15 @@
       var adapter = adapters[op.package];
       if (!adapter) {
         console.warn("[ux-bridge] no adapter for package:", op.package);
+        var later = !op._el && hostFor(op);
+        if (later) {
+          waiting[id] = Object.assign({}, op, { named: later.getAttribute("data-channel-bridge-package") });
+          keepProps(waiting[id], later, op.props || {});
+        }
         return Promise.resolve();
       }
+      // A scan mounts what the page names. An op that asked for another package still waits.
+      if (!op._el || (waiting[id] && waiting[id].package === op.package)) delete waiting[id];
       var el = hostFor(op);
       if (!el) {
         console.warn("[ux-bridge] host not found for", id);
@@ -140,14 +160,21 @@
     }
     if (op.op === "bridge.update") {
       var inst = instances[id];
-      if (!inst) {
-        console.warn("[ux-bridge] update missing instance", id);
+      var asked = !op._el && waits(id); // with _el it is for the mounted widget
+      if (asked || !inst) {
+        var host = hostFor(asked || op);
+        if (!host || !(asked || host.hasAttribute("data-channel-bridge-package"))) {
+          console.warn("[ux-bridge] update missing instance", id);
+          return Promise.resolve();
+        }
+        // Not mounted yet: its mount starts with these props.
+        var now = asked ? waitingProps(asked, host) : readProps(host);
+        keepProps(asked, host, op.replace ? op.props || {} : Object.assign({}, now, op.props));
         return Promise.resolve();
       }
       inst.props = op.replace ? op.props || {} : Object.assign({}, inst.props, op.props);
-      [inst.el, inst.painted].forEach(function (el) {
-        el.setAttribute("data-channel-bridge-props", JSON.stringify(inst.props));
-      });
+      writeProps(inst.el, inst.props);
+      writeProps(inst.painted, inst.props);
       // The visitor is ahead of these props: after the answer to the last event.
       if (asks(inst)) {
         // Only that answer knows what the visitor did, no push and no earlier answer.
@@ -184,6 +211,7 @@
       return Promise.resolve();
     }
     if (op.op === "bridge.destroy") {
+      delete waiting[id];
       var inst3 = instances[id];
       if (!inst3) return Promise.resolve();
       // Now, not later: a second call for this id must not end it again.
@@ -224,7 +252,7 @@
         m.late = m.late || refused;
         if (instances[m.id] !== m || !m.late || asks(m)) return;
         m.late = false;
-        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true });
+        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true, _el: m.el });
       }
     };
   }
@@ -237,7 +265,39 @@
     return Object.fromEntries(Object.entries(value).map(function (e) { return [e[0], ownCopy(e[1])]; }));
   }
 
-  function readProps(el) {
+  function writeProps(el, props) {
+    el.setAttribute("data-channel-bridge-props", JSON.stringify(props));
+  }
+
+  // The mount op that waits for this id. It ends when its host is gone, or when a paint names
+  // a package that the host did not name at the time of the op: then the page is newer.
+  function waits(id) {
+    var op = waiting[id];
+    var el = op && hostFor(op);
+    var pkg = el && el.getAttribute("data-channel-bridge-package");
+    if (!el || (pkg && pkg !== op.package && pkg !== op.named)) delete waiting[id];
+    return waiting[id];
+  }
+
+  // The props of a mount op that waits. On its host a later paint can replace them, but a host
+  // that names another package has the props of that one.
+  function namesOther(op, el) {
+    var pkg = el.getAttribute("data-channel-bridge-package");
+    return pkg && pkg !== op.package;
+  }
+
+  function waitingProps(op, el) {
+    return namesOther(op, el) ? op.props : readProps(el, op.props);
+  }
+
+  function keepProps(op, el, props) {
+    if (op) op.props = props;
+    if (!op || !namesOther(op, el)) writeProps(el, props);
+  }
+
+  // other: for a host without the attribute, whose props came with an op
+  function readProps(el, other) {
+    if (!el.hasAttribute("data-channel-bridge-props")) return other || {};
     try {
       return JSON.parse(el.getAttribute("data-channel-bridge-props")) || {};
     } catch (e) {
@@ -366,8 +426,7 @@
           return el.getAttribute("data-channel-bridge-id") === m.id && elsewhere.indexOf(el) === -1;
         })[0];
         var pkg = now && now.getAttribute("data-channel-bridge-package");
-        // Without the attribute the page says nothing about props: they came with an op.
-        var props = now && now.hasAttribute("data-channel-bridge-props") ? readProps(now) : m.props;
+        var props = now ? readProps(now, m.props) : m.props;
         var differs = !sameProps(props, m.props);
         var loads = instances[m.id] !== m;
         var updates = loads || m.adapter.update || (m.handle && typeof m.handle.update === "function");
@@ -394,7 +453,7 @@
         if (range) text.setBaseAndExtent.apply(text, range);
       }
       changed.forEach(function (m) {
-        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true });
+        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true, _el: m.el });
       });
     }
     return { root: root, focused: focused, back: back };
@@ -425,14 +484,16 @@
     names.forEach(function (name) { copyAttribute(hosts[id].painted, el, name); });
   }
 
-  function scan(root) {
+  // only: just the hosts of this package
+  function scan(root, only) {
+    Object.keys(waiting).forEach(waits);
     var nodes = (root || document).querySelectorAll(
       "[data-channel-bridge-id][data-channel-bridge-package]"
     );
     Array.prototype.forEach.call(nodes, function (el) {
       var id = el.getAttribute("data-channel-bridge-id");
       var pkg = el.getAttribute("data-channel-bridge-package");
-      if (!id || !pkg || loading[id]) return;
+      if (!id || !pkg || loading[id] || (only && pkg !== only)) return;
       // Skip a mounted id, unless its host was replaced by this one.
       if (instances[id] && instances[id].el.isConnected !== false) return;
       apply({

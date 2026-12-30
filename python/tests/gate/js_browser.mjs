@@ -40,7 +40,7 @@ const STUB = `
   window.calls = [];
   window.fetch = (url, init) => new Promise((resolve, reject) => {
     const body = JSON.parse(init.body);
-    calls.push({ text: body.action + " " + JSON.stringify(body.args), open: true,
+    calls.push({ text: body.action + " " + JSON.stringify(body.args), form: body.form, open: true,
       fail() { this.open = false; reject(new Error("down")); },
       answer(ops, result) { this.open = false; resolve({ ok: true, status: 200, headers: { get: () => "application/json" },
         json: async () => ({ v: "1", ok: true, ops: ops || [], ...result }) }); } });
@@ -51,11 +51,13 @@ async function page(html, { idio, script = true }) {
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const call = (method, params) => send(method, params, sessionId);
   await call("Fetch.enable", { patterns: [{ urlPattern: "*" }] });
+  const held = Promise.withResolvers(); // the request for /held.js, until t.deliver answers it
   const loaded = new Promise((resolve) => {
     onEvent = (msg) => {
       if (msg.sessionId !== sessionId) return;
       if (msg.method === "Page.loadEventFired") resolve();
       if (msg.method !== "Fetch.requestPaused") return;
+      if (msg.params.request.url.endsWith("/held.js")) return held.resolve(msg.params.requestId);
       const code = [STUB, idio && fs.readFileSync(idiomorph, "utf8"), script && fs.readFileSync(client, "utf8")]
         .map((s) => "<script>" + (s || "").replace(/<\/script/gi, "<\\/script") + "</script>").join("");
       call("Fetch.fulfillRequest", { requestId: msg.params.requestId, responseCode: 200,
@@ -110,6 +112,8 @@ async function page(html, { idio, script = true }) {
       await t.painted();
     },
     async push(...ops) { await t.ev(`uxChannel.applyResult({ v: "1", ok: true, ops: ${JSON.stringify(ops)} }).then(() => 1)`); await t.painted(); },
+    deliver: async (script) => call("Fetch.fulfillRequest", { requestId: await held.promise, responseCode: 200,
+      responseHeaders: [{ name: "content-type", value: "text/javascript" }], body: Buffer.from(script).toString("base64") }),
     sent: () => t.ev("calls.map((c) => c.text)"),
     focus: () => t.ev("document.activeElement.id || document.activeElement.tagName"),
     // The open modal dialogs. A dialog that only has the attribute is not one.

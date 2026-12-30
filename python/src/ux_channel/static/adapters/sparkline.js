@@ -49,5 +49,4 @@
       };
     },
   });
-  try { global.uxBridge && global.uxBridge.scan && global.uxBridge.scan(document); } catch (e) {}
 })(typeof window !== "undefined" ? window : globalThis);

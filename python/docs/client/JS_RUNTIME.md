@@ -29,7 +29,7 @@ ux-channel.js → ux-bridge.js → ux-inspector? → ux-webrtc?
 | All scripts once, correct order | Mount islands, single click handler | Happy path |
 | Second `ux-channel.js` | **No-op** (warn) | Avoids double Intent posts |
 | Second `ux-bridge.js` | **No-op** (warn) | Preserves adapters + instances |
-| Re-include `builtins` / `widgets` | Re-register packages + `scan` | Safe overwrite by name |
+| Re-include `builtins` / `widgets` | Re-register packages | Safe overwrite by name |
 | Pack **before** `ux-bridge` | Warn + return; page stays up | Load bridge first, then the pack again |
 | Multiple bridge hosts | Independent `instances[id]` | Different `data-channel-bridge-id` |
 | Morph / swap around a mounted host | Same id, package and tag: the widget stays | [What stays](../bridges/BRIDGE_CONTRACT.md); a browser without `moveBefore` takes the element out for a moment, so its field says `blur` and an iframe in it loads again |
@@ -61,7 +61,7 @@ ux-channel.js → ux-bridge.js → ux-inspector? → ux-webrtc?
 2. **Double `ux-bridge`** wiped the adapter registry.
    Guard: skip re-init if `uxBridge.register` exists.
 3. **Defer order race**: channel `scan()` ran before packs registered → empty instances.
-   Fix: channel rescan on microtask/0ms/50ms; adapters call `scan` after register.
+   Fix: `register` mounts the hosts that wait for its package, however late its script comes. An adapter does not call `scan`.
 4. **Raw `as_dict()` in HTML** broke `data-channel-args` → 401.
    Use `str(control)` / escaped attrs.
 
@@ -331,11 +331,50 @@ Home and End go to the first and the last item. `aria-orientation` turns the arr
   for this after each paint. Do not write it yourself, or nobody gets to the other items without
   the script. A text field in a toolbar keeps its arrows and is a stop of its own.
 - **After a paint** the focus is on the same item: the one with the same `id`, or else with the
-  same action and args. If that is gone, it is on the item now in its place.
+  same action and args. If that is gone, it is on the item now in its place,
+  or in the [text field](#a-text-field-with-its-list) of the list.
 - **`aria-disabled="true"`**: the focus goes there, so that it is read out, but nothing chooses
   it. An item with `disabled` is left out.
-- **Not part of this:** a menu inside a menu, a combobox with a text field, a tree and a
-  date grid. For radio buttons take `<input type="radio">`, which has its keys from the browser.
+- **Not part of this:** a menu inside a menu, `role="combobox"`, a tree and a date grid. For radio buttons take `<input type="radio">`, which has its keys from the browser.
+
+#### A text field with its list
+
+```html
+<form role="search">
+  <input type="search" name="q" autocomplete="off" aria-controls="hits"
+         data-channel-action="shop.search" data-channel-on="input delay:300">
+  <button type="submit" hidden data-channel-action="shop.take">Take the first</button>
+</form>
+<div role="listbox" id="hits" data-channel-keys> … </div>
+```
+
+- **Down goes from the text into the list** that the field names with `aria-controls`: to the selected
+  option, or the first. That sends no request of its own; a search that still waits for its delay goes
+  out, as whenever the field is left. A Tab goes there too.
+- **Up on the first option goes back to the text.** So does a letter or Backspace, and it changes the
+  text there. Space chooses, as in every list.
+- If the option with the focus is gone after a paint, the focus goes to the field: the other hits are
+  new to the visitor. So give each option an `id`, or its action and args. In a [popover](#popovers) that opens,
+  the field gets the focus, not the list. A list that opens while somebody types leaves the focus in the text.
+- **Enter in the field is a submit of its form.** Let the first submit button take the first hit, and
+  find that hit on the server, for the text that comes with it. The page may still show the hits of
+  an older text. A search that waits for its delay goes out first.
+- **The field and the list are in the same component**, and only one field of it names the list.
+- This is for one-line text fields. A password, a number, a date, a `<textarea>`, a field with `list=` and
+  one that is `readonly` or `disabled` keep their arrows, and so does a text that is being composed.
+- **Do not write `role="combobox"`.** It promises that the focus stays in the field. Without it
+  `aria-expanded` is not allowed on the field.
+
+A list that closes stands in a [popover](#popovers), with a button in it that closes it. The field
+names both. Then Escape and a click outside close it, and Escape goes back to the text:
+
+```html
+<input type="search" … aria-controls="hits panel">
+<div id="panel" data-channel-popover="panel-close">
+  <div role="listbox" id="hits" data-channel-keys> … </div>
+  <button type="button" id="panel-close" data-channel-action="shop.close">Close</button>
+</div>
+```
 
 ### Show a typed password
 
