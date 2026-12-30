@@ -81,6 +81,70 @@ export const cases = {
     await answer(t, 1, [], no("forbidden"));
     return t.ev("list.value");
   } },
+  "select: refused after one that was replaced": { html: list, async run(t) {
+    await choose(t, "x");
+    await answer(t, 1, []);
+    await choose(t, "y");
+    await count(t, 2);
+    await choose(t, "z"); // nobody reads the answer of y any more
+    await count(t, 3);
+    await answer(t, 3, [], no("forbidden"));
+    const seen = [await t.ev("list.value"), await t.ev("document.getElementById('ux-channel-toasts').textContent.includes('Check before you go on')")];
+    await choose(t, "x"); // still unknown
+    await answer(t, 4, [], no("forbidden"));
+    seen.push(await t.ev("list.value"));
+    await choose(t, "y");
+    await answer(t, 5, []);
+    await choose(t, "z");
+    await answer(t, 6, [], no("forbidden"));
+    return [...seen, await t.ev("list.value")];
+  } },
+  "select: replaced, refused and painted": { html: list, async run(t) {
+    await choose(t, "x");
+    await count(t, 1);
+    await choose(t, "z");
+    await answer(t, 2, [{ op: "morph", target: "#r", html: list }], no("forbidden"));
+    return [await t.ev("list.value"), await t.ev("!!document.getElementById('ux-channel-toasts') && document.getElementById('ux-channel-toasts').textContent.includes('Check before you go on')")];
+  } },
+  "a form: only the wrong field goes back": { html: filter, async run(t) {
+    await t.click("box");
+    await choose(t, "y");
+    await answer(t, 1, [], no("validation", { fields: { word: ["missing"], land: ["not there"] } }));
+    return t.ev("[box.checked, list.value]");
+  } },
+  "select: refused after a time limit": { html: list, async run(t) {
+    await choose(t, "x");
+    await answer(t, 1, [], no("timeout"));
+    await choose(t, "z");
+    await answer(t, 2, [], no("forbidden"));
+    return t.ev("list.value");
+  } },
+  "select: painted by itself": { html: list, async run(t) {
+    await choose(t, "x");
+    await answer(t, 1, []);
+    await t.push({ op: "morph", target: "#list", html: list.replace(/^<div[^>]*>|<\/div>$/g, "") });
+    await choose(t, "z");
+    await answer(t, 2, [], no("forbidden"));
+    return t.ev("list.value");
+  } },
+  "radio: set by set_attr": { html: radios(""), async run(t) {
+    await t.click("b");
+    await answer(t, 1, []);
+    await t.push({ op: "set_attr", target: "#a", attrs: { checked: true } });
+    await t.click("c");
+    await answer(t, 2, [], no("forbidden"));
+    return chosen(t);
+  } },
+  "radio: answered in the other order": { html: radios("a"), async run(t) {
+    await t.click("b");
+    await count(t, 1);
+    await t.click("c");
+    await answer(t, 2, []);
+    await answer(t, 1, []);
+    await t.click("a");
+    await answer(t, 3, [], no("forbidden"));
+    return chosen(t);
+  } },
   "outcome not known": { html: list, async run(t) {
     const seen = [];
     let n = 0;

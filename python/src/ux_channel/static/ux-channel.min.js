@@ -1129,7 +1129,9 @@
   // --- A refused choice --------------------------------------------------
   // The server still has the old one, and the same choice again would be no change. So the
   // field goes back. Not for text: somebody typed that.
-  var accepted = new WeakMap(); // field -> { state, back } since its last paint. back: it went back
+  // field -> what the server has since the last paint of the field: { state, at, back, unsure }.
+  // at: the edit it is from. back: the field was put back to it. unsure: a call since then may have saved another one.
+  var accepted = new WeakMap();
 
   function isChoice(el) {
     return el.tagName === "SELECT" || (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio"));
@@ -1151,25 +1153,55 @@
     return sent.choices.some(function (c) { return sameGroup(c.el, choice.el) && editedAfter(c.el, sent.taken); });
   }
 
+  function serverState(el) {
+    return accepted.has(el) ? accepted.get(el).state : paintedState(el);
+  }
+
   // Before the answer is painted. A later call may have been refused first and set the field back.
   function acceptChoices(sent) {
-    var again = sent.choices.filter(function (choice) {
-      return !choseLater(choice, sent) && sent.choices.some(function (c) {
+    var fresh = sent.choices.filter(function (c) { return !accepted.has(c.el) || accepted.get(c.el).at <= sent.taken; });
+    var again = fresh.filter(function (choice) {
+      return !choseLater(choice, sent) && fresh.some(function (c) {
         return sameGroup(c.el, choice.el) && accepted.has(c.el) && accepted.get(c.el).back;
       });
     });
     again.forEach(function (c) { setFieldState(c.el, c.state); });
-    sent.choices.forEach(function (c) { accepted.set(c.el, { state: c.state, back: false }); });
+    fresh.forEach(function (c) { accepted.set(c.el, { state: c.state, at: sent.taken }); });
   }
 
-  // shortcut: the answer to a call that a newer one of the same field replaced is not read, so
-  // that choice counts as not accepted; until the client waits for such an answer.
-  function putChoicesBack(sent) {
-    sent.choices.filter(function (c) { return c.el.isConnected && !choseLater(c, sent); }).forEach(function (c) {
-      var state = accepted.has(c.el) ? accepted.get(c.el).state : paintedState(c.el);
-      setFieldState(c.el, state);
-      edited.delete(c.el);
-      accepted.set(c.el, { state: state, back: true });
+  // Before the answer is painted, too. If the server may have another choice than the one it told,
+  // the field stays: an old choice would look like the saved one. Returns these fields.
+  function refuseChoices(sent, result) {
+    var sure = surelyNotDone(result), error = result.error || {};
+    // Of a form only what was wrong: a missing address must not take the tick from another field.
+    var wrong = !isChoice(sent.ctrl) && error.code === "validation" ? Object.keys(error.fields || {}) : null;
+    var tried = (sent.replaced || []).concat(sure ? [] : sent.choices).filter(function (c) {
+      return String(c.state) !== String(serverState(c.el));
+    }).map(function (c) { return c.el; });
+    var kept = [];
+    sent.choices.filter(function (c) { return c.el.isConnected; }).map(function (choice) {
+      var unsure = sent.choices.some(function (c) {
+        return sameGroup(c.el, choice.el) && (tried.indexOf(c.el) !== -1 || (accepted.has(c.el) && accepted.get(c.el).unsure));
+      });
+      var stays = choseLater(choice, sent) || (wrong && wrong.indexOf(choice.el.name) === -1);
+      return { el: choice.el, state: serverState(choice.el), unsure: unsure, stays: stays };
+    }).forEach(function (c) {
+      if (c.unsure) {
+        accepted.set(c.el, { state: c.state, at: sent.taken, unsure: true });
+        if (sure && !c.stays) kept.push(c.el);
+      } else if (sure && sent.isChange && !c.stays) {
+        setFieldState(c.el, c.state);
+        edited.delete(c.el);
+        accepted.set(c.el, { state: c.state, at: 0, back: true });
+      }
+    });
+    return kept;
+  }
+
+  // The server painted these fields, or one of them.
+  function paintedAnew(root) {
+    [root].concat(qsa("input, select", root)).filter(isChoice).forEach(function (field) {
+      choicesOf(field).forEach(function (c) { accepted.delete(c.el); });
     });
   }
 
@@ -1328,7 +1360,7 @@
     if (global.Idiomorph && typeof global.Idiomorph.morph === "function") {
       try {
         global.Idiomorph.morph(target, next);
-        qsa("input, select", target).forEach(function (el) { accepted.delete(el); });
+        paintedAnew(target);
       } finally {
         try {
           if (target.parentNode) {
@@ -1779,6 +1811,7 @@
       case "set_attr":
         var ae = qs(op.target);
         if (ae && op.attrs) {
+          if ("checked" in op.attrs || "selected" in op.attrs) paintedAnew(ae.closest("select") || ae);
           var written = [];
           Object.keys(op.attrs).forEach(function (k) {
             var v = op.attrs[k];
@@ -2046,7 +2079,9 @@
 
     var ops = result.ops || [];
     var sent = applyOpts.keepTyped ? unasked(ops) : applyOpts.sent || null;
+    var kept = [];
     if (sent && sent.choices && result.ok === true) acceptChoices(sent);
+    if (sent && sent.choices && result.ok === false) kept = refuseChoices(sent, result);
     var chain = Promise.resolve();
     for (var i = 0; i < ops.length; i++) {
       (function (op, idx) {
@@ -2101,7 +2136,10 @@
       })(ops[i], i);
     }
     return chain.then(function () {
-      if (sent && sent.isChange && surelyNotDone(result)) putChoicesBack(sent);
+      // Unless the answer has painted them.
+      if (kept.some(function (el) { return el.isConnected && accepted.has(el) && accepted.get(el).unsure; })) {
+        tellVisitor("Your last choice was not saved, but one before it may be. Check before you go on.");
+      }
       if (toastLater && !showsError(ops, toastLater)) safeToast(toastLater, "error");
       emitChannel("channel:afterApply", result);
       emitChannel("channel:applied", result);
@@ -2516,7 +2554,7 @@
         // applyResult reports protocol-style error once (avoid double toast)
         emitChannel("channel:networkError", { error: err, message: msg, result: body });
         emitChannel("channel:applyError", err);
-        return applyResult(body, { source: "network" }).then(function () {
+        return applyResult(body, { source: "network", sent: holder.item }).then(function () {
           var e = new Error(msg);
           e.result = body;
           e.handled = true;
@@ -2876,6 +2914,8 @@
     item = item || takeForm(ctrl, event);
     item.isChange = replace;
     if (replace && inflight && inflight.abort) {
+      // Its answer will not be read, and it may have been saved.
+      item.replaced = (inflight.item.replaced || []).concat(inflight.item.choices);
       try { inflight.abort(); } catch (eAb) {}
     }
     var holder = {

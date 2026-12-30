@@ -157,9 +157,11 @@ accepted; for a radio button the whole group does. So the visitor can choose it 
 as they are:
 
 - text, and the choices of a form that a button submits;
+- in a form that itself sends on `change`, after a `validation` error: the fields that `error.fields` does not name;
 - a field that the visitor has changed again since;
 - a choice of which nobody knows whether it was saved: after a time limit, a lost connection or a 5xx
-  that is not from ux-channel. The notice then says to check first.
+  that is not from ux-channel. The notice then says to check first. The same goes for a refused choice
+  after such a one, or after one that a quicker second choice replaced.
 
 ### Two submits of one control
 
