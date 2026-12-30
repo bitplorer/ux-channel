@@ -245,6 +245,38 @@ export const cases = {
     await t.until("calls.length === 2");
     return [await t.ev("x.checked"), ...await seen(t)];
   } },
+  // The first part of the answer moves the focus, the second part never ends.
+  "a slow answer": { html: choice(false), async run(t) {
+    await t.ev("uxChannel.registerOp('slow', () => new Promise(() => {}))");
+    await first(t); await t.answer([...goes(other, "#y"), { op: "slow" }]); await t.key("Enter");
+    const early = await t.sent();
+    await over(t); await t.key("Enter");
+    return [early, ...await seen(t)];
+  } },
+  "the same button with another action": enters([paint(choice(false).replace('"toggle"', '"stop"'))]),
+  "a checkbox opens it": { html: region(box) + other, async run(t) {
+    await t.ev("x.focus()"); await t.key(" ");
+    await t.answer([{ op: "focus", target: "#y" }]); await t.key(" ");
+    return seen(t);
+  } },
+  "a checkbox twice": { html: region(box), async run(t) {
+    await t.ev("x.focus()"); await t.key(" ");
+    await t.answer([paint(region(box.replace("{}", '{"on":1}').replace("<input", "<input checked")))]); await t.key(" ");
+    await t.until("calls.length === 2");
+    return [await t.ev("x.checked"), ...await seen(t)];
+  } },
+  "a script clicks while Enter is down": { html: choice(false) + link, async run(t) {
+    await t.ev("o.focus()"); await half(t, "keyDown", "Enter");
+    await t.answer(opens);
+    await t.ev("x.click()"); await click(t, 1); await half(t, "keyUp", "Enter");
+    return [await t.ev("location.hash"), ...await seen(t)];
+  } },
+  "a focus op: a form without an action": { html: choice(false), async run(t) {
+    await t.ev("window.taken = []; window.addEventListener('submit', (ev) => { taken.push(ev.defaultPrevented); ev.preventDefault(); })");
+    await first(t); await t.answer(goes(`<form><input name="item" id="x"></form>`)); await t.key("Enter");
+    await over(t); await t.key("Enter");
+    return [await t.ev("taken"), ...await seen(t)];
+  } },
   // The second save waits for the first one. When it goes out the visitor is on another control.
   "a call that waited": { html: region(`<form ${act("save")}><input name="item" id="i"><button>Save</button></form><button type="button" id="z" ${act("other")}>z</button>`), async run(t) {
     await t.ev("i.focus()"); await t.key("a"); await t.key("Enter"); await t.key("b"); await t.key("Enter");

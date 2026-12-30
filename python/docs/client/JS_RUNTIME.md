@@ -185,12 +185,17 @@ dropped, with or without an `id`, and the visitor reads that only the first clic
 
 An answer can also give the focus to something else: the first item of the menu that it opened,
 a button of a dialog, the target of a `focus` op. A second Enter or space of these 280 ms then
-does nothing there, whatever the action is, and the visitor reads the same. That holds for a link,
-a checkbox and a button without an action too: the click's default is prevented. A `click` listener
-of your own on such an element still runs, so look at `event.defaultPrevented` if you add one to
-the document. The key counts again as soon as the visitor presses any other key or the pointer,
-or changes a field of the form. The first press must have been a key: after a mouse click that
-opens a menu, the first Enter chooses.
+does nothing there, whatever the action is, and the visitor reads the same. Here the time starts
+when the answer arrives, and again when all of it is applied. A button that keeps its `id` and gets
+another action, such as play and then pause, is another control too. So is what a checkbox with
+`data-channel-on="change"` opens, but the same checkbox pressed twice is two choices.
+
+The rule holds for a link, a checkbox, a button without an action and Enter in a form without
+one: the default of the event is prevented. A `click` listener of your own on such an element
+still runs, so look at `event.defaultPrevented` if you add one to the document. The key counts
+again as soon as the visitor presses any other key or the pointer, or changes a field of the
+form. The first press must have been a key: after a mouse click that opens a menu, the first
+Enter chooses. A `click()` of a script is no key press, also while a key is down.
 
 A press counts from where and when it goes down. Mouse, finger or space held past the end of
 the 280 ms is still a press of these 280 ms. One that went down before the answer belongs to the
