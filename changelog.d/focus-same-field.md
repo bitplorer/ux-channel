@@ -1,0 +1,1 @@
+- After a paint the focus returns to the same field: the same component, form and record. Before, a field without an `id` gave it to the first field with the same `name` on the page, so a visitor typed into another row, and a radio button gave it to the first one of its group. If the field cannot be told, no field gets the focus.

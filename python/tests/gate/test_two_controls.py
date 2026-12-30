@@ -1,0 +1,46 @@
+"""Two controls that were used quickly are never taken for one, and the focus stays in its field.
+
+In a real browser, see test_dialog.py for what it needs.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from gate.test_dialog import run_cases
+
+pytestmark = pytest.mark.browser
+
+MOVED = "Only your first click counted. The page changed under the second one. Click again if you meant both."
+BOTH = ['toggle {"key":"One"}', 'toggle {"key":"Two"}']
+WANT = {
+    "two options": [BOTH, ""],
+    "two options, nothing painted": [BOTH, ""],
+    "two options with the keyboard": [BOTH, ""],
+    "two options at once": [BOTH, ""],
+    "one option twice": [BOTH[:1], ""],
+    "one option twice with the keyboard": [BOTH[:1], ""],
+    "the next row came under the pointer": [['del {"i":1}'], MOVED],
+    "the next row came under the pointer, with ids": [['del {"i":1}'], MOVED],
+    "the next form came under the pointer": [['save {"i":1}'], MOVED],
+    "two rows without args": [["save {}"] * 2, ""],
+    "two rows without args with the keyboard": [["save {}"], MOVED],
+    "the answer emptied the field": [["add {}"], ""],
+    "focus: the field of its row": [1, "v2", 1],
+    "focus: a row came on top": [2, "v2", 1],
+    "focus: its row is gone": [-1, None, None],
+    "focus: rows that look the same": [1, "xx", 1],
+    "focus: a radio button": [1, "b", None],
+    "focus: the only field of its name": [0, "new", 1],
+}
+
+
+@pytest.fixture(scope="module")
+def seen() -> dict:
+    return run_cases("js_two_controls_cases.mjs")
+
+
+@pytest.mark.parametrize("morph", ["plain", "idiomorph"])
+@pytest.mark.parametrize("case", WANT)
+def test_two_controls(seen, case, morph):
+    assert seen[f"{case} {morph}"] == WANT[case]

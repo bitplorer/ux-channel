@@ -1147,13 +1147,40 @@
         selEnd = ae.selectionEnd;
       }
     } catch (e) {}
+    var key = focusKey(ae), named = namedLike(key), thing = belongsTo(ae);
+    var same = named.filter(function (el) { return sameThing(thing, belongsTo(el)); });
     return {
+      el: ae,
       id: ae.id || null,
-      name: ae.getAttribute && ae.getAttribute("name"),
-      tag: ae.tagName,
+      key: key,
+      alone: named.length === 1,
+      thing: thing,
+      count: same.length,
+      at: same.indexOf(ae),
       selStart: selStart,
       selEnd: selEnd,
     };
+  }
+
+  // What a field keeps when it is painted without an id: component, form, name and kind.
+  function focusKey(el) {
+    if (!el.getAttribute("name")) return null;
+    return JSON.stringify([keepComponentId(el), keepFormPart(el), el.getAttribute("name"), keepKind(el) || el.type,
+      el.type === "checkbox" || el.type === "radio" ? el.value : ""]);
+  }
+
+  function namedLike(key) {
+    return key ? qsa("[name]", pageBody()).filter(function (el) { return focusKey(el) === key; }) : [];
+  }
+
+  // The only field of its name, or the same place among the ones that belong to the same thing.
+  // Null: that cannot be told, and a wrong field would take what the visitor types.
+  function sameField(snap) {
+    var named = namedLike(snap.key);
+    if (snap.alone && named.length === 1) return named[0];
+    var same = named.filter(function (el) { return sameThing(snap.thing, belongsTo(el), answerTo); });
+    if (same.indexOf(snap.el) !== -1) return snap.el;
+    return same.length === snap.count ? same[snap.at] : null;
   }
 
   function restoreFocus(snap) {
@@ -1162,7 +1189,7 @@
     if (snap.id) el = document.getElementById(snap.id);
     // Outside of body: a widget that is aside for this paint.
     if (!pageBody().contains(el)) el = null;
-    if (!el && snap.name) el = pageBody().querySelector('[name="' + snap.name + '"]');
+    if (!el && snap.key) el = sameField(snap);
     if (el && el.focus) {
       el.focus();
       try {
@@ -2758,6 +2785,35 @@
     }
   }
 
+  // The mouse or finger of the click that runs now, and the box of what it hit. Null for a key.
+  var clicked = null;
+
+  function noteClick(ev) {
+    var on = ev.detail && ev.target.closest("[data-channel-action], button, input");
+    clicked = on ? { x: ev.clientX, y: ev.clientY, box: on.getBoundingClientRect() } : null;
+  }
+
+  // Undefined: one of them was a key.
+  function samePlace(first, second) {
+    if (!first || !second) return undefined;
+    return second.x >= first.box.left && second.x <= first.box.right && second.y >= first.box.top && second.y <= first.box.bottom;
+  }
+
+  // The call this one repeats, if its answer came a moment ago: the second click of a double click.
+  // `moved`: that click hit what the answer put there, or something that may be another record.
+  function repeated(ctrl, key, action, signal) {
+    var item = takeForm(ctrl), found = null;
+    Object.keys(signalCooling).forEach(function (k) {
+      var last = signalCooling[k], place = samePlace(last.clicked, clicked);
+      var same = k === key && (ctrl.getAttribute("id") || hasArgs(item.key) || sameThing(last.item.thing, item.thing, last.item));
+      var moved = place === undefined ? k === key : place && last.action === action && last.signal === signal;
+      if (!same && !moved) return;
+      if (formEditedAfter(ctrl, last.item.taken) || (last.refused && !sameSubmit(item, last.item))) return;
+      if (!found || same) found = { moved: !same };
+    });
+    return found;
+  }
+
   function liveForm(ctrl) {
     var formObj = collectForm(ctrl);
     var tag = String(ctrl.tagName).toLowerCase();
@@ -2814,13 +2870,10 @@
       }
       return Promise.resolve();
     }
-    // Not per row: the answer may have moved the next row under the second click.
-    var coolKey = groupKey(ctrl) + "|" + action + "|" + signal;
-    var cooling = signalCooling[coolKey];
-    // A refused answer painted nothing, so other values are a correction.
-    if (!replace && !item && cooling && !formEditedAfter(ctrl, cooling.item.taken)
-        && !(cooling.refused && !sameSubmit(takeForm(ctrl), cooling.item))) {
-      if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
+    var again = replace || item ? null : repeated(ctrl, key, action, signal);
+    if (again) {
+      if (again.moved) tellVisitor("Only your first click counted. The page changed under the second one. Click again if you meant both.");
+      else if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
       return Promise.resolve();
     }
     if (!item || signal === "blur") dropPending(ctrl, true); // this call has the latest text
@@ -2830,11 +2883,13 @@
     }
     var holder = {
       ctrl: ctrl,
+      action: action,
       signal: signal,
       live: replace || signal === "blur", // carries text
       kept: replace || signal === "blur" || leaving, // outlives the page
       waiting: waiting || [],
       item: item,
+      clicked: signal === "click" || signal === "submit" ? clicked : null,
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -2876,9 +2931,9 @@
         if (holder.item.event && !holder.next) holder.item.event.over(holder.refused);
         if (holder.live) return;
         if (sendWaiting(holder)) return;
-        signalCooling[coolKey] = holder;
+        signalCooling[key] = holder;
         setTimeout(function () {
-          if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
+          if (signalCooling[key] === holder) delete signalCooling[key];
         }, SIGNAL_COOLDOWN_MS);
       });
     holder.first = Promise.race([answered, done]);
@@ -3292,6 +3347,7 @@
   }
 
   function onClick(ev) {
+    noteClick(ev);
     // A key or click() has detail 0, and no press.
     if (spentPress !== null && ev.detail && spentPress === (ev.pointerId === undefined ? pressId : ev.pointerId)) {
       spentPress = null;
@@ -3334,6 +3390,7 @@
   function onSubmit(ev) {
     var form = ev.target;
     if (!isForm(form)) return;
+    if (!ev.submitter) clicked = null; // Enter in a field
     hidePasswords(form);
     if (!form.getAttribute("data-channel-action")) { sendPending(ev); onEnterInForm(ev, form); return; }
     ev.preventDefault();
