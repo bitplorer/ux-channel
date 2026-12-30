@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from contextvars import ContextVar
 
 import pytest
 
@@ -48,10 +49,26 @@ def test_a_sync_action_that_stops_itself_says_the_same(ch):
     assert (error.code, error.message, error.retryable) == ("timeout", STOPPED, False)
 
 
+@pytest.mark.parametrize("limit_s", [0, 5])
+def test_what_a_sync_action_sets_ends_with_its_call(ch, limit_s):
+    ch.registry.action_timeout_s = limit_s
+    basket, seen = ContextVar("basket", default=None), []
+
+    @ch.on("pay")
+    def pay():
+        seen.append(basket.get())
+        basket.set("of the first visitor")
+
+    for _ in range(2):
+        assert ch.registry.dispatch(intent(ch)).ok
+    assert seen == [None, None]
+
+
 def test_a_batch_that_repeats_does_not_run_it_twice(ch):
     runs = []
     pay_that_is_stopped(ch, runs)
-    asyncio.run(dispatch_batch_async(ch.registry, [intent(ch)], retry_retryable=True, max_retries=2, retry_backoff_ms=0))
+    repeat = {"retry_retryable": True, "retry_require_idempotent": False, "retry_backoff_ms": 0}
+    asyncio.run(dispatch_batch_async(ch.registry, [intent(ch)], **repeat))
     assert runs == [1]
 
 
@@ -64,7 +81,7 @@ def test_what_an_action_returns_is_retryable_only_if_the_app_says_so(ch, code):
 def test_an_error_that_the_app_marks_keeps_the_mark(ch):
     @ch.on("pay")
     def pay():
-        raise ActionError("unavailable", "The bank is closed", retryable=True)
+        raise ActionError("conflict", "The bank is closed", retryable=True)
 
     assert ch.registry.dispatch(intent(ch)).error.retryable
 

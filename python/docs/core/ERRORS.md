@@ -188,6 +188,7 @@ Opt-in per-item retry for **retryable** failures only.
 
 `retryable` says that the action has not started, so sending the call again cannot do the work twice. `ux-channel.js`
 sends a call again by itself only then. Set it to `true` in an action only if nothing was done.
+An action that did some work and then returns the Result of another call has to take the mark off.
 
 Uses `item_is_retryable(Result)`:
 

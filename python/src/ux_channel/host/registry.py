@@ -1738,7 +1738,8 @@ class ActionRegistry:
         claim: Callable[[], None],
     ) -> Any:
         """Run a sync handler to its end; never drop awaitables silently."""
-        value = self._run_sync_handler(handler, bound, ran, claim)
+        # In a copy: the next call in this thread can be of another visitor.
+        value = contextvars.copy_context().run(self._run_sync_handler, handler, bound, ran, claim)
         if inspect.isawaitable(value):
             raise AsyncDispatchRequired(
                 "handler returned an awaitable; use await registry.async_dispatch(...) "
