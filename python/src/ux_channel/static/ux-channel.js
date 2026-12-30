@@ -1148,7 +1148,7 @@
       }
     } catch (e) {}
     var key = focusKey(ae), named = namedLike(key), thing = belongsTo(ae);
-    var same = named.filter(function (el) { return sameThing(thing, belongsTo(el)); });
+    var same = ofThing(thing, named);
     return {
       el: ae,
       id: ae.id || null,
@@ -1173,12 +1173,22 @@
     return key ? qsa("[name]", pageBody()).filter(function (el) { return focusKey(el) === key; }) : [];
   }
 
-  // The only field of its name, or the same place among the ones that belong to the same thing.
+  // Asks once for each form: that reads all of its fields.
+  function ofThing(thing, fields, sent) {
+    var known = new Map();
+    return fields.filter(function (el) {
+      var owner = el.form || el;
+      if (!known.has(owner)) known.set(owner, sameThing(thing, belongsTo(el), sent));
+      return known.get(owner);
+    });
+  }
+
+  // The only field of its name, if it belongs to the same controls, or the same place among the ones that belong to the same thing.
   // Null: that cannot be told, and a wrong field would take what the visitor types.
   function sameField(snap) {
     var named = namedLike(snap.key);
-    if (snap.alone && named.length === 1) return named[0];
-    var same = named.filter(function (el) { return sameThing(snap.thing, belongsTo(el), answerTo); });
+    if (snap.alone && named.length === 1) return sameControls(snap.thing, belongsTo(named[0])) ? named[0] : null;
+    var same = ofThing(snap.thing, named, answerTo);
     if (same.indexOf(snap.el) !== -1) return snap.el;
     return same.length === snap.count ? same[snap.at] : null;
   }
@@ -2787,27 +2797,29 @@
 
   // The mouse or finger of the click that runs now, and the box of what it hit. Null for a key.
   var clicked = null;
+  var steps = 0; // counts what can bring the visitor to another control: a press of the pointer, or a key other than Enter and space
 
   function noteClick(ev) {
     var on = ev.detail && ev.target.closest("[data-channel-action], button, input");
     clicked = on ? { x: ev.clientX, y: ev.clientY, box: on.getBoundingClientRect() } : null;
   }
 
-  // Undefined: one of them was a key.
-  function samePlace(first, second) {
-    if (!first || !second) return undefined;
-    return second.x >= first.box.left && second.x <= first.box.right && second.y >= first.box.top && second.y <= first.box.bottom;
+  // The visitor did not go anywhere since the call `last`: the pointer is in the same box, or
+  // no key moved the focus. What is there may be another control by now.
+  function samePlace(last) {
+    if (!clicked) return last.steps === steps;
+    var box = last.box;
+    return !!box && clicked.x >= box.left && clicked.x <= box.right && clicked.y >= box.top && clicked.y <= box.bottom;
   }
 
-  // The call this one repeats, if its answer came a moment ago: the second click of a double click.
-  // `moved`: that click hit what the answer put there, or something that may be another record.
+  // The call this one repeats, if its answer came a moment ago: the second half of a double click.
+  // `moved`: on what the answer put in the place of its control.
   function repeated(ctrl, key, action, signal) {
     var item = takeForm(ctrl), found = null;
     Object.keys(signalCooling).forEach(function (k) {
-      var last = signalCooling[k], place = samePlace(last.clicked, clicked);
+      var last = signalCooling[k];
       var same = k === key && (ctrl.getAttribute("id") || hasArgs(item.key) || sameThing(last.item.thing, item.thing, last.item));
-      var moved = place === undefined ? k === key : place && last.action === action && last.signal === signal;
-      if (!same && !moved) return;
+      if (!same && !(last.action === action && last.signal === signal && samePlace(last))) return;
       if (formEditedAfter(ctrl, last.item.taken) || (last.refused && !sameSubmit(item, last.item))) return;
       if (!found || same) found = { moved: !same };
     });
@@ -2889,7 +2901,8 @@
       kept: replace || signal === "blur" || leaving, // outlives the page
       waiting: waiting || [],
       item: item,
-      clicked: signal === "click" || signal === "submit" ? clicked : null,
+      box: replace ? null : clicked ? clicked.box : ctrl.getBoundingClientRect(),
+      steps: steps,
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -3203,6 +3216,8 @@
 
   function onPointerDown(ev) {
     if (ev.isPrimary === false) return;
+    steps++;
+    clicked = null;
     pressId = ev.pointerId;
     if (spentPress === pressId) spentPress = null; // a mouse has the same id each time
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
@@ -3314,8 +3329,16 @@
     sendPending(ev);
   }
   function onKeyDown(ev) {
+    if (ev.key !== "Enter" && ev.key !== " ") steps++;
+    // A held key is one press. After a paint it would press what has the focus then.
+    else if (ev.key === "Enter" && ev.repeat && pressesControl(ev.target)) ev.preventDefault();
     // Inside a form the submit does it.
     if (ev.key === "Enter" && !ev.isComposing && ev.target.tagName === "INPUT" && !ev.target.form) sendPending(ev);
+  }
+
+  function pressesControl(el) {
+    if (el.tagName === "TEXTAREA" || el.isContentEditable) return false;
+    return !!el.closest("[data-channel-action]") || (el.tagName === "INPUT" && !!el.form && !!qs("[data-channel-action]", el.form));
   }
 
   // The one thing a button does without the server: show a password that is typed, and hide it.

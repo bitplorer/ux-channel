@@ -167,11 +167,13 @@ refusal and the form has other values now. A second click is one on the same con
 same `id`, or without one the same action and args in the same region. Another option or
 another row is another control and is sent, however fast it comes.
 
-An answer can put another row under the pointer. A click of these 280 ms with the same
-action, at the place of the first control, is the second half of a double click on that one.
-It is dropped, with or without an `id`, and the visitor reads that only the first click
-counted. They read it also when two controls without args, used with the keyboard, may
-belong to two records: give such controls args or an `id`.
+An answer can put another row under the pointer or under the focus. If the visitor did not go
+there, a second click or Enter of these 280 ms with the same action belongs to the first
+control. That is so when the pointer is still in the box of the first control, or when no key
+but Enter and space was pressed since. It is dropped, with or without an `id`, and the visitor
+reads that only the first click counted.
+
+A held Enter is one press: its repeats press no control and submit no form that has one.
 
 **An answer does not overwrite a field that the visitor changed after its request left.**
 This needs no mark and holds for text, checkbox, radio and select, on `morph` and `swap`.
@@ -405,8 +407,8 @@ per visitor (the action's Cap subject). It does not use localStorage.
 On `morph` / outer `swap`, JS snapshots `document.activeElement` and
 selection, then restores after the patch so a live field keeps the caret.
 The field is found by its `id`. Without one it is the only field with that name and kind in
-the same component and form, or, of several, the one at the same place among those whose
-form still shows the same thing (see "A text never moves to another record"). If that
+the same component and form, if its controls have the same action and args, or, of several,
+the one at the same place among those whose form still shows the same thing (see "A text never moves to another record"). If that
 cannot be told, no field gets the focus.
 No body attribute. No `configure` knob. Not written to localStorage.
 
