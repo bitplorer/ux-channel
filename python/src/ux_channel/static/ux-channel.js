@@ -300,7 +300,15 @@
   var modals = []; // bottom to top: { el, opener, shown, closing, holder, again }
 
   function openerNow() {
-    var el = answerTo && answerTo.ctrl && !answerTo.event && !isForm(answerTo.ctrl) ? answerTo.ctrl : document.activeElement;
+    var active = document.activeElement;
+    var ctrl = answerTo && answerTo.ctrl && !answerTo.event && !isForm(answerTo.ctrl) ? answerTo.ctrl : active;
+    var opener = asOpener(ctrl);
+    // The item of a menu goes with the menu. The focus is then on what opened that.
+    if (opener && !opener.under && ctrl !== active) opener.under = asOpener(active);
+    return opener;
+  }
+
+  function asOpener(el) {
     if (!el || el === pageBody()) return null;
     var under = modals.filter(function (m) { return m.el.contains(el); }).pop();
     return {
@@ -445,11 +453,18 @@
 
   // HTML of a visitor could name any control of the page. So one outside the panel must say
   // itself that it has this panel open.
-  function closeControl(panel) {
+  function acceptedControl(panel) {
     var ctrl = document.getElementById(panel.getAttribute(POPOVER_ATTR));
-    if (ctrl && ctrl.hasAttribute("data-channel-action") && (panel.contains(ctrl)
-        || (controls(ctrl, panel) && ctrl.getAttribute("aria-expanded") === "true"
-          && document.getElementById(panel.id) === panel))) return ctrl;
+    return ctrl && ctrl.hasAttribute("data-channel-action") && (panel.contains(ctrl) || saysOpen(ctrl, panel)) ? ctrl : null;
+  }
+
+  function saysOpen(ctrl, panel) {
+    return controls(ctrl, panel) && ctrl.getAttribute("aria-expanded") === "true" && document.getElementById(panel.id) === panel;
+  }
+
+  function closeControl(panel) {
+    var ctrl = acceptedControl(panel);
+    if (ctrl) return ctrl;
     console.warn("[ux-channel] popover ignored: " + POPOVER_ATTR + " names no control in it, and none with aria-controls and aria-expanded=true for it", panel);
     return null;
   }
@@ -490,9 +505,16 @@
     var panel = openPopovers()[0];
     if (!panel) return;
     ev.preventDefault(); // a dialog under it stays open
-    var opener = qsa("[aria-controls]").filter(function (el) { return controls(el, panel) && !panel.contains(el); })[0];
+    var opener = openerOf(panel);
     closePopover(panel);
     if (opener) opener.focus();
+  }
+
+  // HTML of a visitor may name the panel too. So first the control that the panel names, then
+  // the one that the visitor uses now.
+  function openerOf(panel) {
+    return [acceptedControl(panel), document.activeElement, answerTo && answerTo.ctrl].concat(qsa("[aria-controls]"))
+      .filter(function (el) { return el && el.isConnected && controls(el, panel) && !panel.contains(el); })[0];
   }
 
   function outsideOf(target) {
@@ -510,6 +532,214 @@
       outside = [];
     }
     pressedOutside = outside;
+  }
+
+  // --- Arrow keys --------------------------------------------------------
+  // <div role="menu" data-channel-keys>: the arrow keys move the focus between its items. The
+  // role says which items and which arrows. Only a click, Enter or Space on an item chooses.
+  var KEYS_ATTR = "data-channel-keys";
+  var GROUP_ITEMS = {
+    menu: "[role^=menuitem]",
+    menubar: "[role^=menuitem]",
+    listbox: "[role=option]",
+    tablist: "[role=tab]",
+    toolbar: "button, a[href], [role=button], input[type=checkbox]", // not a field that needs the arrows itself
+  };
+  var GROUPS = Object.keys(GROUP_ITEMS).map(function (role) { return "[role=" + role + "]"; }).join();
+  var openPanels = []; // the ids of the popovers that the last paint showed
+
+  // Not the items of a menu inside a menubar or toolbar. One with aria-disabled can be read, so it stays.
+  function itemsOf(group) {
+    return qsa(GROUP_ITEMS[group.getAttribute("role")], group).filter(function (el) {
+      return el.parentElement.closest(GROUPS) === group && el.getClientRects().length && !el.matches(":disabled") && !isForm(el);
+    });
+  }
+
+  function groupOf(item) {
+    var group = item && item.parentElement && item.parentElement.closest(GROUPS);
+    return group && group.hasAttribute(KEYS_ATTR) && itemsOf(group).indexOf(item) !== -1 ? group : null;
+  }
+
+  // Where Tab enters the group.
+  function firstStop(items) {
+    return items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0]
+      || items.filter(function (el) { return !isControlDisabled(el); })[0] || items[0];
+  }
+
+  // Only here, never from the server: without the script Tab must reach each item.
+  function setTabStop(group, item) {
+    var items = itemsOf(group);
+    var stop = item || firstStop(items);
+    items.forEach(function (el) { el.setAttribute("tabindex", el === stop ? "0" : "-1"); });
+  }
+
+  // An item that is no button takes the focus only with a tabindex.
+  function focusItem(item) {
+    setTabStop(item.parentElement.closest(GROUPS), item);
+    item.focus();
+  }
+
+  function onGroupFocus(ev) {
+    var group = groupOf(ev.target);
+    if (!group) return;
+    if (ev.type === "focusin") setTabStop(group, ev.target);
+    else if (groupOf(ev.relatedTarget) !== group) setTabStop(group);
+  }
+
+  function groupsLike(role, component) {
+    return qsa("[" + KEYS_ATTR + "][role=" + role + "]").filter(function (el) { return keepComponentId(el) === component; });
+  }
+
+  // Before a paint: the item with the focus, and what finds it again.
+  function focusedItem() {
+    var el = document.activeElement, group = groupOf(el);
+    if (!group) return null;
+    var panel = group.closest("[" + POPOVER_ATTR + "]");
+    var role = group.getAttribute("role"), component = keepComponentId(group);
+    return {
+      el: el,
+      id: el.getAttribute("id"),
+      key: el.hasAttribute("data-channel-action") ? capKey(el) : null,
+      at: itemsOf(group).indexOf(el),
+      group: group,
+      groupId: group.getAttribute("id"),
+      role: role,
+      component: component,
+      nth: groupsLike(role, component).indexOf(group),
+      opener: panel && asOpener(openerOf(panel)),
+    };
+  }
+
+  function sameItem(was) {
+    var group = was.group;
+    if (was.groupId) group = document.getElementById(was.groupId);
+    else if (!group.isConnected) group = groupsLike(was.role, was.component)[was.nth];
+    var items = group && group.matches("[" + KEYS_ATTR + "]") && group.matches(GROUPS) ? itemsOf(group) : [];
+    // Not by the element: a morph may have made it the item of another record.
+    var same = items.filter(function (el) {
+      return was.id ? el.getAttribute("id") === was.id : was.key && el.hasAttribute("data-channel-action") && capKey(el) === was.key;
+    });
+    return same.length === 1 ? same[0] : items[Math.min(was.at, items.length - 1)];
+  }
+
+  // After each paint. `was` is focusedItem() before it.
+  function syncKeys(was) {
+    var active = document.activeElement;
+    // Something else may have the focus by now, such as the target of a focus op.
+    if (was && (active === was.el || !active || active === pageBody())) {
+      var item = sameItem(was);
+      if (!item) focusOpener(was.opener);
+      else if (item !== active) focusItem(item);
+    }
+    var shownNow = qsa("[" + POPOVER_ATTR + "][id]").filter(function (el) { return el.getClientRects().length; });
+    shownNow.filter(function (el) { return openPanels.indexOf(el.id) === -1; }).forEach(enterPanel);
+    openPanels = shownNow.map(function (el) { return el.id; });
+    qsa("[" + KEYS_ATTR + "]").filter(function (el) { return el.matches(GROUPS); }).forEach(function (group) {
+      var on = document.activeElement;
+      setTabStop(group, groupOf(on) === group ? on : null);
+    });
+  }
+
+  // The items of the menu or list in an open panel.
+  function panelItems(panel) {
+    var group = [panel].concat(qsa("[" + KEYS_ATTR + "]", panel)).filter(function (el) {
+      return el.hasAttribute(KEYS_ATTR) && el.matches("[role=menu], [role=listbox]");
+    })[0];
+    return group ? itemsOf(group) : [];
+  }
+
+  // Only for the visitor who opened it: a push must not take the focus from a text.
+  function enterPanel(panel) {
+    var opener = openerOf(panel), active = document.activeElement, ctrl = answerTo && answerTo.ctrl;
+    // Safari does not focus a clicked button, and a paint may have replaced it.
+    var opened = opener && acceptedControl(panel) && saysOpen(opener, panel) && (opener === active || (active === pageBody() && ctrl
+      && (ctrl === opener || (!!opener.id && ctrl.getAttribute("id") === opener.id))));
+    var items = opened ? panelItems(panel) : [];
+    var chosen = items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0];
+    if (items.length) focusItem(chosen || items[0]);
+  }
+
+  // The menu first: a dialog that its item opened gives the focus back to the control of the menu.
+  function afterPaint(was) {
+    hideClosing();
+    syncKeys(was);
+    syncModals();
+  }
+
+  function isHorizontal(group) {
+    var way = group.getAttribute("aria-orientation");
+    return way ? way === "horizontal" : !group.matches("[role=menu], [role=listbox]");
+  }
+
+  // The next item that starts with this letter. An icon before the text does not count.
+  function byLetter(items, at, letter) {
+    return items.slice(at + 1).concat(items.slice(0, at + 1)).filter(function (el) {
+      var name = (el.getAttribute("aria-label") || el.textContent).replace(/^[^\p{L}\p{N}]+/u, "");
+      return name.toLocaleLowerCase().indexOf(letter.toLocaleLowerCase()) === 0;
+    })[0];
+  }
+
+  function onGroupKey(ev) {
+    var item = ev.target, key = ev.key;
+    if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
+    if (ev.shiftKey && key !== "Tab" && key.length > 1) return;
+    var group = groupOf(item);
+    if (!group) return;
+    if (key === "Tab") { leaveMenu(group); return; }
+    if (key === "Enter" || key === " ") { chooseByKey(ev, item); return; }
+    var items = itemsOf(group), at = items.indexOf(item), last = items.length - 1;
+    var rtl = getComputedStyle(group).direction === "rtl";
+    var step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[key];
+    var sideways = key === "ArrowLeft" || key === "ArrowRight";
+    var next = null;
+    if (key === "Home") next = items[0];
+    else if (key === "End") next = items[last];
+    else if (step && sideways === isHorizontal(group)) next = stepFrom(group, items, at, step);
+    else if (step && sideways) next = besideMenu(group, step);
+    else if (step) next = intoMenu(item, step);
+    else if (key.length === 1 && group.matches("[role=menu], [role=menubar], [role=listbox]")) next = byLetter(items, at, key);
+    if (!next) return;
+    ev.preventDefault(); // the page would scroll
+    focusItem(next);
+  }
+
+  // A menu, a menubar and tabs go round. A list and a toolbar end.
+  function stepFrom(group, items, at, step) {
+    var round = !group.matches("[role=listbox], [role=toolbar]");
+    return items[round ? (at + step + items.length) % items.length : Math.max(0, Math.min(at + step, items.length - 1))];
+  }
+
+  // From an open menu of a menubar to the control beside the one that opened it.
+  function besideMenu(menu, step) {
+    var opener = openerOf(menu), bar = groupOf(opener);
+    if (!bar || !bar.matches("[role=menubar]")) return null;
+    leaveMenu(menu);
+    var items = itemsOf(bar);
+    return stepFrom(bar, items, items.indexOf(opener), step);
+  }
+
+  // From the control of an open menu into it.
+  function intoMenu(opener, step) {
+    var panel = openPopovers().filter(function (el) { return controls(opener, el); })[0];
+    var items = panel ? panelItems(panel) : [];
+    return items[step > 0 ? 0 : items.length - 1];
+  }
+
+  // Leaving a menu or a list that opened closes it, as a click outside does. The focus is
+  // then on its opener, and Tab goes on from there. In a larger panel Tab goes to the rest of it.
+  function leaveMenu(group) {
+    if (openPopovers().indexOf(group) === -1) return;
+    var opener = openerOf(group);
+    closePopover(group);
+    if (opener) opener.focus();
+  }
+
+  // A button does it by itself. A key that is held would also choose in the menu that it opened.
+  function chooseByKey(ev, item) {
+    var itself = /^(BUTTON|INPUT)$/.test(item.tagName) || (item.tagName === "A" && ev.key === "Enter");
+    if (itself && !ev.repeat) return;
+    ev.preventDefault();
+    if (!ev.repeat && !isControlDisabled(item)) item.click();
   }
 
   // Opt-in live value. Copies onto an element the morph already left in the
@@ -971,8 +1201,9 @@
     keepFailed = [];
     painting++;
     try {
+      var was = focusedItem();
       var done = applyMorphBody(targetSel, html);
-      syncModals();
+      afterPaint(was);
       return done;
     } finally {
       painting--;
@@ -1773,7 +2004,8 @@
             var event = answerTo && answerTo.event;
             painting++;
             if (event) event.applying = true;
-            try { r = applyOp(op); syncModals(); } finally {
+            var was = focusedItem();
+            try { r = applyOp(op); afterPaint(was); } finally {
               answerTo = null;
               painting--;
               if (event) event.applying = false;
@@ -3568,8 +3800,11 @@
     document.addEventListener("keydown", onEscape);
     document.addEventListener("pointerdown", onPopoverPress, true);
     document.addEventListener("pointerup", onPopoverPress, true);
+    document.addEventListener("keydown", onGroupKey);
+    document.addEventListener("focusin", onGroupFocus);
+    document.addEventListener("focusout", onGroupFocus);
     closeOnBackdrop();
-    syncModals();
+    afterPaint(null);
     document.addEventListener("visibilitychange", onVisible);
     // Adapters (builtins.js / widgets.js) often load *after* this file (defer order).
     // Scan now + after microtasks/ticks so late register() still mounts hosts.

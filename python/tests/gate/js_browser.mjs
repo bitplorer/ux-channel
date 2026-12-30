@@ -77,9 +77,14 @@ async function page(html, { idio, script = true }) {
       for (const end = Date.now() + 20000; Date.now() < end;) if (await t.ev(`!!(${expression})`)) return;
       throw new Error("never true: " + expression);
     },
-    async key(name) {
-      const code = { Escape: 27, Tab: 9 }[name];
-      for (const type of ["keyDown", "keyUp"]) await call("Input.dispatchKeyEvent", { type, key: name, code: name, windowsVirtualKeyCode: code });
+    // `more`: { modifiers: 1 Alt, 2 Ctrl, 4 Meta, 8 Shift } or { autoRepeat: true }.
+    async key(name, more) {
+      const code = { Escape: 27, Tab: 9, Enter: 13, End: 35, Home: 36, ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40 }[name]
+        || name.toUpperCase().charCodeAt(0);
+      const typed = name === "Enter" ? { text: "\r" } : name.length === 1 ? { text: name } : {};
+      const sent = { key: name, code: name, windowsVirtualKeyCode: code, ...more };
+      await call("Input.dispatchKeyEvent", { type: "keyDown", ...typed, ...sent });
+      await call("Input.dispatchKeyEvent", { type: "keyUp", ...sent });
       await t.painted();
     },
     async at(x, y) {
