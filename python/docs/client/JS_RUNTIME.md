@@ -334,8 +334,31 @@ Home and End go to the first and the last item. `aria-orientation` turns the arr
   same action and args. If that is gone, it is on the item now in its place.
 - **`aria-disabled="true"`**: the focus goes there, so that it is read out, but nothing chooses
   it. An item with `disabled` is left out.
-- **Not part of this:** a menu inside a menu, a combobox with a text field, a tree and a
-  date grid. For radio buttons take `<input type="radio">`, which has its keys from the browser.
+- **Not part of this:** a menu inside a menu, `role="combobox"`, a tree and a date grid. For radio buttons take `<input type="radio">`, which has its keys from the browser.
+
+#### A text field with its list
+
+```html
+<form role="search">
+  <input type="search" name="q" autocomplete="off" aria-controls="hits"
+         data-channel-action="shop.search" data-channel-on="input delay:300">
+  <button type="submit" hidden data-channel-action="shop.take">Take the first</button>
+</form>
+<div role="listbox" id="hits" data-channel-keys> … </div>
+```
+
+- **Down goes from the text into the list** that the field names with `aria-controls`: to the selected
+  option, or the first. It sends no request. A Tab goes there too.
+- **Up on the first option goes back to the text.** So does a letter or Backspace, and it changes the
+  text there. Space chooses, as in every list.
+- If the list is gone after a paint, the focus goes to the field. In a [popover](#popovers) that opens,
+  the field gets the focus, not the list. A list that opens while somebody types leaves the focus in the text.
+- **Enter in the field is a submit of its form.** Let the first submit button take the first hit, and
+  find that hit on the server, for the text that comes with it. The page may still show the hits of
+  an older text. A search that waits for its delay goes out first.
+- This is for one-line text fields. A number, a date, a `<textarea>` and a field with `list=` keep their
+  arrows, and so does a text that is being composed.
+- **Do not write `role="combobox"`.** It promises that the focus stays in the field.
 
 ### Show a typed password
 

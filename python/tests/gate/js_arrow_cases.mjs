@@ -16,6 +16,10 @@ const tabs = (more = "", inner = item("tab", "One") + item("tab", "Two", `aria-s
 const bar = (open) => region(`<div role="menubar" data-channel-keys>${["file", "edit"].map((name) => `<div role="none">
   <button type="button" role="menuitem" id="${name}" ${act(name)} aria-haspopup="menu" aria-controls="${name}-menu" aria-expanded="${open === name}">${name}</button>
   <div role="menu" id="${name}-menu" data-channel-popover="${name}" data-channel-keys ${open === name ? "" : "hidden"}>${items("menuitem", name + " 1", name + " 2")}</div></div>`).join("")}</div>`);
+const hits = items("option", "Oak", "Olive");
+const search = (list, more = `type="search"`) => `<form role="search"><input id="q" name="q" value="ab" aria-controls="hits" ${act("search")} data-channel-on="input delay:300" ${more}>
+  <button type="submit" hidden ${act("take")}>Take</button></form>${list && `<div id="hits" role="listbox" data-channel-keys>${list}</div>`}`;
+const combo = (open) => region(`<button type="button" id="o" ${act("toggle")} aria-expanded="${open}" ${open ? `aria-controls="p"` : ""}>Pick</button>${open ? `<div id="p" data-channel-popover="o">${search(hits)}</div>` : ""}`);
 const paint = (html) => ({ op: "morph", target: "#r", html });
 
 const at = (t) => t.ev("document.activeElement.id || (document.activeElement === document.body ? 'BODY' : document.activeElement.textContent)");
@@ -234,6 +238,65 @@ export const cases = {
     await t.ev("size.focus(); size.setSelectionRange(0, 0)");
     await t.key("ArrowRight");
     return [walked, await at(t), await t.ev("size.selectionStart"), await t.sent()];
+  } },
+  "field: down and up": { html: region(search(hits)), async run(t) {
+    await t.ev("q.focus()");
+    return [await walk(t, "ArrowUp", "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "ArrowUp"), await t.sent()];
+  } },
+  "field: down goes to the choice": { html: region(search(item("option", "Oak") + item("option", "Olive", `aria-selected="true"`))), async run(t) {
+    await t.ev("q.focus()");
+    return walk(t, "ArrowDown");
+  } },
+  "field: who types on is in the text again": { html: region(search(hits)), async run(t) {
+    await t.ev("q.focus(); q.setSelectionRange(2, 2)");
+    const seen = await walk(t, "ArrowDown", "c", "ArrowDown");
+    await t.key("Backspace", { windowsVirtualKeyCode: 8 });
+    return [seen, await at(t), await t.ev("q.value")];
+  } },
+  "field: who types on, first letter": { html: region(search(hits)), async run(t) {
+    await t.ev("q.focus(); q.setSelectionRange(2, 2)");
+    await walk(t, "ArrowDown", "c");
+    return t.ev("q.value");
+  } },
+  "field: keys that are not ours": { html: region(search(hits)), async run(t) {
+    const seen = [];
+    const down = `new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true, cancelable: true`;
+    for (const [name, change, key] of [["ime", "", `${down}, isComposing: true })`], ["ctrl", "", `${down}, ctrlKey: true })`], ["shift", "", `${down}, shiftKey: true })`],
+      ["number", "q.type = 'number'", `${down} })`], ["datalist", "q.type = 'search'; q.setAttribute('list', 'x')", `${down} })`], ["ours", "q.removeAttribute('list')", `${down} })`]]) {
+      await t.ev(`${change}; q.focus(); q.dispatchEvent(${key})`);
+      seen.push([name, await at(t)]);
+    }
+    return seen;
+  } },
+  "field: a textarea keeps its arrows": { html: region(search(hits).replace("<input", "<textarea").replace(`type="search">`, `></textarea>`)), async run(t) {
+    await t.ev("q.focus()");
+    return walk(t, "ArrowDown");
+  } },
+  "field: its list goes away": { html: region(search(hits)), async run(t) {
+    await t.ev("q.focus()");
+    const inside = await walk(t, "ArrowDown");
+    await t.push(paint(region(search(""))));
+    return [inside, await at(t)];
+  } },
+  "field: in a panel": { html: combo(false), async run(t) {
+    await openMenu(t, combo(true));
+    const seen = [await at(t), await walk(t, "ArrowDown")];
+    await t.key("Enter");
+    await t.answer([paint(combo(false))]);
+    return [seen, await at(t), await t.sent()];
+  } },
+  "field: its list opens while somebody types": { html: region(search("").replace("<form", `<form id="f"`)), async run(t) {
+    await t.ev("q.focus()");
+    await t.push(paint(region(search(hits).replace("aria-controls", `aria-expanded="true" aria-controls`).replace("data-channel-keys", `data-channel-keys data-channel-popover="q"`))));
+    return at(t);
+  } },
+  // The server takes the first hit, for the text that is in the field when Enter comes.
+  "field: Enter sends the text first": { html: region(search(hits)), async run(t) {
+    await t.ev("q.focus(); q.setSelectionRange(2, 2)");
+    await t.key("c"); await t.key("Enter");
+    const first = await t.sent();
+    await t.answer([paint(region(search(hits).replace(`"ab"`, `"abc"`)))]);
+    return [first, await t.sent(), await t.ev("calls.map((c) => c.form.q)")];
   } },
   "without the attribute": { html: tabs().replace("data-channel-keys", ""), async run(t) {
     await focus(t, "Two");

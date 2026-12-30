@@ -570,6 +570,17 @@
     return group && group.hasAttribute(KEYS_ATTR) && itemsOf(group).indexOf(item) !== -1 ? group : null;
   }
 
+  // <input aria-controls="hits"> and <div role="listbox" id="hits" data-channel-keys>: one belongs to the
+  // other. Not a field in which the browser needs the arrows itself.
+  function hasList(field, list) {
+    return field.tagName === "INPUT" && keepKind(field) === "text" && !field.hasAttribute("list")
+      && list.matches("[role=listbox][" + KEYS_ATTR + "]") && controls(field, list);
+  }
+
+  function fieldOf(list) {
+    return qsa("input[aria-controls]").filter(function (el) { return hasList(el, list) && el.getClientRects().length; })[0];
+  }
+
   // Where Tab enters the group.
   function firstStop(items) {
     return items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0]
@@ -606,6 +617,8 @@
     if (!group) return null;
     var panel = group.closest("[" + POPOVER_ATTR + "]");
     var role = group.getAttribute("role"), component = keepComponentId(group);
+    var opener = panel && asOpener(openerOf(panel)), field = asOpener(fieldOf(group));
+    if (field && opener) field.under = opener; // if the field goes with the panel
     return {
       el: el,
       id: el.getAttribute("id"),
@@ -616,7 +629,7 @@
       role: role,
       component: component,
       nth: groupsLike(role, component).indexOf(group),
-      opener: panel && asOpener(openerOf(panel)),
+      opener: field || opener,
     };
   }
 
@@ -650,11 +663,15 @@
     });
   }
 
-  // The items of the menu or list in an open panel.
-  function panelItems(panel) {
-    var group = [panel].concat(qsa("[" + KEYS_ATTR + "]", panel)).filter(function (el) {
+  // The menu or list in an open panel.
+  function panelGroup(panel) {
+    return [panel].concat(qsa("[" + KEYS_ATTR + "]", panel)).filter(function (el) {
       return el.hasAttribute(KEYS_ATTR) && el.matches("[role=menu], [role=listbox]");
     })[0];
+  }
+
+  function panelItems(panel) {
+    var group = panelGroup(panel);
     return group ? itemsOf(group) : [];
   }
 
@@ -666,7 +683,9 @@
       && (ctrl === opener || (!!opener.id && ctrl.getAttribute("id") === opener.id))));
     var items = opened ? panelItems(panel) : [];
     var chosen = items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0];
-    if (items.length) focusItem(chosen || items[answerTo && answerTo.atEnd ? items.length - 1 : 0]);
+    var field = items.length && fieldOf(panelGroup(panel));
+    if (field) field.focus(); // the visitor types first
+    else if (items.length) focusItem(chosen || items[answerTo && answerTo.atEnd ? items.length - 1 : 0]);
   }
 
   // The menu first: a dialog that its item opened gives the focus back to the control of the menu.
@@ -700,6 +719,12 @@
     if (key === "Tab") { leaveMenu(group); return; }
     if (key === "Enter" || key === " ") { chooseByKey(ev, item); return; }
     var items = itemsOf(group), at = items.indexOf(item), last = items.length - 1;
+    var field = fieldOf(group);
+    if (field && (key.length === 1 || key === "Backspace" || (key === "ArrowUp" && at === 0))) {
+      if (key === "ArrowUp") ev.preventDefault(); // else it lands in the text
+      field.focus();
+      return;
+    }
     var rtl = getComputedStyle(group).direction === "rtl";
     var step = { ArrowDown: 1, ArrowUp: -1, ArrowRight: rtl ? -1 : 1, ArrowLeft: rtl ? 1 : -1 }[key];
     var sideways = key === "ArrowLeft" || key === "ArrowRight";
@@ -729,8 +754,15 @@
     return stepFrom(bar, items, items.indexOf(opener), step);
   }
 
-  // Down and up on the control of a menu or list: into it, and open it before, as Enter does.
+  // Down and up on the control of a menu or list: into it, and open it before, as Enter does. In a
+  // text field only down, into the list that is there.
   function onOpenerKey(ev, opener, step) {
+    var list = step > 0 && qsa("[role=listbox][id]").filter(function (el) { return hasList(opener, el) && itemsOf(el).length; })[0];
+    if (list) {
+      ev.preventDefault();
+      focusItem(firstStop(itemsOf(list)));
+      return;
+    }
     if (!opener.matches("button[data-channel-action], [role=menuitem][data-channel-action]")
         || !/^(true|menu|listbox)$/.test(opener.getAttribute("aria-haspopup"))) return;
     var expanded = opener.getAttribute("aria-expanded"), open = expanded === "true";

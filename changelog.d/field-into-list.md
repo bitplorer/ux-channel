@@ -1,0 +1,2 @@
+- Down goes from a text field into its list: the field names it with `aria-controls`, and the list has `role="listbox"` and `data-channel-keys`. Up on the first option, a letter or Backspace goes back to the text. A popover with such a field opens with the focus in the field, not on an option.
+- A list that opens while somebody types no longer takes the focus out of the text.
