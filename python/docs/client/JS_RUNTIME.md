@@ -186,7 +186,8 @@ but Enter and space was pressed since. It is dropped, with or without an `id`, a
 reads that only the first click counted.
 
 A press counts from where and when it goes down. Mouse, finger or space held past the end of
-the 280 ms is still a press of these 280 ms.
+the 280 ms is still a press of these 280 ms. One that went down before the answer belongs to the
+first control too.
 
 A click without a pointer or a key before it always counts for its own control. That is a
 `click()` of a script, and how some assistive technology activates a control. So if the next

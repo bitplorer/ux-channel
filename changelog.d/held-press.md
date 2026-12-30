@@ -1,1 +1,1 @@
-- A second press that goes down right after an answer and is held longer than 280 ms does not count for the row that took the place of the first one. A press counts from where and when it goes down: mouse, finger and space.
+- A second press that goes down in the 280 ms after an answer and comes up after them does not count for the row that took the place of the first one. A press counts from where and when it goes down: mouse, finger and space. So on the same control it is the second half of a double click too, and is dropped.
