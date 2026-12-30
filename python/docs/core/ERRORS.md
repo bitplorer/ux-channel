@@ -31,7 +31,7 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | `upgrade_required` | 426 | protocol | no |
 | `conflict` | 409 | protocol | no |
 | `rate_limited` | 429 | network | **yes** |
-| `timeout` | 504 | network | no; **yes** if it only waited for the lock of its owner |
+| `timeout` | 504 | network | no; **yes** if it only [waited for its turn](#one-action-after-the-other) |
 | `unavailable` | 503 | network | no; **yes** from ux-channel itself, before the action |
 | `render_error` | 500 | refresh | no |
 | `internal` | 500 | protocol | no |
@@ -336,6 +336,27 @@ dispatch_batch(..., retry_retryable=True, retry_after_mode="max")
 ### Client
 
 `ux-channel.js` merges the header into `result.meta.retry_after` and emits `channel:retryAfter`.
+
+## One action after the other
+
+A sync action waits while a call of the same function, or of the same object for a method, still runs. An async action
+does not wait. A framework that knows its components, such as ux-compose, can go further: all actions of one component,
+sync and async, then run one after the other **for each visitor**, in the order they came. So two quick clicks cannot
+save over each other.
+
+- Another visitor and another component do not wait. A component whose state all visitors share has one line for all.
+  The visitors take turns in it, one call each, so a call can wait for one action of every other visitor: keep them short.
+- The visitor is the subject of the verified capability, under which the session state is stored. A guest has one too.
+- An action may call another action of its own component. It runs at once, as a part of the first one, and the next
+  click waits for both. Two that it starts at the same time (`asyncio.gather`) are not kept apart: await one, then the other.
+- A call waits 10 seconds at most (a plain sync action: 30). Then the answer is `timeout` with `retryable: true`: the
+  action has not started, and a once-Cap is not spent. At most 8 calls of one visitor wait in one line, counted like the
+  rate limit; the next one gets this answer at once.
+- The log line `action_busy` names the action that waited, the one that runs, and the ones the call came from. Two
+  components that call each other at the same time are found there.
+
+**It protects one server process.** With several workers two calls can still run at the same time, also with Redis. What
+must be right, such as money or stock, needs its own check in the database: a transaction, a lock, or a condition in the update.
 
 ## A cancelled request
 

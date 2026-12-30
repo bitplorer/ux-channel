@@ -19,9 +19,9 @@ import inspect
 import json
 import logging
 import math
+import sys
 import threading
 import time
-import weakref
 from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable, Iterator, Mapping, Optional, Sequence, TYPE_CHECKING
@@ -45,6 +45,7 @@ from ux_channel.host.context import (
     action_signature,
     cap_subject,
     check_signature,
+    current_verified,
     server_params,
 )
 from ux_channel.protocol.navigate_markers import Navigate
@@ -88,6 +89,7 @@ from ux_channel.security.limits import (
 )
 from ux_channel.host.nonce import NonceStore
 from ux_channel.host.off_loop import Later, join_through_cancel, may_wait, off_loop
+from ux_channel.host.turns import Turn, Turns, TurnTimeout, held
 from ux_channel.security.security import filter_outbound_ops, validate_action_name
 
 
@@ -189,6 +191,8 @@ if TYPE_CHECKING:
 ActionHandler = Callable[..., Any]
 logger = logging.getLogger("ux_channel.host.registry")
 SYNC_LOCK_TIMEOUT_S = 30.0
+COMPONENT_WAIT_S = 10.0  # well under the 30 s after which the browser gives up
+COMPONENT_MOST_WAITING = 8  # calls of one visitor in one line
 NOT_SHOWN = "Done, but this page could not be updated. Reload it."
 
 
@@ -205,17 +209,27 @@ def _bound_origin_host(request: Any) -> str | None:
 
 
 class SyncLockTimeout(TimeoutError):
-    """Another thread still holds this action owner's sync lock."""
-
-    def __init__(self, timeout_s: float) -> None:
-        super().__init__(f"sync handler lock timed out after {timeout_s:g}s")
-        self.timeout_s = timeout_s
+    """Another call still has the turn, so the action has not started. The text is for the visitor."""
 
 
-def _sync_owner(handler: ActionHandler) -> Any:
-    """Component instance for a bound method, otherwise the function itself."""
-    component = getattr(handler, "__self__", None)
-    return component if component is not None else handler
+def _turn_key(handler: ActionHandler) -> tuple[Any, ...]:
+    """Which calls run one after the other: those with the same key. ``()`` is none.
+
+    A handler can name its component: ``handler._ux_owner = (component, per_visitor)``. Then all actions
+    of the component, sync and async, are one line, ``per_visitor`` for each visitor. The visitor is the
+    subject under which the session state is stored. A call without one can write no such state, so
+    there is nothing to protect. Any other sync handler: its instance, or the function itself.
+    """
+    component, per_visitor = getattr(handler, "_ux_owner", (None, False))
+    if component is None:
+        if inspect.iscoroutinefunction(handler):
+            return ()
+        instance = getattr(handler, "__self__", None)
+        return (id(handler if instance is None else instance),)
+    if not per_visitor:
+        return (id(component),)
+    subject = getattr(current_verified(), "subject", None)
+    return (id(component), subject) if subject else ()
 
 
 def _with_client_ops(result: Result) -> Result:
@@ -494,12 +508,11 @@ class ActionRegistry:
         # Revoked tickets, in this process until connect_stores (Redis) or
         # Channel.boot (shared state store) gives the list a shared store.
         self.revocations = TicketRevocationList()
-        # Per-owner sync lock: a re-dispatch from another thread to the same owner
-        # waits only this long, then SyncLockTimeout.
+        # A call waits this long for its turn, then SyncLockTimeout: in general, and for a component's action.
         self.sync_lock_timeout_s = SYNC_LOCK_TIMEOUT_S
-        self._owner_locks: weakref.WeakKeyDictionary = weakref.WeakKeyDictionary()
-        self._owner_locks_guard = threading.Lock()
-        self._waiting: dict[str, object] = {}  # once-Caps (jti) of the sync actions under way
+        self.component_wait_s = COMPONENT_WAIT_S
+        self._turns = Turns()
+        self._waiting: dict[str, object] = {}  # once-Caps (jti) of the calls that wait for a turn or run
         # optional request stashed by host for auth_resolver
         if config is not None:
             from ux_channel.host.factory import connect_stores
@@ -1553,18 +1566,21 @@ class ActionRegistry:
         t0: float,
         cap_data: Optional[Mapping[str, Any]] = None,
     ) -> ActionContext:
-        deadline = None
-        if self.action_timeout_s and self.action_timeout_s > 0:
-            deadline = time.monotonic() + self.action_timeout_s
-        return ActionContext(
+        ctx = ActionContext(
             request_id=intent.request_id or "",
             action=intent.action,
             principal=principal,
-            deadline_monotonic=deadline,
             idempotency_key=intent.idempotency_key,
             request=_identity(_request_var),
             verified=VerifiedContext.from_claims(cap_data) if cap_data else None,
         )
+        self._start_clock(ctx)
+        return ctx
+
+    def _start_clock(self, ctx: ActionContext) -> None:
+        """The time limit of the action starts now. Again after a wait for its turn, which does not count."""
+        if self.action_timeout_s and self.action_timeout_s > 0:
+            ctx.deadline_monotonic = time.monotonic() + self.action_timeout_s
 
     def _bind_args(
         self,
@@ -1956,10 +1972,10 @@ class ActionRegistry:
         return self._idem_begin(intent, principal, cap_data)
 
     def _wait_alone(self, cap_data: Optional[dict]) -> Optional[str]:
-        """Note that a call with this once-Cap goes to wait for its action's lock.
+        """Note that a call with this once-Cap goes to wait for its turn.
 
-        Raises for a second one: each would hold a thread while it waits. The
-        caller takes the returned key out of ``_waiting`` when its call ends.
+        Raises for a second one: only one of them can run. The caller takes the
+        returned key out of ``_waiting`` when its call ends.
         """
         if not cap_data or not cap_data.get("once"):
             return None
@@ -1968,35 +1984,52 @@ class ActionRegistry:
             raise ActionError("unavailable", "a call with this capability is in progress", retryable=True)
         return jti
 
-    def _lock_for_key(self, key: Any) -> Optional[threading.RLock]:
-        """Return the lock for ``key``, or None when ``key`` cannot be weak."""
+    def _join_turn(self, handler: ActionHandler, principal: Optional[Principal], action: str) -> tuple[Optional[Turn], float]:
+        """A place in the handler's line, None if it needs none, and how long to wait there."""
+        if not (key := _turn_key(handler)):
+            return None, 0.0
+        if not hasattr(handler, "_ux_owner"):
+            return self._turns.join(key, action), float(self.sync_lock_timeout_s)
+        # A call without a client is the app's own, as for the rate limit.
+        client = _identity(_client_var)
+        who = None if client is None else visitor_key(principal, client)
+        most = None if client is None else COMPONENT_MOST_WAITING
         try:
-            lock = self._owner_locks.get(key)
-        except TypeError:
-            return None
-        if lock is not None:
-            return lock
-        lock = threading.RLock()
-        try:
-            self._owner_locks[key] = lock
-        except TypeError:
-            return None
-        return lock
+            return self._turns.join(key, action, who, most), float(self.component_wait_s)
+        except TurnTimeout:
+            raise self._busy(handler, action, "too many wait") from None
 
-    def _owner_lock(self, handler: ActionHandler) -> threading.RLock:
-        owner = _sync_owner(handler)
-        with self._owner_locks_guard:
-            lock = self._lock_for_key(owner)
-            if lock is not None:
-                return lock
-            # Slotted instances with no ``__weakref__`` cannot live in a
-            # WeakKeyDictionary. Share one lock per type: coarser, and the
-            # class does not keep the instance alive.
-            lock = self._lock_for_key(type(owner))
-            if lock is None:
-                lock = threading.RLock()
-                self._owner_locks[type(owner)] = lock
-            return lock
+    def _busy(self, handler: ActionHandler, action: str, why: str) -> SyncLockTimeout:
+        """The error of a call that did not get its turn. The log names both sides of two components that wait for each other."""
+        key = _turn_key(handler)
+        logger.warning(
+            "action_busy action=%s why=%s running=%s called_from=%s",
+            log_text(action), why, log_text(self._turns.runs(key)) or "-", log_text(",".join(t.action for t in held())) or "-",
+        )
+        if not hasattr(handler, "_ux_owner"):
+            return SyncLockTimeout(f"sync handler lock timed out: {why}")
+        mine = len(key) > 1
+        return SyncLockTimeout(
+            "Still busy with your last click. Try again." if mine else "Others are using this right now. Try again."
+        )
+
+    def _take_turn(self, handler: ActionHandler, principal: Optional[Principal], action: str) -> Optional[Turn]:
+        turn, limit_s = self._join_turn(handler, principal, action)
+        if turn is not None:
+            try:
+                self._turns.wait(turn, limit_s)
+            except TurnTimeout:
+                raise self._busy(handler, action, f"waited {limit_s:g}s") from None
+        return turn
+
+    async def _take_turn_async(self, handler: ActionHandler, principal: Optional[Principal], action: str) -> Optional[Turn]:
+        turn, limit_s = self._join_turn(handler, principal, action)
+        if turn is not None:
+            try:
+                await self._turns.wait_async(turn, limit_s)
+            except TurnTimeout:
+                raise self._busy(handler, action, f"waited {limit_s:g}s") from None
+        return turn
 
     def _run_sync_handler(
         self,
@@ -2005,42 +2038,25 @@ class ActionRegistry:
         ran: list[str],
         claim: Callable[[], None],
     ) -> Any:
-        """Run one sync handler under its owner's lock.
+        """Run one sync handler. Its call has the turn already.
 
-        The owner is the bound component (``handler.__self__``) or, for a
-        plain function, the function itself. Different owners do not wait on
-        each other. The lock is re-entrant, so the same thread may dispatch
-        again. A cross-thread re-dispatch to the same owner waits up to
-        ``SYNC_LOCK_TIMEOUT_S`` (30s) and then raises
-        ``SyncLockTimeout`` instead of waiting forever. It can still wait
-        for that timeout. An owner that cannot be weakly referenced (a
-        slotted instance with no ``__weakref__``) shares the lock of its
-        type with every other such instance.
-
-        ``claim`` spends a once-Cap or raises. It runs under the lock: a call
-        that never gets the lock never started, and keeps its Cap.
+        ``claim`` spends a once-Cap or raises. A call that never gets its turn never
+        started, and keeps its Cap.
 
         Appends to ``ran`` how the handler ended, also when dispatch has given
         up on it: a call that ran late still gets its audit record. The painting
         of ``RegionBook.command`` comes after that, so its error is not the handler's.
         """
-        lock = self._owner_lock(handler)
         whole, body = getattr(handler, "_ux_body", (None, None))
-        timeout = float(self.sync_lock_timeout_s)
-        if not lock.acquire(timeout=max(0.0, timeout)):
-            raise SyncLockTimeout(timeout)
+        claim()
         try:
-            claim()
-            try:
-                value = (body if whole is handler else handler)(**bound)
-            except BaseException as exc:
-                ran.append(_status(exc))
-                raise
-            if not inspect.isawaitable(value):
-                ran.append(_status(value))
-            return _painted(value) if isinstance(value, Later) else value
-        finally:
-            lock.release()
+            value = (body if whole is handler else handler)(**bound)
+        except BaseException as exc:
+            ran.append(_status(exc))
+            raise
+        if not inspect.isawaitable(value):
+            ran.append(_status(value))
+        return _painted(value) if isinstance(value, Later) else value
 
     def _dispatch_sync(self, intent_in: Intent | Mapping[str, Any]) -> Result:
         t0 = time.perf_counter()
@@ -2089,7 +2105,12 @@ class ActionRegistry:
                     )
                 claim = functools.partial(self._consume_presented_once, intent, args, principal, _cap)
                 waiting = self._wait_alone(_cap)
-                value = self._call_sync_handler(handler, bound, ran, claim)
+                turn = self._take_turn(handler, principal, intent.action)
+                self._start_clock(ctx)
+                try:
+                    value = self._call_sync_handler(handler, bound, ran, claim)
+                finally:
+                    self._turns.leave(turn)
                 if ctx.remaining_s() == 0:  # it has ended, so the caller gets what really happened
                     logger.warning("action_late action=%s limit_s=%g", log_text(intent.action), self.action_timeout_s)
             except asyncio.CancelledError:
@@ -2209,6 +2230,7 @@ class ActionRegistry:
         verified_token = None
         slot: Optional[_IdemSlot] = None
         waiting: Optional[str] = None
+        turn: Optional[Turn] = None
         ran: list[str] = []
         bulkhead: Any = None  # while this call has a slot in it
         if principal is not None and _identity(_principal_override) is None:
@@ -2271,30 +2293,40 @@ class ActionRegistry:
                     },
                 )
                 t_handler = time.perf_counter()
-                if inspect.iscoroutinefunction(handler):
-                    if _cap and _cap.get("once"):
-                        await off_loop([self._once_store()], claim)
-                    whole, body = getattr(handler, "_ux_body", (None, None))
-                    value = await _recorded(
-                        self._run_with_timeout(body if whole is handler else handler, bound), ran
-                    )
-                    if isinstance(value, Later):
-                        work = asyncio.create_task(asyncio.to_thread(_painted, value))
-                else:
-                    waiting = self._wait_alone(_cap)
-                    # Preserve ContextVars (principal) across threads
-                    # (asyncio.to_thread does not copy context on all Pythons).
-                    ctx_run = contextvars.copy_context()
-                    work = asyncio.create_task(
-                        asyncio.to_thread(
-                            ctx_run.run, self._run_sync_handler, handler, bound, ran, claim
+                try:
+                    if _turn_key(handler):
+                        waiting = self._wait_alone(_cap)
+                        turn = await self._take_turn_async(handler, principal, intent.action)
+                        self._start_clock(ctx)
+                    if inspect.iscoroutinefunction(handler):
+                        if _cap and _cap.get("once"):
+                            await off_loop([self._once_store()], claim)
+                        whole, body = getattr(handler, "_ux_body", (None, None))
+                        value = await _recorded(
+                            self._run_with_timeout(body if whole is handler else handler, bound), ran
                         )
-                    )
-                if work is not None:
-                    value = await asyncio.shield(work)
-                    work = None
-                    if inspect.isawaitable(value):
-                        value = await _recorded(value, ran)
+                        if isinstance(value, Later):
+                            work = asyncio.create_task(asyncio.to_thread(_painted, value))
+                    else:
+                        # Preserve ContextVars (principal) across threads
+                        # (asyncio.to_thread does not copy context on all Pythons).
+                        ctx_run = contextvars.copy_context()
+                        work = asyncio.create_task(
+                            asyncio.to_thread(
+                                ctx_run.run, self._run_sync_handler, handler, bound, ran, claim
+                            )
+                        )
+                    if work is not None:
+                        value = await asyncio.shield(work)
+                        work = None
+                        if not hasattr(handler, "_ux_owner"):
+                            self._turns.leave(turn)
+                        if inspect.isawaitable(value):
+                            value = await _recorded(value, ran)
+                finally:
+                    # After a cancel its thread can still run, and return more to run. That ends first.
+                    if work is None or not isinstance(sys.exception(), asyncio.CancelledError):
+                        self._turns.leave(turn)
                 tr.emit(
                     _trace_api().FrameKind.HANDLER_END,
                     f"handler done {intent.action}",
@@ -2355,6 +2387,7 @@ class ActionRegistry:
             finally:  # also when that was cancelled
                 if bulkhead is not None:
                     bulkhead.release()
+                self._turns.leave(turn)
                 self._waiting.pop(waiting, None)
                 if resolver_token is not None:
                     _principal_override.reset(resolver_token)
