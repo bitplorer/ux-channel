@@ -66,6 +66,7 @@
     "ux_channel.transport.push"
    ],
    "module_level": [
+    "ux_channel._version",
     "ux_channel.host.idempotency",
     "ux_channel.host.stores",
     "ux_channel.protocol.serde",

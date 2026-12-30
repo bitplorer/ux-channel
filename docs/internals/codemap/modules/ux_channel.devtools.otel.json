@@ -39,6 +39,7 @@
     "ux_channel.host.context"
    ],
    "module_level": [
+    "ux_channel._version",
     "ux_channel.devtools.trace"
    ],
    "type_checking": []
