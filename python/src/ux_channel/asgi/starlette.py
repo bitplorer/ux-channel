@@ -23,7 +23,7 @@ from urllib.parse import urljoin, urlsplit
 
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
-from ux_channel.host.registry import ActionRegistry, cap_key
+from ux_channel.host.registry import NOT_SHOWN, ActionRegistry, cap_key
 from ux_channel.security.limits import log_text
 from ux_channel.security.security import navigable_path, warn_trusted_proxy
 from ux_channel.transport.push import close_channel_at_shutdown, stream_filter_args
@@ -135,6 +135,8 @@ def html_response(result: Result) -> Response:
     )
     if not page and result.error:
         page = f"<pre>{html.escape(f'{result.error.code}: {result.error.message}')}</pre>"
+    if not page and "not_shown" in result.meta:
+        page = f"<p>{NOT_SHOWN}</p>"
     return HTMLResponse(page, status_code=200 if result.ok else 422)
 
 

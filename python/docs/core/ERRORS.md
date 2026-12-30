@@ -48,9 +48,9 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | Cap / auth | `unauthorized`; `cap_expired` when the lifetime is the only reason. A page from before a sign-in or sign-out gets a message for the visitor; the `ux_channel.security` log has the reason |
 | Registry (unknown action, bad args) | `not_found`, `bad_request` |
 | Action `raise ActionError` / `ch.fail.*` | `validation`, `forbidden`, … |
-| Region paint total failure | `render_error` |
+| Region paint total failure | `render_error`, outside an action. After one: [`meta.not_shown`](RESULT.md#done-but-not-shown) |
 | Handler crash | `internal` |
-| Encode / limits | `encode_error`, `payload_too_large` |
+| Encode / limits | `encode_error`, `payload_too_large`, for a failed Result. After an action that succeeded: [`meta.not_shown`](RESULT.md#done-but-not-shown) |
 | Timeout | `timeout` |
 | Action cancelled, by a timeout of the app or a shutdown | `cancelled`, for the after-hooks; the caller gets the cancel at once, see [below](#a-cancelled-request) |
 

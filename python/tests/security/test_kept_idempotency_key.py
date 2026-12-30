@@ -97,8 +97,8 @@ def test_a_refresh_that_fails_does_not_free_the_key(ch, monkeypatch, how, kind, 
         monkeypatch.setattr(ch, "patch", fails)
     runs = []
     pays(ch, runs, kind, refresh=["total"])
-    assert call(ch, how).error.code in ("render_error", "internal")
-    assert call(ch, how).error.code == "unavailable"
+    for _ in range(2):
+        assert call(ch, how).meta["not_shown"] == "render_error"
     assert len(runs) == 1
 
 
@@ -139,7 +139,7 @@ def test_a_cancel_while_a_refresh_fails_does_not_free_the_key(ch):
         await asyncio.gather(*asyncio.all_tasks() - {asyncio.current_task()}, return_exceptions=True)
         return await ch.registry.async_dispatch(intent)
 
-    assert asyncio.run(main()).error.code == "unavailable"
+    assert asyncio.run(main()).meta["not_shown"] == "render_error"
     assert len(runs) == 1
 
 
