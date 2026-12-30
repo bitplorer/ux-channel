@@ -153,11 +153,13 @@ def encode_result(
 
 def _guess_target_from_html(html: str) -> Optional[str]:
     """The first data-channel-id of an element in the fragment, or else the first id."""
-    uid = None
+    uid, may_come = None, "data-channel-id" in html.lower()
     for attrs in attributes_in(html):
         if attrs.get("data-channel-id"):
             return having("data-channel-id", attrs["data-channel-id"])
         uid = uid or attrs.get("id")
+        if uid and not may_come:
+            break
     if not uid:
         return None
     return f"#{uid}" if re.fullmatch(r"[A-Za-z_][\w-]*", uid) else having("id", uid)

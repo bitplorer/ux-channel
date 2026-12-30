@@ -6,6 +6,7 @@ In a real browser, see test_dialog.py for what it needs.
 from __future__ import annotations
 
 import json
+from html.parser import HTMLParser
 
 import pytest
 
@@ -86,6 +87,19 @@ def test_a_plain_id_keeps_its_short_selector():
 ])
 def test_only_the_id_of_an_element_is_the_target_of_returned_html(text):
     assert encode_result(text).ops[0]["target"] == "#own"
+
+
+@pytest.mark.parametrize(("start", "target", "parts"), [
+    ('<p id="own">', "#own", 1),
+    ('<p id="a"><p data-channel-id="own">', '[data-channel-id="own"]', 1),
+    ('<p id="a"><P DATA-CHANNEL-ID="own">', '[data-channel-id="own"]', 1),
+    ('<p id="own">data-channel-id', "#own", 5),  # an element further down could have it
+])
+def test_returned_html_is_read_only_as_far_as_needed(monkeypatch, start, target, parts):
+    read, feed = [], HTMLParser.feed
+    monkeypatch.setattr(HTMLParser, "feed", lambda parser, text: read.append(text) or feed(parser, text))
+    assert encode_result(start + "<b>x</b>" * 10_000).ops[0]["target"] == target
+    assert len(read) == parts
 
 
 def test_the_id_of_a_tree_is_never_a_selector():
