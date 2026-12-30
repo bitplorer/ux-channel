@@ -1565,18 +1565,21 @@ class ActionRegistry:
         t0: float,
         cap_data: Optional[Mapping[str, Any]] = None,
     ) -> ActionContext:
-        deadline = None
-        if self.action_timeout_s and self.action_timeout_s > 0:
-            deadline = time.monotonic() + self.action_timeout_s
-        return ActionContext(
+        ctx = ActionContext(
             request_id=intent.request_id or "",
             action=intent.action,
             principal=principal,
-            deadline_monotonic=deadline,
             idempotency_key=intent.idempotency_key,
             request=_identity(_request_var),
             verified=VerifiedContext.from_claims(cap_data) if cap_data else None,
         )
+        self._start_clock(ctx)
+        return ctx
+
+    def _start_clock(self, ctx: ActionContext) -> None:
+        """The time limit of the action starts now. Again after a wait for its turn, which does not count."""
+        if self.action_timeout_s and self.action_timeout_s > 0:
+            ctx.deadline_monotonic = time.monotonic() + self.action_timeout_s
 
     def _bind_args(
         self,
@@ -2102,6 +2105,7 @@ class ActionRegistry:
                 claim = functools.partial(self._consume_presented_once, intent, args, principal, _cap)
                 waiting = self._wait_alone(_cap)
                 turn = self._take_turn(handler, principal, intent.action)
+                self._start_clock(ctx)
                 try:
                     value = self._call_sync_handler(handler, bound, ran, claim)
                 finally:
@@ -2292,6 +2296,7 @@ class ActionRegistry:
                     if _turn_key(handler):
                         waiting = self._wait_alone(_cap)
                         turn = await self._take_turn_async(handler, principal, intent.action)
+                        self._start_clock(ctx)
                     if inspect.iscoroutinefunction(handler):
                         if _cap and _cap.get("once"):
                             await off_loop([self._once_store()], claim)
@@ -2318,7 +2323,7 @@ class ActionRegistry:
                         if inspect.isawaitable(value):
                             value = await _recorded(value, ran)
                 finally:
-                    if work is None or work.done():  # after a cancel its thread can still run
+                    if work is None:  # else a cancel or an error: what is left of it ends first
                         self._turns.leave(turn)
                 tr.emit(
                     _trace_api().FrameKind.HANDLER_END,
@@ -2380,7 +2385,7 @@ class ActionRegistry:
             finally:  # also when that was cancelled
                 if bulkhead is not None:
                     bulkhead.release()
-                self._turns.leave(turn)  # after a cancel: now its thread has ended
+                self._turns.leave(turn)
                 self._waiting.pop(waiting, None)
                 if resolver_token is not None:
                     _principal_override.reset(resolver_token)

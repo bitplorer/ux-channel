@@ -15,10 +15,16 @@ class TurnTimeout(TimeoutError):
 
 
 class Turn:
-    """The place of one call in the line for its key. The first one runs."""
+    """The place of one call in the line for its key. The first one runs.
 
-    def __init__(self, key: Hashable, action: str, who: Optional[str]) -> None:
+    A call from inside an action that has the key gets a Turn too, but no place: it runs at once under the
+    place of that action, which is free only when both have ended.
+    """
+
+    def __init__(self, key: Hashable, action: str, who: Optional[str], under: Optional[Turn] = None) -> None:
         self.key, self.action, self.who = key, action, who
+        self.place = self if under is None else under.place
+        self.running = 1  # calls that end before the place is free
         self.granted: Future[None] = Future()
         self.over = False
         self.mark: Optional[Token] = None
@@ -38,20 +44,23 @@ class Turns:
         self._lines: dict[Hashable, deque[Turn]] = {}  # only keys with a call that runs or waits
         self._guard = threading.Lock()
 
-    def join(self, key: Hashable, action: str, who: Optional[str] = None, most: Optional[int] = None) -> Optional[Turn]:
-        """A place at the end of the line. None inside an action that has this key: it goes on under that turn.
+    def join(self, key: Hashable, action: str, who: Optional[str] = None, most: Optional[int] = None) -> Turn:
+        """A place at the end of the line, or under the action around this call if it has the key.
 
         Raises TurnTimeout if ``most`` calls of ``who`` wait already.
         """
-        if any(turn.key == key for turn in held()):
-            return None
-        turn = Turn(key, action, who)
         with self._guard:
-            line = self._lines.setdefault(key, deque())
-            if most is not None and sum(other.who == who for other in list(line)[1:]) >= most:
-                raise TurnTimeout
-            line.append(turn)
-            first = len(line) == 1
+            around = next((turn for turn in held() if turn.key == key), None)
+            turn = Turn(key, action, who, around)
+            if around is not None:
+                turn.place.running += 1
+                first = True
+            else:
+                line = self._lines.setdefault(key, deque())
+                if most is not None and sum(other.who == who for other in list(line)[1:]) >= most:
+                    raise TurnTimeout
+                line.append(turn)
+                first = len(line) == 1
         if first:
             turn.granted.set_result(None)
         return turn
@@ -83,19 +92,22 @@ class Turns:
         turn.mark = _around.set((*held(), turn))
 
     def leave(self, turn: Optional[Turn]) -> None:
-        """End the turn, or give up the place. The next one in the line runs. A second call does nothing."""
+        """End the turn, or give up the place. If it is free now, the next one runs. A second call does nothing."""
         if turn is None or turn.over:
             return
         following = None
         with self._guard:
             turn.over = True
-            line = self._lines[turn.key]
-            was_first = line[0] is turn
-            line.remove(turn)
-            if not line:
-                del self._lines[turn.key]
-            elif was_first:
-                following = line[0]
+            place = turn.place
+            place.running -= 1
+            if not place.running:
+                line = self._lines[place.key]
+                was_first = line[0] is place
+                line.remove(place)
+                if not line:
+                    del self._lines[place.key]
+                elif was_first:
+                    following = line[0]
         if turn.mark is not None:
             _around.reset(turn.mark)
         if following is not None:

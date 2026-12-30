@@ -311,6 +311,11 @@
       "kind": "function",
       "signature": "(self, intent: Intent, result: Result, t0: float) -> Any"
      },
+     "_start_clock": {
+      "doc": "The time limit of the action starts now. Again after a wait for its turn, which does not count.",
+      "kind": "function",
+      "signature": "(self, ctx: ActionContext) -> None"
+     },
      "_sync_result_after_cancel": {
       "doc": "The Result of a worker that ran on after the cancel; None if it did not succeed.",
       "kind": "async function",

@@ -49,7 +49,7 @@
      "__init__": {
       "doc": "",
       "kind": "function",
-      "signature": "(self, key: Hashable, action: str, who: Optional[str]) -> None"
+      "signature": "(self, key: Hashable, action: str, who: Optional[str], under: Optional[Turn]=None) -> None"
      }
     },
     "public": true
@@ -74,12 +74,12 @@
       "signature": "(self) -> None"
      },
      "join": {
-      "doc": "A place at the end of the line. None inside an action that has this key: it goes on under that turn.",
+      "doc": "A place at the end of the line, or under the action around this call if it has the key.",
       "kind": "function",
-      "signature": "(self, key: Hashable, action: str, who: Optional[str]=None, most: Optional[int]=None) -> Optional[Turn]"
+      "signature": "(self, key: Hashable, action: str, who: Optional[str]=None, most: Optional[int]=None) -> Turn"
      },
      "leave": {
-      "doc": "End the turn, or give up the place. The next one in the line runs. A second call does nothing.",
+      "doc": "End the turn, or give up the place. If it is free now, the next one runs. A second call does nothing.",
       "kind": "function",
       "signature": "(self, turn: Optional[Turn]) -> None"
      },

@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
+import time
 
 import pytest
 
@@ -353,6 +354,87 @@ def test_a_cancelled_sync_action_keeps_its_turn_until_its_thread_has_ended(ch):
 
     asyncio.run(flow())
     assert tags.saved == {"ann": ["slow", "quick"]}
+
+
+def test_a_cancel_at_the_end_of_the_thread_keeps_the_turn_for_the_rest(ch, monkeypatch):
+    """The handler has returned its coroutine, and that one is still to run."""
+    tags, to_thread, calls = Tags(ch, how="awaitable"), asyncio.to_thread, []
+
+    async def cancelled_at_its_end(work, *args):
+        if work != tags.go.wait and calls:
+            asyncio.current_task().add_done_callback(lambda _: calls and calls.pop().cancel())
+        return await to_thread(work, *args)
+
+    monkeypatch.setattr(asyncio, "to_thread", cancelled_at_its_end)
+
+    async def flow():
+        first = asyncio.create_task(
+            ch.registry._dispatch_whole(intent(ch, "tags.slow"), visitor("ann"), None, "10.0.0.1")
+        )
+        calls.append(first)
+        async with asyncio.timeout(WAIT_S):
+            while not tags.inside.is_set():
+                await asyncio.sleep(0.001)
+        second = asyncio.create_task(tags.send("quick"))
+        await asyncio.wait([second], timeout=0.3)
+        tags.go.set()
+        with pytest.raises(asyncio.CancelledError):
+            await first
+        assert (await second).ok
+
+    asyncio.run(flow())
+    assert tags.saved == {"ann": ["slow", "quick"]}
+
+
+def test_an_action_that_does_not_wait_for_an_inner_one_keeps_the_next_call_out(ch):
+    tags, inner = Tags(ch), []
+
+    async def start():
+        inner.append(asyncio.create_task(tags.send("slow")))
+        while not tags.inside.is_set():
+            await asyncio.sleep(0.001)
+
+    start._ux_owner = (tags, True)
+    ch.registry.action("tags.start")(start)
+
+    async def flow():
+        assert (await tags.send("start")).ok
+        second = asyncio.create_task(tags.send("quick"))
+        await asyncio.wait([second], timeout=0.3)
+        tags.go.set()
+        assert (await inner[0]).ok and (await second).ok
+
+    asyncio.run(asyncio.wait_for(flow(), WAIT_S))
+    assert tags.saved == {"ann": ["slow", "quick"]}
+
+
+@pytest.mark.parametrize("how", ["def", "async def"])
+def test_the_time_limit_of_an_action_does_not_count_the_wait(ch, how):
+    tags, waited = Tags(ch, how=how), []
+    ch.registry.action_timeout_s = 20
+
+    def sync(ctx):
+        waited.append(ctx.deadline_monotonic - 20)
+
+    async def coroutine(ctx):
+        sync(ctx)
+
+    look = sync if how == "def" else coroutine
+    look._ux_owner = (tags, True)
+    ch.registry.action("tags.look")(look)
+
+    async def flow():
+        first = await held(tags)
+        waits = asyncio.create_task(tags.send("look"))
+        await in_line(ch, 2)
+        await asyncio.sleep(0.2)
+        waited.append(time.monotonic())
+        tags.go.set()
+        assert (await first).ok and (await waits).ok
+
+    asyncio.run(flow())
+    in_the_line, started = waited
+    assert started > in_the_line - 0.1  # clocks are coarse
 
 
 def test_a_cancelled_call_that_waits_never_runs_and_holds_up_nobody(ch):
