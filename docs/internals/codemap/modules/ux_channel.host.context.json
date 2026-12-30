@@ -63,7 +63,9 @@
    "function_level": [
     "ux_channel.host.regions"
    ],
-   "module_level": [],
+   "module_level": [
+    "ux_channel.host.uploads"
+   ],
    "type_checking": []
   },
   "is_public": true,

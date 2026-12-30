@@ -475,6 +475,7 @@ class RegionBook:
         toast_level: str = "info",
         policy: Any = None,
         idempotent: bool = False,
+        uploads: Any = None,
         replace: bool = False,
     ):
         """
@@ -614,7 +615,9 @@ class RegionBook:
             # undo the action. With its owner: ``functools.wraps`` copies this onto an app's wrapper.
             _wrapped._ux_body = (_wrapped, _body)
             # Last: the registry reads the signature now.
-            return ch.registry.action(name, idempotent=idempotent, policy=policy, replace=replace)(_wrapped)
+            return ch.registry.action(
+                name, idempotent=idempotent, policy=policy, uploads=uploads, replace=replace
+            )(_wrapped)
 
         return decorator
 

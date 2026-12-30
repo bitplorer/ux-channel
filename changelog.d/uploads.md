@@ -1,0 +1,3 @@
+- An action can take files: `@ch.on("Doc.add", uploads=Uploads("files", max_bytes=20_000_000))`. `POST {path}/upload` takes an Intent and its files in one request and checks the Cap, the roles, the limits and the names and sizes before it reads a file. See "Files" in `python/docs/asgi/FASTAPI.md`. `ux-channel.js` does not send files yet.
+- **Breaking:** a form with a file is refused unless the action has `uploads=`, and the handler then gets a list of files with cleaned names and no `content_type`. Before, any action could be sent files of any name and type.
+- The files of a form are closed when its action has ended. A file over 1 MB no longer breaks an action of `@ch.on`.

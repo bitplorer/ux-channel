@@ -12,7 +12,7 @@ from starlette.applications import Starlette
 from starlette.responses import HTMLResponse
 from starlette.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig, Intent, Principal, Result, navigate
+from ux_channel import Channel, ChannelConfig, Intent, Principal, Result, Uploads, navigate
 
 pytest.importorskip("python_multipart")
 
@@ -43,7 +43,7 @@ class Shop:
             self.ran.append((sku, note))
             return Result.success(*([navigate(to)] if to else []))
 
-        self.ch.registry.register("order", order)
+        self.ch.registry.register("order", order, uploads=Uploads("photo", max_bytes=100))
 
     def fields(self, args=None, **mint):
         cap = self.ch.registry.mint("order", args or {}, **mint)

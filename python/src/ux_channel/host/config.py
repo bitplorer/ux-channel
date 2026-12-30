@@ -58,6 +58,7 @@ _AT_LEAST_1 = (
     "push_topic_max_len", "trace_retain", "webrtc_max_peers", "webrtc_peer_ttl_s",
     "webrtc_signal_ttl_s", "webrtc_rate_per_minute", "webrtc_rate_burst",
     "ws_max_subscriptions", "ws_max_message_bytes", "ws_connect_per_minute", "ws_messages_per_minute",
+    "max_uploads", "max_uploads_per_visitor", "upload_min_bytes_per_s",
 )
 
 
@@ -90,6 +91,9 @@ _VARIABLES: dict[str, tuple[str, Callable[[str], object]]] = {
     "max_ops": ("MAX_OPS", int),
     "max_result_bytes": ("MAX_RESULT_BYTES", int),
     "max_request_bytes": ("MAX_REQUEST_BYTES", int),
+    "max_uploads": ("MAX_UPLOADS", int),
+    "max_uploads_per_visitor": ("MAX_UPLOADS_PER_VISITOR", int),
+    "upload_min_bytes_per_s": ("UPLOAD_MIN_BYTES_PER_S", int),
     "action_timeout_s": ("ACTION_TIMEOUT_S", float),
     "path": ("PATH", str),
     "allowed_origins": ("ALLOWED_ORIGINS", _names),
@@ -199,6 +203,11 @@ class ChannelConfig:
     max_result_bytes: int = DEFAULT_MAX_RESULT_BYTES
     # Max raw request body (JSON Intent) accepted by hosts
     max_request_bytes: int = 256_000
+    # Uploads at once, per worker, and of one visitor (principal, else address). A slower one
+    # than the lowest speed is stopped, so nobody holds a place with a few bytes.
+    max_uploads: int = 8
+    max_uploads_per_visitor: int = 2
+    upload_min_bytes_per_s: int = 32_000
     # Seconds until an async action is stopped; 0 = never. A sync one runs to its end.
     action_timeout_s: float = 30.0
     # Parallel dispatch, one policy for the whole process: the last config that says something

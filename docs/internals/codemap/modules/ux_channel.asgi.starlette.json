@@ -20,6 +20,7 @@
    "module_level": {
     "starlette": [
      "starlette.applications",
+     "starlette.datastructures",
      "starlette.exceptions",
      "starlette.requests",
      "starlette.responses",
@@ -51,11 +52,13 @@
    "module_level": [
     "ux_channel.asgi.core",
     "ux_channel.asgi.pipeline",
+    "ux_channel.asgi.upload",
     "ux_channel.devtools.info",
     "ux_channel.devtools.trace",
     "ux_channel.host.config",
     "ux_channel.host.factory",
     "ux_channel.host.registry",
+    "ux_channel.host.uploads",
     "ux_channel.protocol.types",
     "ux_channel.security.limits",
     "ux_channel.security.security",
@@ -101,6 +104,12 @@
     },
     "public": true
    },
+   "_intent_of": {
+    "doc": "A repeated name becomes a list, as in ux-channel.js.",
+    "kind": "function",
+    "public": false,
+    "signature": "(form: FormData) -> dict[str, Any]"
+   },
    "_page_of": {
     "doc": "Path and query of the page with the form: as its Cap says, else its Referer on this host, else ``/``.",
     "kind": "function",
@@ -126,7 +135,7 @@
     "signature": "(registry: ActionRegistry) -> Callable[[Request], None]"
    },
    "form_body": {
-    "doc": "The Intent of a form post. A repeated name becomes a list, as in ux-channel.js.",
+    "doc": "The Intent of a form post, whose files the dispatch closes; ``ValueError`` for what is not one.",
     "kind": "async function",
     "public": true,
     "signature": "(request: Request) -> dict[str, Any]"

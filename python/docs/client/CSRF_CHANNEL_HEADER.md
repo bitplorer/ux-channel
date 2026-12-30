@@ -20,7 +20,8 @@ Forms (urlencoded / multipart) → X-Channel: 1, or an Origin that is there and 
 ux-dom / `ch.control(...).as_ux_dom()` only paints **action + cap + args**.  
 No CSRF field on the button.
 
-`/action`, `/batch` and `/hello` ask for the header and an allowed Origin. The other POST routes ask
+`/action`, `/batch`, `/upload` and `/hello` ask for the header and an allowed Origin, `/upload` also with
+`require_channel_header=False`. The other POST routes ask
 for a token or a room ticket. Where the config requires none, they refuse an Origin that is not
 allowed. They do not ask for the header, because clients outside a browser, such as OBS, use them too.
 Only `/action` takes forms, and only from a page of your own origin (see below). With

@@ -83,6 +83,7 @@ per worker only.
 |--------|------|---------|
 | **POST** | `/ux-channel/action` | Intent → Result (`application/ux-channel+json` or JSON) |
 | **POST** | `/ux-channel/batch` | `{"intents": [...]}` → their Results |
+| **POST** | `/ux-channel/upload` | An Intent with [files](#files) → Result |
 | **GET** | `/ux-channel/health` | Liveness |
 | **GET** | `/ux-channel/ready` | Ready or not; details [with the token](OBSERVABILITY.md#operator-routes) |
 | **GET** | `/ux-channel/version` | Library / protocol info ([token in production](OBSERVABILITY.md#operator-routes)) |
@@ -94,8 +95,8 @@ per worker only.
 
 Every POST route takes a JSON object, with a JSON `Content-Type` (`application/json`,
 `application/ux-channel+json`, `application/uid+json`, `text/json`, `text/plain`). `/action`
-also takes forms (`application/x-www-form-urlencoded`, `multipart/form-data`); `/whip` and
-`/whep` take SDP. A missing or other type is a 400; the MCP routes also
+also takes forms (`application/x-www-form-urlencoded`, `multipart/form-data`); `/upload` takes
+only `application/ux-channel+upload`; `/whip` and `/whep` take SDP. A missing or other type is a 400; the MCP routes also
 take a POST without a body. CXB is a library codec, not an HTTP format,
 whatever the type says.
 
@@ -226,10 +227,9 @@ f"""<form method="post" action="/ux-channel/action" {add.attr_string}>
   went through. A click after a failure is refused, with a fresh page to try again. Workers must
   share the idempotency store, as they do with Redis: without that, a second click that reaches
   another worker is told that the Cap was used.
-- **Files** need `enctype="multipart/form-data"` and arrive as Starlette's `UploadFile`. The whole
+- **Files** need `enctype="multipart/form-data"`, and an action that [takes files](#files). The whole
   form has to fit `max_request_bytes` (256 KB by default); more is a 413. `ux-channel.js` does not
-  send files, so leave `{save.attr_string}` out of a form that has one, or use a route of your own.
-  With `verify_form_in_cap=True` a form with a file is refused, since a Cap cannot cover a file.
+  send files yet, so leave `{save.attr_string}` out of a form that has one.
 - **Origin** must be there and allowed, since a form cannot send the channel header. Browsers send
   it; a script that posts a form sends `X-Channel: 1` instead.
   On a page with `Referrer-Policy: no-referrer` the browser sends `Origin: null` with a form, as a
@@ -260,6 +260,77 @@ async def paint(request, page, result, form):
 
 The parser is `python-multipart`, part of the `asgi`, `fastapi` and `starlette` extras. Without it
 the log says so at startup, and form posts get a 503.
+
+## Files
+
+An action takes files only if it says so. Without `uploads=` a file is refused, on every route.
+
+```python
+from ux_channel import Result, Uploads
+
+@ch.on("Doc.add", uploads=Uploads("files", max_bytes=20_000_000, max_files=5, types=(".pdf", ".png")))
+async def add(ctx, files, folder: str):
+    for file in files:                      # Starlette's UploadFile
+        await store(folder, new_id(), file) # a name of your own, never file.filename
+    return Result.success()
+```
+
+- `files` is always a list, empty when there is no file. `max_bytes` is for each file and has to be
+  written; `max_files` is 1 and `types` allows any ending unless you say otherwise.
+- **The names, sizes and endings are checked before a file is read**, with the Cap, the roles and the
+  limits. All files arrive, or the action does not run.
+- **Copy what you keep.** The files are temporary and gone when the action has ended, also after an error.
+- **`file.filename` is text to show**, escaped like any other. It has no folder, but never make a path of
+  it. There is no `content_type`: like the ending, it would only be what the visitor says. A `.png` can
+  hold HTML. When you serve such a file, send `Content-Disposition: attachment` and
+  `X-Content-Type-Options: nosniff`, best from another host name.
+- An agent, a batch and a WebSocket cannot send files, and neither can an action with
+  `verify_form_in_cap=True`: a Cap cannot cover a file.
+
+There are two ways to send them. A plain form needs no JavaScript, but the whole form has to fit
+`max_request_bytes` ([see above](#forms-without-javascript)). `POST /ux-channel/upload` has no such limit,
+and only the limits of the action hold. `ux-channel.js` does not use it yet; a client of your own sends one body:
+
+```js
+const intent = new TextEncoder().encode(JSON.stringify({
+  action, cap, args, form: {note: "hi"}, files: files.map((f) => ({name: f.name, size: f.size})),
+}));
+const length = new DataView(new ArrayBuffer(4));
+length.setUint32(0, intent.length);
+fetch("/ux-channel/upload", {
+  method: "POST",
+  headers: {"X-Channel": "1", "Content-Type": "application/ux-channel+upload"},
+  body: new Blob([length, intent, ...files]),
+});
+```
+
+What the route does, in this order: the Origin and `X-Channel` (always asked for, also with
+`require_channel_header=False`), the limit per address, the Intent (at most `max_request_bytes`), its Cap,
+the roles, the rules for the files, a place, the limit per visitor and the before-hooks. Then it reads the files.
+
+| `ChannelConfig` | Limits | Default |
+|---|---|---|
+| `max_uploads` | uploads at once, per worker process | 8 |
+| `max_uploads_per_visitor` | those of one visitor: the principal, or the address when nobody is signed in. An office behind one address shares them | 2 |
+| `upload_min_bytes_per_s` | the lowest speed. An upload may last 30 seconds plus its size divided by this, and 30 seconds without a byte end it | 32000 |
+
+An upload keeps its place until its files are closed, so the disk holds at most `max_uploads` ×
+`max_files` × `max_bytes`. Files over 1 MB are in the temporary folder of the system. The slot of
+`max_in_flight` is asked for only when all bytes are there; if none is free, the visitor has to send again.
+
+**What changes while the bytes come:**
+
+- `auth_resolver` is asked again right before the action, and the roles are checked again. If the person
+  signed out, is somebody else or lost the role, nothing runs. This sees only what the resolver can see: a
+  session in a store, yes; a signed cookie that has everything in it still says the same.
+- The before-hooks have run before the files and do not run again.
+- The Cap counts when the upload starts and may end meanwhile. One for one use is used up at the end, so it
+  must still be valid then. After a refusal it can be used again.
+
+**A proxy in front** has a limit of its own for a body: `client_max_body_size` in nginx is 1 MB. nginx also
+takes the whole body before it asks your app (`proxy_request_buffering`). Then the checks above still
+hold, but they do not save the transfer, and the lowest speed is not that of the visitor: limit the time in the proxy.
+Your own middleware must not read the body either, or the whole file is in memory.
 
 ## Browser security
 

@@ -21,9 +21,11 @@ from pathlib import Path
 from typing import Any, Callable, Optional
 from urllib.parse import urljoin, urlsplit
 
+from ux_channel.asgi.upload import upload_response
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
 from ux_channel.host.registry import NOT_SHOWN, ActionRegistry, cap_key
+from ux_channel.host.uploads import files_in
 from ux_channel.security.limits import log_text
 from ux_channel.security.security import navigable_path, warn_trusted_proxy
 from ux_channel.transport.push import close_channel_at_shutdown, stream_filter_args
@@ -34,6 +36,7 @@ from ux_channel.protocol.types import Intent, Result
 
 try:
     from starlette.applications import Starlette
+    from starlette.datastructures import FormData
     from starlette.exceptions import HTTPException
     from starlette.requests import Request
     from starlette.responses import (
@@ -92,8 +95,17 @@ CONTROL_FIELDS = ("_ux_action", "_ux_args", "_ux_cap", "_ux_target")
 
 
 async def form_body(request: Request) -> dict[str, Any]:
-    """The Intent of a form post. A repeated name becomes a list, as in ux-channel.js."""
+    """The Intent of a form post, whose files the dispatch closes; ``ValueError`` for what is not one."""
     form = await request.form()
+    try:
+        return check_body(_intent_of(form))
+    except ValueError:
+        await form.close()
+        raise
+
+
+def _intent_of(form: FormData) -> dict[str, Any]:
+    """A repeated name becomes a list, as in ux-channel.js."""
     items = form.multi_items()
     if len(items) > MAX_FORM_FIELDS:
         raise ValueError(f"a form has at most {MAX_FORM_FIELDS} fields")
@@ -200,7 +212,7 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
         form = {
             name: value
             for name, value in (intent.form or {}).items()
-            if not any(hasattr(v, "filename") for v in (value if isinstance(value, list) else [value]))
+            if not files_in({name: value})
         }
         try:
             answer = registry.form_page(request, page, result, form)
@@ -298,7 +310,7 @@ def channel_routes(
             return refused_form(request, result, 413) or JSONResponse(result.to_dict(), status_code=413)
         try:
             form = is_form(request.headers.get("content-type"))
-            body = check_body(await form_body(request)) if form else json_object(raw)
+            body = await form_body(request) if form else json_object(raw)
             intent = Intent.from_dict(body)
         except Exception as exc:
             result = Result.failure("bad_request", f"invalid intent: {exc}")
@@ -360,6 +372,11 @@ def channel_routes(
             headers=headers or None,
         )
 
+    async def upload_action(request: Request) -> Response:
+        return await upload_response(
+            request, registry, config, ip_limiter=ip_limiter, trusted_proxy=trusted_proxy
+        )
+
     async def health(_: Request) -> Response:
         from ux_channel.asgi.pipeline import health_payload
 
@@ -373,6 +390,7 @@ def channel_routes(
 
     return [
         Route(f"{path}/action", uid_action, methods=["POST"]),
+        Route(f"{path}/upload", upload_action, methods=["POST"]),
         Route(f"{path}/health", health, methods=["GET"]),
         Route(f"{path}/ready", ready, methods=["GET"]),
         Route(f"{path}/version", version_ep, methods=["GET"]),

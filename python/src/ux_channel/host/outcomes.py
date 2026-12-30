@@ -35,6 +35,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 
 from ux_channel.host.context import _client_ops, action_signature
 from ux_channel.host.off_loop import Later
+from ux_channel.host.uploads import Uploads
 from ux_channel.protocol.types import Result
 
 Handler = Callable[..., Any]
@@ -483,6 +484,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
         idempotent: bool = False,
         roles: Sequence[str] = (),
         audit: bool = False,
+        uploads: Optional[Uploads] = None,
         after: Sequence[Any] = (),
         toast: Optional[str] = None,
         login: bool = False,
@@ -504,6 +506,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
             def add(...): ...
 
         ``replace=True`` takes over a name that is already registered.
+        ``uploads=Uploads("files", max_bytes=...)`` lets it take files; without it they are refused.
         """
         # @ch.on  (bare — name is the function)
         if callable(name) and not isinstance(name, str):
@@ -518,6 +521,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 idempotent=idempotent,
                 roles=roles,
                 audit=audit,
+                uploads=uploads,
                 replace=replace,
             )(fn)
 
@@ -590,6 +594,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 toast_level=notice_level,
                 policy=ActionPolicy(once=once, roles=roles or (), audit=audit, login=need_auth),
                 idempotent=idempotent,
+                uploads=uploads,
                 replace=replace,
             )(user_fn)
 

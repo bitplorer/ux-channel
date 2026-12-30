@@ -16,7 +16,8 @@
     "ux_channel.asgi.enhance_routes",
     "ux_channel.asgi.fastapi",
     "ux_channel.asgi.routes",
-    "ux_channel.asgi.starlette"
+    "ux_channel.asgi.starlette",
+    "ux_channel.asgi.upload"
    ],
    "type_checking": []
   },
@@ -153,7 +154,7 @@
     "doc": "Run the preflight of a route that dispatches Intents. Return ``None`` if the",
     "kind": "function",
     "public": true,
-    "signature": "(headers: Mapping[str, str], *, config: Any=None, ip_limiter: Any=None, client_ip: str='unknown', route: str='/action', forms: bool=True) -> Optional[PreflightFail]"
+    "signature": "(headers: Mapping[str, str], *, config: Any=None, ip_limiter: Any=None, client_ip: str='unknown', route: str='/action', forms: bool=True, only_type: Optional[str]=None) -> Optional[PreflightFail]"
    },
    "rate_limited": {
     "doc": "Take *cost* calls from the budget of an address; the 429 if it has fewer left.",

@@ -44,6 +44,7 @@
     "ux_channel._version",
     "ux_channel.host",
     "ux_channel.host.context",
+    "ux_channel.host.uploads",
     "ux_channel.protocol",
     "ux_channel.protocol.error_map",
     "ux_channel.render"
@@ -78,6 +79,7 @@
    "RegionBook",
    "Result",
    "SafeHtml",
+   "Uploads",
    "VerifiedContext",
    "__version__",
    "__version_info__",

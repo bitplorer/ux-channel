@@ -28,6 +28,7 @@ PUSH = "a push ticket or token, a public topic, or push_require_auth is off"
 OTHERS = {
     "POST /action": "preflight_action",
     "POST /batch": "preflight_action",
+    "POST /upload": "preflight_action; see test_uploads.py",
     "GET /health": OPEN, "GET /ready": f"{OPEN}; the version and what is on: {TRACE}", "GET /static": OPEN,
     "GET /version": TRACE, "GET /metrics": TRACE, "GET /rtc/metrics": TRACE, "GET /docs/howto": OPEN,
     "GET /catalog": "nothing: only there in development or with health_list_actions",
@@ -40,7 +41,7 @@ OTHERS = {
     "GET /mcp/resources": AGENT, "GET /mcp/resources/read": AGENT, "GET /mcp/resources/subscribe": AGENT,
     "POST /mcp/session": "the agent token", "POST /mcp/session/revoke": AGENT,
 }
-STARLETTE = {"POST /action", "GET /health", "GET /ready", "GET /version", "GET /static"}
+STARLETTE = {"POST /action", "POST /upload", "GET /health", "GET /ready", "GET /version", "GET /static"}
 HOSTS = {"fastapi": FastAPI, "starlette": Starlette}
 
 
