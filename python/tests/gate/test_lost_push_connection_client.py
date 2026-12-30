@@ -341,6 +341,30 @@ def test_the_sign_goes_when_the_app_ends_the_lost_stream(run):
     assert out == [False, True]
 
 
+@pytest.mark.parametrize("run", ["sse"], indirect=True)
+@pytest.mark.parametrize("app", ['unsubscribePush("board")', 'subscribePush("board"); await lines[1].opened()'])
+def test_a_load_that_fails_for_a_line_that_is_gone_shows_nothing(run, app):
+    out = run(f"""
+      await lines[0].lost(); await back();
+      win.uxChannel.{app};
+      await gets[0].fail();
+      return signs;
+    """)
+    assert out == []
+
+
+@pytest.mark.parametrize("run", ["sse"], indirect=True)
+def test_the_app_ends_a_stream_while_the_network_is_gone(run):
+    out = run("""
+      Object.defineProperty(win.navigator, "onLine", { get: () => false });
+      await net("offline"); win.uxChannel.unsubscribePush("board");
+      const gone = sign();
+      await net("online");
+      return [gone, signs];
+    """)
+    assert out == [True, [False, True]]
+
+
 def test_no_network_shows_at_once_and_a_lost_line_is_tried_at_once(run):
     out = run("""
       await net("offline"); await net("offline");

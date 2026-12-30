@@ -3797,7 +3797,7 @@
 
   function forgetLine(line) {
     downLines = downLines.filter(function (l) { return l !== line; });
-    if (!downLines.length) setOffline(false); // nothing is left that could open
+    if (!downLines.length && navigator.onLine !== false) setOffline(false); // nothing is left that could open
   }
 
   function endLines(lines) {
@@ -3828,7 +3828,7 @@
       if (page === null) {
         endLines(Object.keys(pushSubs).map(function (key) { return pushSubs[key]; }).concat(wsLine));
       }
-      if (page === undefined) setOffline(true);
+      if (page === undefined && downLines.length) setOffline(true); // the app may have closed them meanwhile
       if (!page) return;
       return Promise.resolve(page).then(takeRegions).catch(function (err) {
         console.warn("[ux-channel] live regions not painted again", err); // the line opens all the same
