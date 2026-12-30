@@ -406,7 +406,8 @@ name, together with the form. The progress bar and the button are optional.
 - An upload ends when no byte moves for `data-channel-timeout` (30 seconds), however long it takes in all. If the
   connection is lost before the last byte, the visitor reads that nothing was saved. Nothing is sent again by
   itself, except after an expired Cap.
-- **Leaving the page ends the upload.** Nothing is saved then either.
+- **Leaving the page ends the upload.** Nothing is saved then either. While bytes are on their way the browser asks
+  the visitor first, with a text of its own. Phones often do not ask, so do not rely on it.
 - A file field with an action of its own and `data-channel-on="change"` sends as soon as a file is chosen.
   It is empty after every end, so that the same file can be chosen again. Without a form, give each such field a
   component of its own (`data-channel-id`): the progress bar and the button belong to all uploads of one.

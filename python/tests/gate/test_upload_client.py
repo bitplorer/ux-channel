@@ -41,6 +41,8 @@ WANT = {
     "expired after a lost answer and a cut": 3,
     "expired after a cancel": 2,
     "expired after a replaced one and a lost answer": 3,
+    "leaving the page": [False, True, True, False, False],  # it asks while bytes are on their way
+    "leaving after an end halfway": [[True, False]] * 3,
     "a second click": [1, 0],
     "another file meanwhile": [1, True],
     "ends of a field that sends on change": [0, 0, 0],

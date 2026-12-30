@@ -2642,6 +2642,10 @@
       Object.keys(init.headers).forEach(function (name) { xhr.setRequestHeader(name, init.headers[name]); });
       xhr.upload.onprogress = function (ev) { onProgress(ev.total ? ev.loaded / ev.total : 0); };
       xhr.upload.onload = function () { onProgress(1); };
+      // Leaving the page ends the upload, so the browser asks first. Both ends: an early answer has no end of the upload.
+      function ask(ev) { ev.preventDefault(); }
+      window.addEventListener("beforeunload", ask);
+      xhr.upload.onloadend = xhr.onloadend = function () { window.removeEventListener("beforeunload", ask); };
       var received = { get: function (name) { return xhr.getResponseHeader(name); } };
       xhr.onload = function () {
         resolve({

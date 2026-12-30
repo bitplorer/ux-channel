@@ -1,0 +1,1 @@
+- The browser asks before the visitor leaves the page while files are being sent. Leaving ends the upload.
