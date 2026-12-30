@@ -32,6 +32,8 @@ WANT = {
     "the next row came under the focus": [['del {"i":1}'], True],
     "the next item got the focus": [['del {"i":1}'], MOVED, ['del {"i":1}', 'del {"i":3}']],
     "the next item got the focus, with space": [['del {"i":1}'], MOVED],
+    "the next item got the focus, Enter comes up late": [['del {"i":1}'], MOVED],
+    "the next item got the focus, Shift comes up late": [['del {"i":1}'], MOVED],
     "a held Enter": ['del {"i":1}'],
     "a held Enter in a field": ["add {}"],
     "two rows without args with the keyboard": [["save {}"] * 2, ""],

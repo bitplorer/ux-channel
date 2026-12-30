@@ -33,6 +33,17 @@ async function twice(t, html) {
 }
 // As a script does it, and some assistive technology: no pointer and no key comes before the click.
 const click = (t, nth) => t.ev(`document.querySelectorAll("#r button")[${nth}].click()`);
+const half = (t, type, key) => t.input("Key", { type, key, code: key, windowsVirtualKeyCode: { Enter: 13, Shift: 16, " ": 32 }[key], ...(type === "keyDown" && key !== "Shift" && { text: key === " " ? key : "\r" }) });
+// Another key comes up while space is down for the second press.
+const overlap = (first, other) => ({ html: group(1, 2, 3), async run(t) {
+  await t.ev(`document.querySelectorAll("#r button")[0].focus()`);
+  await half(t, "keyDown", other);
+  if (first !== other) await t.key(first);
+  await t.answer([paint(group(2, 3))]);
+  await half(t, "keyDown", " "); await half(t, "keyUp", other); await t.painted();
+  await half(t, "keyUp", " "); await t.painted();
+  return [await t.sent(), await said(t)];
+} });
 const pair = (how, before, after) => ({ html: before, async run(t) {
   await how(t, 0);
   await t.answer(after ? [paint(after)] : []);
@@ -97,6 +108,8 @@ export const cases = {
     await t.key(" "); await t.answer([paint(group(2, 3))]); await t.key(" ");
     return [await t.sent(), await said(t)];
   } },
+  "the next item got the focus, Enter comes up late": overlap("Enter", "Enter"),
+  "the next item got the focus, Shift comes up late": overlap(" ", "Shift"),
   "a held Enter": { html: rows([1, 2, 3]), async run(t) {
     await enter(t, 0); await t.key("Enter", { autoRepeat: true }); await t.answer([paint(rows([2, 3]))]);
     await t.key("Enter", { autoRepeat: true });

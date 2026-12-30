@@ -418,10 +418,14 @@ def test_a_second_click_while_the_first_runs_is_dropped():
 def test_a_second_click_does_not_hit_the_row_that_moved_up():
     double, later = _run("""
         const first = () => t.win.document.querySelector(".del");
-        first().click(); await t.settle(); await t.answerAll();
-        first().remove(); await t.wait(60); first().click(); await t.settle();
+        const press = () => { // click() alone has no pointer: it counts for its own control
+          for (const name of ["pointerdown", "click"]) first().dispatchEvent(new t.win.MouseEvent(name, { bubbles: true, cancelable: true, detail: 1 }));
+          return t.settle();
+        };
+        await press(); await t.answerAll();
+        first().remove(); await t.wait(60); await press();
         const double = t.sent();
-        await t.wait(300); first().click(); await t.settle();
+        await t.wait(300); await press();
         return [double, t.sent()];
     """)
     assert double == ['del {"i":1}']

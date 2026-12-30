@@ -3450,8 +3450,12 @@
     return !!el.closest("[data-channel-action]") || (!!form && (form.hasAttribute("data-channel-action") || !!qs("[data-channel-action]", form)));
   }
 
-  function onKeyUp() {
-    keyUp = setTimeout(function () { keyed = false; }); // the click of space comes right after this event
+  // The click of space comes right after its keyup, and another key may have come up before.
+  function onKeyUp(ev) {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    keyed = true;
+    clearTimeout(keyUp);
+    keyUp = setTimeout(function () { keyed = false; });
   }
 
   function onKeyDown(ev) {
