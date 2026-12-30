@@ -2909,10 +2909,18 @@
   var steps = 0; // counts what can bring the visitor to another control: a press of the pointer, or a key other than Enter and space
   var keyed = false; // Enter or space is down: a click that comes now is from the key
   var keyUp;
+  // A press counts from where and when it goes down, however long it is held: the place,
+  // and the calls that it may repeat. Null once a call has used it.
+  var pressed = null;
+
+  function notePress(ev) {
+    pressed = { x: ev.clientX, y: ev.clientY, calls: Object.assign({}, signalCooling, signalInFlight) };
+  }
 
   function noteClick(ev) {
     var on = ev.detail && ev.target.closest("[data-channel-action], button, input");
-    clicked = on ? { x: ev.clientX, y: ev.clientY, box: on.getBoundingClientRect() } : null;
+    var at = pressed && pressed.x !== undefined ? pressed : ev; // a key has no place
+    clicked = on ? { x: at.x, y: at.y, box: on.getBoundingClientRect() } : null;
   }
 
   // The visitor did not go anywhere since the call `last`: the pointer is in the same box, or
@@ -2928,8 +2936,11 @@
   // `moved`: on what the answer put in the place of its control.
   function repeated(ctrl, key, action, signal) {
     var item = takeForm(ctrl), found = null;
-    Object.keys(signalCooling).forEach(function (k) {
-      var last = signalCooling[k];
+    var calls = Object.assign({}, (clicked || keyed) && pressed && pressed.calls, signalCooling);
+    pressed = null;
+    Object.keys(calls).forEach(function (k) {
+      var last = calls[k];
+      if (!last.cooled) return; // no answer yet, or its next submit went out
       var same = k === key && (ctrl.getAttribute("id") || hasArgs(item.key) || sameThing(last.item.thing, item.thing, last.item));
       if (!same && !(last.action === action && last.signal === signal && samePlace(last))) return;
       if (formEditedAfter(ctrl, last.item.taken) || (last.refused && !sameSubmit(item, last.item))) return;
@@ -3059,6 +3070,7 @@
         if (holder.item.event && !holder.next) holder.item.event.over(holder.refused);
         if (holder.live) return;
         if (sendWaiting(holder)) return;
+        holder.cooled = true;
         signalCooling[key] = holder;
         setTimeout(function () {
           if (signalCooling[key] === holder) delete signalCooling[key];
@@ -3334,6 +3346,7 @@
     steps++;
     clicked = null;
     keyed = false;
+    notePress(ev);
     pressId = ev.pointerId;
     if (spentPress === pressId) spentPress = null; // a mouse has the same id each time
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
@@ -3461,6 +3474,7 @@
   function onKeyDown(ev) {
     clearTimeout(keyUp);
     keyed = ev.key === "Enter" || ev.key === " ";
+    if (keyed && !ev.repeat) notePress(ev);
     if (!keyed) steps++;
     // A held key is one press. After a paint it would press what has the focus then.
     else if (ev.key === "Enter" && ev.repeat && pressesControl(ev.target)) ev.preventDefault();
