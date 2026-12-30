@@ -26,6 +26,7 @@ WANT = {
     "a name that only the parser takes": ["x", "new", ["!no"], True, 2, 2, 2],
     "all go": [["destroy a"], [0, [], 2]],
     "another adapter or tag": [["destroy a", "destroy b", 'mount a {"n":1}', 'mount b {"n":1}'], [2, "article", "fixed"]],
+    "an adapter whose script arrives late": [[], ['mount a {"n":2,"m":1}'], ["a"]],
     "an adapter that nobody has": [["destroy a"], 0],
     "painted while it loads": [['mount a {"n":1}'], ['update a {"n":2} all'], 1],
     "gone while it loads": [['mount a {"n":1}', "destroy a"], [0, []]],

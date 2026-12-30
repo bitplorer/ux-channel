@@ -4122,14 +4122,7 @@
     closeOnBackdrop();
     afterPaint(null);
     document.addEventListener("visibilitychange", onVisible);
-    // Adapters (builtins.js / widgets.js) often load *after* this file (defer order).
-    // Scan now + after microtasks/ticks so late register() still mounts hosts.
-    scanBridges();
-    try {
-      if (typeof queueMicrotask === "function") queueMicrotask(scanBridges);
-    } catch (eM) {}
-    setTimeout(scanBridges, 0);
-    setTimeout(scanBridges, 50);
+    scanBridges(); // an adapter that comes later mounts its own hosts (ux-bridge.js register)
     autoSubscribePush();
     autoSubscribeWs();
   }

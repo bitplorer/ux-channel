@@ -29,7 +29,7 @@ ux-channel.js → ux-bridge.js → ux-inspector? → ux-webrtc?
 | All scripts once, correct order | Mount islands, single click handler | Happy path |
 | Second `ux-channel.js` | **No-op** (warn) | Avoids double Intent posts |
 | Second `ux-bridge.js` | **No-op** (warn) | Preserves adapters + instances |
-| Re-include `builtins` / `widgets` | Re-register packages + `scan` | Safe overwrite by name |
+| Re-include `builtins` / `widgets` | Re-register packages | Safe overwrite by name |
 | Pack **before** `ux-bridge` | Warn + return; page stays up | Load bridge first, then the pack again |
 | Multiple bridge hosts | Independent `instances[id]` | Different `data-channel-bridge-id` |
 | Morph / swap around a mounted host | Same id, package and tag: the widget stays | [What stays](../bridges/BRIDGE_CONTRACT.md); a browser without `moveBefore` takes the element out for a moment, so its field says `blur` and an iframe in it loads again |
@@ -61,7 +61,7 @@ ux-channel.js → ux-bridge.js → ux-inspector? → ux-webrtc?
 2. **Double `ux-bridge`** wiped the adapter registry.
    Guard: skip re-init if `uxBridge.register` exists.
 3. **Defer order race**: channel `scan()` ran before packs registered → empty instances.
-   Fix: channel rescan on microtask/0ms/50ms; adapters call `scan` after register.
+   Fix: `register` mounts the hosts that wait for its package, however late its script comes. An adapter does not call `scan`.
 4. **Raw `as_dict()` in HTML** broke `data-channel-args` → 401.
    Use `str(control)` / escaped attrs.
 

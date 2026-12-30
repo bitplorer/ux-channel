@@ -189,7 +189,6 @@ def index():
           if (handle && handle[method]) return handle[method].apply(handle, args||[]);
         }}
       }});
-      uxBridge.scan(document);
     }});
   </script>
   <style>
