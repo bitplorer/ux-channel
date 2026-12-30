@@ -92,6 +92,7 @@
     "ux_channel.protocol.errors",
     "ux_channel.protocol.json_codec",
     "ux_channel.protocol.navigate_markers",
+    "ux_channel.protocol.ops",
     "ux_channel.protocol.types",
     "ux_channel.security.limits",
     "ux_channel.security.ratelimit",
@@ -200,6 +201,11 @@
       "kind": "function",
       "signature": "(self, value: Any, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot], ran: list[str]) -> Result"
      },
+     "_enforce_limits": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, result: Result) -> None"
+     },
      "_finalize": {
       "doc": "",
       "kind": "function",
@@ -235,6 +241,11 @@
       "kind": "function",
       "signature": "(self, exc: BaseException, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot], ran: list[str]) -> Optional[Result]"
      },
+     "_leave_out": {
+      "doc": "Take out of a Result what cannot be sent: the paints, else all but the ops that leave the page.",
+      "kind": "function",
+      "signature": "(self, result: Result, code: str) -> None"
+     },
      "_lock_for_key": {
       "doc": "Return the lock for ``key``, or None when ``key`` cannot be weak.",
       "kind": "function",
@@ -256,9 +267,9 @@
       "signature": "(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]"
      },
      "_over_limits": {
-      "doc": "",
+      "doc": "The refusal of a Result that cannot be sent. After an action that succeeded there is none.",
       "kind": "function",
-      "signature": "(self, intent: Intent, result: Result) -> Optional[Result]"
+      "signature": "(self, intent: Intent, result: Result, handler_ran: bool) -> Optional[Result]"
      },
      "_owner_lock": {
       "doc": "",
@@ -592,6 +603,12 @@
     "public": false,
     "signature": "(value: Any) -> str"
    },
+   "_done_not_shown": {
+    "doc": "The answer when the action has run and succeeded, but its page cannot be painted.",
+    "kind": "function",
+    "public": false,
+    "signature": "(code: str, meta: Mapping[str, Any], ops: Sequence[Any]=()) -> Result"
+   },
    "_expired": {
     "doc": "",
     "kind": "function",
@@ -621,6 +638,18 @@
     "kind": "function",
     "public": false,
     "signature": "(result: Result) -> Result"
+   },
+   "_only_leaving": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(op: dict[str, Any]) -> Optional[dict[str, Any]]"
+   },
+   "_painted": {
+    "doc": "The painting after an action. ``_encode`` makes its error \"done, but not shown\".",
+    "kind": "function",
+    "public": false,
+    "signature": "(later: Later) -> Any"
    },
    "_policy_before": {
     "doc": "The process-wide policy engine, once rules are registered.",
@@ -669,6 +698,12 @@
     "kind": "function",
     "public": false,
     "signature": "(result: Result) -> Result"
+   },
+   "_without_paints": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(op: dict[str, Any]) -> Optional[dict[str, Any]]"
    },
    "cap_key": {
     "doc": "The idempotency key of a form post: a second click sends the same Cap again.",

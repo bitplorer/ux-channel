@@ -62,6 +62,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union
 
 from ux_channel.render.html_safe import SafeHtml
 from ux_channel.host.off_loop import Later
+from ux_channel.protocol.errors import ActionError
 from ux_channel.protocol.types import Result
 from ux_channel.security.limits import log_text
 from ux_channel.host.context import (
@@ -531,7 +532,7 @@ class RegionBook:
                 return args, call_kwargs, principal, scope
 
             def _coerce_out(out: Any, principal: Any, scope: dict) -> Any:
-                if isinstance(out, Result):
+                if isinstance(out, (Result, ActionError)):
                     return out
                 rev = list(revalidate)
                 tmsg = toast

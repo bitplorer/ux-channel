@@ -543,26 +543,23 @@ def test_redis_leave_compare_and_delete_survives_the_replace_window() -> None:
     assert "old" not in kept
 
 
-def test_limit_exceeded_keeps_idempotency_slot() -> None:
+def test_limit_exceeded_stores_that_the_work_is_done() -> None:
     store = MemoryIdempotencyStore(max_keys=10)
     reg = ActionRegistry(
-        _SECRET, require_cap=False, idempotency_store=store, max_ops=0
+        _SECRET, require_cap=False, idempotency_store=store, max_ops=1
     )
     calls = {"n": 0}
 
     def pay() -> Result:
         calls["n"] += 1
-        return Result.success(toast("too many"))
+        return Result.success(toast("too"), toast("many"))
 
     reg.register("Pay.go", pay)
     first = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
-    assert first.ok is False
-    assert first.error is not None
-    assert first.error.code == "payload_too_large"
+    assert first.ok and first.meta["not_shown"] == "payload_too_large"
     second = reg.dispatch(_intent("Pay.go", idempotency_key="k"))
     assert calls["n"] == 1
-    assert second.error is not None
-    assert second.error.code == "unavailable"
+    assert second.ok and second.ops == first.ops
 
 
 def test_cancelled_error_releases_idempotency_slot() -> None:

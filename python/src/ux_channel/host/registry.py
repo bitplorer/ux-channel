@@ -49,6 +49,7 @@ from ux_channel.host.context import (
 )
 from ux_channel.protocol.navigate_markers import Navigate
 from ux_channel.protocol.errors import ActionError
+from ux_channel.protocol.ops import toast
 from ux_channel.host.hooks import AfterHook, BeforeHook, HookList
 
 def _call_encode_result(*args, **kwargs):
@@ -168,7 +169,7 @@ def _refusal_snapshot(result: Result) -> Optional[Result]:
     )
 
 from ux_channel.protocol.json_codec import JsonLimitError, check_json_limits
-from ux_channel.protocol.types import ErrorObject, Intent, Result, plain_id
+from ux_channel.protocol.types import ErrorObject, Intent, Result, map_ops, plain_id
 
 if TYPE_CHECKING:
     from ux_channel.devtools.enterprise import ActionPolicy
@@ -178,6 +179,7 @@ if TYPE_CHECKING:
 ActionHandler = Callable[..., Any]
 logger = logging.getLogger("ux_channel.host.registry")
 SYNC_LOCK_TIMEOUT_S = 30.0
+NOT_SHOWN = "Done, but this page could not be updated. Reload it."
 
 
 def _bound_origin_host(request: Any) -> str | None:
@@ -246,6 +248,33 @@ _PER_TOKEN_CLAIMS = frozenset({"iat", "exp", "nbf", "jti"})
 
 class _CapRefused(ActionError):
     """A Cap this dispatch refused itself, before its action."""
+
+
+def _done_not_shown(code: str, meta: Mapping[str, Any], ops: Sequence[Any] = ()) -> Result:
+    """The answer when the action has run and succeeded, but its page cannot be painted.
+
+    Never a failure: the visitor would do the work a second time. ``code`` is why, for callers
+    that show no notice. The notice is first, as nothing after a ``navigate`` is applied.
+    """
+    meta = {k: v for k, v in meta.items() if v is not None}
+    return Result(ops=[toast(NOT_SHOWN, level="warning"), *ops], meta={**meta, "not_shown": code})
+
+
+def _painted(later: Later) -> Any:
+    """The painting after an action. ``_encode`` makes its error "done, but not shown"."""
+    try:
+        return later()
+    except Exception:  # noqa: BLE001
+        logger.exception("painting failed")
+        return Result.failure("render_error", "painting failed", refresh_errors=[])
+
+
+def _without_paints(op: dict[str, Any]) -> Optional[dict[str, Any]]:
+    return None if "html" in op or "props" in op else op
+
+
+def _only_leaving(op: dict[str, Any]) -> Optional[dict[str, Any]]:
+    return op if op.get("op") in ("navigate", "reload", "push_url") or op.get("ops") else None
 
 
 def _expired(result: Result) -> bool:
@@ -1278,7 +1307,7 @@ class ActionRegistry:
             result = self._after_hook_result(intent, hook, result, out, refusal)
         if not renewable:
             result = _not_renewable(result)
-        over = self._over_limits(intent, result)
+        over = self._over_limits(intent, result, handler_ran)
         if over is None and slot and handler_ran:
             await off_loop([self.idempotency_store], self._idem_store, intent, result, slot, handler_ran)
         if cancelled is not None:
@@ -1346,20 +1375,39 @@ class ActionRegistry:
         handler_ran: bool,
     ) -> Result:
         """Limits, idempotency store, outbound op filter and trace, after the hooks."""
-        refusal = self._over_limits(intent, result)
+        refusal = self._over_limits(intent, result, handler_ran)
         if refusal is not None:
             return refusal
         self._idem_store(intent, result, slot, handler_ran)
         return self._outbound(intent, result, tid)
 
-    def _over_limits(self, intent: Intent, result: Result) -> Optional[Result]:
+    def _enforce_limits(self, result: Result) -> None:
+        enforce_result_limits(
+            result,
+            max_html_bytes=self.max_html_bytes,
+            max_ops=self.max_ops,
+            max_result_bytes=self.max_result_bytes,
+        )
+
+    def _leave_out(self, result: Result, code: str) -> None:
+        """Take out of a Result what cannot be sent: the paints, else all but the ops that leave the page."""
+        for keep in (_without_paints, _only_leaving):
+            try:
+                less = _done_not_shown(code, result.meta, map_ops(result.ops, keep))
+                self._enforce_limits(less)
+                break
+            except Exception:  # noqa: BLE001 - too large, or nobody could check it
+                continue
+        else:
+            known = ("action", "request_id", "duration_ms", "runtime", "trace_id")
+            less = _done_not_shown(code, {k: result.meta[k] for k in known if k in result.meta})
+        result.ops, result.meta = less.ops, less.meta
+
+    def _over_limits(self, intent: Intent, result: Result, handler_ran: bool) -> Optional[Result]:
+        """The refusal of a Result that cannot be sent. After an action that succeeded there is none."""
+        done = handler_ran and result.ok
         try:
-            enforce_result_limits(
-                result,
-                max_html_bytes=self.max_html_bytes,
-                max_ops=self.max_ops,
-                max_result_bytes=self.max_result_bytes,
-            )
+            self._enforce_limits(result)
         except LimitExceeded as exc:
             logger.error("payload_too_large action=%s err=%s", log_text(intent.action), exc)
             _trace_api().get_tracer().emit(
@@ -1367,8 +1415,11 @@ class ActionRegistry:
                 f"payload_too_large: {exc}",
                 request_id=intent.request_id,
                 action=intent.action,
-                ok=False,
+                ok=done,
             )
+            if done:
+                self._leave_out(result, "payload_too_large")
+                return None
             from ux_channel.protocol.error_map import ensure_error_meta
 
             return ensure_error_meta(
@@ -1379,8 +1430,11 @@ class ActionRegistry:
                     request_id=intent.request_id,
                 )
             )
-        except TypeError as exc:  # its ops are not ops: nobody could check them
+        except Exception as exc:  # noqa: BLE001 - no ops, or no JSON: nobody could check them
             logger.error("bad_ops action=%s err=%s", log_text(intent.action), exc)
+            if done:
+                self._leave_out(result, "encode_error")
+                return None
             from ux_channel.protocol.error_map import ensure_error_meta
 
             return ensure_error_meta(
@@ -1460,22 +1514,29 @@ class ActionRegistry:
     ) -> Result:
         """Encode what the handler returned, and keep the claim unless it says that it failed.
 
-        Whatever goes wrong from here on, a repeat must not run the work again.
+        Whatever goes wrong from here on, a repeat must not run the work again, and the
+        answer says that the work is done.
         """
         if slot:
             slot.done = True
-        result = _call_encode_result(
-            value,
-            renderer=self._renderer,
-            default_target=intent.target,
-            meta={k: v for k, v in meta.items() if v is not None},
-        )
-        # ``render_error``: only the refresh after the work failed.
-        done = result.ok or getattr(result.error, "code", "") == "render_error"
+        meta = {k: v for k, v in meta.items() if v is not None}
+        try:
+            result = _call_encode_result(
+                value, renderer=self._renderer, default_target=intent.target, meta=meta
+            )
+        except Exception:  # noqa: BLE001
+            logger.exception("encode_error action=%s", log_text(intent.action))
+            if ran[:1] != ["ok"] or (isinstance(value, Mapping) and not value.get("ok", True)):
+                return Result.failure("encode_error", "internal error", **meta)
+            return _done_not_shown("encode_error", meta)
+        if result.error is not None and result.error.code == "render_error" and "refresh_errors" in result.meta:
+            # Of ``refresh``, after the work. Without the list it is the action's own failure.
+            logger.error("render_error action=%s err=%s", log_text(intent.action), log_text(result.error.message, 500))
+            result = _done_not_shown("render_error", result.meta, result.ops)
         if slot:
-            slot.done = done
-        if not done and ran[:1] == ["ok"]:
-            ran[0] = "failed"  # a mapping can say so too, which ``_status`` does not read
+            slot.done = result.ok
+        if ran:  # a mapping can say so too, which ``_status`` does not read
+            ran[0] = "ok" if result.ok else "failed"
         return result
 
     def _build_ctx(
@@ -1987,7 +2048,7 @@ class ActionRegistry:
                 raise
             if not inspect.isawaitable(value):
                 ran.append(_status(value))
-            return value() if isinstance(value, Later) else value
+            return _painted(value) if isinstance(value, Later) else value
         finally:
             lock.release()
 
@@ -2089,22 +2150,9 @@ class ActionRegistry:
                     t0,
                 )
 
-            try:
-                result = self._encode(value, intent, meta, slot, ran)
-            except Exception:  # noqa: BLE001
-                logger.exception("encode_error action=%s", intent.action)
-                return self._finalize(
-                    intent,
-                    Result.failure(
-                        "encode_error",
-                        "internal error",
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
             return self._finalize(
                 intent,
-                _with_client_ops(result),
+                _with_client_ops(self._encode(value, intent, meta, slot, ran)),
                 t0,
                 slot=slot,
                 handler_ran=True,
@@ -2271,7 +2319,7 @@ class ActionRegistry:
                         self._run_with_timeout(body if whole is handler else handler, bound), ran
                     )
                     if isinstance(value, Later):
-                        work = asyncio.create_task(asyncio.to_thread(value))
+                        work = asyncio.create_task(asyncio.to_thread(_painted, value))
                 else:
                     waiting = self._wait_alone(_cap)
                     # Preserve ContextVars (principal) across threads
@@ -2347,22 +2395,8 @@ class ActionRegistry:
                     t0,
                 )
 
-            try:
-                result = self._encode(value, intent, meta, slot, ran)
-            except Exception:  # noqa: BLE001
-                logger.exception("encode_error action=%s", intent.action)
-                return await self._finalize_async(
-                    intent,
-                    Result.failure(
-                        "encode_error",
-                        "internal error",
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
-            return await self._finalize_async(
-                intent, _with_client_ops(result), t0, slot, handler_ran=True
-            )
+            result = _with_client_ops(self._encode(value, intent, meta, slot, ran))
+            return await self._finalize_async(intent, result, t0, slot, handler_ran=True)
         finally:
             try:
                 if _may_run_again(slot, ran):

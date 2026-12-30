@@ -56,6 +56,7 @@ def main(argv: list[str] | None = None) -> int:
     )
     p.add_argument("--list", action="store_true", help="list scenarios and exit")
     p.add_argument("--report", default="soak-report.json")
+    p.add_argument("--no-time-limits", action="store_true", help="report the p95 times, but do not fail on them")
     p.add_argument("--no-ticket", action="store_true", help="disable ticket requirement on app")
     p.add_argument("--max-peers", type=int, default=32)
     p.add_argument("--spawn-port", type=int, default=8765)
@@ -77,6 +78,8 @@ def main(argv: list[str] | None = None) -> int:
             return 2
 
     slo = SloConfig.for_mode(args.mode)
+    if args.no_time_limits:
+        slo.p95_rtc_ms = slo.p95_action_ms = None
     report = SoakReport(mode=args.mode, started_at=time.time(), slo=slo.__dict__)
 
     # --- open target ---
