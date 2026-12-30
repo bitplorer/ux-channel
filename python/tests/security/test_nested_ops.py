@@ -13,6 +13,7 @@ import pytest
 from ux_channel import ActionRegistry, Intent, Result
 from ux_channel.enhance.negotiation import SurfaceSet, negotiate_ops
 from ux_channel.host.idempotency import MemoryIdempotencyStore
+from ux_channel.host.registry import NOT_SHOWN
 from ux_channel.security.limits import LimitExceeded, enforce_result_limits
 from ux_channel.security.security import filter_outbound_ops
 from ux_channel.transport.push import PushBus
@@ -156,8 +157,8 @@ def test_ops_are_filtered_or_refused_on_every_way_out(way, kind, nested, caplog)
         assert "toast" in sent and "javascript" not in sent and "onclick" not in sent
         assert LINK["href"] == "javascript:x" and "onclick" in HTML["html"]  # the caller's own stay
     elif "action" in way:
-        sent = json.dumps(WAYS[way](result))
-        assert "internal" in sent and "toast" not in sent
+        sent = WAYS[way](result)
+        assert [op["message"] for op in sent["ops"]] == [NOT_SHOWN] and sent["meta"]["not_shown"] == "encode_error"
         assert "bad_ops action=go" in caplog.text
     else:
         with pytest.raises(TypeError, match="ops must be a list or a tuple"):

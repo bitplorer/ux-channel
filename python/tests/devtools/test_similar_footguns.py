@@ -1,6 +1,7 @@
 """Regression: footguns similar to after-hook Result clobber."""
 
 from ux_channel import Channel, Intent, Region
+from ux_channel.host.registry import NOT_SHOWN
 
 SECRET = "dev-secret-key-32chars-minimum!!!!"
 
@@ -24,8 +25,8 @@ def test_revalidate_skips_unknown_region_partial_ok():
     assert any(o.get("op") == "toast" for o in r.ops)
 
 
-def test_revalidate_unknown_only_fails_with_notice_but_keeps_warning_toast():
-    """Total paint failure is fail-closed; notice becomes warning toast on failed Result."""
+def test_an_action_whose_regions_are_all_unknown_says_that_the_page_is_old():
+    """The action has run, so it is no failure. Its own notice is a warning, next to the one about the page."""
     ch = Channel.boot(secret=SECRET)
 
     @ch.on(name="A.ghost")
@@ -35,9 +36,8 @@ def test_revalidate_unknown_only_fails_with_notice_but_keeps_warning_toast():
     r = ch.registry.dispatch(
         Intent(action="A.ghost", args={}, cap=ch.mint("A.ghost", {}))
     )
-    assert not r.ok
-    assert r.error and r.error.code == "render_error"
-    assert any(o.get("op") == "toast" for o in r.ops)
+    assert r.ok and r.meta["not_shown"] == "render_error"
+    assert [(o["message"], o["level"]) for o in r.ops] == [(NOT_SHOWN, "warning"), ("only toast", "warning")]
 
 
 def test_region_uid_overwrite_last_wins():

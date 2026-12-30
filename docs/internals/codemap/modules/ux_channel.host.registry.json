@@ -32,12 +32,7 @@
    ]
   },
   "imports_external": {
-   "function_level": {
-    "stdlib": [
-     "concurrent.futures",
-     "contextvars"
-    ]
-   },
+   "function_level": {},
    "module_level": {
     "redis": [
      "redis.exceptions"
@@ -92,6 +87,7 @@
     "ux_channel.protocol.errors",
     "ux_channel.protocol.json_codec",
     "ux_channel.protocol.navigate_markers",
+    "ux_channel.protocol.ops",
     "ux_channel.protocol.types",
     "ux_channel.security.limits",
     "ux_channel.security.ratelimit",
@@ -163,7 +159,7 @@
       "signature": "(self, intent: Intent, principal: Optional[Principal], t0: float, cap_data: Optional[Mapping[str, Any]]=None) -> ActionContext"
      },
      "_call_sync_handler": {
-      "doc": "Run sync handler; apply timeout; never drop awaitables silently.",
+      "doc": "Run a sync handler to its end; never drop awaitables silently.",
       "kind": "function",
       "signature": "(self, handler: ActionHandler, bound: dict[str, Any], ran: list[str], claim: Callable[[], None]) -> Any"
      },
@@ -200,6 +196,11 @@
       "kind": "function",
       "signature": "(self, value: Any, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot], ran: list[str]) -> Result"
      },
+     "_enforce_limits": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, result: Result) -> None"
+     },
      "_finalize": {
       "doc": "",
       "kind": "function",
@@ -230,10 +231,10 @@
       "kind": "function",
       "signature": "(self, intent: Intent, result: Result, slot: Optional[_IdemSlot], handler_ran: bool) -> None"
      },
-     "_late_result": {
-      "doc": "The Result of a sync handler that ended after its timeout; None if it has none.",
+     "_leave_out": {
+      "doc": "Take out of a Result what cannot be sent: the paints, else all but the ops that leave the page.",
       "kind": "function",
-      "signature": "(self, exc: BaseException, intent: Intent, meta: dict[str, Any], slot: Optional[_IdemSlot], ran: list[str]) -> Optional[Result]"
+      "signature": "(self, result: Result, code: str) -> None"
      },
      "_lock_for_key": {
       "doc": "Return the lock for ``key``, or None when ``key`` cannot be weak.",
@@ -256,9 +257,9 @@
       "signature": "(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]"
      },
      "_over_limits": {
-      "doc": "",
+      "doc": "The refusal of a Result that cannot be sent. After an action that succeeded there is none.",
       "kind": "function",
-      "signature": "(self, intent: Intent, result: Result) -> Optional[Result]"
+      "signature": "(self, intent: Intent, result: Result, handler_ran: bool) -> Optional[Result]"
      },
      "_owner_lock": {
       "doc": "",
@@ -522,21 +523,6 @@
     "methods": {},
     "public": false
    },
-   "_EndedLate": {
-    "bases": [
-     "TimeoutError"
-    ],
-    "doc": "A sync handler ended, but after ``action_timeout_s``. ``ended`` is its finished future.",
-    "kind": "class",
-    "methods": {
-     "__init__": {
-      "doc": "",
-      "kind": "function",
-      "signature": "(self, ended: Any) -> None"
-     }
-    },
-    "public": false
-   },
    "_IdemSlot": {
     "bases": [],
     "decorators": [
@@ -592,6 +578,12 @@
     "public": false,
     "signature": "(value: Any) -> str"
    },
+   "_done_not_shown": {
+    "doc": "The answer when the action has run and succeeded, but its page cannot be painted.",
+    "kind": "function",
+    "public": false,
+    "signature": "(code: str, meta: Mapping[str, Any], ops: Sequence[Any]=()) -> Result"
+   },
    "_expired": {
     "doc": "",
     "kind": "function",
@@ -621,6 +613,18 @@
     "kind": "function",
     "public": false,
     "signature": "(result: Result) -> Result"
+   },
+   "_only_leaving": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(op: dict[str, Any]) -> Optional[dict[str, Any]]"
+   },
+   "_painted": {
+    "doc": "The painting after an action. ``_encode`` makes its error \"done, but not shown\".",
+    "kind": "function",
+    "public": false,
+    "signature": "(later: Later) -> Any"
    },
    "_policy_before": {
     "doc": "The process-wide policy engine, once rules are registered.",
@@ -652,6 +656,12 @@
     "public": false,
     "signature": "(end: Any) -> str"
    },
+   "_stopped": {
+    "doc": "The answer of an action that a time limit ended. Not ``retryable``: part of the work may be done.",
+    "kind": "function",
+    "public": false,
+    "signature": "(meta: Mapping[str, Any]) -> Result"
+   },
    "_sync_owner": {
     "doc": "Component instance for a bound method, otherwise the function itself.",
     "kind": "function",
@@ -669,6 +679,12 @@
     "kind": "function",
     "public": false,
     "signature": "(result: Result) -> Result"
+   },
+   "_without_paints": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(op: dict[str, Any]) -> Optional[dict[str, Any]]"
    },
    "cap_key": {
     "doc": "The idempotency key of a form post: a second click sends the same Cap again.",

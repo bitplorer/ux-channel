@@ -44,7 +44,7 @@ def test_async_timeout():
     assert r.error and r.error.code == "timeout"
 
 
-def test_sync_timeout():
+def test_a_sync_action_that_is_late_says_what_happened(caplog):
     ch = Channel.boot(secret=SECRET)
     ch.registry.action_timeout_s = 0.05
 
@@ -54,8 +54,8 @@ def test_sync_timeout():
         return ch.done(notice="late")
 
     r = ch.registry.dispatch(Intent(action="A.sslow", args={}, cap=ch.mint("A.sslow", {})))
-    assert not r.ok
-    assert r.error and r.error.code == "timeout"
+    assert r.ok and r.ops[0]["message"] == "late"
+    assert "action_late action=A.sslow limit_s=0.05" in caplog.text
 
 
 def test_paint_failure_skips_region_keeps_others():

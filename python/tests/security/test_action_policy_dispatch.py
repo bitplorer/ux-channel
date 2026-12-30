@@ -3,11 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import concurrent.futures
 import contextlib
 import functools
 import gc
 import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -525,21 +525,11 @@ def test_a_blocked_audit_sink_does_not_make_a_retry_run_the_action_again(ch, dis
     assert (seen["sink"] == seen["first caller"]) is (dispatch == "sync")
 
 
-def test_a_handler_that_finishes_after_its_timeout_is_recorded(ch, monkeypatch):
-    release = threading.Event()
-
-    def give_up(self, timeout=None):
-        release.set()
-        raise concurrent.futures.TimeoutError
-
-    def slow():
-        assert release.wait(30)
-
-    ch.on("Slow.go", audit=True)(slow)
+def test_a_handler_that_finishes_after_its_timeout_is_recorded(ch):
+    ch.registry.action_timeout_s = 0.01
+    ch.on("Slow.go", audit=True)(lambda: time.sleep(0.05))
     ch.audit_log = Sink()
-    cap = ch.mint("Slow.go")
-    monkeypatch.setattr(concurrent.futures.Future, "result", give_up)
-    assert refused(run(ch, cap, WRITER, "Slow.go", {}), "timeout")
+    assert ch.registry.dispatch(Intent(action="Slow.go", args={}, cap=ch.mint("Slow.go")), principal=WRITER).ok
     assert ch.audit_log.got == ["Slow.go"]
 
 

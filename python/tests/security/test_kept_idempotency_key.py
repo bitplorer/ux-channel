@@ -35,7 +35,7 @@ def call(ch, how, action="pay"):
     return ch.registry.dispatch(intent)
 
 
-def test_after_a_timeout_the_repeat_gets_the_result(ch):
+def test_a_late_action_and_its_repeat_get_the_result(ch):
     ch.registry.action_timeout_s = 0.05
     runs, seen = [], []
     ch.registry.after(lambda intent, result: seen.append(result.ok))
@@ -46,16 +46,15 @@ def test_after_a_timeout_the_repeat_gets_the_result(ch):
         time.sleep(0.3)
         return Result.success({"op": "toast", "message": "paid", "level": "info"})
 
-    first = call(ch, "sync")
-    assert (first.error.code, first.meta["action"]) == ("timeout", "pay")
-    again = call(ch, "sync")
-    assert again.ok and again.ops[0]["message"] == "paid"
+    for _ in range(2):
+        result = call(ch, "sync")
+        assert result.ok and result.ops[0]["message"] == "paid"
     assert len(runs) == 1
     assert seen == [True, True]
 
 
 @pytest.mark.parametrize("end", ["raises", "says no"])
-def test_after_a_timeout_a_handler_that_failed_can_run_again(ch, end):
+def test_a_late_action_that_failed_can_run_again(ch, end):
     ch.registry.action_timeout_s = 0.05
     runs = []
 
@@ -67,8 +66,8 @@ def test_after_a_timeout_a_handler_that_failed_can_run_again(ch, end):
             raise RuntimeError("no")
         return Result.failure("validation", "no")
 
-    assert call(ch, "sync").error.code == "timeout"
-    assert call(ch, "sync").error.code == "timeout"
+    code = "internal" if end == "raises" else "validation"
+    assert [call(ch, "sync").error.code for _ in range(2)] == [code, code]
     assert len(runs) == 2
 
 
@@ -97,8 +96,8 @@ def test_a_refresh_that_fails_does_not_free_the_key(ch, monkeypatch, how, kind, 
         monkeypatch.setattr(ch, "patch", fails)
     runs = []
     pays(ch, runs, kind, refresh=["total"])
-    assert call(ch, how).error.code in ("render_error", "internal")
-    assert call(ch, how).error.code == "unavailable"
+    for _ in range(2):
+        assert call(ch, how).meta["not_shown"] == "render_error"
     assert len(runs) == 1
 
 
@@ -139,7 +138,7 @@ def test_a_cancel_while_a_refresh_fails_does_not_free_the_key(ch):
         await asyncio.gather(*asyncio.all_tasks() - {asyncio.current_task()}, return_exceptions=True)
         return await ch.registry.async_dispatch(intent)
 
-    assert asyncio.run(main()).error.code == "unavailable"
+    assert asyncio.run(main()).meta["not_shown"] == "render_error"
     assert len(runs) == 1
 
 
