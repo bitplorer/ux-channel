@@ -3042,9 +3042,9 @@
   function copyText(button) {
     // Undefined without HTTPS.
     var done = navigator.clipboard ? navigator.clipboard.writeText(button.getAttribute("data-channel-copy")) : Promise.reject(new Error("no clipboard"));
-    done.then(function () { safeToast("Copied.", "success"); }, function (err) {
+    done.then(function () { safeToast("Copied.", "success"); }, function () {
       reportError("copy", { message: "Not copied. The browser did not allow it. Select the text and copy it yourself.",
-        code: "copy_failed", error: err, source: "client", level: "warning" });
+        code: "copy_failed", source: "client", level: "warning" });
     });
   }
 
@@ -3073,7 +3073,10 @@
       return;
     }
     var copy = ev.target.closest("button[data-channel-copy]");
-    if (copy) {
+    // Enter in a field clicks the submit button of its form: that must send, not copy.
+    if (copy && (copy.type !== "button" || !copy.getAttribute("data-channel-copy"))) {
+      console.warn("[ux-channel] data-channel-copy ignored: it needs a text and type=button", copy);
+    } else if (copy) {
       ev.preventDefault();
       if (ev.isTrusted && !isControlDisabled(copy)) copyText(copy); // only the visitor, no script
       return;

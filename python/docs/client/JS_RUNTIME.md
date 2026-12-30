@@ -269,7 +269,8 @@ the button is a `change`, which would send the form.
 The button copies the value of `data-channel-copy`, in the browser alone: no call goes out,
 also when it has a `data-channel-action`. Put the text itself there, not an `id`: then no other
 HTML on the page can change what is copied. It works for a click or a key of the visitor, not
-for `click()` of a script, and there is no op for it.
+for `click()` of a script, and there is no op for it. The `type="button"` is needed: Enter in a
+field clicks any other button of the form, and has to send the form.
 
 The visitor sees "Copied.", and a screen reader reads it out. If the browser refuses, or the
 page has no HTTPS, they see that it was not copied, and `channel:error` has the code
