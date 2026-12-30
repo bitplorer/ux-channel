@@ -2979,11 +2979,12 @@
 
   // Enter or space on what the answer to the last one gave the focus to, such as the first item of the
   // menu that it opened. Whatever its action is, the visitor did not go there. A field that calls on
-  // change is no such thing for itself: two quick presses of a checkbox are two.
-  function givenByAnswer(ctrl, key, action) {
+  // change is no such thing for itself: two quick presses of a checkbox are two. `field`: its action, if
+  // the press is on one.
+  function givenByAnswer(ctrl, key, field) {
     return byKey() && (pressed ? pressed.answers : answers).some(function (last) {
       return last.hasAnswer && last.press.keyed && last.press.steps === steps && last.key !== key
-        && !(last.live && (last.action === action || last.press.on === document.activeElement))
+        && !(last.live && (last.action === field || last.press.on === document.activeElement))
         && !formEditedAfter(ctrl, last.item.taken);
     });
   }
@@ -3046,7 +3047,7 @@
       return Promise.resolve();
     }
     // Not a blur: the text of a field and the event of a widget are never a second press.
-    var given = !item && (signal === "click" || signal === "submit") && givenByAnswer(ctrl, key, action);
+    var given = !item && (signal === "click" || signal === "submit") && givenByAnswer(ctrl, key);
     var again = replace || item ? null : repeated(ctrl, key, action, signal) || (given && { moved: true });
     if (again) {
       if (again.moved) tellVisitor(MOVED_TEXT);
@@ -3633,7 +3634,7 @@
     if (!isForm(form)) return;
     if (!ev.submitter) clicked = null; // Enter in a field
     hidePasswords(form);
-    if (!form.getAttribute("data-channel-action") && !ev.submitter && givenByAnswer(form, "", "")) {
+    if (!form.getAttribute("data-channel-action") && !ev.submitter && givenByAnswer(form, "")) {
       ev.preventDefault();
       tellVisitor(MOVED_TEXT);
       return;

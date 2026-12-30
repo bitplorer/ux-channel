@@ -259,6 +259,11 @@ export const cases = {
     await t.answer([{ op: "focus", target: "#y" }]); await t.key(" ");
     return seen(t);
   } },
+  "a checkbox opens a button with its action": { html: region(box) + `<button type="button" id="y" ${act("all", { sure: 1 })}>Sure</button>`, async run(t) {
+    await t.ev("x.focus()"); await t.key(" ");
+    await t.answer([{ op: "focus", target: "#y" }]); await t.key(" ");
+    return seen(t);
+  } },
   "a checkbox twice": { html: region(box), async run(t) {
     await t.ev("x.focus()"); await t.key(" ");
     await t.answer([paint(region(box.replace("{}", '{"on":1}').replace("<input", "<input checked")))]); await t.key(" ");

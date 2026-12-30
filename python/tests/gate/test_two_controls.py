@@ -49,6 +49,7 @@ WANT = {
     "a slow answer": [["toggle {}"], ["toggle {}", "allow {}"], MOVED],
     "the same button with another action": [["toggle {}"], MOVED],
     "a checkbox opens it": [["all {}"], MOVED],
+    "a checkbox opens a button with its action": [["all {}"], MOVED],
     "a checkbox twice": [False, ["all {}", 'all {"on":1}'], ""],
     "a script clicks while Enter is down": ["#there", ["toggle {}", 'pick {"key":"One"}'], ""],
     "a focus op: a form without an action": [[True, False], ["toggle {}"], MOVED],
