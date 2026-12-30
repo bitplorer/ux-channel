@@ -84,6 +84,7 @@
     "ux_channel.host.nonce",
     "ux_channel.host.off_loop",
     "ux_channel.host.turns",
+    "ux_channel.host.uploads",
     "ux_channel.protocol.capability",
     "ux_channel.protocol.errors",
     "ux_channel.protocol.json_codec",
@@ -129,10 +130,15 @@
       "kind": "function",
       "signature": "(self, intent: Intent, hook: AfterHook, result: Result, out: Any, refusal: Optional[Result]) -> Result"
      },
+     "_ask_resolver": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Optional[Principal]"
+     },
      "_async_dispatch": {
       "doc": "",
       "kind": "async function",
-      "signature": "(self, intent_in: Intent | Mapping[str, Any]) -> Result"
+      "signature": "(self, intent_in: Intent | Mapping[str, Any], upload: Any=None) -> Result"
      },
      "_audit": {
       "doc": "Record a call whose handler started, and how it ended.",
@@ -174,6 +180,11 @@
       "kind": "function",
       "signature": "(self, principal: Optional[Principal]) -> Optional[str]"
      },
+     "_check_files": {
+      "doc": "Refuse what the action does not take, and put the files of a form in ``args``.",
+      "kind": "function",
+      "signature": "(self, intent: Intent, args: dict[str, Any], upload: Any) -> None"
+     },
      "_consume_presented_once": {
       "doc": "Burn a once-cap, or raise. Call only when nothing but the action itself can refuse.",
       "kind": "function",
@@ -187,7 +198,7 @@
      "_dispatch_whole": {
       "doc": "",
       "kind": "async function",
-      "signature": "(self, intent: Intent | Mapping[str, Any], principal: Any, request: Any, client: Any) -> Result"
+      "signature": "(self, intent: Intent | Mapping[str, Any], principal: Any, request: Any, client: Any, upload: Any=None) -> Result"
      },
      "_dispatching": {
       "decorators": [
@@ -275,7 +286,7 @@
      "_prepare": {
       "doc": "",
       "kind": "function",
-      "signature": "(self, intent: Intent | Mapping[str, Any]) -> tuple[Intent, dict[str, Any], Optional[Result], Optional[Principal], Optional[dict]]"
+      "signature": "(self, intent: Intent | Mapping[str, Any], upload: Any=None) -> tuple[Intent, dict[str, Any], Optional[Result], Optional[Principal], Optional[dict]]"
      },
      "_resolve_principal": {
       "doc": "",
@@ -317,6 +328,11 @@
       "kind": "function",
       "signature": "(self, ctx: ActionContext) -> None"
      },
+     "_still_the_same": {
+      "doc": "The caller of an upload, asked for again: its bytes can take minutes.",
+      "kind": "function",
+      "signature": "(self, principal: Optional[Principal]) -> Optional[Principal]"
+     },
      "_sync_result_after_cancel": {
       "doc": "The Result of a worker that ran on after the cancel; None if it did not succeed.",
       "kind": "async function",
@@ -355,7 +371,7 @@
      "action": {
       "doc": "Register an action.",
       "kind": "function",
-      "signature": "(self, name: str | None=None, *, idempotent: bool=False, policy: Optional['ActionPolicy']=None, replace: bool=False) -> Callable[[ActionHandler], ActionHandler]"
+      "signature": "(self, name: str | None=None, *, idempotent: bool=False, policy: Optional['ActionPolicy']=None, uploads: Optional[Uploads]=None, replace: bool=False) -> Callable[[ActionHandler], ActionHandler]"
      },
      "action_meta": {
       "doc": "",
@@ -375,7 +391,7 @@
      "async_dispatch": {
       "doc": "Awaitable dispatch. Same law as dispatch. Runs sync and async handlers.",
       "kind": "async function",
-      "signature": "(self, intent: Intent | Mapping[str, Any], *, principal: Optional[Principal]=NOT_GIVEN, request: Any=NOT_GIVEN, client: Optional[str]=NOT_GIVEN) -> Result"
+      "signature": "(self, intent: Intent | Mapping[str, Any], *, principal: Optional[Principal]=NOT_GIVEN, request: Any=NOT_GIVEN, client: Optional[str]=NOT_GIVEN, upload: Any=None) -> Result"
      },
      "before": {
       "doc": "",
@@ -575,6 +591,12 @@
     "kind": "function",
     "public": false,
     "signature": "(exc: CapError) -> ActionError"
+   },
+   "_check_upload_parameter": {
+    "doc": "``TypeError`` if nothing in the handler would get the files.",
+    "kind": "function",
+    "public": false,
+    "signature": "(meta: Mapping[str, Any], signature: Any) -> None"
    },
    "_checked_meta": {
     "doc": "The given metadata without its None values; refuses a policy it cannot check.",

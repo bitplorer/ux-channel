@@ -102,7 +102,8 @@
       "fastapi": "ux_channel.asgi.fastapi",
       "pipeline": "ux_channel.asgi.pipeline",
       "routes": "ux_channel.asgi.routes",
-      "starlette": "ux_channel.asgi.starlette"
+      "starlette": "ux_channel.asgi.starlette",
+      "upload": "ux_channel.asgi.upload"
     },
     "bridge": {
       "bridge_api": "ux_channel.bridge.bridge_api",
@@ -210,7 +211,8 @@
       "state_planes": "ux_channel.host.state_planes",
       "stores": "ux_channel.host.stores",
       "testing": "ux_channel.host.testing",
-      "turns": "ux_channel.host.turns"
+      "turns": "ux_channel.host.turns",
+      "uploads": "ux_channel.host.uploads"
     },
     "io_adapters": {
       "lab_dut": "ux_channel.io_adapters.lab_dut",

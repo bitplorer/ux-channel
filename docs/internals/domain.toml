@@ -37,6 +37,10 @@ concept = "What a POST route accepts (content type, channel header, origin, CSRF
 modules = ["ux_channel.asgi.pipeline", "ux_channel.security.host_csrf"]
 
 [[owns]]
+concept = "Which files an action takes, and reading them"
+modules = ["ux_channel.host.uploads", "ux_channel.asgi.upload"]
+
+[[owns]]
 concept = "Who may subscribe, connect or call (push, WebSocket, policy, limits)"
 modules = ["ux_channel.security.push_security", "ux_channel.security.ws_security", "ux_channel.security.policy", "ux_channel.security.ratelimit", "ux_channel.security.limits", "ux_channel.security.bulkhead"]
 
@@ -196,7 +200,7 @@ distribution = "starlette"
 imports = "starlette"
 names = [
   "starlette.applications:*",
-  "starlette.exceptions:*",
+  "starlette.datastructures:*", "starlette.exceptions:*",
   "starlette.middleware.cors:*",
   "starlette.requests:*",
   "starlette.responses:*",

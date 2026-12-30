@@ -1,0 +1,127 @@
+{
+ "ux_channel.host.uploads": {
+  "consumers": [],
+  "doc": "Which files an action takes, and how many uploads run at once. ``asgi/upload.py`` reads the bytes.",
+  "exported_as": [
+   "ux_channel:Uploads"
+  ],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel",
+    "ux_channel.api",
+    "ux_channel.asgi.starlette",
+    "ux_channel.host.context",
+    "ux_channel.host.outcomes",
+    "ux_channel.host.region_component",
+    "ux_channel.host.registry"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "collections",
+     "contextlib",
+     "dataclasses",
+     "re",
+     "threading",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.protocol.errors",
+    "ux_channel.protocol.types"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "host",
+  "path": "python/src/ux_channel/host/uploads.py",
+  "public": [
+   "UploadPlaces",
+   "Uploads",
+   "close_files",
+   "files_in",
+   "is_file",
+   "shown_name"
+  ],
+  "symbols": {
+   "UploadPlaces": {
+    "bases": [],
+    "doc": "The uploads that run now, in this process. One has its place until its files are closed.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "leave": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, visitor: str) -> None"
+     },
+     "take": {
+      "doc": "None: the upload has a place, to be given back with ``leave``. Else its answer.",
+      "kind": "function",
+      "signature": "(self, visitor: str, *, most: int, per_visitor: int) -> Optional[Result]"
+     }
+    },
+    "public": true
+   },
+   "Uploads": {
+    "bases": [],
+    "decorators": [
+     "dataclass(frozen=True)"
+    ],
+    "doc": "The files that an action takes: ``@ch.on(\"Doc.add\", uploads=Uploads(\"files\", max_bytes=20_000_000))``.",
+    "kind": "class",
+    "methods": {
+     "__post_init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
+     "check": {
+      "doc": "The names to show for files of these names and sizes; ``ActionError`` if one is refused.",
+      "kind": "function",
+      "signature": "(self, files: Iterable[tuple[Optional[str], int]]) -> list[str]"
+     }
+    },
+    "public": true
+   },
+   "close_files": {
+    "doc": "Close the files, which deletes them.",
+    "kind": "function",
+    "public": true,
+    "signature": "(files: Iterable[Any]) -> None"
+   },
+   "files_in": {
+    "doc": "The files of a form. A name that occurs more than once has a list.",
+    "kind": "function",
+    "public": true,
+    "signature": "(fields: Optional[Mapping[str, Any]]) -> list[Any]"
+   },
+   "is_file": {
+    "doc": "An ``UploadFile`` of Starlette, which the host layer does not import.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any) -> bool"
+   },
+   "shown_name": {
+    "doc": "The name of a visitor's file, to show it: no folder, one line, at most 255 characters.",
+    "kind": "function",
+    "public": true,
+    "signature": "(name: Optional[str]) -> str"
+   }
+  }
+ }
+}

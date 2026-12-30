@@ -10,6 +10,7 @@
     "ux_channel.asgi.starlette"
    ],
    "module_level": [
+    "ux_channel.asgi.upload",
     "ux_channel.transport.batch"
    ],
    "type_checking": []

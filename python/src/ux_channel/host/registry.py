@@ -90,6 +90,7 @@ from ux_channel.security.limits import (
 from ux_channel.host.nonce import NonceStore
 from ux_channel.host.off_loop import Later, join_through_cancel, may_wait, off_loop
 from ux_channel.host.turns import Turn, Turns, TurnTimeout, held
+from ux_channel.host.uploads import UploadPlaces, Uploads, close_files, files_in, is_file
 from ux_channel.security.security import filter_outbound_ops, validate_action_name
 
 
@@ -349,7 +350,20 @@ def _checked_meta(meta: Mapping[str, Any]) -> dict[str, Any]:
     policy = meta.get("policy")
     if policy is not None and not isinstance(policy, ActionPolicy):
         raise TypeError(f"policy must be an ActionPolicy, got {type(policy).__name__}")
+    uploads = meta.get("uploads")
+    if uploads is not None and not isinstance(uploads, Uploads):
+        raise TypeError(f"uploads must be an Uploads, got {type(uploads).__name__}")
     return {k: v for k, v in meta.items() if v is not None}
+
+
+def _check_upload_parameter(meta: Mapping[str, Any], signature: Any) -> None:
+    """``TypeError`` if nothing in the handler would get the files."""
+    rule = meta.get("uploads")
+    if rule is None or signature is None:
+        return
+    parameters = signature[1].parameters
+    if rule.field not in parameters and not any(p.kind is p.VAR_KEYWORD for p in parameters.values()):
+        raise TypeError(f"uploads: the handler has no parameter {rule.field!r}")
 
 
 # What a registry without a config runs with; a config has a value for each.
@@ -360,6 +374,9 @@ _WITHOUT_CONFIG: dict[str, Any] = {
     "max_result_bytes": DEFAULT_MAX_RESULT_BYTES,
     "action_timeout_s": 0.0,
     "require_principal": False,
+    "max_uploads": 8,
+    "max_uploads_per_visitor": 2,
+    "upload_min_bytes_per_s": 32_000,
 }
 
 
@@ -485,6 +502,7 @@ class ActionRegistry:
         self.action_limiter: Optional[RateLimiter] = None
         # The calls that may run at once; None without max_in_flight.
         self._bulkhead: Any = None
+        self._upload_places = UploadPlaces()
         self._running: set[asyncio.Task[Result]] = set()  # each async dispatch, also when its request is gone
         self._dispatches = 0  # sync ones too, from any thread
         self._dispatches_lock = threading.Lock()
@@ -660,6 +678,7 @@ class ActionRegistry:
         *,
         idempotent: bool = False,
         policy: Optional["ActionPolicy"] = None,
+        uploads: Optional[Uploads] = None,
         replace: bool = False,
     ) -> Callable[[ActionHandler], ActionHandler]:
         """
@@ -671,13 +690,15 @@ class ActionRegistry:
 
         ``policy`` (``ActionPolicy``) is checked on every dispatch.
 
+        ``uploads`` (``Uploads``) lets it take files. An action without it refuses them.
+
         ``replace=True`` takes over a name that is already registered.
         """
 
         def decorator(fn: ActionHandler) -> ActionHandler:
             key = name if name is not None else fn.__name__
             put = self.replace if replace else self.register
-            put(key, fn, idempotent=idempotent, policy=policy)
+            put(key, fn, idempotent=idempotent, policy=policy, uploads=uploads)
             return fn
 
         return decorator
@@ -696,6 +717,7 @@ class ActionRegistry:
             raise ValueError(f"action already registered: {name}")
         meta = {"idempotent": bool(idempotent) or bool(getattr(fn, "idempotent", False))}
         meta.update(_checked_meta(extra_meta))
+        _check_upload_parameter(meta, checked)
         # Before the handler: a live registry never runs it without its policy.
         self._action_meta[name] = meta
         self._signatures[name] = checked
@@ -716,6 +738,7 @@ class ActionRegistry:
         name = validate_action_name(name)
         checked = check_signature(fn)
         prev = dict(self._action_meta.get(name, {}))
+        prev.pop("uploads", None)  # it names a parameter of the handler that goes
         flag = (
             bool(idempotent)
             if idempotent is not None
@@ -723,6 +746,7 @@ class ActionRegistry:
         )
         prev["idempotent"] = flag
         prev.update(_checked_meta(extra_meta))
+        _check_upload_parameter(prev, checked)
         self._action_meta[name] = prev
         self._signatures[name] = checked
         self._actions[name] = fn
@@ -888,14 +912,18 @@ class ActionRegistry:
         principal: Optional[Principal] = NOT_GIVEN,
         request: Any = NOT_GIVEN,
         client: Optional[str] = NOT_GIVEN,
+        upload: Any = None,
     ) -> Result:
         """Awaitable dispatch. Same law as dispatch. Runs sync and async handlers.
 
         It runs in a task of its own. When the caller is cancelled, the action gets that
         cancel once, and the caller does not wait for its end: a sync handler, a store and
         the after-hooks finish in the background.
+
+        The files of the intent are closed at its end, unless an action made this call.
+        ``upload`` is for the ``/upload`` route.
         """
-        whole = self._dispatch_whole(intent, principal, request, client)
+        whole = self._dispatch_whole(intent, principal, request, client, upload)
         around = _client_ops.get()
         if around is not None and not around.closed:
             return await whole  # part of the dispatch around it
@@ -911,10 +939,14 @@ class ActionRegistry:
         return task.result()
 
     async def _dispatch_whole(
-        self, intent: Intent | Mapping[str, Any], principal: Any, request: Any, client: Any
+        self, intent: Intent | Mapping[str, Any], principal: Any, request: Any, client: Any, upload: Any = None
     ) -> Result:
         with self._dispatching(principal, request, client) as ops:
-            ops.result = self._with_new_cap(await self._async_dispatch(intent), ops)
+            try:
+                ops.result = self._with_new_cap(await self._async_dispatch(intent, upload), ops)
+            finally:
+                if ops.parent is None and isinstance(intent, Intent):
+                    close_files(files_in(intent.form))
             return ops.result
 
     def actions_running(self) -> int:
@@ -974,6 +1006,9 @@ class ActionRegistry:
         override = _identity(_principal_override)
         if override is not None:
             return override
+        return self._ask_resolver()
+
+    def _ask_resolver(self) -> Optional[Principal]:
         if not self.auth_resolver:
             return None
         try:
@@ -988,8 +1023,55 @@ class ActionRegistry:
             # The caller sees this text: what the resolver said is for the log.
             raise AuthResolverFailed("auth_resolver failed") from exc
 
+    def _still_the_same(self, principal: Optional[Principal]) -> Optional[Principal]:
+        """The caller of an upload, asked for again: its bytes can take minutes.
+
+        The one of now, so a role that is gone does not count. Refuses anybody else.
+        """
+        from ux_channel.host.regions import _principal_scope
+
+        def who(caller: Optional[Principal]) -> dict[str, Any]:
+            return {k: v for k, v in _principal_scope(caller).items() if k != "roles"}
+
+        try:
+            now = self._ask_resolver()
+        except AuthResolverFailed as exc:
+            raise ActionError("unauthorized", str(exc)) from exc
+        if getattr(principal, "guest", False) and getattr(now, "guest", False):
+            return principal  # a resolver may give a guest without a cookie a new id each time
+        if who(now) != who(principal):
+            raise ActionError("unauthorized", _SIGN_IN_CHANGED)
+        return now
+
+    def _check_files(self, intent: Intent, args: dict[str, Any], upload: Any) -> None:
+        """Refuse what the action does not take, and put the files of a form in ``args``.
+
+        Those of an ``upload`` come later. It gets the field and the names to show.
+        """
+        rule: Optional[Uploads] = self._action_meta.get(intent.action, {}).get("uploads")
+        field = rule and rule.field
+        if (rule is None and upload is not None) or files_in({k: v for k, v in args.items() if k != field}):
+            raise ActionError("bad_request", "this action takes no file here")
+        if rule is None:
+            return
+        sent = args.pop(rule.field, [])
+        sent = sent if isinstance(sent, list) else [sent]
+        if upload is not None:
+            if sent:
+                raise ActionError("bad_request", f"{rule.field} is for the uploaded files")
+            if intent.idempotency_key:
+                raise ActionError("bad_request", "an upload takes no idempotency_key; use a Cap for one use")
+            upload.field, upload.names = rule.field, rule.check(upload.announced)
+            return
+        if rule.field in intent.args or not all(map(is_file, sent)):
+            raise ActionError("validation", "Invalid input", fields={rule.field: ["must be a file"]})
+        sent = [file for file in sent if file.filename or file.size]  # an empty field is one without a name
+        names = rule.check((file.filename, file.size or 0) for file in sent)
+        # Without its headers: the type there is what the visitor says.
+        args[rule.field] = [type(f)(f.file, size=f.size, filename=name) for f, name in zip(sent, names)]
+
     def _prepare(
-        self, intent: Intent | Mapping[str, Any]
+        self, intent: Intent | Mapping[str, Any], upload: Any = None
     ) -> tuple[
         Intent,
         dict[str, Any],
@@ -1132,11 +1214,7 @@ class ActionRegistry:
                 )
             verify_args = args if self.verify_form_in_cap else dict(intent.args)
             try:
-                if self.verify_form_in_cap and any(
-                    hasattr(v, "filename")  # an UploadFile; a repeated name is a list
-                    for value in args.values()
-                    for v in (value if isinstance(value, list) else [value])
-                ):
+                if self.verify_form_in_cap and (upload is not None or files_in(args)):
                     raise CapError(
                         "a Cap cannot cover an uploaded file (verify_form_in_cap=True): send the "
                         "file to a route of its own, or set verify_form_in_cap=False and check "
@@ -1246,6 +1324,11 @@ class ActionRegistry:
         refusal = self._policy_refusal(intent, principal, cap_data)
         if refusal is not None:
             return intent, args, refusal, principal, None
+
+        try:
+            self._check_files(intent, args, upload)
+        except ActionError as exc:
+            return intent, args, _call_encode_result(exc, renderer=self._renderer, meta=meta_base), principal, None
 
         # before-hooks run in _dispatch_sync / _async_dispatch (sync vs await)
         return intent, args, None, principal, cap_data
@@ -2220,9 +2303,9 @@ class ActionRegistry:
             return await asyncio.wait_for(handler(**bound), timeout=self.action_timeout_s)
         return await handler(**bound)
 
-    async def _async_dispatch(self, intent_in: Intent | Mapping[str, Any]) -> Result:
+    async def _async_dispatch(self, intent_in: Intent | Mapping[str, Any], upload: Any = None) -> Result:
         t0 = time.perf_counter()
-        intent, args, early, principal, _cap = self._prepare(intent_in)
+        intent, args, early, principal, _cap = self._prepare(intent_in, upload)
         if early is not None:
             return await self._finalize_async(intent, early, t0, refused=True)
 
@@ -2233,11 +2316,18 @@ class ActionRegistry:
         turn: Optional[Turn] = None
         ran: list[str] = []
         bulkhead: Any = None  # while this call has a slot in it
+        uploading: Optional[str] = None  # the visitor, while its upload has a place
         if principal is not None and _identity(_principal_override) is None:
             resolver_token = _bind_identity(_principal_override, principal)
         try:
             # Before the budget: it bounds how many calls wait for a slow store.
-            if self._bulkhead is not None:
+            if upload is not None:
+                visitor = visitor_key(principal, _identity(_client_var))
+                early = self._upload_places.take(
+                    visitor, most=self.max_uploads, per_visitor=self.max_uploads_per_visitor
+                )
+                uploading = visitor if early is None else None
+            elif self._bulkhead is not None:
                 early = self._bulkhead.refuse(intent)
                 bulkhead = self._bulkhead if early is None else None
             counted = early is not None or bool(self.hooks.before)
@@ -2271,6 +2361,24 @@ class ActionRegistry:
                 return await self._finalize_async(
                     intent, stop, t0, slot=slot, refused=not stop.ok
                 )
+
+            if upload is not None:
+                try:
+                    args[upload.field] = await upload.read()
+                    if resolver_token is not None or principal is None:  # not given to the dispatch
+                        principal = self._still_the_same(principal)
+                    if resolver_token is not None:
+                        _principal_override.reset(resolver_token)
+                        resolver_token = _bind_identity(_principal_override, principal)
+                    stop = self._policy_refusal(intent, principal, _cap) or _policy_before(intent)
+                except ActionError as exc:
+                    stop = _call_encode_result(exc, renderer=self._renderer, meta={"action": intent.action})
+                if stop is None and self._bulkhead is not None:
+                    # Only now: while its bytes come, an upload does not keep an action waiting.
+                    stop = self._bulkhead.refuse(intent)
+                    bulkhead = self._bulkhead if stop is None else None
+                if stop is not None:
+                    return await self._finalize_async(intent, stop, t0, refused=True)
 
             meta = {"action": intent.action, "request_id": intent.request_id}
             ctx = self._build_ctx(intent, principal, t0, _cap)
@@ -2385,6 +2493,10 @@ class ActionRegistry:
                 if _may_run_again(slot, ran):
                     await off_loop([self.idempotency_store], self._idem_release, slot)
             finally:  # also when that was cancelled
+                if upload is not None:
+                    close_files(upload.files)
+                if uploading is not None:
+                    self._upload_places.leave(uploading)
                 if bulkhead is not None:
                     bulkhead.release()
                 self._turns.leave(turn)

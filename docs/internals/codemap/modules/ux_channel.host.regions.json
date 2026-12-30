@@ -85,7 +85,7 @@
      "command": {
       "doc": "Internal: register a mutation action that may revalidate regions.",
       "kind": "function",
-      "signature": "(self, name: str, *, revalidate: Sequence[str]=(), toast: Optional[str]=None, toast_level: str='info', policy: Any=None, idempotent: bool=False, replace: bool=False)"
+      "signature": "(self, name: str, *, revalidate: Sequence[str]=(), toast: Optional[str]=None, toast_level: str='info', policy: Any=None, idempotent: bool=False, uploads: Any=None, replace: bool=False)"
      },
      "context": {
       "doc": "",

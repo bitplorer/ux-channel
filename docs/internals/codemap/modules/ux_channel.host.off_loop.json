@@ -11,6 +11,7 @@
     "ux_channel.asgi",
     "ux_channel.asgi.fastapi",
     "ux_channel.asgi.routes",
+    "ux_channel.asgi.upload",
     "ux_channel.host.outcomes",
     "ux_channel.host.region_component",
     "ux_channel.host.regions",

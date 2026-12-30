@@ -104,6 +104,9 @@ Expected check output: `All checks passed`.
 | `GET`  | `/ux-channel/health` | — | Honest advertisement (see below) |
 | `GET`  | `/` | — | Interactive demo page |
 
+This peer has no `/upload`: an Intent with files ([SPEC](../SPEC/intent-result-ops.md)) gets a 404 here. Only the
+Python host takes files.
+
 Peer does **not** mint. Mint via Channel / cek-runtime Host (product) or classic `CapService` when that machine is the test subject.
 
 Default bind: `127.0.0.1:8787` (`UXC_HOST` / `UXC_PORT`). A client has 5 seconds for its request and

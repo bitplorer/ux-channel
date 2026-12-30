@@ -109,7 +109,8 @@ def deep(levels):
 
 def test_the_list_of_routes_is_complete(full):
     paths = full.app.openapi()["paths"].items()
-    assert {BASE + r for r in GOOD} == {p for p, methods in paths if "post" in methods}
+    others = {"/upload"}  # its body is no JSON object: see test_uploads.py
+    assert {BASE + r for r in GOOD.keys() | others} == {p for p, methods in paths if "post" in methods}
 
 
 @pytest.mark.parametrize("route", GOOD)

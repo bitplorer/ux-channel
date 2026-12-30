@@ -29,6 +29,7 @@
     "ux_channel._version",
     "ux_channel.host",
     "ux_channel.host.context",
+    "ux_channel.host.uploads",
     "ux_channel.protocol"
    ],
    "type_checking": []
@@ -49,6 +50,7 @@
    "Region",
    "RegionBook",
    "Result",
+   "Uploads",
    "VerifiedContext",
    "__version__",
    "__version_info__",

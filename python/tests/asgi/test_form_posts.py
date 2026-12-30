@@ -12,7 +12,7 @@ from starlette.applications import Starlette
 from starlette.datastructures import FormData, UploadFile
 from starlette.testclient import TestClient
 
-from ux_channel import Channel, ChannelConfig, Intent, Principal, Result, morph, navigate
+from ux_channel import Channel, ChannelConfig, Intent, Principal, Result, Uploads, morph, navigate
 from ux_channel.asgi.starlette import MAX_FORM_FIELDS, form_body
 
 URL = "/ux-channel/action"
@@ -32,14 +32,14 @@ class Site:
         self.seen = []
 
         async def save(email="", color=None, photo=None):
-            self.seen.append({"email": email, "color": color, "photo": photo and await photo.read()})
+            self.seen.append({"email": email, "color": color, "photo": await photo[0].read() if photo else None})
             if email == "go":
                 return Result.success(navigate("/thanks?a=1"))
             if "@" not in email:
                 return Result.failure("validation", f"not an address: {email}")
             return Result.success(morph("#profile", "<p>saved</p>"))
 
-        self.ch.registry.register("Profile.save", save)
+        self.ch.registry.register("Profile.save", save, uploads=Uploads("photo", max_bytes=LIMIT))
 
     def post(self, data=None, *, cap=True, **kw):
         hidden = {"_ux_action": "Profile.save"}

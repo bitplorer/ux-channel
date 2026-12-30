@@ -65,6 +65,7 @@ from ux_channel.host import (
     create_channel,
 )
 from ux_channel.host.context import ActionContext, Principal, VerifiedContext
+from ux_channel.host.uploads import Uploads
 
 # Common control / HTML helpers (light path only)
 from ux_channel.render import (
@@ -113,6 +114,7 @@ __all__ = [
     "ActionContext",
     "Principal",
     "VerifiedContext",
+    "Uploads",
     "ActionPolicy",
     "state",
     "attach_state",

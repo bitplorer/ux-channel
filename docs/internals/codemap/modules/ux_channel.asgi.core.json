@@ -10,7 +10,8 @@
     "ux_channel.asgi.enhance_routes",
     "ux_channel.asgi.fastapi",
     "ux_channel.asgi.routes",
-    "ux_channel.asgi.starlette"
+    "ux_channel.asgi.starlette",
+    "ux_channel.asgi.upload"
    ],
    "type_checking": []
   },
