@@ -2148,11 +2148,6 @@
       .then(function (res) {
         if (timer) clearTimeout(timer);
         if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
-        if ((res.status === 502 || res.status === 503 || res.status === 504) && attempt < 1) {
-          return new Promise(function (r) { setTimeout(r, 400); }).then(function () {
-            return postIntent(intent, attempt + 1, holder);
-          });
-        }
         var ct = res.headers.get("content-type") || "";
         if (ct.indexOf("event-stream") !== -1) {
           return res.text().then(function show(text) {
@@ -2177,13 +2172,19 @@
               res.status === 429 ? "rate_limited" : "http_error",
               "non-JSON response (" + res.status + "): " + String(t).slice(0, 120),
               res.status,
-              res.status >= 500 || res.status === 429
+              res.status === 429
             );
             return applyResult(body, { source: "http" }).then(function () { return body; });
           });
         }
         return res.json().then(function show(body) {
           release();
+          // Sent again by itself only if the server says that the action has not started.
+          if (attempt < 1 && (res.status === 503 || res.status === 504) && body && body.error && body.error.retryable === true) {
+            return new Promise(function (r) { setTimeout(r, 400); }).then(function () {
+              return postIntent(intent, attempt + 1, holder);
+            });
+          }
           var again = renewed(body, show);
           if (again) return again;
           if (holder.answered) holder.answered(); // applying it may never end (navigate, a hanging library)
@@ -2193,7 +2194,7 @@
               (body.error && body.error.code) || ("http_" + res.status),
               (body.error && body.error.message) || body.detail || ("HTTP " + res.status),
               res.status,
-              res.status === 429 || res.status >= 500
+              res.status === 429
             );
           }
           body = mergeRetryAfter(body, res);
@@ -2213,13 +2214,13 @@
         if (err && err.handled) throw err; // a second send has shown it
         if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
         var msg = err && err.name === "AbortError"
-          ? ("Request timed out after " + ms + "ms")
+          ? "This is taking longer than expected and may still finish. Check before you try again."
           : String((err && err.message) || err || "Network error");
         var body = syntheticFailure(
           err && err.name === "AbortError" ? "timeout" : "network",
           msg,
           null,
-          true
+          false // it may have arrived
         );
         // applyResult reports protocol-style error once (avoid double toast)
         emitChannel("channel:networkError", { error: err, message: msg, result: body });

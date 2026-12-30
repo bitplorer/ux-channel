@@ -191,11 +191,7 @@ def dispatch_parallel(
             return registry.dispatch(raw, principal=principal)
         except Exception:
             _log.exception("parallel dispatch failed")
-            return Result.failure(
-                "internal",
-                "internal error",
-                retryable=True,
-            )
+            return Result.failure("internal", "internal error")
 
     if not should_parallelize(len(intents), max_workers=max_workers, parallel=parallel):
         return [one(it) for it in intents]
@@ -224,11 +220,7 @@ async def dispatch_parallel_async(
             return await registry.async_dispatch(raw, principal=principal)
         except Exception:
             _log.exception("parallel dispatch failed")
-            return Result.failure(
-                "internal",
-                "internal error",
-                retryable=True,
-            )
+            return Result.failure("internal", "internal error")
 
     if not should_parallelize(len(intents), parallel=parallel):
         out: list[Result] = []

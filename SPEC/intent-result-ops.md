@@ -51,7 +51,7 @@ A Result is the answer: success flag, ordered effects, optional error.
 | `code` | yes | string | `validation` \| `unauthorized` \| `not_found` \| `conflict` \| `internal` \| … |
 | `message` | yes | string | Human-readable summary |
 | `fields` | no | object | Field-level errors `{ "email": ["required"] }` |
-| `retryable` | no | boolean | |
+| `retryable` | no | boolean | `true` only if the action has not started |
 | `details` | no | any | Extra structured data |
 
 **Rules**

@@ -38,7 +38,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | **`safe_href` + finalize sanitize** | always | `javascript:` / `data:` / protocol-relative navigations | Dropped to `noop` |
 | **Action name validation** | always | Log injection, path-like names, overlong IDs | Max 128; dotted identifiers |
 | **Body / batch size limits** | config | Request DoS | Batch 50 → 413/422 payload |
-| **Action timeout** | `action_timeout_s` | Hung async/sync handlers | Timeout → `timeout` |
+| **Action timeout** | `action_timeout_s` | Hung async handlers | Stopped → `timeout`. A sync one cannot be stopped |
 | **Internal error messages** | text only in the log | Exception leakage | The client gets `internal error`, in development too |
 | **`auth=True` / roles** | opt-in | Unauthenticated / wrong-role actions | Principal via ContextVar |
 | **Rate limiting** | per visitor and action, per address | Flooding, one visitor blocking the others | The limit per address is per process; the other one is shared with Redis |

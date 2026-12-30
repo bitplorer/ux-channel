@@ -31,9 +31,9 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | `upgrade_required` | 426 | protocol | no |
 | `conflict` | 409 | protocol | no |
 | `rate_limited` | 429 | network | **yes** |
-| `timeout` | 504 | network | **yes** |
-| `unavailable` | 503 | network | **yes** |
-| `render_error` | 500 | refresh | **yes** |
+| `timeout` | 504 | network | no; **yes** if it only waited for the lock of its owner |
+| `unavailable` | 503 | network | no; **yes** from ux-channel itself, before the action |
+| `render_error` | 500 | refresh | no |
 | `internal` | 500 | protocol | no |
 | `encode_error` | 500 | protocol | no |
 | `not_implemented` | 501 | protocol | no |
@@ -51,7 +51,7 @@ Source of truth: [`ux_channel/error_map.py`](../../src/ux_channel/protocol/error
 | Region paint total failure | `render_error`, outside an action. After one: [`meta.not_shown`](RESULT.md#done-but-not-shown) |
 | Handler crash | `internal` |
 | Encode / limits | `encode_error`, `payload_too_large`, for a failed Result. After an action that succeeded: [`meta.not_shown`](RESULT.md#done-but-not-shown) |
-| Timeout | `timeout` |
+| An async action stopped after `action_timeout_s`, or a `TimeoutError` in an action | `timeout`: part of the work may be done. A sync action cannot be stopped: it runs to its end, and the caller gets its Result, also when it is late |
 | Action cancelled, by a timeout of the app or a shutdown | `cancelled`, for the after-hooks; the caller gets the cancel at once, see [below](#a-cancelled-request) |
 
 ## Product API (`ch.fail`)
@@ -76,7 +76,7 @@ On every failed Result leaving `ActionRegistry._finalize` and host adapters:
 |----------|---------|
 | `error_kind` | Client kind (`auth`, `validation`, `refresh`, …) |
 | `http_status` | Status that hosts will use |
-| `error.retryable` | Filled when code is in retryable set and was `null` |
+| `error.retryable` | `true` for `rate_limited`, if it was `null` |
 
 ## Hosts
 
@@ -186,11 +186,14 @@ Opt-in per-item retry for **retryable** failures only.
 
 ### What is retryable?
 
+`retryable` says that the action has not started, so sending the call again cannot do the work twice. `ux-channel.js`
+sends a call again by itself only then. Set it to `true` in an action only if nothing was done.
+
 Uses `item_is_retryable(Result)`:
 
 1. `error.retryable is True` → yes  
 2. `error.retryable is False` → no  
-3. else → `should_retry(code)` (`rate_limited`, `timeout`, `unavailable`, `render_error`, …)
+3. else → `should_retry(code)`: only `rate_limited`
 
 **Not** retried by default: `validation`, `unauthorized`, `forbidden`, …
 

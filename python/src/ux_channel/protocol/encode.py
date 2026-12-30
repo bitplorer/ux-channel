@@ -92,6 +92,7 @@ def encode_result(
             value.message,
             *value.ops,
             fields=value.fields,
+            retryable=value.retryable or None,
             **base_meta,
         )
 

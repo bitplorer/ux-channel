@@ -35,7 +35,7 @@ def call(ch, how, action="pay"):
     return ch.registry.dispatch(intent)
 
 
-def test_after_a_timeout_the_repeat_gets_the_result(ch):
+def test_a_late_action_and_its_repeat_get_the_result(ch):
     ch.registry.action_timeout_s = 0.05
     runs, seen = [], []
     ch.registry.after(lambda intent, result: seen.append(result.ok))
@@ -46,16 +46,15 @@ def test_after_a_timeout_the_repeat_gets_the_result(ch):
         time.sleep(0.3)
         return Result.success({"op": "toast", "message": "paid", "level": "info"})
 
-    first = call(ch, "sync")
-    assert (first.error.code, first.meta["action"]) == ("timeout", "pay")
-    again = call(ch, "sync")
-    assert again.ok and again.ops[0]["message"] == "paid"
+    for _ in range(2):
+        result = call(ch, "sync")
+        assert result.ok and result.ops[0]["message"] == "paid"
     assert len(runs) == 1
     assert seen == [True, True]
 
 
 @pytest.mark.parametrize("end", ["raises", "says no"])
-def test_after_a_timeout_a_handler_that_failed_can_run_again(ch, end):
+def test_a_late_action_that_failed_can_run_again(ch, end):
     ch.registry.action_timeout_s = 0.05
     runs = []
 
@@ -67,8 +66,8 @@ def test_after_a_timeout_a_handler_that_failed_can_run_again(ch, end):
             raise RuntimeError("no")
         return Result.failure("validation", "no")
 
-    assert call(ch, "sync").error.code == "timeout"
-    assert call(ch, "sync").error.code == "timeout"
+    code = "internal" if end == "raises" else "validation"
+    assert [call(ch, "sync").error.code for _ in range(2)] == [code, code]
     assert len(runs) == 2
 
 
