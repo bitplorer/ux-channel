@@ -44,6 +44,34 @@ const overlap = (first, other) => ({ html: group(1, 2, 3), async run(t) {
   await half(t, "keyUp", " "); await t.painted();
   return [await t.sent(), await said(t)];
 } });
+// A press of the mouse, of a finger or of space, in two halves.
+const middle = (t, nth) => t.ev(`(() => { const b = document.querySelectorAll("#r button")[${nth}].getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+const holds = {
+  mouse: async (t, nth) => {
+    const [x, y] = await middle(t, nth), go = (type) => t.input("Mouse", { type, x, y, button: "left", clickCount: 1 });
+    await go("mousePressed");
+    return () => go("mouseReleased");
+  },
+  touch: async (t, nth) => {
+    const [x, y] = await middle(t, nth);
+    await t.input("Touch", { type: "touchStart", touchPoints: [{ x, y }] });
+    return () => t.input("Touch", { type: "touchEnd", touchPoints: [] });
+  },
+  space: async (t) => { await half(t, "keyDown", " "); return () => half(t, "keyUp", " "); },
+};
+const over = (t) => t.ev("pauses.forEach((end) => end())");
+// The first press and its answer. Then the second press on button `nth`, with the end of the 280 ms at `end`.
+const held = (kind, end, nth, before, after) => ({ html: before, async run(t) {
+  await t.ev(`document.querySelectorAll("#r button")[0].focus()`);
+  await (await holds[kind](t, 0))(); await t.painted();
+  let up = end === "in the call" && await holds[kind](t, nth);
+  await t.answer([paint(after)]);
+  if (end === "before") await over(t);
+  up = up || await holds[kind](t, nth);
+  if (end !== "before") await over(t);
+  await up(); await t.painted();
+  return [await t.sent(), await said(t)];
+} });
 const pair = (how, before, after) => ({ html: before, async run(t) {
   await how(t, 0);
   await t.answer(after ? [paint(after)] : []);
@@ -110,6 +138,22 @@ export const cases = {
   } },
   "the next item got the focus, Enter comes up late": overlap("Enter", "Enter"),
   "the next item got the focus, Shift comes up late": overlap(" ", "Shift"),
+  "held over the end: mouse": held("mouse", "during", 0, rows([1, 2]), rows([2])),
+  "held over the end: touch": held("touch", "during", 0, rows([1, 2]), rows([2])),
+  "held over the end: space": held("space", "during", 0, group(1, 2, 3), group(2, 3)),
+  // Without Idiomorph the pressed button is gone, and no click comes.
+  "held from before the answer: space": { html: group(1, 2, 3), run: async (t) => (await held("space", "in the call", 0, "", group(2, 3)).run(t))[0] },
+  "held over the end, on another option: mouse": held("mouse", "during", 1, options, options),
+  "held over the end, on another option: touch": held("touch", "during", 1, options, options),
+  "pressed after the end: mouse": held("mouse", "before", 0, rows([1, 2]), rows([2])),
+  "pressed after the end: touch": held("touch", "before", 0, rows([1, 2]), rows([2])),
+  "pressed after the end: space": held("space", "before", 0, group(1, 2, 3), group(2, 3)),
+  "a long press": { html: options, async run(t) {
+    const up = await holds.mouse(t, 0);
+    await t.ev("new Promise((done) => setTimeout(done, 700))");
+    await up(); await t.painted();
+    return [await t.sent(), await said(t)];
+  } },
   "a held Enter": { html: rows([1, 2, 3]), async run(t) {
     await enter(t, 0); await t.key("Enter", { autoRepeat: true }); await t.answer([paint(rows([2, 3]))]);
     await t.key("Enter", { autoRepeat: true });
