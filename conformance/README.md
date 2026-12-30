@@ -54,7 +54,7 @@ conformance/
 | `vectors/result/03-error-unauthorized.json` | Stable `unauthorized` |
 | `vectors/result/04-error-validation.json` | Stable `validation` + fields |
 | `vectors/result/05-ok-navigate-safe.json` | navigate op |
-| `vectors/result/06-ok-signal-and-noop.json` | signal_set + noop |
+| `vectors/result/06-ok-signal-and-noop.json` | signal.set + noop |
 | `vectors/result/07-ok-multi-ops.json` | Multiple ops ordered |
 | `vectors/cap/02-oracle-token.json` | Concrete token + hash algorithm |
 | `vectors/trace/01-single-hop.json` | Optional trace |

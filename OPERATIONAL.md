@@ -49,7 +49,7 @@ They are easy to miss if you only read the IR SPEC.
 | Args hash | Sealed args must match the token’s `args_hash` (sorted compact JSON, sha256[:32 hex]) |
 | Integer args | `qty` / `by` reject non-integers — **no silent coercion** |
 | Morph + toast | Free-form strings embedded in morph HTML **and** toast display text are HTML-escaped |
-| signal_set | Carries **raw** semantic values (not HTML) — intentional |
+| signal.set | Carries **raw** semantic values (not HTML) — intentional |
 | once / jti | Enforced. Python `CapService.verify` + Rust `mint_once` / `MemoryNonceStore`. Health `policy.once_jti_enforced: true`. Multi-worker: Redis `SET NX EX`. |
 
 ---

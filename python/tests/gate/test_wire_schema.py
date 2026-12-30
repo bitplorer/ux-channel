@@ -21,6 +21,7 @@ from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.asgi.starlette import mount_channel_starlette
 from ux_channel.devtools.codegen import generate_ts_client
 from ux_channel.host.state_planes import ClientPlane
+from ux_channel.mcp.effects import effects_from_result
 from ux_channel.ops.catalog import Op
 from ux_channel.ops.translate import to_classic
 from ux_channel.protocol import ops
@@ -29,6 +30,7 @@ from ux_channel.render.kit import attr_string
 from ux_channel.transport.stream import iter_result_sse
 
 PYTHON = Path(__file__).parents[2]
+VECTORS = sorted((PYTHON.parent / "conformance" / "vectors" / "result").glob("*.json"))
 DEFS = json.loads((PYTHON / "docs" / "ux-channel-result.schema.json").read_text(encoding="utf-8"))["$defs"]
 TYPES = {
     "null": type(None), "boolean": bool, "string": str, "array": list, "object": dict,
@@ -231,6 +233,16 @@ MORE = [
 )
 def test_an_op(op):
     valid("Op", op)
+
+
+@pytest.mark.parametrize("path", VECTORS, ids=lambda path: path.stem)
+def test_the_ops_of_a_conformance_vector(path):
+    for op in json.loads(path.read_text(encoding="utf-8"))["ops"]:
+        valid("Op", op)
+
+
+def test_an_agent_sees_the_signals_of_a_result():
+    assert effects_from_result(Result.success(OPS["signal_set"]))["signals"] == {"a.b": 1}
 
 
 def test_every_op_builder_is_checked():

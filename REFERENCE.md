@@ -106,7 +106,7 @@ curl -sS -D- -X POST http://127.0.0.1:8787/ux-channel/action \
   "ops": [
     { "op": "toast", "message": "Added 2 x abc-123", "level": "success" },
     { "op": "morph", "target": "#cart", "html": "..." },
-    { "op": "signal_set", "name": "cart.last_sku", "value": "abc-123" }
+    { "op": "signal.set", "path": "cart.last_sku", "value": "abc-123" }
   ],
   "meta": { "action": "Cart.add", "peer": "ux_channel_rs", "runtime": "ux_channel_rs", "request_id": "demo-1" }
 }

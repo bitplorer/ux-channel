@@ -108,7 +108,7 @@ CI runs the same on every push (`.github/workflows/ci.yml`).
 | HTTP formats | `/ux-channel/action` is JSON only; health lists library `codecs` separately |
 | Arg types | Integer fields (`qty`, `by`) reject non-integers (no silent coercion) |
 | Morph / toast display | Free-form strings HTML-escaped |
-| signal_set | Raw semantic values (not escaped) — intentional |
+| signal.set | Raw semantic values (not escaped) — intentional |
 | Oracle secret | Public; `uxc_peer` refuses it unless `UXC_ALLOW_ORACLE_SECRET=1` |
 | once/jti | Enforced: Python `CapService.verify` + Rust `mint_once` / `MemoryNonceStore` (`once_jti_enforced: true`) |
 | HTTP status | 200 / 401 unauthorized / 400 other Result errors / 500 encode failure — body still rules |
