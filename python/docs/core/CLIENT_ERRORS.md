@@ -24,7 +24,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | `channel:push` / `channel:pushError` | SSE | topic / reason |
 | `channel:wsError` | WebSocket | reason / code |
 
-Kinds on `channel:error.kind`: `protocol` · `validation` · `auth` · `refresh` · `network` · `op` · `transport` · `stale` · `unknown`.
+Kinds on `channel:error.kind`: `protocol` · `validation` · `auth` · `refresh` · `network` · `op` · `transport` · `stale` · `copy` · `unknown`.
 
 ## API
 
