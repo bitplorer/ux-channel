@@ -1,40 +1,21 @@
-"""Smoke: soak harness passes inline (SLO gate)."""
+"""The soak harness runs in-process and every answer is right. How fast is for a soak run by hand."""
 from __future__ import annotations
 
 import subprocess
 import sys
-import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+HARNESS = Path(__file__).resolve().parents[2] / "scripts/soak/harness.py"
 
 
-class TestSoakHarness(unittest.TestCase):
-    def test_inline_pass(self):
-        r = subprocess.run(
-            [
-                sys.executable,
-                str(ROOT / "scripts/soak/harness.py"),
-                "--mode",
-                "inline",
-                "--pairs",
-                "5",
-                "--actions",
-                "20",
-                "--peers-ws",
-                "1",
-                "--report",
-                str(ROOT / "soak-report.json"),
-            ],
-            cwd=str(ROOT),
-            env={**dict(**__import__("os").environ), "PYTHONPATH": f"src:."},
-            capture_output=True,
-            text=True,
-            timeout=120,
-        )
-        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
-        self.assertIn("PASS", r.stdout)
-
-
-if __name__ == "__main__":
-    unittest.main()
+def test_inline_pass(tmp_path):
+    options = "--mode inline --pairs 5 --actions 20 --peers-ws 1 --no-time-limits --report soak-report.json"
+    r = subprocess.run(
+        [sys.executable, str(HARNESS), *options.split()],
+        cwd=tmp_path,  # the report goes there
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+    assert r.returncode == 0 and "PASS" in r.stdout, r.stdout + r.stderr
+    assert (tmp_path / "soak-report.json").exists()
