@@ -1,10 +1,12 @@
-"""One action at a time for each key, in the order of arrival. In one server process only."""
+"""One action at a time for each key. The visitors in a line take turns, and the calls of one keep their order.
+
+In one server process only.
+"""
 
 from __future__ import annotations
 
 import asyncio
 import threading
-from collections import deque
 from concurrent.futures import Future
 from contextvars import ContextVar, Token
 from typing import Hashable, Optional
@@ -25,6 +27,7 @@ class Turn:
         self.key, self.action, self.who = key, action, who
         self.place = self if under is None else under.place
         self.running = 1  # calls that end before the place is free
+        self.round = 0
         self.granted: Future[None] = Future()
         self.over = False
         self.mark: Optional[Token] = None
@@ -41,7 +44,7 @@ def held() -> list[Turn]:
 
 class Turns:
     def __init__(self) -> None:
-        self._lines: dict[Hashable, deque[Turn]] = {}  # only keys with a call that runs or waits
+        self._lines: dict[Hashable, list[Turn]] = {}  # only keys with a call that runs or waits
         self._guard = threading.Lock()
 
     def join(self, key: Hashable, action: str, who: Optional[str] = None, most: Optional[int] = None) -> Turn:
@@ -50,16 +53,19 @@ class Turns:
         Raises TurnTimeout if ``most`` calls of ``who`` wait already.
         """
         with self._guard:
-            around = next((turn for turn in held() if turn.key == key), None)
+            runs = self._lines.get(key, [None])[0]  # in this line: another Channel can have the same key
+            around = next((turn for turn in held() if turn.place is runs), None)
             turn = Turn(key, action, who, around)
             if around is not None:
                 turn.place.running += 1
                 first = True
             else:
-                line = self._lines.setdefault(key, deque())
-                if most is not None and sum(other.who == who for other in list(line)[1:]) >= most:
+                line = self._lines.setdefault(key, [])
+                if most is not None and sum(other.who == who for other in line[1:]) >= most:
                     raise TurnTimeout
-                line.append(turn)
+                # One call of each visitor in a round, so nobody uses up the waiting time of the others.
+                turn.round = max([line[0].round] + [other.round + 1 for other in line if other.who == who]) if line else 0
+                line.insert(sum(other.round <= turn.round for other in line), turn)
                 first = len(line) == 1
         if first:
             turn.granted.set_result(None)

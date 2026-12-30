@@ -201,6 +201,27 @@ def test_a_component_with_shared_state_has_one_line_for_all(ch):
     assert tags.saved == {"all": ["slow", "quick", "quick", "quick"]}
 
 
+def test_the_visitors_in_a_shared_line_take_turns(ch):
+    tags, order = Tags(ch, shared=True), []
+
+    async def note(ctx):
+        order.append(ctx.principal.id)
+
+    note._ux_owner = (tags, False)
+    ch.registry.action("tags.note")(note)
+
+    async def flow():
+        calls = [await held(tags)]
+        for n, sub in enumerate(["ann", "ann", "bob", "ann", "eve", "bob"]):
+            calls.append(asyncio.create_task(tags.send("note", sub=sub)))
+            await in_line(ch, n + 2)
+        tags.go.set()
+        assert all(r.ok for r in await asyncio.gather(*calls))
+
+    asyncio.run(flow())
+    assert order == ["bob", "eve", "ann", "bob", "ann", "ann"]
+
+
 @pytest.mark.parametrize("how", ["def", "async def"])
 def test_an_action_can_call_another_one_of_its_component(ch, how):
     tags, inner = Tags(ch, how=how), []
@@ -306,6 +327,34 @@ def test_an_action_that_fails_lets_the_next_one_run(ch, how, error):
     assert tags.saved == {"ann": ["quick"]}
 
 
+@pytest.mark.parametrize("how", ["def", "async def", "awaitable", "plain"])
+def test_the_hooks_after_an_action_that_fails_hold_up_nobody(ch, how):
+    tags, ended = Tags(ch, how=how if how != "plain" else "def"), []
+    if how == "plain":
+        del ch.registry.get("tags.slow")._ux_owner
+    tags.then = lambda: 1 / 0
+    tags.go.set()
+
+    async def flow():
+        next_one_ended = asyncio.Event()
+
+        async def slow_log(intent, result):
+            ended.append(result.ok)
+            if len(ended) == 1:
+                await asyncio.wait_for(next_one_ended.wait(), WAIT_S)
+
+        ch.registry.after(slow_log)
+        first = asyncio.create_task(tags.send("slow"))
+        while not ended:
+            await asyncio.sleep(0.001)
+        assert not (await asyncio.wait_for(tags.send("slow"), 5)).ok  # less than a call waits for its turn
+        next_one_ended.set()
+        await first
+
+    asyncio.run(flow())
+    assert ended == [False, False]
+
+
 def test_an_action_that_is_stopped_after_its_time_lets_the_next_one_run(ch):
     tags = Tags(ch)
     ch.registry.action_timeout_s = 0.05
@@ -318,6 +367,28 @@ def test_an_action_that_is_stopped_after_its_time_lets_the_next_one_run(ch):
 
     asyncio.run(flow())
     assert tags.saved == {"ann": ["quick"]}
+
+
+@pytest.mark.parametrize("how", ["def", "async def", "awaitable"])
+@pytest.mark.parametrize("ending", ["a used once-Cap", "an after-hook that raises", "the server stops"])
+def test_no_line_is_left_after(ch, how, ending):
+    """The other endings have their own tests. ``ch`` checks after each of them that no line is left."""
+    tags = Tags(ch, how=how)
+
+    async def flow():
+        if ending == "the server stops":
+            await held(tags)
+            asyncio.create_task(tags.send("quick"))
+            await in_line(ch, 2)
+            tags.go.set()
+            return  # and the loop cancels what still runs
+        if ending == "an after-hook that raises":
+            ch.registry.after(lambda intent, result: 1 / 0)
+        call = intent(ch, "tags.quick", once=True)
+        oks = [(await ch.registry.async_dispatch(call, principal=visitor("ann"))).ok for _ in range(2)]
+        assert oks == [True, False]
+
+    asyncio.run(flow())
 
 
 def test_a_cancelled_async_action_lets_the_next_one_run(ch):
@@ -406,6 +477,33 @@ def test_an_action_that_does_not_wait_for_an_inner_one_keeps_the_next_call_out(c
 
     asyncio.run(asyncio.wait_for(flow(), WAIT_S))
     assert tags.saved == {"ann": ["slow", "quick"]}
+
+
+def test_one_component_in_two_channels_takes_a_turn_in_each(ch):
+    other = Channel.boot(config=ChannelConfig.development(secret="another-channel-of-the-process-32-chars"))
+    tags, inner = Tags(ch), []
+
+    async def quick():
+        await asyncio.to_thread(tags.go.wait, WAIT_S)
+
+    async def start():
+        inner.append(asyncio.create_task(
+            other.registry.async_dispatch(intent(other, "one.quick"), principal=visitor("ann"))
+        ))
+        await in_line(other, 1)
+
+    for registry, name, run in ((ch.registry, "one.start", start), (other.registry, "one.quick", quick)):
+        run._ux_owner = (tags, True)
+        registry.action(name)(run)
+
+    async def flow():
+        assert (await ch.registry.async_dispatch(intent(ch, "one.start"), principal=visitor("ann"))).ok
+        tags.go.set()
+        assert (await inner[0]).ok
+        assert (await tags.send("quick")).ok
+
+    asyncio.run(asyncio.wait_for(flow(), WAIT_S))
+    assert not other.registry._turns._lines
 
 
 @pytest.mark.parametrize("how", ["def", "async def"])

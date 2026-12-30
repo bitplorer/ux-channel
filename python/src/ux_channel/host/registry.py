@@ -19,6 +19,7 @@ import inspect
 import json
 import logging
 import math
+import sys
 import threading
 import time
 from contextlib import contextmanager
@@ -2323,7 +2324,8 @@ class ActionRegistry:
                         if inspect.isawaitable(value):
                             value = await _recorded(value, ran)
                 finally:
-                    if work is None:  # else a cancel or an error: what is left of it ends first
+                    # After a cancel its thread can still run, and return more to run. That ends first.
+                    if work is None or not isinstance(sys.exception(), asyncio.CancelledError):
                         self._turns.leave(turn)
                 tr.emit(
                     _trace_api().FrameKind.HANDLER_END,

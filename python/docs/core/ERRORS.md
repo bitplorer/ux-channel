@@ -344,8 +344,8 @@ does not wait. A framework that knows its components, such as ux-compose, can go
 sync and async, then run one after the other **for each visitor**, in the order they came. So two quick clicks cannot
 save over each other.
 
-- Another visitor and another component do not wait. A component whose state all visitors share has one line for all,
-  so keep its actions short.
+- Another visitor and another component do not wait. A component whose state all visitors share has one line for all.
+  The visitors take turns in it, one call each, so a call can wait for one action of every other visitor: keep them short.
 - The visitor is the subject of the verified capability, under which the session state is stored. A guest has one too.
 - An action may call another action of its own component. It runs at once, as a part of the first one, and the next
   click waits for both. Two that it starts at the same time (`asyncio.gather`) are not kept apart: await one, then the other.

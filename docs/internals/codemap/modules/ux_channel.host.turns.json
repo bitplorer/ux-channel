@@ -1,7 +1,7 @@
 {
  "ux_channel.host.turns": {
   "consumers": [],
-  "doc": "One action at a time for each key, in the order of arrival. In one server process only.",
+  "doc": "One action at a time for each key. The visitors in a line take turns, and the calls of one keep their order.",
   "exported_as": [],
   "features": [],
   "imported_by": {
@@ -17,7 +17,6 @@
     "stdlib": [
      "__future__",
      "asyncio",
-     "collections",
      "concurrent.futures",
      "contextvars",
      "threading",
