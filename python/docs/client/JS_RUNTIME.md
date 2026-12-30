@@ -151,6 +151,18 @@ wait and only the last text is sent.
 
 
 
+**A refused choice goes back.** If the server refuses the `change` or `input` call of a checkbox, a
+select or a radio button, or its action fails, the field shows again what the server last painted or
+accepted; for a radio button the whole group does. So the visitor can choose it once more. These stay
+as they are:
+
+- text, and the choices of a form that a button submits;
+- in a form that itself sends on `change`, after a `validation` error: the fields that `error.fields` does not name;
+- a field that the visitor has changed again since;
+- a choice of which nobody knows whether it was saved: after a time limit, a lost connection or a 5xx
+  that is not from ux-channel. The notice then says to check first. The same goes for a refused choice
+  after such a one, or after one that a quicker second choice replaced.
+
 ### Two submits of one control
 
 A click, swipe, longpress or form submit that comes while an earlier one of the same
@@ -332,6 +344,13 @@ field clicks any other button of the form, and has to send the form.
 The visitor sees "Copied.", and a screen reader reads it out. If the browser refuses, or the
 page has no HTTPS, they see that it was not copied, and `channel:error` has the code
 `copy_failed`. Show the text on the page too, so that they can select it.
+
+### The target of an op
+
+`target` is a CSS selector. Only `#` and an id without spaces is more: it takes the id as it is, so
+`#user.a@b.c`, `#row:7` and `#1x` find the elements with these ids. If there is no such
+element, CSS reads it: `#cart.open` is then the element `cart` with the class `open`. An op whose
+target is not there changes nothing; `morph` and `focus` say so in the console.
 
 ### Expired Caps
 

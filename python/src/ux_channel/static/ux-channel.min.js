@@ -180,9 +180,9 @@
     Object.keys(fields).forEach(function (name) {
       var msgs = fields[name];
       var text = Array.isArray(msgs) ? msgs.join(" ") : String(msgs || "");
-      var nodes = qsa('[data-channel-error="' + name.replace(/"/g, "") + '"]', root);
+      var nodes = qsa(having("data-channel-error", name), root);
       if (!nodes.length) {
-        var input = qs('[name="' + name.replace(/"/g, "") + '"]', root);
+        var input = qs(having("name", name), root);
         if (input && input.parentNode) {
           var sib = input.parentNode.querySelector("[data-channel-error]");
           if (sib) nodes = [sib];
@@ -193,7 +193,7 @@
         n.hidden = !text;
         n.setAttribute("role", "alert");
       });
-      var field = qs('[name="' + name.replace(/"/g, "") + '"]', root);
+      var field = qs(having("name", name), root);
       if (field) {
         field.setAttribute("aria-invalid", text ? "true" : "false");
         if (text) field.classList.add("ux-field-error");
@@ -252,8 +252,18 @@
     try { return JSON.parse(raw); } catch (e) { return fallback; }
   }
 
+  // "#id" takes the id as it is: "#a.b", "#a:b" and "#1x" are other selectors for CSS, or none.
+  // Only if there is no such element, CSS decides.
   function qs(sel, root) {
-    try { return (root || document).querySelector(sel); } catch (e) { return null; }
+    var page = root || document;
+    var el = /^#\S+$/.test(sel) && page.getElementById && page.getElementById(sel.slice(1));
+    if (el) return el;
+    try { return page.querySelector(sel); } catch (e) { return null; }
+  }
+
+  // The selector for an attribute with this value, whatever characters it has.
+  function having(attr, value) {
+    return "[" + attr + '="' + String(value).replace(/["\\]/g, "\\$&") + '"]';
   }
 
   function qsa(sel, root) {
@@ -1137,6 +1147,94 @@
     reportError("stale", { message: message, code: "stale", source: "client", level: "warning" });
   }
 
+  // --- A refused choice --------------------------------------------------
+  // The server still has the old one, and the same choice again would be no change. So the
+  // field goes back. Not for text: somebody typed that.
+  // field -> what the server has since the last paint of the field: { state, at, back, unsure }.
+  // at: the edit it is from. back: the field was put back to it. unsure: a call since then may have saved another one.
+  var accepted = new WeakMap();
+
+  function isChoice(el) {
+    return el.tagName === "SELECT" || (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio"));
+  }
+
+  function sameGroup(a, b) {
+    return a === b || (a.type === "radio" && b.type === "radio" && !!a.name && a.name === b.name && a.form === b.form);
+  }
+
+  // What a call of this control says: its own field, for a radio the group, else those in it.
+  function choicesOf(ctrl) {
+    var fields = isForm(ctrl) ? formFields(ctrl)
+      : !isChoice(ctrl) ? qsa("input, select", ctrl)
+      : ctrl.type === "radio" ? qsa("input[type=radio]").filter(function (el) { return sameGroup(el, ctrl); }) : [ctrl];
+    return fields.filter(isChoice).map(function (el) { return { el: el, state: fieldState(el) }; });
+  }
+
+  function choseLater(choice, sent) {
+    return sent.choices.some(function (c) { return sameGroup(c.el, choice.el) && editedAfter(c.el, sent.taken); });
+  }
+
+  function serverState(el) {
+    return accepted.has(el) ? accepted.get(el).state : paintedState(el);
+  }
+
+  // Before the answer is painted. A later call may have been refused first and set the field back.
+  function acceptChoices(sent) {
+    var fresh = sent.choices.filter(function (c) { return !accepted.has(c.el) || accepted.get(c.el).at <= sent.taken; });
+    var again = fresh.filter(function (choice) {
+      return !choseLater(choice, sent) && fresh.some(function (c) {
+        return sameGroup(c.el, choice.el) && accepted.has(c.el) && accepted.get(c.el).back;
+      });
+    });
+    again.forEach(function (c) { setFieldState(c.el, c.state); });
+    fresh.forEach(function (c) { accepted.set(c.el, { state: c.state, at: sent.taken }); });
+  }
+
+  // Before the answer is painted, too. If the server may have another choice than the one it told,
+  // the field stays: an old choice would look like the saved one. Returns these fields.
+  function refuseChoices(sent, result) {
+    var sure = surelyNotDone(result), error = result.error || {};
+    // Of a form only what was wrong: a missing address must not take the tick from another field.
+    var wrong = !isChoice(sent.ctrl) && error.code === "validation" ? Object.keys(error.fields || {}) : null;
+    var tried = (sent.replaced || []).concat(sure ? [] : sent.choices).filter(function (c) {
+      return String(c.state) !== String(serverState(c.el));
+    }).map(function (c) { return c.el; });
+    var kept = [];
+    sent.choices.filter(function (c) { return c.el.isConnected; }).map(function (choice) {
+      var unsure = sent.choices.some(function (c) {
+        return sameGroup(c.el, choice.el) && (tried.indexOf(c.el) !== -1 || (accepted.has(c.el) && accepted.get(c.el).unsure));
+      });
+      var stays = choseLater(choice, sent) || (wrong && wrong.indexOf(choice.el.name) === -1);
+      return { el: choice.el, state: serverState(choice.el), unsure: unsure, stays: stays };
+    }).forEach(function (c) {
+      if (c.unsure) {
+        accepted.set(c.el, { state: c.state, at: sent.taken, unsure: true });
+        if (sure && !c.stays) kept.push(c.el);
+      } else if (sure && sent.isChange && !c.stays) {
+        setFieldState(c.el, c.state);
+        edited.delete(c.el);
+        accepted.set(c.el, { state: c.state, at: accepted.has(c.el) ? accepted.get(c.el).at : 0, back: true });
+      }
+    });
+    return kept;
+  }
+
+  // The server painted these fields, or one of them.
+  function paintedAnew(root) {
+    [root].concat(qsa("input, select", root)).forEach(function (field) {
+      if (accepted.has(field)) choicesOf(field).forEach(function (c) { accepted.delete(c.el); });
+    });
+  }
+
+  // Not after a time limit or a lost connection: the choice may have arrived.
+  function surelyNotDone(result) {
+    var error = result.error || {}, meta = result.meta || {};
+    if (result.ok !== false) return false;
+    if (error.retryable === true) return true;
+    if (meta.client) return meta.http_status >= 400 && meta.http_status < 500; // no Result: from a proxy or a middleware
+    return !/^(timeout|unavailable|render_error|cancelled)$/.test(error.code);
+  }
+
   function snapshotFocus() {
     var ae = document.activeElement;
     if (!ae || ae === pageBody()) return null;
@@ -1320,6 +1418,7 @@
     if (global.Idiomorph && typeof global.Idiomorph.morph === "function") {
       try {
         global.Idiomorph.morph(target, next);
+        paintedAnew(target);
       } finally {
         try {
           if (target.parentNode) {
@@ -1381,7 +1480,7 @@
     if (!global.uxBridge || !global.uxBridge.instances) return;
     var inst = global.uxBridge.instances;
     Object.keys(inst).forEach(function (id) {
-      var host = document.querySelector('[data-channel-bridge-id="' + id + '"]');
+      var host = qs(having("data-channel-bridge-id", id));
       if (!host) {
         if (global.uxBridge.apply) {
           global.uxBridge.apply({ op: "bridge.destroy", id: id });
@@ -1770,6 +1869,7 @@
       case "set_attr":
         var ae = qs(op.target);
         if (ae && op.attrs) {
+          if ("checked" in op.attrs || "selected" in op.attrs) paintedAnew(ae.closest("select") || ae);
           var written = [];
           Object.keys(op.attrs).forEach(function (k) {
             var v = op.attrs[k];
@@ -1846,6 +1946,7 @@
       case "focus":
         var fe = qs(op.target);
         if (fe && fe.focus) { fe.focus(); if (op.select && fe.select) fe.select(); }
+        else console.warn("[ux-channel] focus target not found:", op.target);
         break;
       case "scroll":
         if (op.target) {
@@ -2037,6 +2138,9 @@
 
     var ops = result.ops || [];
     var sent = applyOpts.keepTyped ? unasked(ops) : applyOpts.sent || null;
+    var kept = [];
+    if (sent && sent.choices && result.ok === true) acceptChoices(sent);
+    if (sent && sent.choices && result.ok === false) kept = refuseChoices(sent, result);
     var chain = Promise.resolve();
     for (var i = 0; i < ops.length; i++) {
       (function (op, idx) {
@@ -2091,6 +2195,10 @@
       })(ops[i], i);
     }
     return chain.then(function () {
+      // Unless the answer has painted them.
+      if (kept.some(function (el) { return el.isConnected && accepted.has(el) && accepted.get(el).unsure; })) {
+        tellVisitor("Your last choice was not saved, but one before it may be. Check before you go on.");
+      }
       if (toastLater && !showsError(ops, toastLater)) safeToast(toastLater, "error");
       emitChannel("channel:afterApply", result);
       emitChannel("channel:applied", result);
@@ -2454,7 +2562,7 @@
               res.status,
               res.status === 429
             );
-            return applyResult(body, { source: "http" }).then(function () { return body; });
+            return applyResult(body, { source: "http", sent: holder.item }).then(function () { return body; });
           });
         }
         return res.json().then(function show(body) {
@@ -2495,7 +2603,7 @@
         if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
         var msg = err && err.name === "AbortError"
           ? "This is taking longer than expected and may still finish. Check before you try again."
-          : String((err && err.message) || err || "Network error");
+          : "The connection was lost, and this may be done all the same. Check before you try again.";
         var body = syntheticFailure(
           err && err.name === "AbortError" ? "timeout" : "network",
           msg,
@@ -2505,7 +2613,7 @@
         // applyResult reports protocol-style error once (avoid double toast)
         emitChannel("channel:networkError", { error: err, message: msg, result: body });
         emitChannel("channel:applyError", err);
-        return applyResult(body, { source: "network" }).then(function () {
+        return applyResult(body, { source: "network", sent: holder.item }).then(function () {
           var e = new Error(msg);
           e.result = body;
           e.handled = true;
@@ -2841,7 +2949,7 @@
   // It is { values, over(refused), applying }, see ux-bridge.js.
   function takeForm(ctrl, event) {
     var thing = belongsTo(ctrl);
-    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event };
+    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event, choices: event ? [] : choicesOf(ctrl) };
   }
 
   function sameSubmit(a, b) {
@@ -2891,7 +2999,10 @@
     }
     if (!item || signal === "blur") dropPending(ctrl, true); // this call has the latest text
     item = item || takeForm(ctrl, event);
+    item.isChange = replace;
     if (replace && inflight && inflight.abort) {
+      // Its answer will not be read, and it may have been saved.
+      item.replaced = (inflight.item.replaced || []).concat(inflight.item.choices);
       try { inflight.abort(); } catch (eAb) {}
     }
     var holder = {
@@ -3548,7 +3659,7 @@
   // The regions that pushes paint, from a page loaded just now.
   function takeRegions(page) {
     var targets = parseJSON(pageBody().getAttribute(PUSH_REGIONS_ATTR), [])
-      .map(function (uid) { return '[data-channel-id="' + uid + '"]'; });
+      .map(function (uid) { return having("data-channel-id", uid); });
     var ops = [];
     targets.concat(Object.keys(pushed)).forEach(function (target, i, all) {
       var now = qs(target), fresh = qs(target, page);
@@ -3966,8 +4077,8 @@
     guardedHtml: function (html, element, target) { return guardedHtml(html, element, target); },
     strictHtml: strictHtml,
     optimisticMorph: function (uid, html) {
-      var sel = '[data-channel-id="' + uid + '"]';
-      var el = document.querySelector(sel);
+      var sel = having("data-channel-id", uid);
+      var el = qs(sel);
       if (!el) return null;
       var prev = paintedHtml(el);
       applyMorph(sel, html);

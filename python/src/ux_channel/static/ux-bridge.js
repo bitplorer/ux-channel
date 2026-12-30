@@ -49,14 +49,14 @@
   function hostFor(op) {
     if (op && op._el) return op._el;
     if (op && op.target) {
-      try {
-        return document.querySelector(op.target);
+      try { // "#id" takes the id as it is, as in ux-channel.js
+        return (/^#\S+$/.test(op.target) && document.getElementById(op.target.slice(1))) || document.querySelector(op.target);
       } catch (e) {
         return null;
       }
     }
     if (!op || !op.id) return null;
-    return document.querySelector('[data-channel-bridge-id="' + op.id + '"]');
+    return document.querySelector('[data-channel-bridge-id="' + String(op.id).replace(/["\\]/g, "\\$&") + '"]');
   }
 
   function apply(op) {

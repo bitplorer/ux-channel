@@ -58,8 +58,9 @@
         );
       } catch (_) {}
       // Auto-attach if host provides sinks
-      var audio = document.querySelector("[data-channel-media-audio='" + participant.identity + "']");
-      var video = document.querySelector("[data-channel-media-video='" + participant.identity + "']");
+      var identity = CSS.escape(participant.identity); // it may be the name of a visitor
+      var audio = document.querySelector("[data-channel-media-audio='" + identity + "']");
+      var video = document.querySelector("[data-channel-media-video='" + identity + "']");
       if (track.kind === "audio" && audio) track.attach(audio);
       if (track.kind === "video" && video) track.attach(video);
       var remote = document.querySelector("[data-channel-media-remote]");
