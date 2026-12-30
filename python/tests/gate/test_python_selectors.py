@@ -1,0 +1,72 @@
+"""The selectors that Python builds find the element with the id, and no other.
+
+In a real browser, see test_dialog.py for what it needs.
+"""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from gate.test_dialog import run_cases
+from ux_channel.bridge.bridge_api import mount_ops
+from ux_channel.devtools.agents_api import Agents
+from ux_channel.host.channel import UiBuilder, sel
+from ux_channel.mcp.effects import region_uid_from_target
+from ux_channel.protocol.encode import encode_result
+from ux_channel.protocol.types import Result
+from ux_channel.render.html_safe import esc
+from ux_channel.render.morph_ir import MorphNode
+from ux_channel.render.projections import morph_from_ir
+
+IDS = ["Row:1", "a.b", "it's", "a b", "a&b", 'say "hi"', "back\\slash", "end\\", 'x"],p,[y="', "x,p", "two\nlines"]
+ATTRS = ("data-channel-id", "data-channel-bridge-id", "id")
+
+
+def html(attr: str, uid: str) -> str:
+    return f'<i {attr}="{esc(uid)}">x</i>'
+
+
+def returned(attr: str, uid: str) -> str:
+    return encode_result(html(attr, uid)).ops[0]["target"]
+
+
+BUILDS = {
+    "sel": ("data-channel-id", sel),
+    "region": ("data-channel-id", lambda uid: UiBuilder().region(uid, "x")._ops[0]["target"]),
+    "bridge": ("data-channel-bridge-id", lambda uid: mount_ops(uid, "x")[0]["target"]),
+    "tree": ("data-channel-id", lambda uid: morph_from_ir(MorphNode("region", tag="i", uid=uid))[0]["target"]),
+    "returned HTML": ("data-channel-id", lambda uid: returned("data-channel-id", uid)),
+    "returned HTML with an id": ("id", lambda uid: returned("id", uid)),
+}
+
+
+@pytest.mark.browser
+def test_a_selector_finds_its_own_element_only(monkeypatch):
+    page = "<p>other</p>" + "".join(html(attr, uid) for attr in ATTRS for uid in IDS)
+    asked = [[name, attr, uid, build(uid)] for name, (attr, build) in BUILDS.items() for uid in IDS]
+    monkeypatch.setenv("SELECTOR_CASES", json.dumps({"html": page, "asked": asked}))
+    seen = run_cases("js_python_selectors_cases.mjs")
+    assert seen == {"wrong plain": [], "wrong idiomorph": []}
+
+
+def test_an_agent_is_told_the_id_itself():
+    assert [region_uid_from_target(sel(uid)) for uid in IDS] == IDS
+    told = Agents(None).effects(Result(ok=True, ops=[{"op": "morph", "target": sel(uid)} for uid in IDS]))
+    assert list(told.changed) == IDS
+    assert region_uid_from_target("[data-channel-id='a']") == region_uid_from_target("[data-channel-id=a]") == "a"
+
+
+def test_a_plain_id_keeps_its_short_selector():
+    assert returned("id", "cart-1") == "#cart-1"
+    assert sel("Cart:root") == '[data-channel-id="Cart:root"]'
+
+
+def test_an_empty_id_is_passed_over():
+    assert encode_result('<p id="" class="c"><b id="own">x</b></p>').ops[0]["target"] == "#own"
+
+
+def test_the_id_of_a_tree_is_never_a_selector():
+    assert morph_from_ir(MorphNode("region", tag="i", uid="[x]"))[0]["target"] == '[data-channel-id="[x]"]'
+    assert morph_from_ir(MorphNode("region", tag="i", uid="a"), target="[x]")[0]["target"] == "[x]"

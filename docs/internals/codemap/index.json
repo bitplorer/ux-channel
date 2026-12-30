@@ -677,6 +677,7 @@
    "bridge",
    "cek",
    "host",
+   "mcp",
    "protocol",
    "redis_extra",
    "render",

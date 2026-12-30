@@ -282,11 +282,11 @@ class Agents:
             if kind == "morph":
                 t = op.get("target") or ""
                 if "data-channel-id" in str(t):
-                    import re
+                    from ux_channel.mcp.effects import region_uid_from_target
 
-                    m = re.search(r'data-channel-id=["\']([^"\']+)', str(t))
-                    if m:
-                        changed.append(m.group(1))
+                    uid = region_uid_from_target(t)
+                    if uid:
+                        changed.append(uid)
                 elif t:
                     changed.append(str(t))
             if kind == "signal.set":

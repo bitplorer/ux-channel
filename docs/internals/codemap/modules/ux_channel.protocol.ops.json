@@ -69,6 +69,7 @@
    "clear_errors",
    "dispatch",
    "focus",
+   "having",
    "invoke",
    "morph",
    "navigate",
@@ -146,6 +147,12 @@
     "kind": "function",
     "public": true,
     "signature": "(target: str, *, select: bool=False, meta: Optional[Mapping[str, Any]]=None) -> Op"
+   },
+   "having": {
+    "doc": "The selector for an attribute with this value, whatever characters it has.",
+    "kind": "function",
+    "public": true,
+    "signature": "(attr: str, value: Any) -> str"
    },
    "invoke": {
     "doc": "Host-stamped surface call. Peer checks stamp; classic project drops the wrapper.",

@@ -20,7 +20,7 @@ from __future__ import annotations
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.protocol.errors import ActionError
-from ux_channel.protocol.ops import morph, navigate
+from ux_channel.protocol.ops import having, morph, navigate
 from ux_channel.protocol.types import Result
 
 
@@ -152,11 +152,13 @@ def encode_result(
 def _guess_target_from_html(html: str) -> Optional[str]:
     """Best-effort: first data-channel-id=\"...\" in fragment."""
     import re
+    from html import unescape
 
-    m = re.search(r'data-channel-id=["\']([^"\']+)["\']', html)
+    m = re.search(r'data-channel-id=(["\'])((?:(?!\1).)+)\1', html, re.S)
     if m:
-        return f'[data-channel-id="{m.group(1)}"]'
-    m = re.search(r'\bid=["\']([^"\']+)["\']', html)
+        return having("data-channel-id", unescape(m.group(2)))
+    m = re.search(r'\bid=(["\'])((?:(?!\1).)+)\1', html, re.S)
     if m:
-        return f"#{m.group(1)}"
+        uid = unescape(m.group(2))
+        return f"#{uid}" if re.fullmatch(r"[A-Za-z_][\w-]*", uid) else having("id", uid)
     return None

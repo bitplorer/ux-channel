@@ -1,0 +1,1 @@
+- Regions, bridges and HTML returned by an action are found when their id has a quote, a backslash or a line break, and only they: the selectors that Python builds take the id as it is. An id written with `&quot;` and the like in returned HTML is read as the browser reads it, and agents are told the whole id.

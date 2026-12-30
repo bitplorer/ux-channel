@@ -26,6 +26,7 @@ from ux_channel.protocol.ops import (
     clear_errors,
     dispatch as op_dispatch,
     focus,
+    having,
     morph,
     navigate,
     push_url,
@@ -42,10 +43,14 @@ Handler = Callable[..., Any]
 
 
 def sel(uid_id: str) -> str:
-    """CSS selector for a stable region: ``[data-channel-id=\"Counter:root\"]``."""
+    """CSS selector for a stable region: ``[data-channel-id=\"Counter:root\"]``.
+
+    What starts with ``[``, ``#`` or ``.`` is a selector already and stays as it is, so begin an
+    id made from data with a word of your own: ``f"Row:{name}"``.
+    """
     if uid_id.startswith("[") or uid_id.startswith("#") or uid_id.startswith("."):
         return uid_id
-    return f'[data-channel-id="{uid_id}"]'
+    return having("data-channel-id", uid_id)
 
 
 def uid_attr(uid_id: str) -> str:

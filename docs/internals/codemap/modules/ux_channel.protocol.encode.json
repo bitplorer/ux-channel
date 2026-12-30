@@ -14,6 +14,7 @@
   "imports_external": {
    "function_level": {
     "stdlib": [
+     "html",
      "re"
     ]
    },
