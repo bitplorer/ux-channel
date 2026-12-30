@@ -1,0 +1,1 @@
+- A page can show that the server cannot be reached: `<html>` has `data-channel-offline` meanwhile, and `channel:connection` tells scripts `{ online: false }` and `{ online: true }`. It comes from the live connection and from the browser, without any request of its own. See "A sign that the server cannot be reached" in `python/docs/client/JS_RUNTIME.md`.
