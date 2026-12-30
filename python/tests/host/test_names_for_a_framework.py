@@ -10,6 +10,7 @@ import pytest
 from ux_channel import ActionPolicy, Channel, ChannelConfig, Intent, Principal, state
 from ux_channel.host import current_verified, no_visitor, reading_as
 from ux_channel.host.ssr_state import NoSessionSubject
+from ux_channel.protocol.targets import having
 from ux_channel.security import client_ip_from_scope
 
 ANN = Principal(id="ann")
@@ -108,6 +109,21 @@ def test_the_verified_cap_belongs_to_the_action_that_runs():
 ])
 def test_the_client_of_a_scope(scope, trusted, address):
     assert client_ip_from_scope(scope, trusted) == address
+
+
+@pytest.mark.parametrize("value, written", [
+    ("cart", "cart"),
+    (7, "7"),
+    ("a.b #c:d 'é'", "a.b #c:d 'é'"),
+    ('a"b', r'a\"b'),
+    ("a\\b", r"a\\b"),
+    ('\\"], *', r'\\\"], *'),
+    ("a\nb", r"a\a b"),
+    ("a\fb", r"a\c b"),
+    ("a\r\nb", r"a\d \a b"),
+])
+def test_a_selector_holds_any_value(value, written):
+    assert having("data-row", value) == f'[data-row="{written}"]'
 
 
 def test_a_policy_is_given_with_the_action():
