@@ -28,6 +28,8 @@ WANT = {
     "menu: down opens it": ["Copy", [TOGGLE]],
     "menu: up opens it at the end": ["Delete", [TOGGLE]],
     "menu: down on another button": [["before"], []],
+    "menu: a click after a refused up": "Copy",
+    "menu: down on a button that does not say it is closed": [["o"], []],
     "list: up opens it at the choice": ["Europe", [TOGGLE]],
     "menu: opened with the mouse": "Copy",
     "menu: opened by a push": "before",

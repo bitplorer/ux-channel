@@ -656,7 +656,7 @@
       && (ctrl === opener || (!!opener.id && ctrl.getAttribute("id") === opener.id))));
     var items = opened ? panelItems(panel) : [];
     var chosen = items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0];
-    if (items.length) focusItem(chosen || items[openedFrom && opener.id === openedFrom ? items.length - 1 : 0]);
+    if (items.length) focusItem(chosen || items[answerTo && answerTo.atEnd ? items.length - 1 : 0]);
   }
 
   // The menu first: a dialog that its item opened gives the focus back to the control of the menu.
@@ -681,7 +681,6 @@
 
   function onGroupKey(ev) {
     var item = ev.target, key = ev.key;
-    openedFrom = null;
     if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (ev.shiftKey && key !== "Tab" && key.length > 1) return;
     var group = groupOf(item);
@@ -721,20 +720,19 @@
   }
 
   // Down and up on the control of a menu or list: into it, and open it before, as Enter does.
-  var openedFrom = null; // the id of the control that was opened with up: the last item gets the focus
-
   function onOpenerKey(ev, opener, step) {
     if (!opener.matches("button[data-channel-action], [role=menuitem][data-channel-action]")
         || !/^(true|menu|listbox)$/.test(opener.getAttribute("aria-haspopup"))) return;
-    var open = opener.getAttribute("aria-expanded") === "true";
+    var expanded = opener.getAttribute("aria-expanded"), open = expanded === "true";
     var panel = open && openPopovers().filter(function (el) { return controls(opener, el); })[0];
     var items = panel ? panelItems(panel) : [];
-    if (open && !items.length) return;
+    if (open ? !items.length : expanded !== "false" || isControlDisabled(opener)) return;
     ev.preventDefault();
     if (open) focusItem(items[step > 0 ? 0 : items.length - 1]);
     else if (!ev.repeat) {
-      openedFrom = step < 0 ? opener.id : null;
       opener.click();
+      var running = runningLike(opener);
+      if (running) running.item.atEnd = step < 0; // with its answer the last item gets the focus
     }
   }
 
