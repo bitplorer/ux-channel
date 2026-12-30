@@ -656,7 +656,7 @@
       && (ctrl === opener || (!!opener.id && ctrl.getAttribute("id") === opener.id))));
     var items = opened ? panelItems(panel) : [];
     var chosen = items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0];
-    if (items.length) focusItem(chosen || items[0]);
+    if (items.length) focusItem(chosen || items[openedFrom && opener.id === openedFrom ? items.length - 1 : 0]);
   }
 
   // The menu first: a dialog that its item opened gives the focus back to the control of the menu.
@@ -681,9 +681,12 @@
 
   function onGroupKey(ev) {
     var item = ev.target, key = ev.key;
+    openedFrom = null;
     if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (ev.shiftKey && key !== "Tab" && key.length > 1) return;
     var group = groupOf(item);
+    var down = { ArrowDown: 1, ArrowUp: -1 }[key];
+    if (down && (!group || isHorizontal(group))) { onOpenerKey(ev, item, down); return; }
     if (!group) return;
     if (key === "Tab") { leaveMenu(group); return; }
     if (key === "Enter" || key === " ") { chooseByKey(ev, item); return; }
@@ -695,8 +698,7 @@
     if (key === "Home") next = items[0];
     else if (key === "End") next = items[last];
     else if (step && sideways === isHorizontal(group)) next = stepFrom(group, items, at, step);
-    else if (step && sideways) next = besideMenu(group, step);
-    else if (step) next = intoMenu(item, step);
+    else if (step) next = besideMenu(group, step);
     else if (key.length === 1 && group.matches("[role=menu], [role=menubar], [role=listbox]")) next = byLetter(items, at, key);
     if (!next) return;
     ev.preventDefault(); // the page would scroll
@@ -718,11 +720,22 @@
     return stepFrom(bar, items, items.indexOf(opener), step);
   }
 
-  // From the control of an open menu into it.
-  function intoMenu(opener, step) {
-    var panel = openPopovers().filter(function (el) { return controls(opener, el); })[0];
+  // Down and up on the control of a menu or list: into it, and open it before, as Enter does.
+  var openedFrom = null; // the id of the control that was opened with up: the last item gets the focus
+
+  function onOpenerKey(ev, opener, step) {
+    if (!opener.matches("button[data-channel-action], [role=menuitem][data-channel-action]")
+        || !/^(true|menu|listbox)$/.test(opener.getAttribute("aria-haspopup"))) return;
+    var open = opener.getAttribute("aria-expanded") === "true";
+    var panel = open && openPopovers().filter(function (el) { return controls(opener, el); })[0];
     var items = panel ? panelItems(panel) : [];
-    return items[step > 0 ? 0 : items.length - 1];
+    if (open && !items.length) return;
+    ev.preventDefault();
+    if (open) focusItem(items[step > 0 ? 0 : items.length - 1]);
+    else if (!ev.repeat) {
+      openedFrom = step < 0 ? opener.id : null;
+      opener.click();
+    }
   }
 
   // Leaving a menu or a list that opened closes it, as a click outside does. The focus is

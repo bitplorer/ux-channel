@@ -1,7 +1,7 @@
 """The arrow keys move the focus in a menu, a list, tabs or a toolbar with `data-channel-keys`.
 
 In a real browser, see test_dialog.py for what it needs. The keys are those of the ARIA
-Authoring Practices, but moving never sends a request.
+Authoring Practices. Moving between items never sends a request.
 """
 
 from __future__ import annotations
@@ -25,6 +25,10 @@ WANT = {
     "menu: escape": ["o", [TOGGLE, TOGGLE]],
     "menu: tab": ["after", 0, [TOGGLE, TOGGLE]],
     "menu: shift and tab": ["before", 0, [TOGGLE, TOGGLE]],
+    "menu: down opens it": ["Copy", [TOGGLE]],
+    "menu: up opens it at the end": ["Delete", [TOGGLE]],
+    "menu: down on another button": [["before"], []],
+    "list: up opens it at the choice": ["Europe", [TOGGLE]],
     "menu: opened with the mouse": "Copy",
     "menu: opened by a push": "before",
     "menu: another element names the panel": ["Copy", "after"],
@@ -46,7 +50,7 @@ WANT = {
     "tabs: the choice": ["Three", ["Three"], [pick("Three")]],
     "tabs: other keys stay with the browser": ["Two", [False] * 5],
     "menubar": [
-        [["file"], ["edit", "file", "file", "edit"], []],
+        [["file"], ["edit", "file", "edit", "file"], []],
         ["file 1", ["file 2", "file 1"]],
         ["edit", 0, ["file {}", "file {}"]],
         "edit",

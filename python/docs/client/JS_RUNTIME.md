@@ -271,7 +271,10 @@ a toolbar needs the attribute itself.
 Home and End go to the first and the last item. `aria-orientation` turns the arrows, and with
 `dir="rtl"` left and right change places.
 
-- **Moving sends no request.** Only a click, Enter or Space on an item runs its action.
+- **Moving between items sends no request.** Only a click, Enter or Space on an item runs its action.
+- **Down on the control of a closed menu or list opens it**, as Enter does, and up opens it at its last
+  item. This is for a button, or an item of a menubar, with an action, `aria-haspopup="menu"` (or `listbox`)
+  and `aria-expanded="false"`. It needs no `data-channel-keys` itself. A key that is held sends one request.
 - **An opened menu or list gets the focus** if it is in a [popover](#popovers) and the visitor
   opened it with the control that has `aria-controls` and `aria-expanded="true"` for it: on the
   selected item, or the first.
@@ -287,7 +290,7 @@ Home and End go to the first and the last item. `aria-orientation` turns the arr
   same action and args. If that is gone, it is on the item now in its place.
 - **`aria-disabled="true"`**: the focus goes there, so that it is read out, but nothing chooses
   it. An item with `disabled` is left out.
-- **Not part of this:** a menu inside a menu, opening with an arrow key, a combobox, a tree and a
+- **Not part of this:** a menu inside a menu, a combobox with a text field, a tree and a
   date grid. For radio buttons take `<input type="radio">`, which has its keys from the browser.
 
 ### Show a typed password
