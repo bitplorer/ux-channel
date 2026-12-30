@@ -185,6 +185,11 @@ control. That is so when the pointer is still in the box of the first control, o
 but Enter and space was pressed since. It is dropped, with or without an `id`, and the visitor
 reads that only the first click counted.
 
+A click without a pointer or a key before it always counts for its own control. That is a
+`click()` of a script, and how some assistive technology activates a control. So if the next
+row takes the place of a deleted one, a double activation of this kind deletes both: let the
+visitor confirm what cannot be taken back.
+
 A held Enter is one press: its repeats press no control and submit no form that has one.
 
 **An answer does not overwrite a field that the visitor changed after its request left.**

@@ -2907,6 +2907,8 @@
   // The mouse or finger of the click that runs now, and the box of what it hit. Null for a key.
   var clicked = null;
   var steps = 0; // counts what can bring the visitor to another control: a press of the pointer, or a key other than Enter and space
+  var keyed = false; // Enter or space is down: a click that comes now is from the key
+  var keyUp;
 
   function noteClick(ev) {
     var on = ev.detail && ev.target.closest("[data-channel-action], button, input");
@@ -2914,9 +2916,10 @@
   }
 
   // The visitor did not go anywhere since the call `last`: the pointer is in the same box, or
-  // no key moved the focus. What is there may be another control by now.
+  // it is a second key press and no key moved the focus. What is there may be another control by now.
+  // A click without a pointer or a key is from a script or from assistive technology, and means its own control.
   function samePlace(last) {
-    if (!clicked) return last.steps === steps;
+    if (!clicked) return keyed && last.steps === steps;
     var box = last.box;
     return !!box && clicked.x >= box.left && clicked.x <= box.right && clicked.y >= box.top && clicked.y <= box.bottom;
   }
@@ -3330,6 +3333,7 @@
     if (ev.isPrimary === false) return;
     steps++;
     clicked = null;
+    keyed = false;
     pressId = ev.pointerId;
     if (spentPress === pressId) spentPress = null; // a mouse has the same id each time
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
@@ -3446,8 +3450,18 @@
     return !!el.closest("[data-channel-action]") || (!!form && (form.hasAttribute("data-channel-action") || !!qs("[data-channel-action]", form)));
   }
 
+  // The click of space comes right after its keyup, and another key may have come up before.
+  function onKeyUp(ev) {
+    if (ev.key !== "Enter" && ev.key !== " ") return;
+    keyed = true;
+    clearTimeout(keyUp);
+    keyUp = setTimeout(function () { keyed = false; });
+  }
+
   function onKeyDown(ev) {
-    if (ev.key !== "Enter" && ev.key !== " ") steps++;
+    clearTimeout(keyUp);
+    keyed = ev.key === "Enter" || ev.key === " ";
+    if (!keyed) steps++;
     // A held key is one press. After a paint it would press what has the focus then.
     else if (ev.key === "Enter" && ev.repeat && pressesControl(ev.target)) ev.preventDefault();
     // Inside a form the submit does it.
@@ -4018,6 +4032,7 @@
     document.addEventListener("change", onChange, true);
     document.addEventListener("blur", onBlur, true);
     document.addEventListener("keydown", onKeyDown, true);
+    document.addEventListener("keyup", onKeyUp, true);
     window.addEventListener("pagehide", onPageHide);
     document.addEventListener("close", onDialogClose, true);
     document.addEventListener("keydown", onEscape);
