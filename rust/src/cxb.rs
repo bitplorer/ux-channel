@@ -13,12 +13,11 @@
 //!   so the result stays JSON-serializable without a parallel binary type.
 
 use crate::op_tags::{op_key_tag, op_tag_key};
-use flate2::read::ZlibDecoder;
 use flate2::write::ZlibEncoder;
-use flate2::Compression;
+use flate2::{Compression, Decompress, FlushDecompress, Status};
 use serde_json::{Map, Number, Value};
 use std::collections::HashMap;
-use std::io::{Read, Write};
+use std::io::Write;
 use thiserror::Error;
 
 pub const MAGIC: &[u8; 4] = b"CXB1";
@@ -693,20 +692,34 @@ fn unwrap_frame(data: &[u8]) -> Result<Vec<u8>, CxbError> {
         return Ok(data.to_vec());
     }
     if data.starts_with(MAGIC_Z) {
-        let mut dec = ZlibDecoder::new(&data[4..]).take(MAX_BLOB as u64 + 1);
+        let packed = &data[4..];
         let mut plain = Vec::new();
-        dec.read_to_end(&mut plain)
-            .map_err(|e| CxbError::msg(format!("CXBZ decompress: {e}")))?;
-        if plain.len() > MAX_BLOB {
-            return Err(CxbError::msg("CXBZ frame unpacks to too much"));
+        // Not ZlibDecoder: it does not say whether the stream came to its end.
+        let mut dec = Decompress::new(true);
+        let mut chunk = [0u8; 16 * 1024];
+        loop {
+            let (read, written) = (dec.total_in(), dec.total_out());
+            let status = dec
+                .decompress(&packed[read as usize..], &mut chunk, FlushDecompress::None)
+                .map_err(|e| CxbError::msg(format!("CXBZ decompress: {e}")))?;
+            plain.extend_from_slice(&chunk[..(dec.total_out() - written) as usize]);
+            if plain.len() > MAX_BLOB {
+                return Err(CxbError::msg("CXBZ frame unpacks to too much"));
+            }
+            if status == Status::StreamEnd {
+                break;
+            }
+            if (dec.total_in(), dec.total_out()) == (read, written) {
+                return Err(CxbError::msg("CXBZ frame is cut off"));
+            }
         }
-        if plain.starts_with(MAGIC) {
-            return Ok(plain);
+        if dec.total_in() as usize != packed.len() {
+            return Err(CxbError::msg("CXBZ frame has bytes after its end"));
         }
-        let mut full = Vec::with_capacity(4 + plain.len());
-        full.extend_from_slice(MAGIC);
-        full.extend_from_slice(&plain);
-        return Ok(full);
+        if !plain.starts_with(MAGIC) {
+            return Err(CxbError::msg("CXBZ payload not CXB1"));
+        }
+        return Ok(plain);
     }
     Err(CxbError::msg("not CXB"))
 }
