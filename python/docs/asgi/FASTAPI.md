@@ -289,7 +289,8 @@ async def add(ctx, files, folder: str):
 
 There are two ways to send them. A plain form needs no JavaScript, but the whole form has to fit
 `max_request_bytes` ([see above](#forms-without-javascript)). `POST /ux-channel/upload` has no such limit,
-and only the limits of the action hold. `ux-channel.js` does not use it yet; a client of your own sends one body:
+and only the limits of the action hold. `ux-channel.js` uses it for a control made with `ch.control`, and shows the
+progress: [Files in a form](../client/JS_RUNTIME.md#files-in-a-form). A client of your own sends one body:
 
 ```js
 const intent = new TextEncoder().encode(JSON.stringify({
