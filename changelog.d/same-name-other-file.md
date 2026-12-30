@@ -1,0 +1,1 @@
+- A second form post with a used once-Cap and another file of the same name and size is refused, and says that the new values were not used. It got the answer of the first one, and the new file was dropped without a word.

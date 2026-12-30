@@ -329,6 +329,10 @@ def _cap_refusal(exc: CapError) -> ActionError:
 
 def _digest(value: Any) -> str:
     def plain(v: Any) -> Any:  # a set's order differs between workers
+        if is_file(v):  # what is in it: another file can have the same name and size
+            content = hashlib.file_digest(v.file, "sha256").hexdigest()
+            v.file.seek(0)
+            return [v.filename, content]
         return sorted(v, key=str) if isinstance(v, (set, frozenset)) else str(v)
 
     try:
