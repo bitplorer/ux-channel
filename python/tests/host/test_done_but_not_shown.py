@@ -215,6 +215,16 @@ def test_a_refusal_that_is_returned_is_one(site, how, refresh):
     assert runs == [1, 1] and {e.detail["status"] for e in ch.audit_log.list()} == {"failed"}
 
 
+@pytest.mark.parametrize("how", ["sync", "def", "async def"])
+def test_a_failure_of_the_action_is_one_whatever_its_code(site, how):
+    ch, _ = site
+    runs = []
+    pay(ch, lambda: Result.failure("render_error", "no"), runs, how)
+    results = [call(ch, how, idempotency_key="k") for _ in range(2)]
+    assert [(r.ok, r.error.code, "not_shown" in r.meta) for r in results] == [(False, "render_error", False)] * 2
+    assert runs == [1, 1]
+
+
 def test_a_large_answer_of_a_before_hook_is_refused_as_the_action_never_ran(site):
     ch, _ = site
     runs = []

@@ -266,7 +266,7 @@ def _painted(later: Later) -> Any:
         return later()
     except Exception:  # noqa: BLE001
         logger.exception("painting failed")
-        return Result.failure("render_error", "painting failed")
+        return Result.failure("render_error", "painting failed", refresh_errors=[])
 
 
 def _without_paints(op: dict[str, Any]) -> Optional[dict[str, Any]]:
@@ -1529,8 +1529,8 @@ class ActionRegistry:
             if ran[:1] != ["ok"] or (isinstance(value, Mapping) and not value.get("ok", True)):
                 return Result.failure("encode_error", "internal error", **meta)
             return _done_not_shown("encode_error", meta)
-        if not result.ok and result.error is not None and result.error.code == "render_error":
-            # Only the refresh after the work failed.
+        if result.error is not None and result.error.code == "render_error" and "refresh_errors" in result.meta:
+            # Of ``refresh``, after the work. Without the list it is the action's own failure.
             logger.error("render_error action=%s err=%s", log_text(intent.action), log_text(result.error.message, 500))
             result = _done_not_shown("render_error", result.meta, result.ops)
         if slot:
