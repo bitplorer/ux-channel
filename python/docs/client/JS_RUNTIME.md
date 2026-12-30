@@ -317,6 +317,22 @@ sets `aria-pressed`, so keep the text of the button the same. The next paint, a 
 the form and the closing of its dialog or panel hide the password again. Give the input no action of its own: leaving a field for
 the button is a `change`, which would send the form.
 
+### Copy a text
+
+```html
+<button type="button" data-channel-copy="https://shop.example/p/42">Copy link</button>
+```
+
+The button copies the value of `data-channel-copy`, in the browser alone: no call goes out,
+also when it has a `data-channel-action`. Put the text itself there, not an `id`: then no other
+HTML on the page can change what is copied. It works for a click or a key of the visitor, not
+for `click()` of a script, and there is no op for it. The `type="button"` is needed: Enter in a
+field clicks any other button of the form, and has to send the form.
+
+The visitor sees "Copied.", and a screen reader reads it out. If the browser refuses, or the
+page has no HTTPS, they see that it was not copied, and `channel:error` has the code
+`copy_failed`. Show the text on the page too, so that they can select it.
+
 ### Expired Caps
 
 A Cap ends after `max_cap_age`, 15 minutes in production. A page that is open for
