@@ -6,8 +6,8 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 ## Install
 
 ```bash
-pip install "ux-channel[fastapi]"
-# or editable: pip install -e ".[fastapi,dev]"
+pip install "ux-channel[fastapi] @ git+https://github.com/bitplorer/ux-channel.git#subdirectory=python"
+# or editable: pip install -e ".[fastapi]"
 ```
 
 ## Bootstrap (recommended)

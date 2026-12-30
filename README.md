@@ -38,12 +38,14 @@ This layer **owns the wire**: Intent, Result, Capability, codecs, peers, Cap Hos
 
 ## Install
 
+Install from GitHub: the packages are not on PyPI yet.
+
 ```bash
-pip install "ux-channel[asgi]"
-pip install "ux-channel[cek]"    # default Cap machine: cek-host + cek-surface ≥ 0.2.0
+pip install "ux-channel[asgi] @ git+https://github.com/bitplorer/ux-channel.git#subdirectory=python"
 ```
 
-Extras: `asgi` / `fastapi` / `starlette`, `redis`, `speed`/`serde` (`orjson`), `cek`, `otel`/`devtools`, `full`.
+Extras: `asgi` / `fastapi` / `starlette`, `redis`, `speed`/`serde` (`orjson`), `otel`/`devtools`, `full`.
+The default Cap machine (`cek-host` + `cek-surface` ≥ 0.2.0) always comes with it.
 
 ## Usage
 
