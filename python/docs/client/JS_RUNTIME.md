@@ -151,6 +151,16 @@ wait and only the last text is sent.
 
 
 
+**A refused choice goes back.** If the server refuses the `change` or `input` call of a checkbox, a
+select or a radio button, or its action fails, the field shows again what the server last painted or
+accepted; for a radio button the whole group does. So the visitor can choose it once more. These stay
+as they are:
+
+- text, and the choices of a form that a button submits;
+- a field that the visitor has changed again since;
+- a choice of which nobody knows whether it was saved: after a time limit, a lost connection or a 5xx
+  that is not from ux-channel. The notice then says to check first.
+
 ### Two submits of one control
 
 A click, swipe, longpress or form submit that comes while an earlier one of the same

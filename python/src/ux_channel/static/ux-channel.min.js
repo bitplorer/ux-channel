@@ -1126,6 +1126,62 @@
     reportError("stale", { message: message, code: "stale", source: "client", level: "warning" });
   }
 
+  // --- A refused choice --------------------------------------------------
+  // The server still has the old one, and the same choice again would be no change. So the
+  // field goes back. Not for text: somebody typed that.
+  var accepted = new WeakMap(); // field -> { state, back } since its last paint. back: it went back
+
+  function isChoice(el) {
+    return el.tagName === "SELECT" || (el.tagName === "INPUT" && (el.type === "checkbox" || el.type === "radio"));
+  }
+
+  function sameGroup(a, b) {
+    return a === b || (a.type === "radio" && b.type === "radio" && !!a.name && a.name === b.name && a.form === b.form);
+  }
+
+  // What a call of this control says: its own field, for a radio the group, else those in it.
+  function choicesOf(ctrl) {
+    var fields = isForm(ctrl) ? formFields(ctrl)
+      : !isChoice(ctrl) ? qsa("input, select", ctrl)
+      : ctrl.type === "radio" ? qsa("input[type=radio]").filter(function (el) { return sameGroup(el, ctrl); }) : [ctrl];
+    return fields.filter(isChoice).map(function (el) { return { el: el, state: fieldState(el) }; });
+  }
+
+  function choseLater(choice, sent) {
+    return sent.choices.some(function (c) { return sameGroup(c.el, choice.el) && editedAfter(c.el, sent.taken); });
+  }
+
+  // Before the answer is painted. A later call may have been refused first and set the field back.
+  function acceptChoices(sent) {
+    var again = sent.choices.filter(function (choice) {
+      return !choseLater(choice, sent) && sent.choices.some(function (c) {
+        return sameGroup(c.el, choice.el) && accepted.has(c.el) && accepted.get(c.el).back;
+      });
+    });
+    again.forEach(function (c) { setFieldState(c.el, c.state); });
+    sent.choices.forEach(function (c) { accepted.set(c.el, { state: c.state, back: false }); });
+  }
+
+  // shortcut: the answer to a call that a newer one of the same field replaced is not read, so
+  // that choice counts as not accepted; until the client waits for such an answer.
+  function putChoicesBack(sent) {
+    sent.choices.filter(function (c) { return c.el.isConnected && !choseLater(c, sent); }).forEach(function (c) {
+      var state = accepted.has(c.el) ? accepted.get(c.el).state : paintedState(c.el);
+      setFieldState(c.el, state);
+      edited.delete(c.el);
+      accepted.set(c.el, { state: state, back: true });
+    });
+  }
+
+  // Not after a time limit or a lost connection: the choice may have arrived.
+  function surelyNotDone(result) {
+    var error = result.error || {}, meta = result.meta || {};
+    if (result.ok !== false) return false;
+    if (error.retryable === true) return true;
+    if (meta.client) return meta.http_status >= 400 && meta.http_status < 500; // no Result: from a proxy or a middleware
+    return !/^(timeout|unavailable|render_error|cancelled)$/.test(error.code);
+  }
+
   function snapshotFocus() {
     var ae = document.activeElement;
     if (!ae || ae === pageBody()) return null;
@@ -1272,6 +1328,7 @@
     if (global.Idiomorph && typeof global.Idiomorph.morph === "function") {
       try {
         global.Idiomorph.morph(target, next);
+        qsa("input, select", target).forEach(function (el) { accepted.delete(el); });
       } finally {
         try {
           if (target.parentNode) {
@@ -1989,6 +2046,7 @@
 
     var ops = result.ops || [];
     var sent = applyOpts.keepTyped ? unasked(ops) : applyOpts.sent || null;
+    if (sent && sent.choices && result.ok === true) acceptChoices(sent);
     var chain = Promise.resolve();
     for (var i = 0; i < ops.length; i++) {
       (function (op, idx) {
@@ -2043,6 +2101,7 @@
       })(ops[i], i);
     }
     return chain.then(function () {
+      if (sent && sent.isChange && surelyNotDone(result)) putChoicesBack(sent);
       if (toastLater && !showsError(ops, toastLater)) safeToast(toastLater, "error");
       emitChannel("channel:afterApply", result);
       emitChannel("channel:applied", result);
@@ -2406,7 +2465,7 @@
               res.status,
               res.status === 429
             );
-            return applyResult(body, { source: "http" }).then(function () { return body; });
+            return applyResult(body, { source: "http", sent: holder.item }).then(function () { return body; });
           });
         }
         return res.json().then(function show(body) {
@@ -2447,7 +2506,7 @@
         if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
         var msg = err && err.name === "AbortError"
           ? "This is taking longer than expected and may still finish. Check before you try again."
-          : String((err && err.message) || err || "Network error");
+          : "The connection was lost, and this may be done all the same. Check before you try again.";
         var body = syntheticFailure(
           err && err.name === "AbortError" ? "timeout" : "network",
           msg,
@@ -2762,7 +2821,7 @@
   // It is { values, over(refused), applying }, see ux-bridge.js.
   function takeForm(ctrl, event) {
     var thing = belongsTo(ctrl);
-    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event };
+    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event, choices: event ? [] : choicesOf(ctrl) };
   }
 
   function sameSubmit(a, b) {
@@ -2815,6 +2874,7 @@
     }
     if (!item || signal === "blur") dropPending(ctrl, true); // this call has the latest text
     item = item || takeForm(ctrl, event);
+    item.isChange = replace;
     if (replace && inflight && inflight.abort) {
       try { inflight.abort(); } catch (eAb) {}
     }
