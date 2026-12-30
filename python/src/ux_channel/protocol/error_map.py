@@ -45,14 +45,11 @@ ERROR_HTTP_STATUS: dict[str, int] = {
 
 DEFAULT_ERROR_STATUS = 422  # unprocessable — safe default for app-level failures
 
-# Codes that should advertise retryable=True when not set by caller
+# ``retryable`` says: the action has not started, so the call can be sent again. An action that
+# returns another code may have done part of its work, so only the app can say it there.
 RETRYABLE_CODES: frozenset[str] = frozenset(
     {
         "rate_limited",
-        "timeout",
-        "unavailable",
-        "render_error",  # transient paint/load often retryable
-        # note: "internal" is intentionally NOT auto-retryable (thundering herd)
     }
 )
 
@@ -118,9 +115,6 @@ def should_retry(code: str | None, *, explicit: Optional[bool] = None) -> bool:
     if explicit is not None:
         return bool(explicit)
     if not code:
-        return False
-    # internal is NOT auto-retryable (avoid thundering herd)
-    if code == "internal":
         return False
     return code in RETRYABLE_CODES
 

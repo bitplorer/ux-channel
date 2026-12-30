@@ -199,7 +199,7 @@ class ChannelConfig:
     max_result_bytes: int = DEFAULT_MAX_RESULT_BYTES
     # Max raw request body (JSON Intent) accepted by hosts
     max_request_bytes: int = 256_000
-    # Soft timeout for action handlers (seconds); 0 = disabled
+    # Seconds until an async action is stopped; 0 = never. A sync one runs to its end.
     action_timeout_s: float = 30.0
     # Parallel dispatch, one policy for the whole process: the last config that says something
     # wins. None = UX_CHANNEL_PARALLEL, _MAX_WORKERS, _PARALLEL_MIN_ITEMS, _BATCH_PARALLEL and

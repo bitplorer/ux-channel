@@ -116,6 +116,16 @@ def _hook_failed(intent: Intent, hook: Any) -> None:
     )
 
 
+def _stopped(meta: Mapping[str, Any]) -> Result:
+    """The answer of an action that a time limit ended. Not ``retryable``: part of the work may be done."""
+    return Result.failure(
+        "timeout",
+        "This took too long and was stopped. Part of it may be done, so check before you try again.",
+        retryable=False,
+        **{k: v for k, v in meta.items() if v is not None},
+    )
+
+
 def _cancelled(intent: Intent) -> Result:
     """What the after-hooks see of an action that was cancelled. The caller gets the cancel."""
     return Result.failure(
@@ -200,14 +210,6 @@ class SyncLockTimeout(TimeoutError):
     def __init__(self, timeout_s: float) -> None:
         super().__init__(f"sync handler lock timed out after {timeout_s:g}s")
         self.timeout_s = timeout_s
-
-
-class _EndedLate(TimeoutError):
-    """A sync handler ended, but after ``action_timeout_s``. ``ended`` is its finished future."""
-
-    def __init__(self, ended: Any) -> None:
-        super().__init__("action timed out")
-        self.ended = ended
 
 
 def _sync_owner(handler: ActionHandler) -> Any:
@@ -384,7 +386,8 @@ class ActionRegistry:
     auth_resolver:
         Optional request → Principal.
     action_timeout_s:
-        Wall-clock limit per action (0 = none).
+        Seconds until an async action is stopped (0 = none). A sync one runs to its end;
+        ``ctx.check_deadline()`` in it raises when the time is up.
 
     Public methods
     --------------
@@ -920,12 +923,16 @@ class ActionRegistry:
 
     def _with_new_cap(self, result: Result, ops: ClientOps) -> Result:
         """``result``; refused values that used up a once-Cap bring a new one, for the corrected call.
+        No other failure can be sent again then.
 
         After the hooks, so no log or trace has it.
         """
         result.meta.pop("once_cap", None)  # of a dispatch inside the action, for another control
-        if ops.next_cap and result.error is not None and result.error.code == "validation":
-            result.meta["once_cap"] = ops.next_cap
+        if ops.next_cap and result.error is not None:
+            if result.error.code == "validation":
+                result.meta["once_cap"] = ops.next_cap
+            if result.error.retryable:  # the same call would be refused for its Cap
+                result.error.retryable = False
         return result
 
     def _over_budget(self, intent: Intent, principal: Optional[Principal]) -> Optional[Result]:
@@ -1734,26 +1741,9 @@ class ActionRegistry:
         ran: list[str],
         claim: Callable[[], None],
     ) -> Any:
-        """Run sync handler; apply timeout; never drop awaitables silently."""
-        timeout = self.action_timeout_s if self.action_timeout_s and self.action_timeout_s > 0 else None
-        if timeout:
-            import concurrent.futures
-            import contextvars
-
-            # CRITICAL: ThreadPoolExecutor does not inherit ContextVars.
-            # auth=True wrappers read _principal_override; without copy_context,
-            # dispatch(principal=…) always looks unauthenticated under timeout.
-            ctx = contextvars.copy_context()
-
-            with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
-                fut = pool.submit(ctx.run, self._run_sync_handler, handler, bound, ran, claim)
-                in_time = concurrent.futures.wait([fut], timeout=timeout).done
-            # Leaving the pool waits for its thread: the handler has ended here.
-            if not in_time:
-                raise _EndedLate(fut)
-            value = fut.result()
-        else:
-            value = self._run_sync_handler(handler, bound, ran, claim)
+        """Run a sync handler to its end; never drop awaitables silently."""
+        # In a copy: the next call in this thread can be of another visitor.
+        value = contextvars.copy_context().run(self._run_sync_handler, handler, bound, ran, claim)
         if inspect.isawaitable(value):
             raise AsyncDispatchRequired(
                 "handler returned an awaitable; use await registry.async_dispatch(...) "
@@ -2100,6 +2090,8 @@ class ActionRegistry:
                 claim = functools.partial(self._consume_presented_once, intent, args, principal, _cap)
                 waiting = self._wait_alone(_cap)
                 value = self._call_sync_handler(handler, bound, ran, claim)
+                if ctx.remaining_s() == 0:  # it has ended, so the caller gets what really happened
+                    logger.warning("action_late action=%s limit_s=%g", log_text(intent.action), self.action_timeout_s)
             except asyncio.CancelledError:
                 self._finalize(intent, _cancelled(intent), t0)
                 raise
@@ -2121,23 +2113,9 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            except (asyncio.TimeoutError, TimeoutError) as exc:
+            except TimeoutError:
                 logger.error("action_timeout action=%s", intent.action)
-                timed_out = Result.failure(
-                    "timeout",
-                    "action timed out",
-                    retryable=True,
-                    **{k: v for k, v in meta.items() if v is not None},
-                )
-                late = self._late_result(exc, intent, meta, slot, ran)
-                if late is None:
-                    return self._finalize(intent, timed_out, t0)
-                # As after a cancel: the hooks and a repeat of the key get what really happened.
-                self._finalize(intent, _with_client_ops(late), t0, slot, handler_ran=True)
-                from ux_channel.protocol.error_map import ensure_error_meta
-
-                self._stamp_meta(intent, timed_out, t0)
-                return ensure_error_meta(timed_out)
+                return self._finalize(intent, _stopped(meta), t0)
             except Exception:  # noqa: BLE001
                 logger.exception("action_internal action=%s", intent.action)
                 return self._finalize(
@@ -2169,24 +2147,6 @@ class ActionRegistry:
                 _verified.reset(verified_token)
             if ran and audited:
                 self._audit(meta["action"], principal, ran[0])
-
-    def _late_result(
-        self,
-        exc: BaseException,
-        intent: Intent,
-        meta: dict[str, Any],
-        slot: Optional[_IdemSlot],
-        ran: list[str],
-    ) -> Optional[Result]:
-        """The Result of a sync handler that ended after its timeout; None if it has none."""
-        if not isinstance(exc, _EndedLate):
-            return None
-        try:
-            value = exc.ended.result()
-            return None if inspect.isawaitable(value) else self._encode(value, intent, meta, slot, ran)
-        except (Exception, asyncio.CancelledError):
-            logger.exception("worker after timeout action=%s", intent.action)
-            return None
 
     async def _sync_result_after_cancel(
         self,
@@ -2371,18 +2331,9 @@ class ActionRegistry:
                     ),
                     t0,
                 )
-            except (asyncio.TimeoutError, TimeoutError):
+            except TimeoutError:
                 logger.error("action_timeout action=%s", intent.action)
-                return await self._finalize_async(
-                    intent,
-                    Result.failure(
-                        "timeout",
-                        "action timed out",
-                        retryable=True,
-                        **{k: v for k, v in meta.items() if v is not None},
-                    ),
-                    t0,
-                )
+                return await self._finalize_async(intent, _stopped(meta), t0)
             except Exception:  # noqa: BLE001
                 logger.exception("action_internal action=%s", intent.action)
                 return await self._finalize_async(

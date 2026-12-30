@@ -85,7 +85,7 @@ and changes only what a variable sets; an empty one counts as not set. Switches 
 | `UX_CHANNEL_ENV` | `production` / `development`. Counts wherever the code names no environment. Not set: `from_env()` takes `production`, `Channel.boot(secret=…)` takes `development` and logs a warning. Development is open, also with a secret: no `X-Channel` header needed, no limit per address. Not for a server that strangers can reach |
 | `UX_CHANNEL_PATH` | Control-plane mount (default **`/ux-channel`**; not `/_uid`) |
 | `UX_CHANNEL_MAX_REQUEST_BYTES` | Largest body of any POST route, forms and MCP calls included (default 256000). Counted while it arrives; more is a 413. It does not cover a form or stream that your own middleware or dependency reads first, nor how long a slow body may take: limit those in your proxy |
-| `UX_CHANNEL_ACTION_TIMEOUT_S` | Handler timeout |
+| `UX_CHANNEL_ACTION_TIMEOUT_S` | Seconds until an async action is stopped. A sync one runs to its end |
 | `UX_CHANNEL_MAX_IN_FLIGHT` | Actions at once per worker, off by default. Set it: it bounds how many wait for a slow Redis ([why](REDIS_RESILIENCE.md#what-waits-meanwhile)) |
 | `UX_CHANNEL_RATE_LIMIT_PER_MINUTE`, `UX_CHANNEL_RATE_LIMIT_BURST` | Calls of one visitor to one action (default 300, 60; 0 per minute = off). See [FASTAPI.md](../asgi/FASTAPI.md) |
 | `UX_CHANNEL_ADDRESS_LIMIT_PER_MINUTE`, `UX_CHANNEL_ADDRESS_LIMIT_BURST` | Calls of one address to all actions, per worker (default 3000, 600; 0 per minute = off) |

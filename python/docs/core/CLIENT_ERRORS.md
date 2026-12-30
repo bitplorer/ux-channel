@@ -91,9 +91,9 @@ element with `role="alert"`.
 
 | Condition | Behavior |
 |-----------|----------|
-| Timeout / offline | Synthetic `Result` (`timeout`/`network`), `channel:networkError`, toast once, `err.handled` |
+| Timeout / offline | Synthetic `Result` (`timeout`/`network`), `channel:networkError`, toast once, `err.handled`. Not `retryable`: the action may have run |
 | Non-JSON 4xx/5xx | Synthetic failure → applyResult |
-| 502/503/504 | One automatic retry |
+| 503/504 with `error.retryable: true` | Sent once more by itself: the action has not started. Any other failure is shown, and the visitor decides |
 | 429 | Warning toast + body apply |
 
 ## Op isolation

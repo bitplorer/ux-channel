@@ -1,0 +1,4 @@
+- **Fixed, breaking:** `error.retryable` is `true` only if the action has not started. An action that ran into `action_timeout_s` or raised `TimeoutError` is not `retryable` any more, and says that part of it may be done. `timeout`, `unavailable` and `render_error` are no longer marked by themselves: set `retryable=True` in an action only if nothing was done.
+- **Fixed, breaking:** `ux-channel.js` sends a call again by itself only after a 503 or 504 with `error.retryable: true`, and no more after every 502, 503 and 504. Without an answer in time it says that the action may still finish.
+- **Breaking:** `registry.dispatch()` of a sync action gives its real Result, also when it took longer than `action_timeout_s`. Before, it waited for the end and then answered `timeout`. The log has the warning `action_late`.
+- **Fixed:** the `retryable=True` of an `ActionError` reaches the answer. Before, it was lost.

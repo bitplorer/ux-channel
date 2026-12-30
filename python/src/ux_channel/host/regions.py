@@ -431,7 +431,6 @@ class RegionBook:
                     "render_error",
                     "region refresh failed or unknown: "
                     + ", ".join(str(m) for m in missing[:8]),
-                    retryable=True,
                     refresh_errors=list(missing),
                 )
             return Result.success()  # empty refresh list → true no-op
@@ -451,7 +450,6 @@ class RegionBook:
                 "render_error",
                 err_msg,
                 *ops,
-                retryable=True,
                 refresh_errors=list(missing),
             )
         result = self.channel.patch(regions, notice=toast)
