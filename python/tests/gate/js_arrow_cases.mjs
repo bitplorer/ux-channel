@@ -69,6 +69,25 @@ export const cases = {
     await t.push(paint(menu(true)));
     return at(t);
   } },
+  "menu: another element names the panel": { html: `<button id="other" aria-controls="p" aria-expanded="true">x</button>` + menu(false), async run(t) {
+    await openMenu(t, menu(true));
+    const first = await at(t);
+    await t.key("Tab");
+    return [first, await at(t)];
+  } },
+  "menu: a pushed panel with the id of a closed one": { html: region(opener(false)) + `<div id="s"></div>`, async run(t) {
+    const pushed = (inner) => ({ op: "morph", target: "#s", html: `<div id="s"><div id="p" role="menu" data-channel-popover="${inner ? "in" : "o"}" data-channel-keys>${inner}${menuItems}</div></div>` });
+    await t.ev("o.focus()");
+    await t.push(pushed(""));
+    const named = await at(t);
+    await t.push({ op: "morph", target: "#s", html: `<div id="s"></div>` });
+    await t.push(pushed(`<button id="in" role="menuitem" ${act("x")}>In</button>`));
+    return [named, await at(t)];
+  } },
+  "menu: a form is no item": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true, `<form role="menuitem"><input name="focus"></form>` + menuItems));
+    return at(t);
+  } },
   "menu: painted open with the page": { html: menu(true), async run(t) { return [await at(t), await stops(t)]; } },
   "menu: its item opens a dialog": { html: menu(false), async run(t) {
     const ask = (open) => region(menu(false) + (open ? `<dialog open id="d" data-channel-modal="x"><button id="x" ${act("close")}>x</button></dialog>` : ""));

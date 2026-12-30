@@ -453,11 +453,18 @@
 
   // HTML of a visitor could name any control of the page. So one outside the panel must say
   // itself that it has this panel open.
-  function closeControl(panel) {
+  function acceptedControl(panel) {
     var ctrl = document.getElementById(panel.getAttribute(POPOVER_ATTR));
-    if (ctrl && ctrl.hasAttribute("data-channel-action") && (panel.contains(ctrl)
-        || (controls(ctrl, panel) && ctrl.getAttribute("aria-expanded") === "true"
-          && document.getElementById(panel.id) === panel))) return ctrl;
+    return ctrl && ctrl.hasAttribute("data-channel-action") && (panel.contains(ctrl) || saysOpen(ctrl, panel)) ? ctrl : null;
+  }
+
+  function saysOpen(ctrl, panel) {
+    return controls(ctrl, panel) && ctrl.getAttribute("aria-expanded") === "true" && document.getElementById(panel.id) === panel;
+  }
+
+  function closeControl(panel) {
+    var ctrl = acceptedControl(panel);
+    if (ctrl) return ctrl;
     console.warn("[ux-channel] popover ignored: " + POPOVER_ATTR + " names no control in it, and none with aria-controls and aria-expanded=true for it", panel);
     return null;
   }
@@ -503,8 +510,11 @@
     if (opener) opener.focus();
   }
 
+  // HTML of a visitor may name the panel too. So first the control that the panel names, then
+  // the one that the visitor uses now.
   function openerOf(panel) {
-    return qsa("[aria-controls]").filter(function (el) { return controls(el, panel) && !panel.contains(el); })[0];
+    return [acceptedControl(panel), document.activeElement, answerTo && answerTo.ctrl].concat(qsa("[aria-controls]"))
+      .filter(function (el) { return el && el.isConnected && controls(el, panel) && !panel.contains(el); })[0];
   }
 
   function outsideOf(target) {
@@ -541,7 +551,7 @@
   // Not the items of a menu inside a menubar or toolbar. One with aria-disabled can be read, so it stays.
   function itemsOf(group) {
     return qsa(GROUP_ITEMS[group.getAttribute("role")], group).filter(function (el) {
-      return el.parentElement.closest(GROUPS) === group && el.getClientRects().length && !el.matches(":disabled");
+      return el.parentElement.closest(GROUPS) === group && el.getClientRects().length && !el.matches(":disabled") && !isForm(el);
     });
   }
 
@@ -642,7 +652,7 @@
   function enterPanel(panel) {
     var opener = openerOf(panel), active = document.activeElement, ctrl = answerTo && answerTo.ctrl;
     // Safari does not focus a clicked button, and a paint may have replaced it.
-    var opened = opener && (opener === active || (active === pageBody() && ctrl
+    var opened = opener && acceptedControl(panel) && saysOpen(opener, panel) && (opener === active || (active === pageBody() && ctrl
       && (ctrl === opener || (!!opener.id && ctrl.getAttribute("id") === opener.id))));
     var items = opened ? panelItems(panel) : [];
     var chosen = items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0];

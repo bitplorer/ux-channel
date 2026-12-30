@@ -273,8 +273,10 @@ Home and End go to the first and the last item. `aria-orientation` turns the arr
 
 - **Moving sends no request.** Only a click, Enter or Space on an item runs its action.
 - **An opened menu or list gets the focus** if it is in a [popover](#popovers) and the visitor
-  opened it with the control that has `aria-controls` for it: on the selected item, or the first.
-  When it closes, the focus goes back to that control. A push does not move the focus.
+  opened it with the control that has `aria-controls` and `aria-expanded="true"` for it: on the
+  selected item, or the first.
+  When it closes, the focus goes back to that control. A push moves it only while the
+  focus is on that control.
 - **Tab leaves**, and closes a menu or list that is itself the popover, as a click outside does. So
   do left and right in a menu of a menubar, which go on to the next menu without opening it. In a
   larger panel Tab goes to the rest of it, and the panel stays open.
