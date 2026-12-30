@@ -251,3 +251,27 @@ def test_an_update_without_props_changes_nothing(package):
         "log.length = 0; log.push(...calls.filter((name) => /^set|^clear/.test(name)));"
     )
     assert _run(scenario, package) == [[{"leaflet": "setView", "tom-select": "setValue"}[package]], ["a"]]
+
+
+_LATE = "const late = (n) => bridge.register('late', { mount(el) { log.push(`mount ${el.name} ${n}`); return handle(el.name); } });"
+
+
+@pytest.mark.parametrize(
+    ("scenario", "log"),
+    [
+        pytest.param(
+            "await scan(); late(1); await settle();",
+            ["[ux-bridge] no adapter for package: late", "mount a 1"],
+            id="a host waits for an adapter that comes after the scan",
+        ),
+        pytest.param("late(1); late(2); await settle();", ["mount a 2"], id="the last one of a script counts"),
+        pytest.param(
+            "late(1); await settle(); late(2); await settle();", ["mount a 1"], id="a mounted host stays"
+        ),
+        pytest.param(
+            "bridge.register('other', { mount() {} }); await settle();", [], id="only the hosts of its package"
+        ),
+    ],
+)
+def test_register_mounts_the_hosts_that_wait_for_it(scenario, log):
+    assert _run(_LATE + scenario, "late")[0] == log
