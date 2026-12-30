@@ -70,6 +70,8 @@ export const cases = {
   "hidden": pressed(page(button("o", "open", "hidden")), ["k"]),
   "invisible": pressed(page(button("o", "open", `style="visibility:hidden"`)), ["k"]),
   "inert": pressed(page(`<div inert>${button("o", "open")}</div>`), ["k"]),
+  "in closed details": pressed(page(`<details><summary>More</summary>${button("o", "open")}</details>`), ["k"]),
+  "in open details": pressed(page(`<details open><summary>More</summary>${button("o", "open")}</details>`), ["k"]),
   "one of two is hidden": pressed(page(button("a", "narrow", "hidden") + button("b", "wide")), ["k"]),
   "two buttons": pressed(page(button("a", "off", "disabled") + button("b", "first") + button("c", "second")), ["k"], ["k"]),
   "copying stays": pressed(page(button("o", "open", "", "Control+C")), ["c"], ["c"]),

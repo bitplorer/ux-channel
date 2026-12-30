@@ -823,20 +823,20 @@
     var key = (ev.key === "/" || (/^[!-~]$/.test(ev.key) && !/^\d$/.test(place)) ? ev.key : place).toUpperCase();
     if (!/^[A-Z0-9/]$/.test(key) || (ev.shiftKey && key !== "/")) return;
     var name = (mac ? "META+" : "CONTROL+") + key;
-    // click() also works on what the visitor can not press: behind a dialog, inert, invisible.
+    // click() also works on what the visitor can not press: behind a dialog, inert, invisible, in closed details.
     var dialogs = qsa("dialog:modal");
     var found = qsa("button[data-channel-action][data-channel-shortcut]").filter(function (el) {
       return (el.getAttribute("aria-keyshortcuts") || "").toUpperCase().split(/\s+/).indexOf(name) !== -1
-        && dialogs.every(function (d) { return d.contains(el); }) && !el.closest("[inert]")
+        && dialogs.every(function (d) { return d.contains(el); }) && !el.closest("[inert], details:not([open]) > :not(summary)")
         && el.getClientRects().length && getComputedStyle(el).visibility === "visible";
     });
     if (!found.length) return;
-    var edits = /^[ACVXYZ]$/.test(key);
-    if ((edits || found.length > 1) && !warnedKeys[name]) {
+    var forText = /^[ACVXYZ]$/.test(key);
+    if ((forText || found.length > 1) && !warnedKeys[name]) {
       warnedKeys[name] = true;
-      console.warn("[ux-channel] data-channel-shortcut: " + (edits ? "this key edits text, so it stays with the browser:" : "more than one button has this key, so none is clicked:"), name, found);
+      console.warn("[ux-channel] data-channel-shortcut: " + (forText ? "this key edits text, so it stays with the browser:" : "more than one button has this key, so none is clicked:"), name, found);
     }
-    if (edits) return;
+    if (forText) return;
     ev.preventDefault();
     if (found.length > 1) return; // one of them may be HTML of a visitor
     var button = found[0];

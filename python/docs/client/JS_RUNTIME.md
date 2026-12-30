@@ -426,6 +426,7 @@ is, also in a text field. It is a click like any other: the same action, the sam
   visitor was when it closes. If they typed or went on before a popover opened, it stays there.
 - **While a modal dialog is open** only buttons in it count, also if a script of yours opened it. For
   others, and for a button that is not visible or `inert`, the key stays with the browser.
+  With two modal dialogs open, only a button that is inside both counts.
 - **If the button is disabled or still waits for its answer**, nothing is sent, but the browser does not get
   the key either.
 - **If two visible buttons have the same key**, none is clicked, and the console names both. So HTML of a
