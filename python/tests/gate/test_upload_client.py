@@ -40,6 +40,7 @@ WANT = {
     "expired after a lost answer": 2,  # the action may have run: never again by itself
     "expired after a lost answer and a cut": 3,
     "expired after a cancel": 2,
+    "expired after a replaced one and a lost answer": 3,
     "a second click": [1, 0],
     "another file meanwhile": [1, True],
     "ends of a field that sends on change": [0, 0, 0],

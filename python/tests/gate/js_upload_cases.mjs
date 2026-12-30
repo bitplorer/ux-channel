@@ -8,9 +8,10 @@ const inner = (cap) => `<input type="file" multiple id="files" name="files"><p i
   <button type="submit" id="go" ${attrs(cap)}>Send</button>`;
 const form = (cap) => `<form id="f" data-channel-id="f">${inner(cap)}</form>`;
 
-const ALONE = `<div data-channel-id="d"><input type="file" id="files" name="files" ${attrs()} data-channel-on="change">
+const alone = (cap) => `<div data-channel-id="d"><input type="file" id="files" name="files" ${attrs(cap)} data-channel-on="change">
   <progress id="bar" data-channel-upload-progress hidden></progress>
   <button type="button" id="stop" data-channel-upload-cancel hidden>Cancel</button></div>`;
+const ALONE = alone();
 const change = "document.getElementById('files').dispatchEvent(new Event('change', { bubbles: true })), 1";
 
 const STUB = `
@@ -47,18 +48,21 @@ const PDF = ["a.pdf", 10], PNG = ["é.PNG", 5, "y"];
 const EXPIRED = { ok: false, error: { code: "cap_expired", message: "expired", details: { once: false } } };
 
 // After these ends of an upload its once-Cap expires: how many uploads there are then. One more than sent: it went again by itself.
-const expired = (...ends) => ({ html: form(), async run(t) {
+const expire = async (t, sent, page) => {
   await t.ev(`window.fetch = async (url) => ({ ok: true, status: 200, redirected: false, url: String(url),
-    headers: { get: () => "text/html" }, text: async () => ${JSON.stringify(`<!doctype html><body>${form("c2")}</body>`)} })`);
+    headers: { get: () => "text/html" }, text: async () => ${JSON.stringify(`<!doctype html><body>${page}</body>`)} })`);
+  await upload(t, `answer(${JSON.stringify({ ok: false, error: { code: "cap_expired", message: "expired", details: { once: true } } })}, 401)`);
+  await t.until(`uploads.length > ${sent} || document.querySelector("#ux-channel-toasts")?.textContent.includes("too long")`);
+  return t.ev("uploads.length");
+};
+const expired = (...ends) => ({ html: form(), async run(t) {
   await ready(t, PDF);
   for (const [i, steps] of ends.entries()) {
     await t.until(`(go.click(), uploads.length === ${i + 1})`);
     for (const step of steps) await (step === "cancel" ? t.click("stop") : upload(t, step));
   }
   await t.until(`(go.click(), uploads.length === ${ends.length + 1})`);
-  await upload(t, `answer(${JSON.stringify({ ok: false, error: { code: "cap_expired", message: "expired", details: { once: true } } })}, 401)`);
-  await t.until(`uploads.length > ${ends.length + 1} || document.querySelector("#ux-channel-toasts")?.textContent.includes("too long")`);
-  return t.ev("uploads.length");
+  return expire(t, ends.length + 1, form("c2"));
 } });
 
 export const cases = {
@@ -66,6 +70,16 @@ export const cases = {
   "expired after a lost answer": expired(["sent(1)", "fail()"]),
   "expired after a lost answer and a cut": expired(["sent(1)", "fail()"], ["sent(0.5)", "fail()"]),
   "expired after a cancel": expired(["sent(0.5)", "cancel"]),
+  "expired after a replaced one and a lost answer": { html: ALONE, async run(t) {
+    await ready(t);
+    for (const [i, steps] of [["sent(0.5)"], ["sent(1)", "fail()"], []].entries()) {
+      await t.ev(`pick(["${i}.pdf", 10])`);
+      await t.ev(change);
+      await t.until(`uploads.length === ${i + 1}`);
+      for (const step of steps) await upload(t, step);
+    }
+    return expire(t, 3, alone("c2"));
+  } },
   "the request": { html: form(), async run(t) {
     await send(t, PDF, PNG);
     return t.ev(`(async () => { const u = uploads[0]; const bytes = new Uint8Array(await u.body.arrayBuffer());

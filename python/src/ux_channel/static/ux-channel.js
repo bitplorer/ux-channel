@@ -2800,9 +2800,9 @@
         if (timer) clearTimeout(timer);
         if (err && err.handled) throw err; // a second send has shown it
         var cut = files.length > 0 && !holder.allSent; // the server runs nothing without the last byte
-        // Not after a cancel: the last byte may have left in that moment.
-        if (cut && !sentBefore && !holder.cancelled) delete sentCaps[intent.cap];
+        // The mark of the Cap stays: a newer call may have set it, or a cancel came with the last byte.
         if (holder.replaced) return dropped();
+        if (cut && !sentBefore) delete sentCaps[intent.cap];
         var msg = cut ? "The upload was interrupted. Nothing was saved. Send it again."
           : err && err.name === "AbortError"
           ? "This is taking longer than expected and may still finish. Check before you try again."
