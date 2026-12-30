@@ -656,7 +656,7 @@
       && (ctrl === opener || (!!opener.id && ctrl.getAttribute("id") === opener.id))));
     var items = opened ? panelItems(panel) : [];
     var chosen = items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0];
-    if (items.length) focusItem(chosen || items[0]);
+    if (items.length) focusItem(chosen || items[answerTo && answerTo.atEnd ? items.length - 1 : 0]);
   }
 
   // The menu first: a dialog that its item opened gives the focus back to the control of the menu.
@@ -684,6 +684,8 @@
     if (ev.defaultPrevented || ev.isComposing || ev.ctrlKey || ev.altKey || ev.metaKey) return;
     if (ev.shiftKey && key !== "Tab" && key.length > 1) return;
     var group = groupOf(item);
+    var down = { ArrowDown: 1, ArrowUp: -1 }[key];
+    if (down && (!group || isHorizontal(group))) { onOpenerKey(ev, item, down); return; }
     if (!group) return;
     if (key === "Tab") { leaveMenu(group); return; }
     if (key === "Enter" || key === " ") { chooseByKey(ev, item); return; }
@@ -695,8 +697,7 @@
     if (key === "Home") next = items[0];
     else if (key === "End") next = items[last];
     else if (step && sideways === isHorizontal(group)) next = stepFrom(group, items, at, step);
-    else if (step && sideways) next = besideMenu(group, step);
-    else if (step) next = intoMenu(item, step);
+    else if (step) next = besideMenu(group, step);
     else if (key.length === 1 && group.matches("[role=menu], [role=menubar], [role=listbox]")) next = byLetter(items, at, key);
     if (!next) return;
     ev.preventDefault(); // the page would scroll
@@ -718,11 +719,21 @@
     return stepFrom(bar, items, items.indexOf(opener), step);
   }
 
-  // From the control of an open menu into it.
-  function intoMenu(opener, step) {
-    var panel = openPopovers().filter(function (el) { return controls(opener, el); })[0];
+  // Down and up on the control of a menu or list: into it, and open it before, as Enter does.
+  function onOpenerKey(ev, opener, step) {
+    if (!opener.matches("button[data-channel-action], [role=menuitem][data-channel-action]")
+        || !/^(true|menu|listbox)$/.test(opener.getAttribute("aria-haspopup"))) return;
+    var expanded = opener.getAttribute("aria-expanded"), open = expanded === "true";
+    var panel = open && openPopovers().filter(function (el) { return controls(opener, el); })[0];
     var items = panel ? panelItems(panel) : [];
-    return items[step > 0 ? 0 : items.length - 1];
+    if (open ? !items.length : expanded !== "false" || isControlDisabled(opener)) return;
+    ev.preventDefault();
+    if (open) focusItem(items[step > 0 ? 0 : items.length - 1]);
+    else if (!ev.repeat) {
+      opener.click();
+      var running = runningLike(opener);
+      if (running) running.item.atEnd = step < 0; // with its answer the last item gets the focus
+    }
   }
 
   // Leaving a menu or a list that opened closes it, as a click outside does. The focus is
@@ -1224,13 +1235,50 @@
         selEnd = ae.selectionEnd;
       }
     } catch (e) {}
+    var key = focusKey(ae), named = namedLike(key), thing = belongsTo(ae);
+    var same = ofThing(thing, named);
     return {
+      el: ae,
       id: ae.id || null,
-      name: ae.getAttribute && ae.getAttribute("name"),
-      tag: ae.tagName,
+      key: key,
+      alone: named.length === 1,
+      thing: thing,
+      count: same.length,
+      at: same.indexOf(ae),
       selStart: selStart,
       selEnd: selEnd,
     };
+  }
+
+  // What a field keeps when it is painted without an id: component, form, name and kind.
+  function focusKey(el) {
+    if (!el.getAttribute("name")) return null;
+    return JSON.stringify([keepComponentId(el), keepFormPart(el), el.getAttribute("name"), keepKind(el) || el.type,
+      el.type === "checkbox" || el.type === "radio" ? el.value : ""]);
+  }
+
+  function namedLike(key) {
+    return key ? qsa("[name]", pageBody()).filter(function (el) { return focusKey(el) === key; }) : [];
+  }
+
+  // Asks once for each form: that reads all of its fields.
+  function ofThing(thing, fields, sent) {
+    var known = new Map();
+    return fields.filter(function (el) {
+      var owner = el.form || el;
+      if (!known.has(owner)) known.set(owner, sameThing(thing, belongsTo(el), sent));
+      return known.get(owner);
+    });
+  }
+
+  // The only field of its name, if it belongs to the same controls, or the same place among the ones that belong to the same thing.
+  // Null: that cannot be told, and a wrong field would take what the visitor types.
+  function sameField(snap) {
+    var named = namedLike(snap.key);
+    if (snap.alone && named.length === 1) return sameControls(snap.thing, belongsTo(named[0])) ? named[0] : null;
+    var same = ofThing(snap.thing, named, answerTo);
+    if (same.indexOf(snap.el) !== -1) return snap.el;
+    return same.length === snap.count ? same[snap.at] : null;
   }
 
   function restoreFocus(snap) {
@@ -1239,7 +1287,7 @@
     if (snap.id) el = document.getElementById(snap.id);
     // Outside of body: a widget that is aside for this paint.
     if (!pageBody().contains(el)) el = null;
-    if (!el && snap.name) el = pageBody().querySelector('[name="' + snap.name + '"]');
+    if (!el && snap.key) el = sameField(snap);
     if (el && el.focus) {
       el.focus();
       try {
@@ -2845,6 +2893,37 @@
     }
   }
 
+  // The mouse or finger of the click that runs now, and the box of what it hit. Null for a key.
+  var clicked = null;
+  var steps = 0; // counts what can bring the visitor to another control: a press of the pointer, or a key other than Enter and space
+
+  function noteClick(ev) {
+    var on = ev.detail && ev.target.closest("[data-channel-action], button, input");
+    clicked = on ? { x: ev.clientX, y: ev.clientY, box: on.getBoundingClientRect() } : null;
+  }
+
+  // The visitor did not go anywhere since the call `last`: the pointer is in the same box, or
+  // no key moved the focus. What is there may be another control by now.
+  function samePlace(last) {
+    if (!clicked) return last.steps === steps;
+    var box = last.box;
+    return !!box && clicked.x >= box.left && clicked.x <= box.right && clicked.y >= box.top && clicked.y <= box.bottom;
+  }
+
+  // The call this one repeats, if its answer came a moment ago: the second half of a double click.
+  // `moved`: on what the answer put in the place of its control.
+  function repeated(ctrl, key, action, signal) {
+    var item = takeForm(ctrl), found = null;
+    Object.keys(signalCooling).forEach(function (k) {
+      var last = signalCooling[k];
+      var same = k === key && (ctrl.getAttribute("id") || hasArgs(item.key) || sameThing(last.item.thing, item.thing, last.item));
+      if (!same && !(last.action === action && last.signal === signal && samePlace(last))) return;
+      if (formEditedAfter(ctrl, last.item.taken) || (last.refused && !sameSubmit(item, last.item))) return;
+      if (!found || same) found = { moved: !same };
+    });
+    return found;
+  }
+
   function liveForm(ctrl) {
     var formObj = collectForm(ctrl);
     var tag = String(ctrl.tagName).toLowerCase();
@@ -2901,13 +2980,10 @@
       }
       return Promise.resolve();
     }
-    // Not per row: the answer may have moved the next row under the second click.
-    var coolKey = groupKey(ctrl) + "|" + action + "|" + signal;
-    var cooling = signalCooling[coolKey];
-    // A refused answer painted nothing, so other values are a correction.
-    if (!replace && !item && cooling && !formEditedAfter(ctrl, cooling.item.taken)
-        && !(cooling.refused && !sameSubmit(takeForm(ctrl), cooling.item))) {
-      if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
+    var again = replace || item ? null : repeated(ctrl, key, action, signal);
+    if (again) {
+      if (again.moved) tellVisitor("Only your first click counted. The page changed under the second one. Click again if you meant both.");
+      else if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
       return Promise.resolve();
     }
     if (!item || signal === "blur") dropPending(ctrl, true); // this call has the latest text
@@ -2920,11 +2996,14 @@
     }
     var holder = {
       ctrl: ctrl,
+      action: action,
       signal: signal,
       live: replace || signal === "blur", // carries text
       kept: replace || signal === "blur" || leaving, // outlives the page
       waiting: waiting || [],
       item: item,
+      box: replace ? null : clicked ? clicked.box : ctrl.getBoundingClientRect(),
+      steps: steps,
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -2966,9 +3045,9 @@
         if (holder.item.event && !holder.next) holder.item.event.over(holder.refused);
         if (holder.live) return;
         if (sendWaiting(holder)) return;
-        signalCooling[coolKey] = holder;
+        signalCooling[key] = holder;
         setTimeout(function () {
-          if (signalCooling[coolKey] === holder) delete signalCooling[coolKey];
+          if (signalCooling[key] === holder) delete signalCooling[key];
         }, SIGNAL_COOLDOWN_MS);
       });
     holder.first = Promise.race([answered, done]);
@@ -3238,6 +3317,8 @@
 
   function onPointerDown(ev) {
     if (ev.isPrimary === false) return;
+    steps++;
+    clicked = null;
     pressId = ev.pointerId;
     if (spentPress === pressId) spentPress = null; // a mouse has the same id each time
     if (ev.pointerType === "mouse" && ev.button !== 0) return;
@@ -3348,7 +3429,16 @@
     if (!blurOfPaint(ev.target)) onFieldSignal(ev, "blur");
     sendPending(ev);
   }
+  function pressesControl(el) {
+    if (el.tagName === "TEXTAREA" || el.isContentEditable) return false;
+    var form = el.form; // it may stand outside of it
+    return !!el.closest("[data-channel-action]") || (!!form && (form.hasAttribute("data-channel-action") || !!qs("[data-channel-action]", form)));
+  }
+
   function onKeyDown(ev) {
+    if (ev.key !== "Enter" && ev.key !== " ") steps++;
+    // A held key is one press. After a paint it would press what has the focus then.
+    else if (ev.key === "Enter" && ev.repeat && pressesControl(ev.target)) ev.preventDefault();
     // Inside a form the submit does it.
     if (ev.key === "Enter" && !ev.isComposing && ev.target.tagName === "INPUT" && !ev.target.form) sendPending(ev);
   }
@@ -3382,6 +3472,7 @@
   }
 
   function onClick(ev) {
+    noteClick(ev);
     // A key or click() has detail 0, and no press.
     if (spentPress !== null && ev.detail && spentPress === (ev.pointerId === undefined ? pressId : ev.pointerId)) {
       spentPress = null;
@@ -3424,6 +3515,7 @@
   function onSubmit(ev) {
     var form = ev.target;
     if (!isForm(form)) return;
+    if (!ev.submitter) clicked = null; // Enter in a field
     hidePasswords(form);
     if (!form.getAttribute("data-channel-action")) { sendPending(ev); onEnterInForm(ev, form); return; }
     ev.preventDefault();

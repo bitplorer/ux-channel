@@ -59,6 +59,38 @@ export const cases = {
     await t.key("Tab", { modifiers: 8 });
     return [await at(t), await t.ev("p.getClientRects().length"), await t.sent()];
   } },
+  "menu: down opens it": { html: menu(false), async run(t) {
+    await t.ev("o.focus()");
+    await t.key("ArrowDown");
+    await t.key("ArrowDown", { autoRepeat: true });
+    await t.key("ArrowDown");
+    await t.answer([paint(menu(true))]);
+    return [await at(t), await t.sent()];
+  } },
+  "menu: up opens it at the end": { html: menu(false), async run(t) {
+    await t.ev("o.focus()");
+    await t.key("ArrowUp");
+    await t.key("ArrowUp", { autoRepeat: true });
+    await t.answer([paint(menu(true))]);
+    return [await at(t), await t.sent()];
+  } },
+  "menu: a click after a refused up": { html: menu(false), async run(t) {
+    await t.ev("o.focus()");
+    await t.key("ArrowUp");
+    await t.answer([], { ok: false, error: { code: "forbidden", message: "no" } });
+    await t.ev("new Promise((r) => setTimeout(r, 300))"); // SIGNAL_COOLDOWN_MS: before, a click is dropped
+    await t.click("o");
+    await t.answer([paint(menu(true))]);
+    return at(t);
+  } },
+  "menu: down on a button that does not say it is closed": { html: menu(false).replace(`aria-expanded="false"`, ""), async run(t) { await t.ev("o.focus()"); return [await walk(t, "ArrowDown"), await t.sent()]; } },
+  "menu: down on another button": { html: menu(false).replace(`<button id="before">`, `<button id="before" ${act("other")}>`), async run(t) { await t.ev("before.focus()"); return [await walk(t, "ArrowDown"), await t.sent()]; } },
+  "list: up opens it at the choice": { html: select(false), async run(t) {
+    await t.ev("o.focus()");
+    await t.key("ArrowUp");
+    await t.answer([paint(select(true, options))]);
+    return [await at(t), await t.sent()];
+  } },
   "menu: opened with the mouse": { html: menu(false), async run(t) {
     await t.click("o");
     await t.answer([paint(menu(true))]);
@@ -181,9 +213,8 @@ export const cases = {
   "menubar": { html: bar(""), async run(t) {
     const flat = [await stops(t)];
     await t.ev("file.focus()");
-    flat.push(await walk(t, "ArrowRight", "ArrowRight", "ArrowDown", "e"), await t.sent());
-    await t.key("Home");
-    await t.key("Enter");
+    flat.push(await walk(t, "ArrowRight", "ArrowRight", "e", "Home"), await t.sent());
+    await t.key("ArrowDown");
     await t.answer([paint(bar("file"))]);
     const inside = [await at(t), await walk(t, "ArrowDown", "ArrowDown")];
     await t.key("ArrowRight");

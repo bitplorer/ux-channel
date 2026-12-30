@@ -175,7 +175,17 @@ control still runs:
 
 For 280 ms after the answer (`SIGNAL_COOLDOWN_MS`) a second click is dropped too, unless
 the visitor changed a field of the form after the request left, or the answer was a
-refusal and the form has other values now.
+refusal and the form has other values now. A second click is one on the same control: the
+same `id`, or without one the same action and args in the same region. Another option or
+another row is another control and is sent, however fast it comes.
+
+An answer can put another row under the pointer or under the focus. If the visitor did not go
+there, a second click or Enter of these 280 ms with the same action belongs to the first
+control. That is so when the pointer is still in the box of the first control, or when no key
+but Enter and space was pressed since. It is dropped, with or without an `id`, and the visitor
+reads that only the first click counted.
+
+A held Enter is one press: its repeats press no control and submit no form that has one.
 
 **An answer does not overwrite a field that the visitor changed after its request left.**
 This needs no mark and holds for text, checkbox, radio and select, on `morph` and `swap`.
@@ -283,7 +293,10 @@ a toolbar needs the attribute itself.
 Home and End go to the first and the last item. `aria-orientation` turns the arrows, and with
 `dir="rtl"` left and right change places.
 
-- **Moving sends no request.** Only a click, Enter or Space on an item runs its action.
+- **Moving between items sends no request.** Only a click, Enter or Space on an item runs its action.
+- **Down on the control of a closed menu or list opens it**, as Enter does, and up opens it at its last
+  item. This is for a button, or an item of a menubar, with an action, `aria-haspopup="menu"` (or `listbox`)
+  and `aria-expanded="false"`. It needs no `data-channel-keys` itself. A key that is held sends one request.
 - **An opened menu or list gets the focus** if it is in a [popover](#popovers) and the visitor
   opened it with the control that has `aria-controls` and `aria-expanded="true"` for it: on the
   selected item, or the first.
@@ -299,7 +312,7 @@ Home and End go to the first and the last item. `aria-orientation` turns the arr
   same action and args. If that is gone, it is on the item now in its place.
 - **`aria-disabled="true"`**: the focus goes there, so that it is read out, but nothing chooses
   it. An item with `disabled` is left out.
-- **Not part of this:** a menu inside a menu, opening with an arrow key, a combobox, a tree and a
+- **Not part of this:** a menu inside a menu, a combobox with a text field, a tree and a
   date grid. For radio buttons take `<input type="radio">`, which has its keys from the browser.
 
 ### Show a typed password
@@ -405,6 +418,10 @@ per visitor (the action's Cap subject). It does not use localStorage.
 
 On `morph` / outer `swap`, JS snapshots `document.activeElement` and
 selection, then restores after the patch so a live field keeps the caret.
+The field is found by its `id`. Without one it is the only field with that name and kind in
+the same component and form, if its controls have the same action and args, or, of several,
+the one at the same place among those whose form still shows the same thing (see "A text never moves to another record"). If that
+cannot be told, no field gets the focus.
 No body attribute. No `configure` knob. Not written to localStorage.
 
 ### `data-ux-keep-value` — live value, this document only
