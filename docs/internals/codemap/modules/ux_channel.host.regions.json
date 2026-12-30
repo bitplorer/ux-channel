@@ -46,6 +46,7 @@
    "module_level": [
     "ux_channel.host.context",
     "ux_channel.host.off_loop",
+    "ux_channel.protocol.errors",
     "ux_channel.protocol.types",
     "ux_channel.render.html_safe",
     "ux_channel.security.limits"

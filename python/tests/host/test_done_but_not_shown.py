@@ -202,6 +202,19 @@ def test_a_failure_stays_one(site, answer, code):
     assert (result.ok, result.error.code) == (False, code) and "not_shown" not in result.meta
 
 
+@pytest.mark.parametrize("how", ["sync", "def", "async def"])
+@pytest.mark.parametrize("refresh", [[], ["total"]], ids=["", "refresh"])
+def test_a_refusal_that_is_returned_is_one(site, how, refresh):
+    ch, _ = site
+    painting_raises(ch)
+    runs = []
+    pay(ch, lambda: ActionError("conflict", "sold out"), runs, how, audit=True, refresh=refresh)
+    cap = ch.mint("pay")
+    results = [call(ch, how, cap=cap, idempotency_key="k") for _ in range(2)]
+    assert [(r.ok, r.error.code, "not_shown" in r.meta) for r in results] == [(False, "conflict", False)] * 2
+    assert runs == [1, 1] and {e.detail["status"] for e in ch.audit_log.list()} == {"failed"}
+
+
 def test_a_large_answer_of_a_before_hook_is_refused_as_the_action_never_ran(site):
     ch, _ = site
     runs = []
