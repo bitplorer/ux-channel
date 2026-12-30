@@ -47,19 +47,19 @@ Schema file: [`ux-channel-result.schema.json`](../ux-channel-result.schema.json)
 
 ## Done, but not shown
 
-An action that has run and succeeded never answers with a failure, as the visitor would do the work a second
-time. When its page cannot be updated, the Result is `ok=true` with one notice, "Done, but this page could not be
+An action that has run and succeeded does not answer with a failure only because its page could not be updated:
+the visitor would do the work a second time. When its page cannot be updated, the Result is `ok=true` with one notice, "Done, but this page could not be
 updated. Reload it.", and `meta.not_shown` says why, for callers that show no notice:
 
 | `meta.not_shown` | Why |
 |------------------|-----|
 | `payload_too_large` | Over `max_html_bytes`, `max_ops` or `max_result_bytes`. The log has the size and the limit |
 | `render_error` | No region could be painted, or the painting raised |
-| `encode_error` | What the action returned is no Result, op or HTML with a target |
+| `encode_error` | What the action returned is no Result, op or HTML with a target, or cannot be written as JSON |
 
 If it is too large, all paints are left out (ops with `html` or `props`) and the others are sent. If that is still
 too large, only `navigate`, `reload` and `push_url` are. A repeat with the same `idempotency_key` gets the same answer.
-A Result that is a failure itself stays one, also when it is too large.
+A Result that is a failure itself stays one, also when it is too large. So does the refusal of an after-hook.
 
 ## Refresh errors (0.1)
 

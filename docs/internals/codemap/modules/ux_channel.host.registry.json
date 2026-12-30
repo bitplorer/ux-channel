@@ -645,6 +645,12 @@
     "public": false,
     "signature": "(op: dict[str, Any]) -> Optional[dict[str, Any]]"
    },
+   "_painted": {
+    "doc": "The painting after an action. ``_encode`` makes its error \"done, but not shown\".",
+    "kind": "function",
+    "public": false,
+    "signature": "(later: Later) -> Any"
+   },
    "_policy_before": {
     "doc": "The process-wide policy engine, once rules are registered.",
     "kind": "function",

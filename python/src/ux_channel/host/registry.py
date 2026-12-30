@@ -260,6 +260,15 @@ def _done_not_shown(code: str, meta: Mapping[str, Any], ops: Sequence[Any] = ())
     return Result(ops=[toast(NOT_SHOWN, level="warning"), *ops], meta={**meta, "not_shown": code})
 
 
+def _painted(later: Later) -> Any:
+    """The painting after an action. ``_encode`` makes its error "done, but not shown"."""
+    try:
+        return later()
+    except Exception:  # noqa: BLE001
+        logger.exception("painting failed")
+        return Result.failure("render_error", "painting failed")
+
+
 def _without_paints(op: dict[str, Any]) -> Optional[dict[str, Any]]:
     return None if "html" in op or "props" in op else op
 
@@ -1387,7 +1396,7 @@ class ActionRegistry:
                 less = _done_not_shown(code, result.meta, map_ops(result.ops, keep))
                 self._enforce_limits(less)
                 break
-            except (LimitExceeded, TypeError):
+            except Exception:  # noqa: BLE001 - too large, or nobody could check it
                 continue
         else:
             known = ("action", "request_id", "duration_ms", "runtime", "trace_id")
@@ -1421,7 +1430,7 @@ class ActionRegistry:
                     request_id=intent.request_id,
                 )
             )
-        except TypeError as exc:  # its ops are not ops: nobody could check them
+        except Exception as exc:  # noqa: BLE001 - no ops, or no JSON: nobody could check them
             logger.error("bad_ops action=%s err=%s", log_text(intent.action), exc)
             if done:
                 self._leave_out(result, "encode_error")
@@ -2039,7 +2048,7 @@ class ActionRegistry:
                 raise
             if not inspect.isawaitable(value):
                 ran.append(_status(value))
-            return value() if isinstance(value, Later) else value
+            return _painted(value) if isinstance(value, Later) else value
         finally:
             lock.release()
 
@@ -2131,9 +2140,6 @@ class ActionRegistry:
                 return ensure_error_meta(timed_out)
             except Exception:  # noqa: BLE001
                 logger.exception("action_internal action=%s", intent.action)
-                if ran[:1] == ["ok"]:  # its painting raised, not the action
-                    done = _with_client_ops(_done_not_shown("render_error", meta))
-                    return self._finalize(intent, done, t0, slot, handler_ran=True)
                 return self._finalize(
                     intent,
                     Result.failure(
@@ -2313,7 +2319,7 @@ class ActionRegistry:
                         self._run_with_timeout(body if whole is handler else handler, bound), ran
                     )
                     if isinstance(value, Later):
-                        work = asyncio.create_task(asyncio.to_thread(value))
+                        work = asyncio.create_task(asyncio.to_thread(_painted, value))
                 else:
                     waiting = self._wait_alone(_cap)
                     # Preserve ContextVars (principal) across threads
@@ -2379,9 +2385,6 @@ class ActionRegistry:
                 )
             except Exception:  # noqa: BLE001
                 logger.exception("action_internal action=%s", intent.action)
-                if ran[:1] == ["ok"]:  # its painting raised, not the action
-                    done = _with_client_ops(_done_not_shown("render_error", meta))
-                    return await self._finalize_async(intent, done, t0, slot, handler_ran=True)
                 return await self._finalize_async(
                     intent,
                     Result.failure(

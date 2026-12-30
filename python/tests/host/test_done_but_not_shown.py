@@ -1,4 +1,4 @@
-"""An action that has run and succeeded never answers with a failure, also when its page cannot be painted."""
+"""An action that has run and succeeded does not answer with a failure when its page cannot be painted."""
 
 from __future__ import annotations
 
@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 from ux_channel import Channel, ChannelConfig
 from ux_channel.host.idempotency import MemoryIdempotencyStore
 from ux_channel.host.registry import NOT_SHOWN
+from ux_channel.protocol.errors import ActionError
 from ux_channel.protocol.ops import morph, navigate, push_url, reload, seq, signal_set, toast
 from ux_channel.protocol.types import Result
 
@@ -38,14 +39,22 @@ def nothing_painted(ch):
     return {"refresh": ["no.such.region"], "notice": "Paid"}, lambda: None
 
 
-def painting_raises(ch):
+def painting_raises(ch, error=RuntimeError("secret detail")):
     ch.region("total")(lambda ctx: "<b>1</b>")
 
     def fails(*args, **kwargs):
-        raise RuntimeError("secret detail")
+        raise error
 
     ch.patch = fails
     return {"refresh": ["total"]}, lambda: None
+
+
+def painting_times_out(ch):
+    return painting_raises(ch, TimeoutError("secret detail"))
+
+
+def painting_refuses(ch):
+    return painting_raises(ch, ActionError("conflict", "secret detail"))
 
 
 def not_encodable(ch):
@@ -56,12 +65,34 @@ def not_ops(ch):
     return {}, lambda: Result(ops=["secret detail"])
 
 
+def without_end(ch):
+    loop = []
+    loop.append(loop)
+    return {}, lambda: Result.success(signal_set("a", loop), note=loop)
+
+
+def no_text(ch):
+    return {}, lambda: Result.success(toast("\ud800"))
+
+
+def too_deep(ch):
+    op = toast("x")
+    for _ in range(1200):
+        op = {"op": "seq", "ops": [op]}
+    return {}, lambda: Result.success(op)
+
+
 CASES = {
     too_large: "payload_too_large",
     nothing_painted: "render_error",
     painting_raises: "render_error",
+    painting_times_out: "render_error",
+    painting_refuses: "render_error",
     not_encodable: "encode_error",
     not_ops: "encode_error",
+    without_end: "encode_error",
+    no_text: "encode_error",
+    too_deep: "payload_too_large",
 }
 
 
