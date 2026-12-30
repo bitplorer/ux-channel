@@ -24,7 +24,8 @@
 
   function qs(sel) {
     if (!sel) return null;
-    try { return document.querySelector(sel); } catch (e) { return null; }
+    // "#id" takes the id as it is, as in ux-channel.js
+    try { return (/^#\S+$/.test(sel) && document.getElementById(sel.slice(1))) || document.querySelector(sel); } catch (e) { return null; }
   }
 
   function setHtml(el, html, target) {

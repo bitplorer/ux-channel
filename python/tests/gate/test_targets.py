@@ -18,6 +18,9 @@ WANT = {
     "CSS still works": "12",
     "focus: nothing there": ["[ux-channel] focus target not found: #no.one"],
     "an error of a field": ["truebad"] * 7,
+    "a bridge": [],
+    "the drivers of a peer": [[], []],
+    "the picture of a participant": ["VIDEO"],
     "a region": [7] * 7,
 }
 
