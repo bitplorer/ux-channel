@@ -209,7 +209,8 @@
       "state_api": "ux_channel.host.state_api",
       "state_planes": "ux_channel.host.state_planes",
       "stores": "ux_channel.host.stores",
-      "testing": "ux_channel.host.testing"
+      "testing": "ux_channel.host.testing",
+      "turns": "ux_channel.host.turns"
     },
     "io_adapters": {
       "lab_dut": "ux_channel.io_adapters.lab_dut",

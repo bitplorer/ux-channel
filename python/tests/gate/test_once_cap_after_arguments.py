@@ -241,13 +241,13 @@ def _busy(ch):
 @pytest.fixture
 def at_the_lock(ch, monkeypatch):
     """Released once for each call that reaches the action's lock."""
-    reached, owner_lock = threading.Semaphore(0), ch.registry._owner_lock
+    reached, join_turn = threading.Semaphore(0), ch.registry._join_turn
 
-    def reach(handler):
+    def reach(*call):
         reached.release()
-        return owner_lock(handler)
+        return join_turn(*call)
 
-    monkeypatch.setattr(ch.registry, "_owner_lock", reach)
+    monkeypatch.setattr(ch.registry, "_join_turn", reach)
     return reached
 
 
@@ -265,7 +265,7 @@ def test_a_call_that_never_got_the_lock_keeps_its_cap_and_key(ch, send):
 
 @pytest.mark.parametrize("send", [_sync, _post], ids=["sync", "async"])
 def test_a_second_call_with_a_cap_that_waits_for_the_lock_is_refused_at_once(ch, at_the_lock, send):
-    """Each would hold a worker thread until the lock is free."""
+    """Only one of them can run, so the others need not wait."""
     cap = ch.mint("buy", once=True)
     with ThreadPoolExecutor(1) as pool, _busy(ch) as leave:
         assert at_the_lock.acquire(timeout=WAIT_S)  # the other call
@@ -295,22 +295,22 @@ def test_two_calls_with_one_cap_at_once_run_once(ch):
     assert ch.ran == [5]
 
 
-def test_a_call_cancelled_while_it_waits_for_the_lock_runs_once_and_spends_its_cap(ch, at_the_lock):
+def test_a_call_cancelled_while_it_waits_for_the_lock_has_not_started_and_keeps_its_cap(ch, at_the_lock):
     cap = ch.mint("buy", once=True)
 
     async def cancelled(leave):
         call = asyncio.create_task(ch.registry.async_dispatch(Intent(action="buy", form={"n": 5}, cap=cap)))
         assert await asyncio.to_thread(at_the_lock.acquire, timeout=WAIT_S)
         call.cancel()
-        leave.set()
         with pytest.raises(asyncio.CancelledError):
             await call
+        leave.set()
 
     with _busy(ch) as leave:
         assert at_the_lock.acquire(timeout=WAIT_S)  # the other call
         asyncio.run(cancelled(leave))
-    assert code(_sync(ch, "buy", {"n": 5}, cap=cap)) == "unauthorized"
-    assert ch.ran == [0, 5]
+    assert ch.ran == [0] and not ch.registry._waiting
+    assert _sync(ch, "buy", {"n": 5}, cap=cap)["ok"]
 
 
 def test_sync_dispatch_of_an_async_action_does_not_spend_the_cap(ch):

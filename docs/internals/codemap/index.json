@@ -952,6 +952,7 @@
   "ux_channel.host.state_planes": "host",
   "ux_channel.host.stores": "host",
   "ux_channel.host.testing": "host",
+  "ux_channel.host.turns": "host",
   "ux_channel.io_adapters": "io_adapters",
   "ux_channel.io_adapters.lab_dut": "io_adapters",
   "ux_channel.io_adapters.lights": "io_adapters",
