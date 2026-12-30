@@ -94,6 +94,13 @@ def test_another_file_with_a_used_cap_hears_that_it_was_not_used(shop, name, con
     assert shop.files == [b"x" * 50]
 
 
+def test_a_hook_that_has_read_the_file_does_not_hide_another_one(shop):
+    shop.ch.registry.before(lambda intent, args: args["photo"][0].file.read() and None)
+    fields = shop.fields(once=True)
+    first, second = (shop.post(fields, files={"photo": ("p.png", c * 50)}) for c in (b"x", b"y"))
+    assert (first.status_code, second.status_code, shop.files) == (303, 422, [b"x" * 50])
+
+
 def test_each_click_on_a_reusable_cap_runs(shop):
     fields = shop.fields()
     assert [place(shop.post(fields)) for _ in range(2)] == [(303, "/shop?q=1")] * 2
