@@ -282,6 +282,7 @@ _OPS = """
 const id = { "data-channel-bridge-id": "w" }, props = "data-channel-bridge-props";
 const bare = host("bare", null, { ...id });
 const full = host("full", null, { ...id, "data-channel-bridge-package": "late", [props]: '{"a":1,"b":1}' });
+const other = host("other", null, { ...id, "data-channel-bridge-package": "other", [props]: '{"n":1}' });
 const op = (name, more) => bridge.apply({ op: "bridge." + name, id: "w", ...more });
 const mount = (values, more) => op("mount", { package: "late", props: values, ...more });
 const late = async (name = "late") => {
@@ -330,6 +331,23 @@ const late = async (name = "late") => {
             id="a mount of another package takes its place",
         ),
         pytest.param("hosts = [bare]; await mount({ c: 3 }); hosts = [];", [], id="a host that is gone"),
+        pytest.param(
+            "hosts = [other]; await mount({ c: 3 }); await late('other');",
+            ['mount other {"n":1}', "destroy other", 'mount other {"c":3}'],
+            id="a host that names another package keeps its props for that one",
+        ),
+        pytest.param(
+            "hosts = [other]; await late('other'); await mount({ c: 3 }); await op('update', { props: { n: 2 } });",
+            ['mount other {"n":1}', "destroy other", 'mount other {"c":3,"n":2}'],
+            id="an update goes to the widget that was asked for last",
+        ),
+        pytest.param(
+            "let emit, over; globalThis.uxChannel = { sendEvent(i, e, asked) { over = asked.over; return true; } };"
+            "bridge.register('other', { mount(el, p, e) { emit = e; return handle('other'); } });"
+            "hosts = [other]; await settle(); await mount({ c: 3 }); emit('change'); over(true);",
+            ["update other [object Object]", "destroy other", 'mount other {"c":3}'],
+            id="a refused event takes back only the mounted widget",
+        ),
         pytest.param(
             "hosts = [full]; await mount({ c: 3 }); late(); bridge.scan(document);",
             ['mount full {"c":3}'],

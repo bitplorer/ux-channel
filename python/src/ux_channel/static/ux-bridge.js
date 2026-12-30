@@ -54,7 +54,7 @@
       Object.keys(waiting).forEach(function (id) {
         var op = waiting[id];
         var el = op.package === name && hostFor(op);
-        if (el) apply(Object.assign({}, op, { props: readProps(el, op.props) }));
+        if (el) apply(Object.assign({}, op, { props: waitingProps(op, el) }));
       });
       scan(document, name);
     });
@@ -90,11 +90,12 @@
         var later = !op._el && hostFor(op);
         if (later) {
           waiting[id] = Object.assign({}, op);
-          writeProps(later, op.props || {});
+          keepProps(waiting[id], later, op.props || {});
         }
         return Promise.resolve();
       }
-      delete waiting[id];
+      // A scan mounts what the page names. An op that asked for another package still waits.
+      if (!op._el || (waiting[id] && waiting[id].package === op.package)) delete waiting[id];
       var el = hostFor(op);
       if (!el) {
         console.warn("[ux-bridge] host not found for", id);
@@ -160,17 +161,16 @@
     }
     if (op.op === "bridge.update") {
       var inst = instances[id];
-      if (!inst) {
-        var asked = waiting[id];
+      var asked = !op._el && waiting[id]; // with _el it is for the mounted widget
+      if (asked || !inst) {
         var host = hostFor(asked || op);
         if (!host || !(asked || host.hasAttribute("data-channel-bridge-package"))) {
           console.warn("[ux-bridge] update missing instance", id);
           return Promise.resolve();
         }
         // Not mounted yet: its mount starts with these props.
-        var next = op.replace ? op.props || {} : Object.assign({}, readProps(host, asked && asked.props), op.props);
-        writeProps(host, next);
-        if (asked) asked.props = next;
+        var now = asked ? waitingProps(asked, host) : readProps(host);
+        keepProps(asked, host, op.replace ? op.props || {} : Object.assign({}, now, op.props));
         return Promise.resolve();
       }
       inst.props = op.replace ? op.props || {} : Object.assign({}, inst.props, op.props);
@@ -253,7 +253,7 @@
         m.late = m.late || refused;
         if (instances[m.id] !== m || !m.late || asks(m)) return;
         m.late = false;
-        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true });
+        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true, _el: m.el });
       }
     };
   }
@@ -268,6 +268,22 @@
 
   function writeProps(el, props) {
     el.setAttribute("data-channel-bridge-props", JSON.stringify(props));
+  }
+
+  // The props of a mount op that waits. On its host a later paint can replace them, but a host
+  // that names another package has the props of that one.
+  function namesOther(op, el) {
+    var pkg = el.getAttribute("data-channel-bridge-package");
+    return pkg && pkg !== op.package;
+  }
+
+  function waitingProps(op, el) {
+    return namesOther(op, el) ? op.props : readProps(el, op.props);
+  }
+
+  function keepProps(op, el, props) {
+    if (op) op.props = props;
+    if (!op || !namesOther(op, el)) writeProps(el, props);
   }
 
   // other: for a host without the attribute, whose props came with an op
@@ -428,7 +444,7 @@
         if (range) text.setBaseAndExtent.apply(text, range);
       }
       changed.forEach(function (m) {
-        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true });
+        settle({ op: "bridge.update", id: m.id, props: m.props, replace: true, _el: m.el });
       });
     }
     return { root: root, focused: focused, back: back };
