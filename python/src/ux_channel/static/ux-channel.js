@@ -3020,7 +3020,7 @@
     if (ev.key === "Enter" && !ev.isComposing && ev.target.tagName === "INPUT" && !ev.target.form) sendPending(ev);
   }
 
-  // The one thing a button does without the server: show a password that is typed, and hide it.
+  // Without the server: show a password that is typed, and hide it.
   var shown = new WeakMap(); // password input that is text now -> its button
 
   function togglePassword(button) {
@@ -3036,6 +3036,16 @@
       return;
     }
     button.setAttribute("aria-pressed", String(input.type === "text"));
+  }
+
+  // The text is in the button itself: an id could be taken by HTML of a visitor.
+  function copyText(button) {
+    // Undefined without HTTPS.
+    var done = navigator.clipboard ? navigator.clipboard.writeText(button.getAttribute("data-channel-copy")) : Promise.reject(new Error("no clipboard"));
+    done.then(function () { safeToast("Copied.", "success"); }, function (err) {
+      reportError("copy", { message: "Not copied. The browser did not allow it. Select the text and copy it yourself.",
+        code: "copy_failed", error: err, source: "client", level: "warning" });
+    });
   }
 
   // Before the form goes out: the browser stores what a text input holds, for its suggestions.
@@ -3060,6 +3070,12 @@
     if (reveal) {
       ev.preventDefault();
       if (!isControlDisabled(reveal)) togglePassword(reveal);
+      return;
+    }
+    var copy = ev.target.closest("button[data-channel-copy]");
+    if (copy) {
+      ev.preventDefault();
+      if (ev.isTrusted && !isControlDisabled(copy)) copyText(copy); // only the visitor, no script
       return;
     }
     var el = ev.target.closest("[data-channel-action]");

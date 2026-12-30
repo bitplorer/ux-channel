@@ -1,0 +1,1 @@
+- A button with `data-channel-copy="the text"` copies that text when the visitor clicks it, without a request. The page says "Copied.", or that it was not copied if the browser refuses or the page has no HTTPS (`channel:error` with the code `copy_failed`).
