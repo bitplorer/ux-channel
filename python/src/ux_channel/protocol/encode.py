@@ -17,6 +17,8 @@ See: python/docs/core/RESULT.md.
 """
 from __future__ import annotations
 
+import re
+from html import unescape
 from typing import Any, Mapping, Optional, Sequence
 
 from ux_channel.protocol.errors import ActionError
@@ -149,16 +151,18 @@ def encode_result(
     )
 
 
-def _guess_target_from_html(html: str) -> Optional[str]:
-    """Best-effort: first data-channel-id=\"...\" in fragment."""
-    import re
-    from html import unescape
+_START_TAG = re.compile(r"""<[a-zA-Z](?:[^<>"']++|"[^"]*"|'[^']*')*+>""")
+_ATTRIBUTE = re.compile(r"""(?<=[\s"'])([^\s"'<>/=]+)=("[^"]*"|'[^']*')""")
 
-    m = re.search(r'data-channel-id=(["\'])((?:(?!\1).)+)\1', html, re.S)
-    if m:
-        return having("data-channel-id", unescape(m.group(2)))
-    m = re.search(r'\bid=(["\'])((?:(?!\1).)+)\1', html, re.S)
-    if m:
-        uid = unescape(m.group(2))
-        return f"#{uid}" if re.fullmatch(r"[A-Za-z_][\w-]*", uid) else having("id", uid)
-    return None
+
+def _guess_target_from_html(html: str) -> Optional[str]:
+    """The first data-channel-id of an element in the fragment, or else the first id."""
+    uid = None
+    for tag in _START_TAG.finditer(html):
+        attrs = {name: unescape(value[1:-1]) for name, value in _ATTRIBUTE.findall(tag[0])}
+        if attrs.get("data-channel-id"):
+            return having("data-channel-id", attrs["data-channel-id"])
+        uid = uid or attrs.get("id")
+    if not uid:
+        return None
+    return f"#{uid}" if re.fullmatch(r"[A-Za-z_][\w-]*", uid) else having("id", uid)

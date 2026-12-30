@@ -20,12 +20,13 @@ from ux_channel.render.html_safe import esc
 from ux_channel.render.morph_ir import MorphNode
 from ux_channel.render.projections import morph_from_ir
 
-IDS = ["Row:1", "a.b", "it's", "a b", "a&b", 'say "hi"', "back\\slash", "end\\", 'x"],p,[y="', "x,p", "two\nlines"]
+IDS = ["Row:1", "a.b", "it's", "a b", "a&b", 'say "hi"', "back\\slash", "end\\", 'x"],p,[y="', "x,p", "two\nlines", "two\rlines", "two\flines"]
 ATTRS = ("data-channel-id", "data-channel-bridge-id", "id")
 
 
 def html(attr: str, uid: str) -> str:
-    return f'<i {attr}="{esc(uid)}">x</i>'
+    value = esc(uid).replace("\r", "&#13;")  # a browser reads a bare one as \n
+    return f'<i {attr}="{value}">x</i>'
 
 
 def returned(attr: str, uid: str) -> str:
@@ -63,8 +64,15 @@ def test_a_plain_id_keeps_its_short_selector():
     assert sel("Cart:root") == '[data-channel-id="Cart:root"]'
 
 
-def test_an_empty_id_is_passed_over():
-    assert encode_result('<p id="" class="c"><b id="own">x</b></p>').ops[0]["target"] == "#own"
+@pytest.mark.parametrize("text", [
+    '<p id="" class="c"><b id="own">x</b></p>',
+    '<p data-id="other" id="own">x</p>',
+    """<p title="is id='other'" id="own">x</p>""",
+    '<!doctype html><title>is id="other"</title><p id="own">x</p>',
+    '<p id="own">x</p><p data-x-data-channel-id="other">x</p>',
+])
+def test_only_the_id_of_an_element_is_the_target_of_returned_html(text):
+    assert encode_result(text).ops[0]["target"] == "#own"
 
 
 def test_the_id_of_a_tree_is_never_a_selector():

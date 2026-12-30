@@ -63,6 +63,9 @@ class UiBuilder:
     """
     Fluent Result builder for the morph/toast/focus loop.
 
+    A ``uid_id`` that starts with ``[``, ``#`` or ``.`` is taken as a selector, so begin an id made
+    from data with a word of your own: ``f"Row:{name}"``.
+
     Usage::
 
         return ch.ui.region("Cart:badge", badge_html()).toast("Added").ok()

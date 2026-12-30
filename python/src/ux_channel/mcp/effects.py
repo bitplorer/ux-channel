@@ -24,7 +24,8 @@ def region_uid_from_target(target: Any) -> Optional[str]:
     s = str(target).strip()
     m = _UID_IN_TARGET.search(s)
     if m:  # as ``having`` in protocol/ops.py wrote it
-        return re.sub(r"\\(a |.)", lambda c: "\n" if c[1] == "a " else c[1], m.group(2))
+        breaks = {"a ": "\n", "c ": "\f", "d ": "\r"}
+        return re.sub(r"\\([acd] |.)", lambda c: breaks.get(c[1], c[1]), m.group(2))
     # [data-channel-id=cart] without quotes
     m2 = re.search(r"data-channel-id=([A-Za-z0-9_.:-]+)", s)
     if m2:

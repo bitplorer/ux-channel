@@ -14,7 +14,7 @@ Op = dict[str, Any]
 
 def having(attr: str, value: Any) -> str:
     """The selector for an attribute with this value, whatever characters it has."""
-    quoted = str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\a ")
+    quoted = str(value).translate({92: r"\\", 34: r'\"', 10: r"\a ", 12: r"\c ", 13: r"\d "})
     return f'[{attr}="{quoted}"]'
 
 
