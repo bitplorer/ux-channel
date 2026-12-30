@@ -261,6 +261,7 @@
     ],
     "names": [
      "starlette.applications:*",
+     "starlette.datastructures:*",
      "starlette.exceptions:*",
      "starlette.middleware.cors:*",
      "starlette.requests:*",
@@ -434,6 +435,12 @@
     "modules": [
      "ux_channel.asgi.pipeline",
      "ux_channel.security.host_csrf"
+    ]
+   },
+   "Which files an action takes, and reading them": {
+    "modules": [
+     "ux_channel.asgi.upload",
+     "ux_channel.host.uploads"
     ]
    },
    "Who may subscribe, connect or call (push, WebSocket, policy, limits)": {
