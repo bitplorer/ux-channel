@@ -3328,18 +3328,18 @@
     if (!blurOfPaint(ev.target)) onFieldSignal(ev, "blur");
     sendPending(ev);
   }
+  function pressesControl(el) {
+    if (el.tagName === "TEXTAREA" || el.isContentEditable) return false;
+    var form = el.form; // it may stand outside of it
+    return !!el.closest("[data-channel-action]") || (!!form && (form.hasAttribute("data-channel-action") || !!qs("[data-channel-action]", form)));
+  }
+
   function onKeyDown(ev) {
     if (ev.key !== "Enter" && ev.key !== " ") steps++;
     // A held key is one press. After a paint it would press what has the focus then.
     else if (ev.key === "Enter" && ev.repeat && pressesControl(ev.target)) ev.preventDefault();
     // Inside a form the submit does it.
     if (ev.key === "Enter" && !ev.isComposing && ev.target.tagName === "INPUT" && !ev.target.form) sendPending(ev);
-  }
-
-  function pressesControl(el) {
-    if (el.tagName === "TEXTAREA" || el.isContentEditable) return false;
-    var form = el.form; // it may stand outside of it
-    return !!el.closest("[data-channel-action]") || (!!form && (form.hasAttribute("data-channel-action") || !!qs("[data-channel-action]", form)));
   }
 
   // The one thing a button does without the server: show a password that is typed, and hide it.
