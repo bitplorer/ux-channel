@@ -64,7 +64,9 @@ class Turns:
                 if most is not None and sum(other.who == who for other in line[1:]) >= most:
                     raise TurnTimeout
                 # One call of each visitor in a round, so nobody uses up the waiting time of the others.
-                turn.round = max([line[0].round] + [other.round + 1 for other in line if other.who == who]) if line else 0
+                # Nobody joins the round that runs, so every round ends.
+                before = [other.round for other in line if other is line[0] or other.who == who]
+                turn.round = max(before, default=0) + 1
                 line.insert(sum(other.round <= turn.round for other in line), turn)
                 first = len(line) == 1
         if first:

@@ -11,6 +11,7 @@ import pytest
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.host.context import Principal
+from ux_channel.host.turns import Turns
 from ux_channel.protocol.errors import ActionError
 
 WAIT_S = 30  # only decides when a hang fails
@@ -219,7 +220,22 @@ def test_the_visitors_in_a_shared_line_take_turns(ch):
         assert all(r.ok for r in await asyncio.gather(*calls))
 
     asyncio.run(flow())
-    assert order == ["bob", "eve", "ann", "bob", "ann", "ann"]
+    assert order == ["ann", "bob", "eve", "ann", "bob", "ann"]
+
+
+def test_a_second_call_gets_its_turn_while_others_keep_calling():
+    turns, ran = Turns(), []
+    line = [turns.join("key", "tick", who) for who in ("bob", "eve", "ann", "ann", "ann")]
+    for _ in range(9):
+        (running,) = [turn for turn in line if turn.granted.done()]
+        ran.append(running.who)
+        line.append(turns.join("key", "tick", running.who if running.who != "ann" else f"new-{len(ran)}"))
+        turns.leave(running)
+        line.remove(running)
+    assert ran.count("ann") == 3, ran
+    for turn in reversed(line):
+        turns.leave(turn)
+    assert not turns._lines
 
 
 @pytest.mark.parametrize("how", ["def", "async def"])
