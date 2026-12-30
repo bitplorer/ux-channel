@@ -1,6 +1,7 @@
 """FastAPI host adapter — production-capable Channel HTTP surface.
 Optional FastAPI host that mounts:
   - POST {path}/action   — Intent → Result
+  - POST {path}/upload   — Intent + files → Result
   - GET  {path}/health   — liveness (safe by default)
   - GET  {path}/ready    — readiness (registry present)
   - GET  {path}/static/* — client JS
@@ -26,7 +27,6 @@ from urllib.parse import quote
 from ux_channel.asgi.core import limited_body
 from ux_channel.asgi.routes import Socket, add_route, add_socket
 from ux_channel.asgi.pipeline import (
-    check_body,
     content_type_error,
     headers_from_starlette,
     is_form,
@@ -44,6 +44,7 @@ from ux_channel.asgi.starlette import (
     trace_authorized,
     version_response,
 )
+from ux_channel.asgi.upload import upload_response
 from ux_channel.host.config import mount_path
 from ux_channel.host.factory import connect_stores
 from ux_channel.host.off_loop import join_through_cancel, off_loop
@@ -209,7 +210,7 @@ def mount_channel(
             )
         try:
             form = is_form(request.headers.get("content-type"))
-            body = check_body(await form_body(request)) if form else json_object(raw)
+            body = await form_body(request) if form else json_object(raw)
         except Exception as exc:
             result = Result.failure("bad_request", f"invalid request body: {exc}")
             return refused_form(request, result, 400) or JSONResponse(
@@ -282,6 +283,12 @@ def mount_channel(
             status_code=status,
             media_type=blob.media_type,
             headers=headers or None,
+        )
+
+    @router.post("/upload")
+    async def upload_action(request: Request) -> Response:
+        return await upload_response(
+            request, registry, config, ip_limiter=ip_limiter, trusted_proxy=trusted_proxy
         )
 
     @router.post("/batch")

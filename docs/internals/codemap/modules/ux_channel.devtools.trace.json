@@ -14,6 +14,7 @@
     "ux_channel.asgi.core",
     "ux_channel.asgi.fastapi",
     "ux_channel.asgi.starlette",
+    "ux_channel.asgi.upload",
     "ux_channel.devtools.otel"
    ],
    "type_checking": []

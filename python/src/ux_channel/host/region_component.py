@@ -44,6 +44,7 @@ from typing import Any, Callable, Optional, Sequence, Union
 
 from ux_channel.host.context import action_signature
 from ux_channel.host.off_loop import Later
+from ux_channel.host.uploads import Uploads
 from ux_channel.security.limits import log_text
 
 Handler = Callable[..., Any]
@@ -119,6 +120,7 @@ def action(
     once: bool = False,
     roles: Sequence[str] = (),
     audit: bool = False,
+    uploads: Optional[Uploads] = None,
     notice: Optional[str] = None,
     broadcast: Any = None,
     summary: Optional[str] = None,
@@ -139,6 +141,7 @@ def action(
             "once": once,
             "roles": roles or (),
             "audit": audit,
+            "uploads": uploads,
             "notice": notice,
             "broadcast": broadcast,
             "summary": summary,
@@ -426,6 +429,7 @@ class Region:
                 once=bool(meta.get("once")),
                 roles=meta.get("roles") or (),
                 audit=bool(meta.get("audit")),
+                uploads=meta.get("uploads"),
                 replace=True,
             )
             registered = deco(handler)

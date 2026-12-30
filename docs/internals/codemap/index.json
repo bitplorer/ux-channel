@@ -122,11 +122,14 @@
     "ux_channel.asgi.fastapi",
     "ux_channel.asgi.routes",
     "ux_channel.asgi.starlette",
+    "ux_channel.asgi.upload",
     "ux_channel.render.response",
     "ux_channel.transport.cors"
    ],
    "port_candidates": [
     "starlette.applications:Starlette",
+    "starlette.datastructures:FormData",
+    "starlette.datastructures:UploadFile",
     "starlette.requests:HTTPConnection",
     "starlette.requests:Request",
     "starlette.responses:Response",
@@ -258,6 +261,7 @@
     ],
     "names": [
      "starlette.applications:*",
+     "starlette.datastructures:*",
      "starlette.exceptions:*",
      "starlette.middleware.cors:*",
      "starlette.requests:*",
@@ -433,6 +437,12 @@
      "ux_channel.security.host_csrf"
     ]
    },
+   "Which files an action takes, and reading them": {
+    "modules": [
+     "ux_channel.asgi.upload",
+     "ux_channel.host.uploads"
+    ]
+   },
    "Who may subscribe, connect or call (push, WebSocket, policy, limits)": {
     "modules": [
      "ux_channel.security.bulkhead",
@@ -498,6 +508,7 @@
     "POST /mcp/session/revoke",
     "POST /mcp/tools/call",
     "POST /trace/client",
+    "POST /upload",
     "ROUTE /rtc",
     "ROUTE /sfu/token",
     "ROUTE /whep/{room}",
@@ -514,7 +525,8 @@
     "GET {path}/ready",
     "GET {path}/version",
     "MOUNT {path}/static",
-    "POST {path}/action"
+    "POST {path}/action",
+    "POST {path}/upload"
    ],
    "ux_channel.host.factory": [
     "MOUNT {path}"
@@ -597,6 +609,8 @@
   ],
   "starlette": [
    "starlette.applications:Starlette",
+   "starlette.datastructures:FormData",
+   "starlette.datastructures:UploadFile",
    "starlette.exceptions:HTTPException",
    "starlette.middleware.cors:CORSMiddleware",
    "starlette.requests:HTTPConnection",
@@ -852,6 +866,7 @@
   "ux_channel.asgi.pipeline": "asgi",
   "ux_channel.asgi.routes": "asgi",
   "ux_channel.asgi.starlette": "asgi",
+  "ux_channel.asgi.upload": "asgi",
   "ux_channel.bridge": "bridge",
   "ux_channel.bridge.bridge_api": "bridge",
   "ux_channel.bridge.bridge_contract": "bridge",
@@ -953,6 +968,7 @@
   "ux_channel.host.stores": "host",
   "ux_channel.host.testing": "host",
   "ux_channel.host.turns": "host",
+  "ux_channel.host.uploads": "host",
   "ux_channel.io_adapters": "io_adapters",
   "ux_channel.io_adapters.lab_dut": "io_adapters",
   "ux_channel.io_adapters.lights": "io_adapters",
@@ -1088,6 +1104,7 @@
    "RegionBook": "ux_channel.host.regions",
    "Result": "ux_channel.protocol.types",
    "SafeHtml": "ux_channel.render.html_safe",
+   "Uploads": "ux_channel.host.uploads",
    "VerifiedContext": "ux_channel.host.context",
    "__version__": "ux_channel._version",
    "__version_info__": "ux_channel._version",

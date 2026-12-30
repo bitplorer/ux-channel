@@ -1,0 +1,115 @@
+{
+ "ux_channel.asgi.upload": {
+  "consumers": [],
+  "doc": "``POST {path}/upload``: an Intent and the bytes of its files in one request.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.starlette"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "starlette": [
+     "starlette.datastructures",
+     "starlette.requests",
+     "starlette.responses"
+    ],
+    "stdlib": [
+     "__future__",
+     "asyncio",
+     "logging",
+     "math",
+     "tempfile",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.asgi.core",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.devtools.trace",
+    "ux_channel.host.off_loop",
+    "ux_channel.protocol.errors",
+    "ux_channel.protocol.types",
+    "ux_channel.security.ratelimit",
+    "ux_channel.transport.backoff"
+   ],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "asgi",
+  "path": "python/src/ux_channel/asgi/upload.py",
+  "public": [
+   "UPLOAD_TYPE",
+   "Upload",
+   "logger",
+   "upload_response"
+  ],
+  "symbols": {
+   "Upload": {
+    "bases": [],
+    "doc": "The files of one request. ``async_dispatch`` reads them once the call is allowed, and closes them.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, receive: Callable[[], Awaitable[Any]], *, min_bytes_per_s: int) -> None"
+     },
+     "_deadline": {
+      "doc": "Until when the next bytes have to come. The time grows with what has arrived, so",
+      "kind": "function",
+      "signature": "(self, now: float) -> float"
+     },
+     "_exactly": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, size: int) -> bytes"
+     },
+     "_in_time": {
+      "doc": "",
+      "kind": "async function",
+      "signature": "(self, most: int) -> bytes"
+     },
+     "_some": {
+      "doc": "The next bytes of the body, at most ``most``; none at its end.",
+      "kind": "async function",
+      "signature": "(self, most: int) -> bytes"
+     },
+     "intent": {
+      "doc": "The Intent in front of the files; ``ValueError`` for what is not one.",
+      "kind": "async function",
+      "signature": "(self, max_bytes: int, content_length: Optional[str]) -> Intent"
+     },
+     "read": {
+      "doc": "All files, complete; else ``ActionError``. Not one byte more or less than announced.",
+      "kind": "async function",
+      "signature": "(self) -> list[UploadFile]"
+     }
+    },
+    "public": true
+   },
+   "_answer": {
+    "doc": "",
+    "kind": "function",
+    "public": false,
+    "signature": "(result: Result, status: Optional[int]=None, extra: Iterable[tuple[bytes, bytes]]=()) -> Response"
+   },
+   "upload_response": {
+    "doc": "The route of both hosts. A refusal is sent without reading the rest of the body.",
+    "kind": "async function",
+    "public": true,
+    "signature": "(request: Request, registry: Any, config: Any, *, ip_limiter: Any, trusted_proxy: bool) -> Response"
+   }
+  }
+ }
+}

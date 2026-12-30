@@ -30,6 +30,25 @@ An Intent is a request to perform a named action under a capability.
 - Caps are verified *before* the action handler runs, and before a Result stored under `idempotency_key` is
   returned. See `SPEC/architecture/concurrency.md`.
 
+### An Intent with files (optional)
+
+A peer may take files with an Intent, over HTTP at `{path}/upload`. One that does not, answers 404. The
+request has the type `application/ux-channel+upload` and one body:
+
+1. 4 bytes: the length of the JSON object, the highest byte first.
+2. The JSON object: an Intent with `files`, a list of `{"name": string, "size": integer}`.
+3. The bytes of each file, in the order of `files`, with nothing between or after them.
+
+**Rules**
+- The Cap, the caller and the limits of the action for number, size and name are checked before a byte of a
+  file is read. An action takes no files unless it declares so.
+- The Cap does not cover the files.
+- With other bytes than announced the action does not run. No file is kept after a refusal.
+- Right before the action the caller and what they may do are checked again. A single-use Cap is used up
+  only then.
+- `name` is text to show, never a path. No type is sent, because the receiver could not trust it.
+- `idempotency_key` is refused. The answer is a Result.
+
 ---
 
 ## 2. Result

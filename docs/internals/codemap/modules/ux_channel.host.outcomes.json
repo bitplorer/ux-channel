@@ -40,6 +40,7 @@
    "module_level": [
     "ux_channel.host.context",
     "ux_channel.host.off_loop",
+    "ux_channel.host.uploads",
     "ux_channel.protocol.types"
    ],
    "type_checking": []

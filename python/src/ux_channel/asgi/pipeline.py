@@ -234,10 +234,13 @@ def preflight_action(
     client_ip: str = "unknown",
     route: str = "/action",
     forms: bool = True,
+    only_type: Optional[str] = None,
 ) -> Optional[PreflightFail]:
     """
     Run the preflight of a route that dispatches Intents. Return ``None`` if the
-    request may proceed. ``forms``: the caller reads form bodies.
+    request may proceed. ``forms``: the caller reads form bodies. ``only_type``: it reads a body
+    of this one type and limits its size itself; no page can send that without ``X-Channel``,
+    so the header is asked for whatever the config says.
 
     ``headers`` should be a case-insensitive or lowercased mapping of
     header name → value (string).
@@ -249,7 +252,7 @@ def preflight_action(
     require_ch = bool(getattr(config, "require_channel_header", True))
 
     cl = h.get("content-length")
-    if not content_length_ok(cl, max_request):
+    if only_type is None and not content_length_ok(cl, max_request):
         return (
             Result.failure("payload_too_large", "request too large"),
             413,
@@ -261,10 +264,13 @@ def preflight_action(
         return refused
 
     ctype = (h.get("content-type") or "").lower()
-    wrong_type = content_type_error(ctype, route, forms=forms)
+    if only_type is None:
+        wrong_type = content_type_error(ctype, route, forms=forms)
+    else:
+        wrong_type = "" if media_type_name(ctype) == only_type else f"HTTP {route} requires the Content-Type {only_type}"
     if wrong_type:
         return Result.failure("bad_request", wrong_type), 400, []
-    refused = _header_refused(h, config) if require_ch else None
+    refused = _header_refused(h, config) if require_ch or only_type else None
     if refused:
         return refused
 

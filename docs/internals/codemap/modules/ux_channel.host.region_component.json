@@ -39,6 +39,7 @@
    "module_level": [
     "ux_channel.host.context",
     "ux_channel.host.off_loop",
+    "ux_channel.host.uploads",
     "ux_channel.security.limits"
    ],
    "type_checking": []
@@ -184,7 +185,7 @@
     "doc": "Mark a Region method as a channel action.",
     "kind": "function",
     "public": true,
-    "signature": "(fn: Optional[Handler]=None, *, refresh: Any=True, name: Optional[str]=None, auth: bool=False, once: bool=False, roles: Sequence[str]=(), audit: bool=False, notice: Optional[str]=None, broadcast: Any=None, summary: Optional[str]=None, ax: bool=True)"
+    "signature": "(fn: Optional[Handler]=None, *, refresh: Any=True, name: Optional[str]=None, auth: bool=False, once: bool=False, roles: Sequence[str]=(), audit: bool=False, uploads: Optional[Uploads]=None, notice: Optional[str]=None, broadcast: Any=None, summary: Optional[str]=None, ax: bool=True)"
    },
    "attach_region_classes": {
     "doc": "Attach ``ch.use`` and ``ch.Region`` for discovery.",

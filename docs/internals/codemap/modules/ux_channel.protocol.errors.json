@@ -11,11 +11,13 @@
   "imported_by": {
    "function_level": [],
    "module_level": [
+    "ux_channel.asgi.upload",
     "ux_channel.devtools.errors",
     "ux_channel.devtools.pydantic_actions",
     "ux_channel.host.regions",
     "ux_channel.host.registry",
     "ux_channel.host.ssr_state",
+    "ux_channel.host.uploads",
     "ux_channel.mcp.adapter",
     "ux_channel.protocol",
     "ux_channel.protocol.capability",

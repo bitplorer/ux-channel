@@ -82,6 +82,7 @@
     "ux_channel.asgi.pipeline",
     "ux_channel.asgi.routes",
     "ux_channel.asgi.starlette",
+    "ux_channel.asgi.upload",
     "ux_channel.devtools.trace",
     "ux_channel.host.config",
     "ux_channel.host.factory",

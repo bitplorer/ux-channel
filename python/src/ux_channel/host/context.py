@@ -18,6 +18,8 @@ from dataclasses import InitVar, dataclass, field, fields, is_dataclass
 from types import MappingProxyType, get_original_bases
 from typing import Annotated, Any, Callable, Literal, Mapping, Optional, Union, get_args, get_origin, get_type_hints
 
+from ux_channel.host.uploads import is_file
+
 
 @dataclass
 class Principal:
@@ -226,14 +228,17 @@ def cap_subject(claims: Mapping[str, Any]) -> Optional[str]:
 
 
 def freeze(value: Any) -> Any:
-    """A deeply read-only copy: mappings become ``MappingProxyType``, lists tuples, sets frozensets."""
+    """A deeply read-only copy: mappings become ``MappingProxyType``, lists tuples, sets frozensets.
+
+    An uploaded file stays itself: one on disk has no copy.
+    """
     if isinstance(value, Mapping):
         return MappingProxyType({k: freeze(v) for k, v in value.items()})
     if isinstance(value, (list, tuple)):
         return tuple(freeze(v) for v in value)
     if isinstance(value, (set, frozenset)):
         return frozenset(freeze(v) for v in value)
-    return copy.deepcopy(value)
+    return value if is_file(value) else copy.deepcopy(value)
 
 
 @dataclass(frozen=True)

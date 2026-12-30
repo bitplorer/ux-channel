@@ -15,6 +15,7 @@
     "ux_channel.asgi.core",
     "ux_channel.asgi.fastapi",
     "ux_channel.asgi.routes",
+    "ux_channel.asgi.upload",
     "ux_channel.host.registry",
     "ux_channel.redis_extra",
     "ux_channel.security",
