@@ -760,7 +760,9 @@
     var itself = /^(BUTTON|INPUT)$/.test(item.tagName) || (item.tagName === "A" && ev.key === "Enter");
     if (itself && !ev.repeat) return;
     ev.preventDefault();
-    if (!ev.repeat && !isControlDisabled(item)) item.click();
+    if (ev.repeat || isControlDisabled(item)) return;
+    choosing = true;
+    try { item.click(); } finally { choosing = false; }
   }
 
   // Opt-in live value. Copies onto an element the morph already left in the
@@ -2693,7 +2695,7 @@
   var spentPress = null; // the press that was a long press or a swipe: the click it ends with does not count
   var signalInFlight = Object.create(null);
   var signalCooling = Object.create(null);
-  var signalPending = Object.create(null); // control key + signal -> { ctrl, signal, timer }
+  var signalPending = Object.create(null); // control key + signal -> { ctrl, signal, press, timer }
   var signalThrottleAt = Object.create(null);
   var leaving = false; // the page goes away now: nothing may wait
   var SIGNAL_SWIPE_THRESHOLD = 48;
@@ -2908,18 +2910,42 @@
   var clicked = null;
   var steps = 0; // counts what can bring the visitor to another control: a press of the pointer, or a key other than Enter and space
   var keyed = false; // Enter or space is down: a click that comes now is from the key
+  var choosing = false; // our own click() for Enter or space on an item that is no button
+  var scripted = false; // the click that runs now is from a script of the page, also while a key is down
   var keyUp;
   // A press counts from where and when it goes down, however long it is held: the place,
   // and the calls that it may repeat. Null once a call has used it.
   var pressed = null;
 
+  var answers = []; // the calls whose answer came in the last 280 ms, also while it is still applied
+
   function notePress(ev) {
-    pressed = { x: ev.clientX, y: ev.clientY, calls: Object.assign({}, signalCooling, signalInFlight) };
+    var waiting = Object.keys(signalInFlight).map(function (k) { return signalInFlight[k]; }).filter(function (h) { return !h.hasAnswer; });
+    pressed = { x: ev.clientX, y: ev.clientY, calls: Object.assign({}, signalCooling, signalInFlight), answers: answers.concat(waiting) };
+  }
+
+  function noteAnswer(holder) {
+    holder.hasAnswer = true;
+    answers.push(holder);
+    setTimeout(function () {
+      var at = answers.indexOf(holder);
+      if (at !== -1) answers.splice(at, 1);
+    }, SIGNAL_COOLDOWN_MS);
+  }
+
+  function byKey() {
+    return keyed && !clicked && !scripted;
+  }
+
+  // What a call remembers of its press.
+  function pressNow() {
+    return { steps: steps, keyed: byKey(), on: document.activeElement };
   }
 
   function noteClick(ev) {
     var on = ev.detail && ev.target.closest("[data-channel-action], button, input");
     var at = pressed && pressed.x !== undefined ? pressed : ev; // a key has no place
+    scripted = !ev.isTrusted && !choosing;
     clicked = on ? { x: at.x, y: at.y, box: on.getBoundingClientRect() } : null;
   }
 
@@ -2927,16 +2953,18 @@
   // it is a second key press and no key moved the focus. What is there may be another control by now.
   // A click without a pointer or a key is from a script or from assistive technology, and means its own control.
   function samePlace(last) {
-    if (!clicked) return keyed && last.steps === steps;
+    if (!clicked) return byKey() && last.press.steps === steps;
     var box = last.box;
     return !!box && clicked.x >= box.left && clicked.x <= box.right && clicked.y >= box.top && clicked.y <= box.bottom;
   }
+
+  var MOVED_TEXT = "Only your first click counted. The page changed under the second one. Click again if you meant both.";
 
   // The call this one repeats, if its answer came a moment ago: the second half of a double click.
   // `moved`: on what the answer put in the place of its control.
   function repeated(ctrl, key, action, signal) {
     var item = takeForm(ctrl), found = null;
-    var calls = Object.assign({}, (clicked || keyed) && pressed && pressed.calls, signalCooling);
+    var calls = Object.assign({}, (clicked || byKey()) && pressed && pressed.calls, signalCooling);
     pressed = null;
     Object.keys(calls).forEach(function (k) {
       var last = calls[k];
@@ -2947,6 +2975,18 @@
       if (!found || same) found = { moved: !same };
     });
     return found;
+  }
+
+  // Enter or space on what the answer to the last one gave the focus to, such as the first item of the
+  // menu that it opened. Whatever its action is, the visitor did not go there. A field that calls on
+  // change is no such thing for itself: two quick presses of a checkbox are two. `field`: its action, if
+  // the press is on one.
+  function givenByAnswer(ctrl, key, field) {
+    return byKey() && (pressed ? pressed.answers : answers).some(function (last) {
+      return last.hasAnswer && last.press.keyed && last.press.steps === steps && last.key !== key
+        && !(last.live && (last.action === field || last.press.on === document.activeElement))
+        && !formEditedAfter(ctrl, last.item.taken);
+    });
   }
 
   function liveForm(ctrl) {
@@ -2963,7 +3003,7 @@
   // It is { values, over(refused), applying }, see ux-bridge.js.
   function takeForm(ctrl, event) {
     var thing = belongsTo(ctrl);
-    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event, choices: event ? [] : choicesOf(ctrl) };
+    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event, choices: event ? [] : choicesOf(ctrl), press: pressNow() };
   }
 
   function sameSubmit(a, b) {
@@ -2971,7 +3011,8 @@
   }
 
   // `item`: values taken earlier, by a call that had to wait. `waiting`: the ones after it.
-  function fireControl(el, signal, item, waiting, event) {
+  // `press`: of a call that starts later than its press.
+  function fireControl(el, signal, item, waiting, event, press) {
     var ctrl = controlFromEl(el);
     if (!ctrl || (!item && isControlDisabled(ctrl))) return Promise.resolve();
     var action = ctrl.getAttribute("data-channel-action");
@@ -3005,9 +3046,11 @@
       }
       return Promise.resolve();
     }
-    var again = replace || item ? null : repeated(ctrl, key, action, signal);
+    // Not a blur: the text of a field and the event of a widget are never a second press.
+    var given = !item && (signal === "click" || signal === "submit") && givenByAnswer(ctrl, key);
+    var again = replace || item ? null : repeated(ctrl, key, action, signal) || (given && { moved: true });
     if (again) {
-      if (again.moved) tellVisitor("Only your first click counted. The page changed under the second one. Click again if you meant both.");
+      if (again.moved) tellVisitor(MOVED_TEXT);
       else if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
       return Promise.resolve();
     }
@@ -3021,14 +3064,15 @@
     }
     var holder = {
       ctrl: ctrl,
+      key: key,
       action: action,
       signal: signal,
+      press: press || item.press,
       live: replace || signal === "blur", // carries text
       kept: replace || signal === "blur" || leaving, // outlives the page
       waiting: waiting || [],
       item: item,
       box: replace ? null : clicked ? clicked.box : ctrl.getBoundingClientRect(),
-      steps: steps,
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -3053,7 +3097,7 @@
       });
     }
     holder.run = run;
-    var answered = new Promise(function (resolve) { holder.answered = resolve; });
+    var answered = new Promise(function (resolve) { holder.answered = function () { noteAnswer(holder); resolve(); }; });
     var done = (replace ? run() : afterLiveFields(ctrl, run, holder.live))
       .then(function (body) { holder.refused = !!body && body.ok === false; })
       .catch(function (err) {
@@ -3067,6 +3111,7 @@
         ctrl.removeAttribute("aria-busy");
         ctrl.classList.remove("ux-busy");
         delete signalInFlight[key];
+        noteAnswer(holder);
         if (holder.item.event && !holder.next) holder.item.event.over(holder.refused);
         if (holder.live) return;
         if (sendWaiting(holder)) return;
@@ -3175,7 +3220,7 @@
       if (!pending || (ev && ev.type === pending.signal)) return; // gone: an earlier one sent it
       clearTimeout(pending.timer);
       delete signalPending[key];
-      fireControl(pending.ctrl, pending.signal);
+      fireControl(pending.ctrl, pending.signal, null, null, null, pending.press);
     });
   }
 
@@ -3232,12 +3277,14 @@
       return;
     }
     if (signalPending[key]) clearTimeout(signalPending[key].timer);
+    var press = pressNow();
     signalPending[key] = {
       ctrl: ctrl,
       signal: signal,
+      press: press,
       timer: setTimeout(function () {
         delete signalPending[key];
-        fireControl(ctrl, signal);
+        fireControl(ctrl, signal, null, null, null, press);
       }, delay),
     };
   }
@@ -3474,6 +3521,7 @@
   function onKeyDown(ev) {
     clearTimeout(keyUp);
     keyed = ev.key === "Enter" || ev.key === " ";
+    scripted = false;
     if (keyed && !ev.repeat) notePress(ev);
     if (!keyed) steps++;
     // A held key is one press. After a paint it would press what has the focus then.
@@ -3520,6 +3568,12 @@
     });
   }
 
+  // Its submit comes next, and decides.
+  function submitsAction(el) {
+    var button = el.closest("button, input");
+    return !!button && /^(submit|image)$/.test(button.type) && !!button.form && button.form.hasAttribute("data-channel-action");
+  }
+
   function onClick(ev) {
     noteClick(ev);
     // A key or click() has detail 0, and no press.
@@ -3527,6 +3581,14 @@
       spentPress = null;
       ev.preventDefault();
       ev.stopPropagation();
+      return;
+    }
+    var el = ev.target.closest("[data-channel-action]");
+    var calls = !!el && !isForm(el) && acceptsSignal(el, "click");
+    // A key on what calls nothing itself: a link, a checkbox, a button of the page.
+    if (!calls && !submitsAction(ev.target) && givenByAnswer(ev.target, "", el && el.getAttribute("data-channel-action"))) {
+      ev.preventDefault();
+      tellVisitor(MOVED_TEXT);
       return;
     }
     var reveal = ev.target.closest("[data-channel-reveal]");
@@ -3544,10 +3606,7 @@
       if (ev.isTrusted && !isControlDisabled(copy)) copyText(copy); // only the visitor, no script
       return;
     }
-    var el = ev.target.closest("[data-channel-action]");
-    if (!el || isForm(el)) return;
-    if (isControlDisabled(el)) return;
-    if (!acceptsSignal(el, "click")) return;
+    if (!calls || isControlDisabled(el)) return;
     ev.preventDefault();
     hidePasswords(el.form || el.closest("form")); // no submit event comes
     fireControl(el, "click");
@@ -3575,6 +3634,11 @@
     if (!isForm(form)) return;
     if (!ev.submitter) clicked = null; // Enter in a field
     hidePasswords(form);
+    if (!form.getAttribute("data-channel-action") && !ev.submitter && givenByAnswer(form, "")) {
+      ev.preventDefault();
+      tellVisitor(MOVED_TEXT);
+      return;
+    }
     if (!form.getAttribute("data-channel-action")) { sendPending(ev); onEnterInForm(ev, form); return; }
     ev.preventDefault();
     fireControl(form, "submit");

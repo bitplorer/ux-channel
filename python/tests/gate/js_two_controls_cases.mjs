@@ -91,6 +91,25 @@ const stays = (before, selector, after, select = true) => ({ html: before, async
   return at(t);
 } });
 
+// The first press is on #o. Its answer brings something else and puts the focus there, as a menu that opens does.
+const opener = `<button type="button" id="o" ${act("toggle")} aria-haspopup="listbox" aria-expanded="false" aria-controls="p">Pick</button>`;
+const picks = ["One", "Two"].map((key) => `<button type="button" role="option" ${act("pick", { key })}>${key}</button>`).join("");
+const choice = (open) => region(`${opener.replace("false", open)}<div id="p" role="listbox" data-channel-popover="o" data-channel-keys ${open ? "" : "hidden"}>${picks}</div>`);
+const other = `<button type="button" id="y" ${act("allow")}>Allow all</button>`;
+const beside = (inner) => region(opener + inner);
+const opens = [paint(choice(true))];
+const goes = (inner, target = "#x") => [paint(beside(inner)), { op: "focus", target }];
+const first = async (t, key = "Enter") => { await t.ev("o.focus()"); await t.key(key); };
+const seen = async (t) => [await t.sent(), await said(t)];
+const enters = (ops, second = ["Enter"], key = "Enter", result = {}) => ({ html: choice(false) + other, async run(t) {
+  await first(t, key);
+  await t.answer(ops, result);
+  for (const next of second) await t.key(next);
+  return seen(t);
+} });
+const link = `<a id="x" href="#there">There</a>`;
+const box = `<input type="checkbox" id="x" name="all" ${act("all")} data-channel-on="change">`;
+
 export const cases = {
   "two options": pair(press, options, options),
   "two options, nothing painted": pair(press, options),
@@ -178,6 +197,110 @@ export const cases = {
       await t.ev("pauses.forEach((end) => end())");
     }
     return seen;
+  } },
+  "into a list: Enter": enters(opens),
+  "into a list: space": enters(opens, [" "], " "),
+  "into a list: Enter, then space": enters(opens, [" "]),
+  "into a list: three times": enters(opens, ["Enter", "Enter"]),
+  "into a list: an arrow key first": enters(opens, ["ArrowDown", "Enter"]),
+  "into a list: opened with an arrow key": enters(opens, ["Enter"], "ArrowDown"),
+  "into a list: opened with the mouse": { html: choice(false), async run(t) {
+    await press(t, 0); await t.answer(opens); await t.key("Enter");
+    return seen(t);
+  } },
+  "into a list: then a click without a press": { html: choice(false), async run(t) {
+    await first(t); await t.answer(opens); await click(t, 1);
+    return seen(t);
+  } },
+  "into a list: then the mouse": { html: choice(false), async run(t) {
+    await first(t); await t.answer(opens); await press(t, 1);
+    return seen(t);
+  } },
+  "into a list: after the end": { html: choice(false), async run(t) {
+    await first(t); await t.answer(opens); await over(t); await t.key("Enter");
+    return seen(t);
+  } },
+  "a focus op: another action": enters(goes(`<button type="button" id="x" ${act("allow")}>Allow all</button>`)),
+  "a focus op: Tab first": enters(goes(`<button type="button" id="x" ${act("allow")}>Allow all</button><button type="button" ${act("deny")}>Deny</button>`), ["Tab", "Enter"]),
+  "a focus op: with a refusal": enters([{ op: "focus", target: "#y" }], ["Enter"], "Enter", { ok: false, error: { code: "forbidden", message: "" } }),
+  "a focus op: the next form": enters(goes(`<form ${act("next")}><input name="item" id="x"><button>Next</button></form>`)),
+  "a focus op: a changed form": { html: choice(false), async run(t) {
+    await first(t); await t.answer(goes(`<form ${act("next")}><input name="item" id="x"><button>Next</button></form>`));
+    await t.ev("x.value = 'spoken'; x.dispatchEvent(new Event('input', { bubbles: true }))"); // no key
+    await t.key("Enter");
+    return seen(t);
+  } },
+  "a focus op: a link": { html: choice(false), async run(t) {
+    await first(t); await t.answer(goes(link)); await t.key("Enter");
+    const now = await t.ev("location.hash");
+    await over(t); await t.key("Enter");
+    return [now, await t.ev("location.hash"), ...await seen(t)];
+  } },
+  "a focus op: a checkbox": { html: choice(false), async run(t) {
+    await first(t, " "); await t.answer(goes(box)); await t.key(" ");
+    return [await t.ev("x.checked"), ...await seen(t)];
+  } },
+  "a focus op: a checkbox, after a click": { html: choice(false), async run(t) {
+    await press(t, 0); await t.answer(goes(box)); await t.key(" ");
+    await t.until("calls.length === 2");
+    return [await t.ev("x.checked"), ...await seen(t)];
+  } },
+  // The first part of the answer moves the focus, the second part never ends.
+  "a slow answer": { html: choice(false), async run(t) {
+    await t.ev("uxChannel.registerOp('slow', () => new Promise(() => {}))");
+    await first(t); await t.answer([...goes(other, "#y"), { op: "slow" }]); await t.key("Enter");
+    const early = await t.sent();
+    await over(t); await t.key("Enter");
+    return [early, ...await seen(t)];
+  } },
+  "the same button with another action": enters([paint(choice(false).replace('"toggle"', '"stop"'))]),
+  "a checkbox opens it": { html: region(box) + other, async run(t) {
+    await t.ev("x.focus()"); await t.key(" ");
+    await t.answer([{ op: "focus", target: "#y" }]); await t.key(" ");
+    return seen(t);
+  } },
+  "a checkbox opens a button with its action": { html: region(box) + `<button type="button" id="y" ${act("all", { sure: 1 })}>Sure</button>`, async run(t) {
+    await t.ev("x.focus()"); await t.key(" ");
+    await t.answer([{ op: "focus", target: "#y" }]); await t.key(" ");
+    return seen(t);
+  } },
+  "a checkbox twice": { html: region(box), async run(t) {
+    await t.ev("x.focus()"); await t.key(" ");
+    await t.answer([paint(region(box.replace("{}", '{"on":1}').replace("<input", "<input checked")))]); await t.key(" ");
+    await t.until("calls.length === 2");
+    return [await t.ev("x.checked"), ...await seen(t)];
+  } },
+  "a script clicks while Enter is down": { html: choice(false) + link, async run(t) {
+    await t.ev("o.focus()"); await half(t, "keyDown", "Enter");
+    await t.answer(opens);
+    await t.ev("x.click()"); await click(t, 1); await half(t, "keyUp", "Enter");
+    return [await t.ev("location.hash"), ...await seen(t)];
+  } },
+  "a focus op: a form without an action": { html: choice(false), async run(t) {
+    await t.ev("window.taken = []; window.addEventListener('submit', (ev) => { taken.push(ev.defaultPrevented); ev.preventDefault(); })");
+    await first(t); await t.answer(goes(`<form><input name="item" id="x"></form>`)); await t.key("Enter");
+    await over(t); await t.key("Enter");
+    return [await t.ev("taken"), ...await seen(t)];
+  } },
+  "the event of a widget that got the focus": { html: choice(false), async run(t) {
+    await first(t);
+    await t.answer(goes(`<div id="w"><button type="button" id="x">w</button></div><button type="button" hidden id="w--change" ${act("move")}></button>`));
+    await t.ev(`window.ended = 0; x.addEventListener("click", () => uxChannel.sendEvent("w", "change", { values: {}, over: () => ended++ }))`);
+    await t.key("Enter"); await t.answer();
+    return [await t.sent(), await t.ev("ended")];
+  } },
+  "a text that is left while Enter is down": { html: region(`<form><input name="note" id="i" ${act("note")} data-channel-on="blur"><button ${act("save")}>Save</button></form>`) + other, async run(t) {
+    await t.ev("i.focus()"); await t.key("a"); await half(t, "keyDown", "Enter");
+    await t.answer(); await t.ev("y.focus()"); await half(t, "keyUp", "Enter"); await t.painted();
+    return seen(t);
+  } },
+  // The second save waits for the first one. When it goes out the visitor is on another control.
+  "a call that waited": { html: region(`<form ${act("save")}><input name="item" id="i"><button>Save</button></form><button type="button" id="z" ${act("other")}>z</button>`), async run(t) {
+    await t.ev("i.focus()"); await t.key("a"); await t.key("Enter"); await t.key("b"); await t.key("Enter");
+    await t.key("Tab"); await t.key("Tab");
+    await t.answer(); await t.answer();
+    await t.key("Enter");
+    return seen(t);
   } },
   "two rows without args": pair(press, forms(1, 2), forms(1, 2)),
   "two rows without args with the keyboard": pair(enter, forms(1, 2), forms(1, 2)),

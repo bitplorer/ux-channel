@@ -26,7 +26,11 @@ async function walk(t, ...keys) {
   for (const key of keys) { await t.key(key); seen.push(await at(t)); }
   return seen;
 }
-async function openMenu(t, html) { await t.ev("o.focus()"); await t.key("Enter"); await t.answer([paint(html)]); }
+// The visitor looks at the menu before the next key: the 280 ms in which an Enter is a second one are over at once.
+async function openMenu(t, html) {
+  await t.ev("{ const real = setTimeout; window.setTimeout = (f, ms, ...more) => real(f, ms === 280 ? 0 : ms, ...more); o.focus(); }");
+  await t.key("Enter"); await t.answer([paint(html)]);
+}
 
 export const cases = {
   "menu": { html: menu(false), async run(t) {
