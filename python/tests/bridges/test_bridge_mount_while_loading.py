@@ -349,6 +349,21 @@ const late = async (name = "late") => {
             id="a refused event takes back only the mounted widget",
         ),
         pytest.param(
+            "hosts = [bare]; await mount({ c: 3 }); hosts = [other]; await late('other'); await op('update', { props: { n: 2 } });",
+            ['mount other {"n":1}', "update other [object Object]"],
+            id="a paint that names another package takes the place of the op",
+        ),
+        pytest.param(
+            "hosts = [bare]; await mount({ c: 3 }); hosts = [other]; await late(); await late('other');",
+            ['mount other {"n":1}'],
+            id="and so before either adapter is there",
+        ),
+        pytest.param(
+            "hosts = [bare]; await mount({ c: 3 }); hosts = []; await scan(); hosts = [bare];",
+            [],
+            id="a host that was gone no longer waits",
+        ),
+        pytest.param(
             "hosts = [full]; await mount({ c: 3 }); late(); bridge.scan(document);",
             ['mount full {"c":3}'],
             id="an adapter that scans itself mounts it once",
