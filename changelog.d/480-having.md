@@ -1,0 +1,1 @@
+- Public name for a framework on top: `ux_channel.protocol.targets.having(attr, value)` writes the target of an op as a CSS selector for any value (#480).
