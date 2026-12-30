@@ -331,7 +331,8 @@ Home and End go to the first and the last item. `aria-orientation` turns the arr
   for this after each paint. Do not write it yourself, or nobody gets to the other items without
   the script. A text field in a toolbar keeps its arrows and is a stop of its own.
 - **After a paint** the focus is on the same item: the one with the same `id`, or else with the
-  same action and args. If that is gone, it is on the item now in its place.
+  same action and args. If that is gone, it is on the item now in its place,
+  or in the [text field](#a-text-field-with-its-list) of the list.
 - **`aria-disabled="true"`**: the focus goes there, so that it is read out, but nothing chooses
   it. An item with `disabled` is left out.
 - **Not part of this:** a menu inside a menu, `role="combobox"`, a tree and a date grid. For radio buttons take `<input type="radio">`, which has its keys from the browser.
@@ -348,17 +349,32 @@ Home and End go to the first and the last item. `aria-orientation` turns the arr
 ```
 
 - **Down goes from the text into the list** that the field names with `aria-controls`: to the selected
-  option, or the first. It sends no request. A Tab goes there too.
+  option, or the first. That sends no request of its own; a search that still waits for its delay goes
+  out, as whenever the field is left. A Tab goes there too.
 - **Up on the first option goes back to the text.** So does a letter or Backspace, and it changes the
   text there. Space chooses, as in every list.
-- If the list is gone after a paint, the focus goes to the field. In a [popover](#popovers) that opens,
+- If the option with the focus is gone after a paint, the focus goes to the field: the other hits are
+  new to the visitor. So give each option an `id`, or its action and args. In a [popover](#popovers) that opens,
   the field gets the focus, not the list. A list that opens while somebody types leaves the focus in the text.
 - **Enter in the field is a submit of its form.** Let the first submit button take the first hit, and
   find that hit on the server, for the text that comes with it. The page may still show the hits of
   an older text. A search that waits for its delay goes out first.
-- This is for one-line text fields. A number, a date, a `<textarea>` and a field with `list=` keep their
-  arrows, and so does a text that is being composed.
-- **Do not write `role="combobox"`.** It promises that the focus stays in the field.
+- **The field and the list are in the same component**, and only one field of it names the list.
+- This is for one-line text fields. A password, a number, a date, a `<textarea>`, a field with `list=` and
+  one that is `readonly` or `disabled` keep their arrows, and so does a text that is being composed.
+- **Do not write `role="combobox"`.** It promises that the focus stays in the field. Without it
+  `aria-expanded` is not allowed on the field.
+
+A list that closes stands in a [popover](#popovers), with a button in it that closes it. The field
+names both. Then Escape and a click outside close it, and Escape goes back to the text:
+
+```html
+<input type="search" … aria-controls="hits panel">
+<div id="panel" data-channel-popover="panel-close">
+  <div role="listbox" id="hits" data-channel-keys> … </div>
+  <button type="button" id="panel-close" data-channel-action="shop.close">Close</button>
+</div>
+```
 
 ### Show a typed password
 

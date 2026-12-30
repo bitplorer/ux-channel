@@ -338,8 +338,14 @@
       }
       if (!el) continue;
       el.focus();
+      if (el !== opener.el) caretAfterText(el);
       if (document.activeElement === el) return;
     }
+  }
+
+  // A field that a paint made new has its caret before the text.
+  function caretAfterText(field) {
+    if (keepKind(field) && field.selectionEnd === 0) field.setSelectionRange(field.value.length, field.value.length);
   }
 
   // After each paint: the dialogs that the browser shows are the ones the server painted open.
@@ -571,14 +577,15 @@
   }
 
   // <input aria-controls="hits"> and <div role="listbox" id="hits" data-channel-keys>: one belongs to the
-  // other. Not a field in which the browser needs the arrows itself.
-  function hasList(field, list) {
-    return field.tagName === "INPUT" && keepKind(field) === "text" && !field.hasAttribute("list")
-      && list.matches("[role=listbox][" + KEYS_ATTR + "]") && controls(field, list);
-  }
-
+  // other. In the same component, and only one field: HTML of a visitor could name the list too. Not a
+  // field in which the browser needs the arrows itself, no password, and one in which somebody can write.
   function fieldOf(list) {
-    return qsa("input[aria-controls]").filter(function (el) { return hasList(el, list) && el.getClientRects().length; })[0];
+    if (!list.matches("[role=listbox][id][" + KEYS_ATTR + "]")) return null;
+    var fields = qsa("input[aria-controls]").filter(function (el) {
+      return controls(el, list) && keepKind(el) === "text" && el.type !== "password" && !el.hasAttribute("list") && !el.readOnly && !isControlDisabled(el)
+        && keepComponentId(el) === keepComponentId(list) && el.getClientRects().length;
+    });
+    return fields.length === 1 ? fields[0] : null;
   }
 
   // Where Tab enters the group.
@@ -630,6 +637,7 @@
       component: component,
       nth: groupsLike(role, component).indexOf(group),
       opener: field || opener,
+      field: !!field,
     };
   }
 
@@ -642,7 +650,8 @@
     var same = items.filter(function (el) {
       return was.id ? el.getAttribute("id") === was.id : was.key && el.hasAttribute("data-channel-action") && capKey(el) === was.key;
     });
-    return same.length === 1 ? same[0] : items[Math.min(was.at, items.length - 1)];
+    // Beside a field these are the hits of another text: the visitor has not read them yet.
+    return same.length === 1 ? same[0] : was.field ? null : items[Math.min(was.at, items.length - 1)];
   }
 
   // After each paint. `was` is focusedItem() before it.
@@ -723,6 +732,7 @@
     if (field && (key.length === 1 || key === "Backspace" || (key === "ArrowUp" && at === 0))) {
       if (key === "ArrowUp") ev.preventDefault(); // else it lands in the text
       field.focus();
+      caretAfterText(field);
       return;
     }
     var rtl = getComputedStyle(group).direction === "rtl";
@@ -757,7 +767,7 @@
   // Down and up on the control of a menu or list: into it, and open it before, as Enter does. In a
   // text field only down, into the list that is there.
   function onOpenerKey(ev, opener, step) {
-    var list = step > 0 && qsa("[role=listbox][id]").filter(function (el) { return hasList(opener, el) && itemsOf(el).length; })[0];
+    var list = step > 0 && qsa("[role=listbox][id]").filter(function (el) { return controls(opener, el) && fieldOf(el) === opener && itemsOf(el).length; })[0];
     if (list) {
       ev.preventDefault();
       focusItem(firstStop(itemsOf(list)));
