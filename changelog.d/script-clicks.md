@@ -1,0 +1,1 @@
+- A click without a pointer or a key before it, as `element.click()` and some assistive technology send it, counts for its own control, also right after another control with the same action. Before, it was dropped as the second half of a double click.

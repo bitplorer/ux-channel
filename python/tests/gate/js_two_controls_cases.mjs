@@ -31,6 +31,8 @@ async function twice(t, html) {
   await t.at(...at);
   return [await t.sent(), await said(t)];
 }
+// As a script does it, and some assistive technology: no pointer and no key comes before the click.
+const click = (t, nth) => t.ev(`document.querySelectorAll("#r button")[${nth}].click()`);
 const pair = (how, before, after) => ({ html: before, async run(t) {
   await how(t, 0);
   await t.answer(after ? [paint(after)] : []);
@@ -54,6 +56,19 @@ export const cases = {
   "two options": pair(press, options, options),
   "two options, nothing painted": pair(press, options),
   "two options with the keyboard": pair(enter, options, options),
+  "two options without a press": pair(click, options, options),
+  "two options, the second without a press": { html: options, async run(t) {
+    await enter(t, 0); await t.answer([paint(options)]); await click(t, 1);
+    return [await t.sent(), await said(t)];
+  } },
+  "one option twice without a press": { html: options, async run(t) {
+    await click(t, 0); await t.answer([paint(options)]); await click(t, 0);
+    return [await t.sent(), await said(t)];
+  } },
+  "the next row without a press": { html: rows([1, 2]), async run(t) {
+    await click(t, 0); await t.answer([paint(rows([2]))]); await click(t, 0);
+    return [await t.sent(), await said(t)];
+  } },
   "two options at once": { html: options, async run(t) {
     await press(t, 0); await press(t, 1); await press(t, 0);
     return [await t.sent(), await said(t)];
@@ -76,6 +91,11 @@ export const cases = {
     const seen = [await t.sent(), await said(t)];
     await t.key("ArrowRight"); await t.key("Enter");
     return [...seen, await t.sent()];
+  } },
+  "the next item got the focus, with space": { html: group(1, 2, 3), async run(t) {
+    await t.ev(`document.querySelectorAll("#r button")[0].focus()`);
+    await t.key(" "); await t.answer([paint(group(2, 3))]); await t.key(" ");
+    return [await t.sent(), await said(t)];
   } },
   "a held Enter": { html: rows([1, 2, 3]), async run(t) {
     await enter(t, 0); await t.key("Enter", { autoRepeat: true }); await t.answer([paint(rows([2, 3]))]);
