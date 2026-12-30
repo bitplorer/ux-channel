@@ -161,7 +161,8 @@
       "state_api",
       "state_planes",
       "stores",
-      "testing"
+      "testing",
+      "turns"
     ],
     "io_adapters": [
       "lab_dut",
@@ -370,6 +371,7 @@
     "host.state_planes": "host",
     "host.stores": "host",
     "host.testing": "host",
+    "host.turns": "host",
     "io_adapters.lab_dut": "io_adapters",
     "io_adapters.lights": "io_adapters",
     "io_adapters.scanner": "io_adapters",
@@ -580,5 +582,5 @@
       "extension_doors_A_to_G"
     ]
   },
-  "module_count": 180
+  "module_count": 181
 }
