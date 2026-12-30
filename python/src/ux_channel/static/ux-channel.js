@@ -1192,7 +1192,7 @@
       } else if (sure && sent.isChange && !c.stays) {
         setFieldState(c.el, c.state);
         edited.delete(c.el);
-        accepted.set(c.el, { state: c.state, at: 0, back: true });
+        accepted.set(c.el, { state: c.state, at: accepted.has(c.el) ? accepted.get(c.el).at : 0, back: true });
       }
     });
     return kept;
@@ -1200,7 +1200,7 @@
 
   // The server painted these fields, or one of them.
   function paintedAnew(root) {
-    [root].concat(qsa("input, select", root)).filter(isChoice).forEach(function (field) {
+    [root].concat(qsa("input, select", root)).filter(function (el) { return accepted.has(el); }).forEach(function (field) {
       choicesOf(field).forEach(function (c) { accepted.delete(c.el); });
     });
   }
