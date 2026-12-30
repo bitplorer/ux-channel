@@ -97,7 +97,7 @@
     "doc": "Create ActionRegistry + PluginHub and optionally mount a host.",
     "kind": "function",
     "public": true,
-    "signature": "(secret: str | None=None, *, config: Any=None, app: Any=None, host: Optional[str]='fastapi', path: str | None=None, hub: Any=None, renderer: Any=None, require_cap: bool | None=None, load_entry_points: bool=False, expose_internal_errors: bool | None=None, environment: str | None=None, redis_url: str | None=None, max_in_flight: int | None=None, **options: Any) -> Tuple[ActionRegistry, Any]"
+    "signature": "(secret: str | None=None, *, config: Any=None, app: Any=None, host: Optional[str]='fastapi', path: str | None=None, hub: Any=None, renderer: Any=None, require_cap: bool | None=None, load_entry_points: bool=False, environment: str | None=None, redis_url: str | None=None, max_in_flight: int | None=None, **options: Any) -> Tuple[ActionRegistry, Any]"
    },
    "redis_prefix": {
     "doc": "What every Redis key and pub/sub channel starts with: config > env ``UX_CHANNEL_REDIS_PREFIX`` > ``uidch``.",

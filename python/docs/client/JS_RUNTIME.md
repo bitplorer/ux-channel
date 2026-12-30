@@ -244,7 +244,49 @@ call fails, the panel is there again.
 - **`role="tooltip"`** closes with Escape only.
 - **Without the script** the opener or a visible button in the panel must close it.
 - **The panel is not in the top layer.** A parent with `overflow: hidden` cuts it off, and a
-  dialog that scrolls does too. Arrow keys are not part of this.
+  dialog that scrolls does too.
+
+### Arrow keys
+
+```html
+<div role="tablist" data-channel-keys>
+  <button role="tab" aria-selected="true" …>One</button>
+  <button role="tab" …>Two</button>
+</div>
+```
+
+`data-channel-keys` on a menu, a menubar, tabs, a list or a toolbar moves the focus between its
+items. It has no value: the `role` says which items and which keys, as in the
+[ARIA Authoring Practices](https://www.w3.org/WAI/ARIA/apg/patterns/). A menu inside a menubar or
+a toolbar needs the attribute itself.
+
+| `role` | Items | Arrows | At the end | A letter |
+|---|---|---|---|---|
+| `menu` | `menuitem`, `menuitemcheckbox`, `menuitemradio` | up, down | goes round | next item that starts with it |
+| `menubar` | the same | left, right | goes round | the same |
+| `listbox` | `option` | up, down | stops | the same |
+| `tablist` | `tab` | left, right | goes round | – |
+| `toolbar` | buttons, links, checkboxes | left, right | stops | – |
+
+Home and End go to the first and the last item. `aria-orientation` turns the arrows, and with
+`dir="rtl"` left and right change places.
+
+- **Moving sends no request.** Only a click, Enter or Space on an item runs its action.
+- **An opened menu or list gets the focus** if it is in a [popover](#popovers) and the visitor
+  opened it with the control that has `aria-controls` for it: on the selected item, or the first.
+  When it closes, the focus goes back to that control. A push does not move the focus.
+- **Tab leaves**, and closes a menu or list that is itself the popover, as a click outside does. So
+  do left and right in a menu of a menubar, which go on to the next menu without opening it. In a
+  larger panel Tab goes to the rest of it, and the panel stays open.
+- **Tab stops once per group**: at the selected item, or the first. The client sets `tabindex`
+  for this after each paint. Do not write it yourself, or nobody gets to the other items without
+  the script. A text field in a toolbar keeps its arrows and is a stop of its own.
+- **After a paint** the focus is on the same item: the one with the same `id`, or else with the
+  same action and args. If that is gone, it is on the item now in its place.
+- **`aria-disabled="true"`**: the focus goes there, so that it is read out, but nothing chooses
+  it. An item with `disabled` is left out.
+- **Not part of this:** a menu inside a menu, opening with an arrow key, a combobox, a tree and a
+  date grid. For radio buttons take `<input type="radio">`, which has its keys from the browser.
 
 ### Show a typed password
 

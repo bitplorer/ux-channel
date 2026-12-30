@@ -52,13 +52,12 @@ export const cases = {
     await openMenu(t, menu(true));
     await t.key("ArrowDown");
     await t.key("Tab");
-    const next = await at(t);
-    await t.answer([paint(menu(false))]);
-    await t.ev("o.focus()");
-    await t.key("Enter");
-    await t.answer([paint(menu(true))]);
+    return [await at(t), await t.ev("p.getClientRects().length"), await t.sent()];
+  } },
+  "menu: shift and tab": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true));
     await t.key("Tab", { modifiers: 8 });
-    return [next, await at(t), await t.ev("p.getClientRects().length"), await t.sent()];
+    return [await at(t), await t.ev("p.getClientRects().length"), await t.sent()];
   } },
   "menu: opened with the mouse": { html: menu(false), async run(t) {
     await t.click("o");

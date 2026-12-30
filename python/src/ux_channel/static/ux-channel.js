@@ -563,6 +563,12 @@
     items.forEach(function (el) { el.setAttribute("tabindex", el === stop ? "0" : "-1"); });
   }
 
+  // An item that is no button takes the focus only with a tabindex.
+  function focusItem(item) {
+    setTabStop(item.parentElement.closest(GROUPS), item);
+    item.focus();
+  }
+
   function onGroupFocus(ev) {
     var group = groupOf(ev.target);
     if (!group) return;
@@ -613,7 +619,7 @@
     if (was && (active === was.el || !active || active === pageBody())) {
       var item = sameItem(was);
       if (!item) focusOpener(was.opener);
-      else if (item !== active) item.focus();
+      else if (item !== active) focusItem(item);
     }
     var shownNow = qsa("[" + POPOVER_ATTR + "][id]").filter(function (el) { return el.getClientRects().length; });
     shownNow.filter(function (el) { return openPanels.indexOf(el.id) === -1; }).forEach(enterPanel);
@@ -640,7 +646,7 @@
       && (ctrl === opener || (!!opener.id && ctrl.getAttribute("id") === opener.id))));
     var items = opened ? panelItems(panel) : [];
     var chosen = items.filter(function (el) { return el.getAttribute("aria-selected") === "true"; })[0];
-    if (items.length) (chosen || items[0]).focus();
+    if (items.length) focusItem(chosen || items[0]);
   }
 
   // The menu first: a dialog that its item opened gives the focus back to the control of the menu.
@@ -684,7 +690,7 @@
     else if (key.length === 1 && group.matches("[role=menu], [role=menubar], [role=listbox]")) next = byLetter(items, at, key);
     if (!next) return;
     ev.preventDefault(); // the page would scroll
-    next.focus();
+    focusItem(next);
   }
 
   // A menu, a menubar and tabs go round. A list and a toolbar end.

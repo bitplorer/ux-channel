@@ -120,7 +120,7 @@
      "__init__": {
       "doc": "",
       "kind": "function",
-      "signature": "(self, secret: str, *, renderer: Any=None, require_cap: Optional[bool]=None, max_cap_age: Optional[int]=None, max_html_bytes: Optional[int]=None, max_ops: Optional[int]=None, max_result_bytes: Optional[int]=None, verify_form_in_cap: bool=False, expose_internal_errors: Optional[bool]=None, action_timeout_s: Optional[float]=None, config: Optional['ChannelConfig']=None, nonce_store: Optional[NonceStore]=None, idempotency_store: Optional[IdempotencyStore]=None, auth_resolver: Optional[AuthResolver]=None, require_principal: Optional[bool]=None, previous_secrets: Optional[Sequence[str]]=None)"
+      "signature": "(self, secret: str, *, renderer: Any=None, require_cap: Optional[bool]=None, max_cap_age: Optional[int]=None, max_html_bytes: Optional[int]=None, max_ops: Optional[int]=None, max_result_bytes: Optional[int]=None, verify_form_in_cap: bool=False, action_timeout_s: Optional[float]=None, config: Optional['ChannelConfig']=None, nonce_store: Optional[NonceStore]=None, idempotency_store: Optional[IdempotencyStore]=None, auth_resolver: Optional[AuthResolver]=None, require_principal: Optional[bool]=None, previous_secrets: Optional[Sequence[str]]=None)"
      },
      "_admit_after_hooks": {
       "doc": "Before-hooks, then policy, then idempotency reserve.",
@@ -229,11 +229,6 @@
       "doc": "",
       "kind": "function",
       "signature": "(self, intent: Intent, result: Result, slot: Optional[_IdemSlot], handler_ran: bool) -> None"
-     },
-     "_internal_message": {
-      "doc": "",
-      "kind": "function",
-      "signature": "(self, exc: BaseException) -> str"
      },
      "_late_result": {
       "doc": "The Result of a sync handler that ended after its timeout; None if it has none.",
