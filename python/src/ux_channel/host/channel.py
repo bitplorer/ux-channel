@@ -36,16 +36,21 @@ from ux_channel.protocol.ops import (
     toast,
 )
 from ux_channel.host.registry import ActionRegistry
+from ux_channel.protocol.targets import attributes_in, having
 from ux_channel.protocol.types import Result
 
 Handler = Callable[..., Any]
 
 
 def sel(uid_id: str) -> str:
-    """CSS selector for a stable region: ``[data-channel-id=\"Counter:root\"]``."""
+    """CSS selector for a stable region: ``[data-channel-id=\"Counter:root\"]``.
+
+    What starts with ``[``, ``#`` or ``.`` is a selector already and stays as it is, so begin an
+    id made from data with a word of your own: ``f"Row:{name}"``.
+    """
     if uid_id.startswith("[") or uid_id.startswith("#") or uid_id.startswith("."):
         return uid_id
-    return f'[data-channel-id="{uid_id}"]'
+    return having("data-channel-id", uid_id)
 
 
 def uid_attr(uid_id: str) -> str:
@@ -57,6 +62,9 @@ def uid_attr(uid_id: str) -> str:
 class UiBuilder:
     """
     Fluent Result builder for the morph/toast/focus loop.
+
+    A ``uid_id`` that starts with ``[``, ``#`` or ``.`` is taken as a selector, so begin an id made
+    from data with a word of your own: ``f"Row:{name}"``.
 
     Usage::
 
@@ -1030,9 +1038,7 @@ class Channel:
             b = self.ui
             for rid, h0 in regions.items():
                 h = str(h0)
-                marker = f'data-channel-id="{rid}"'
-                marker2 = f"data-channel-id='{rid}'"
-                if marker not in h and marker2 not in h:
+                if not any(attrs.get("data-channel-id") == str(rid) for attrs in attributes_in(h)):
                     h = self.wrap(str(rid), h)
                 b.region(rid, h)
             for op in extra_ops:

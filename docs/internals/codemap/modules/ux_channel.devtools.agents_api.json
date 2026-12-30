@@ -15,11 +15,7 @@
    "type_checking": []
   },
   "imports_external": {
-   "function_level": {
-    "stdlib": [
-     "re"
-    ]
-   },
+   "function_level": {},
    "module_level": {
     "stdlib": [
      "__future__",
@@ -32,7 +28,9 @@
    "type_checking": {}
   },
   "imports_internal": {
-   "function_level": [],
+   "function_level": [
+    "ux_channel.mcp.effects"
+   ],
    "module_level": [
     "ux_channel.agent_runtime.peer",
     "ux_channel.host.arguments",

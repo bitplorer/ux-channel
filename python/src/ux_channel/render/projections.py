@@ -8,6 +8,7 @@ from typing import Any, Optional
 
 from ux_channel.render.morph_ir import MorphNode, lower_html, project_agent, project_json
 from ux_channel.protocol.ops import morph as morph_op
+from ux_channel.protocol.targets import having
 
 __all__ = [
     "project_html",
@@ -84,5 +85,5 @@ def morph_from_ir(node: MorphNode, *, target: Optional[str] = None) -> list[dict
     uid = target or node.uid
     if not uid:
         raise ValueError("morph_from_ir requires uid")
-    sel = uid if str(uid).startswith("[") else f'[data-channel-id="{uid}"]'
+    sel = target if target and target.startswith("[") else having("data-channel-id", uid)
     return [morph_op(sel, project_html(node))]
