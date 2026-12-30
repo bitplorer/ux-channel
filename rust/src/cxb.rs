@@ -816,13 +816,40 @@ mod tests {
         out
     }
 
+    fn compressed(payload: &[u8]) -> Vec<u8> {
+        let mut enc = ZlibEncoder::new(MAGIC_Z.to_vec(), Compression::fast());
+        enc.write_all(payload).unwrap();
+        enc.finish().unwrap()
+    }
+
     #[test]
     fn unpacking_stops_at_the_limit() {
-        let mut enc = ZlibEncoder::new(MAGIC_Z.to_vec(), Compression::fast());
-        enc.write_all(MAGIC).unwrap();
-        enc.write_all(&vec![0u8; MAX_BLOB]).unwrap();
-        let err = decode_cxb(&enc.finish().unwrap()).unwrap_err();
+        let err = decode_cxb(&compressed(&[&MAGIC[..], &vec![0u8; MAX_BLOB]].concat())).unwrap_err();
         assert!(err.to_string().contains("too much"), "{err}");
+    }
+
+    #[test]
+    fn a_long_compressed_frame_is_unpacked() {
+        let doc = json!({"v":"1","action":"X","args":{"text":"ab".repeat(50_000)}});
+        let blob = encode_cxb(&doc).unwrap();
+        assert!(blob.starts_with(MAGIC_Z));
+        assert_eq!(decode_cxb(&blob).unwrap()["args"], doc["args"]);
+    }
+
+    #[test]
+    fn a_compressed_frame_ends_with_its_stream() {
+        let frame = compressed(&sealed(&[0], &[W_TRUE]));
+        assert!(decode_cxb(&frame).is_ok());
+        assert!(decode_cxb(&[&frame[..], b"x"].concat()).is_err());
+        for cut in 1..=5 {
+            assert!(decode_cxb(&frame[..frame.len() - cut]).is_err(), "{cut}");
+        }
+    }
+
+    #[test]
+    fn a_compressed_payload_has_its_own_magic() {
+        let plain = sealed(&[0], &[W_TRUE]);
+        assert!(decode_cxb(&compressed(&plain[MAGIC.len()..])).is_err());
     }
 
     #[test]
