@@ -3338,7 +3338,8 @@
 
   function pressesControl(el) {
     if (el.tagName === "TEXTAREA" || el.isContentEditable) return false;
-    return !!el.closest("[data-channel-action]") || (el.tagName === "INPUT" && !!el.form && !!qs("[data-channel-action]", el.form));
+    var form = el.form; // it may stand outside of it
+    return !!el.closest("[data-channel-action]") || (!!form && (form.hasAttribute("data-channel-action") || !!qs("[data-channel-action]", form)));
   }
 
   // The one thing a button does without the server: show a password that is typed, and hide it.

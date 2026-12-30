@@ -23,6 +23,7 @@ WANT = {
     "the next row came under the pointer": [['del {"i":1}'], MOVED],
     "the next row came under the pointer, with ids": [['del {"i":1}'], MOVED],
     "the next form came under the pointer": [['save {"i":1}'], MOVED],
+    "a held Enter outside of its form": [1, 2],
     "two rows without args": [["save {}"] * 2, ""],
     "the next row came under the focus": [['del {"i":1}'], True],
     "the next item got the focus": [['del {"i":1}'], MOVED, ['del {"i":1}', 'del {"i":3}']],

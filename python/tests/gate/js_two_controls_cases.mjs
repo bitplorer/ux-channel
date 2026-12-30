@@ -90,6 +90,18 @@ export const cases = {
     await t.key("Enter", { autoRepeat: true });
     return t.sent();
   } },
+  "a held Enter outside of its form": { html: region(`<form id="f" ${act("save")}></form><input name="item" form="f" id="item"><button form="f" id="go">Save</button>`), async run(t) {
+    const seen = [];
+    for (const id of ["item", "go"]) {
+      await t.ev(`${id}.focus()`); await t.key("Enter"); await t.answer([]);
+      await t.ev("pauses.forEach((end) => end())");
+      await t.key("Enter", { autoRepeat: true });
+      seen.push((await t.sent()).length);
+      await t.ev("calls.forEach((c) => c.open && c.answer())"); await t.painted();
+      await t.ev("pauses.forEach((end) => end())");
+    }
+    return seen;
+  } },
   "two rows without args": pair(press, forms(1, 2), forms(1, 2)),
   "two rows without args with the keyboard": pair(enter, forms(1, 2), forms(1, 2)),
   "the answer emptied the field": { html: add, async run(t) {
