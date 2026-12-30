@@ -106,6 +106,8 @@ a Region's `state_get` / `state_set` are app-wide in the same way.
    After a power cut the last writes of the app's state (`ch.draft`, `st.shared`,
    `st.session`) can be missing. The records of used Caps, used nonces and revoked
    tickets (keys under `sec/`) are not: each is on the disk before the call returns.
+   This is the rule for every library and app: a record whose loss would let something
+   happen again, or undo a sign-out or a ban, needs a key under `sec/`.
    Idempotency keys are never in this file. Without Redis they are in the memory of one
    process, so any restart forgets them, and a repeated call runs its action again.
 4. `MemoryStateStore`, one per process.
