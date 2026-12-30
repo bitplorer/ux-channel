@@ -15,17 +15,19 @@ const pressed = (html, ...keys) => ({ html, async run(t) {
   return [...await seen(t), await t.ev("warned")];
 } });
 const dialog = `<dialog open id="d" data-channel-modal="x"><input id="q" autofocus><button id="x" ${act("close")}>x</button></dialog>`;
-// `then`: what the visitor does before the answer. It leaves the text alone, so that this is the same
-// element without Idiomorph too.
-const opensList = (then) => ({ html: page(button("o", "open", `aria-expanded="false" aria-controls="p"`)) + `<input id="next">`, async run(t) {
-  await watch(t);
-  await t.key("k", CTRL);
-  await then(t);
+// `then`: what the visitor does before the answer. Only the box is painted, so that the text is the
+// same element without Idiomorph too.
+const opensList = (then) => {
+  const box = (open, list = "") => `<div id="box">${button("o", "open", `aria-expanded="${open}" aria-controls="p"`)}${list}</div>`;
   const list = `<div id="p" role="listbox" data-channel-keys data-channel-popover="o"><button role="option" id="one" ${act("pick")}>One</button></div>`;
-  await t.answer([paint2("#o", button("o", "open", `aria-expanded="true" aria-controls="p"`) + list)]);
-  return t.focus();
-} });
-const paint2 = (target, html) => ({ op: "swap", target, html, swap: "outerHTML" });
+  return { html: page(box(false)) + `<input id="next">`, async run(t) {
+    await watch(t);
+    await t.key("k", CTRL);
+    await then(t);
+    await t.answer([{ op: "morph", target: "#box", html: box(true, list) }]);
+    return [await t.focus(), await t.ev("!!window.p && p.getClientRects().length > 0")];
+  } };
+};
 
 export const cases = {
   "opens a dialog, and back to the text": { html: page(), async run(t) {

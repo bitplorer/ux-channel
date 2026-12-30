@@ -11,13 +11,13 @@ from gate.test_dialog import run_cases
 
 pytestmark = pytest.mark.browser
 
-# Ours, or the browser's? Then the calls and the warnings.
+# Ours, or the browser's? Then the calls and the warnings. For a list: the focus, and whether it shows.
 WANT = {
     "opens a dialog, and back to the text": ["q", "text", ["open {}", "close {}"], "ab"],
-    "opens a list": "one",
-    "opens a list, held": "one",
-    "opens a list, but typed on": "text",
-    "opens a list, but went on": "next",
+    "opens a list": ["one", True],
+    "opens a list, held": ["one", True],
+    "opens a list, but typed on": ["text", True],
+    "opens a list, but went on": ["next", True],
     "other keys": [[False] * 6, [], 0],
     "a key of another script": [[True], ["open {}"], 0],
     "a digit on a French keyboard": [[True], ["open {}"], 0],
