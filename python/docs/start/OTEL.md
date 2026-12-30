@@ -26,7 +26,7 @@ Intent → ChannelTracer frames → attach_otel() → OTel spans → your export
 ## Enable
 
 ```bash
-pip install "ux-channel[otel]"
+pip install "ux-channel[otel] @ git+https://github.com/bitplorer/ux-channel.git#subdirectory=python"
 ```
 
 ```python

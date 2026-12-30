@@ -16,10 +16,12 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 ## 1. Install
 
+Install from GitHub: the packages are not on PyPI yet.
+
 ```bash
-pip install "ux-channel[fastapi]"
-# optional: redis, pydantic, dev
-pip install "ux-channel[fastapi,redis,dev]"
+pip install "ux-channel[fastapi] @ git+https://github.com/bitplorer/ux-channel.git#subdirectory=python"
+# optional: redis, pydantic
+pip install "ux-channel[fastapi,redis] @ git+https://github.com/bitplorer/ux-channel.git#subdirectory=python"
 ```
 
 Python **3.14+**.

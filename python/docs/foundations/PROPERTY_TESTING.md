@@ -11,7 +11,7 @@ Property tests prove a **law** over a space of inputs — shrinking finds minima
 ## Stack
 
 ```bash
-pip install 'ux-channel[dev]'   # includes hypothesis>=6.100
+poetry install   # in python/ of a checkout; includes hypothesis>=6.100
 pytest tests/foundations/test_properties.py -q
 ```
 
