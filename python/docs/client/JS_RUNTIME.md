@@ -367,6 +367,30 @@ The visitor sees "Copied.", and a screen reader reads it out. If the browser ref
 page has no HTTPS, they see that it was not copied, and `channel:error` has the code
 `copy_failed`. Show the text on the page too, so that they can select it.
 
+### A key for a button
+
+```html
+<button data-channel-action="open_search" data-channel-shortcut
+        aria-keyshortcuts="Control+K Meta+K" …>Search</button>
+```
+
+With `data-channel-shortcut` the keys in `aria-keyshortcuts` click this button, wherever the focus
+is, also in a text field. It is a click like any other: the same action, the same rights.
+`aria-keyshortcuts` alone only tells a screen reader about a key.
+
+- **Write both keys.** `Meta` (Cmd) counts on a Mac, `Control` everywhere else.
+- **Possible keys** are one letter, digit or `/`, with no other modifier. With a keyboard of another script
+  the place of the key counts. Shift is ignored for `/`, because some keyboards need it.
+- **A, C, V, X, Y and Z stay with the browser**, because they edit text. The console warns.
+  Browsers keep some keys for themselves, such as Ctrl+N, Ctrl+T and Ctrl+W: these never reach the page.
+- **The focus** goes into the dialog or [popover](#popovers) that opens, and goes back to where the
+  visitor was when it closes.
+- **While a [dialog](#dialogs) is open** only buttons in it count. For others the key stays with the browser.
+- **If the button is disabled or still waits for its answer**, nothing is sent, but the browser does not get
+  the key either. If the button is not visible, the browser gets it.
+- **If two buttons have the same key**, the first that can be pressed counts, and the console warns.
+- A key that is held sends one request. A script that calls `preventDefault()` before keeps the key.
+
 ### The target of an op
 
 `target` is a CSS selector. Only `#` and an id without spaces is more: it takes the id as it is, so

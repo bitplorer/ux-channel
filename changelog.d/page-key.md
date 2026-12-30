@@ -1,0 +1,1 @@
+- A key such as Ctrl+K can click a button: `data-channel-shortcut` on a button with an action makes the keys in its `aria-keyshortcuts` work, wherever the focus is. The focus goes back to the text when the dialog or list that opened closes. See "A key for a button" in `python/docs/client/JS_RUNTIME.md`.
