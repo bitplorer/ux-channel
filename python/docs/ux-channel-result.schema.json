@@ -491,6 +491,7 @@
           "additionalProperties": false,
           "properties": {
             "op": { "const": "noop" },
+            "reason": { "type": "string" },
             "meta": { "type": "object", "additionalProperties": true }
           }
         }

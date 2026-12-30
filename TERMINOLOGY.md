@@ -483,11 +483,11 @@ Clients still branch on **Result**, not status alone.
 
 | Name | Is | Does |
 |------|----|------|
-| **`Cart.add`** | Cap-required demo action | Adds a cart line: toast + morph + signal_set last sku |
-| **`Counter.inc` / `Counter.get`** | Open demo actions | Bump/read an atomic counter via signal_set |
+| **`Cart.add`** | Cap-required demo action | Adds a cart line: toast + morph + signal.set last sku |
+| **`Counter.inc` / `Counter.get`** | Open demo actions | Bump/read an atomic counter via signal.set |
 | **`sku` / `qty` / `by`** | Demo args | `qty`/`by` must be JSON integers (no string coercion) |
 | **morph HTML escape** | Safety pattern | Free-form strings in HTML/toast are escaped |
-| **signal raw value** | Data pattern | `signal_set` keeps semantic raw values (not HTML) |
+| **signal raw value** | Data pattern | `signal.set` keeps semantic raw values (not HTML) |
 
 These prove the IR works. **Replace them** without an IR major as long as permanent tests stay green.
 
@@ -499,7 +499,7 @@ These prove the IR works. **Replace them** without an IR major as long as perman
 |------|-----------------------------|
 | **`toast`** | Show a short human message (`message`, optional `level`) |
 | **`morph`** | Patch DOM at `target` with `html` |
-| **`signal_set`** | Set client store key `name` to `value` |
+| **`signal.set`** | Set the client store at `path` to `value` |
 | **`navigate`** | Hard navigation to `href` |
 | **`noop`** | Explicit no-op (optional reason) |
 | **`swap` / `remove` / `set_text` / …** | Other DOM/effects (SPEC); not all used by demo |
@@ -546,7 +546,7 @@ These prove the IR works. **Replace them** without an IR major as long as perman
 | **`ok: false`** | **HTTP 500** | Most failures are still Result + 4xx; 500 is encode catastrophe |
 | **Oracle secret** | **Production secret** | Public test vs private authority |
 | **Peer gate** | **HTTP server** | Gate is permanent logic; HTTP is one moving transport |
-| **signal_set value** | **morph html** | Raw data vs escaped markup |
+| **signal.set value** | **morph html** | Raw data vs escaped markup |
 | **once/jti SPEC** | **once/jti Rust** | Required by law; enforced via `mint_once` + `MemoryNonceStore` |
 | **Permanent** | **Moving** | Law/vectors/types vs demos, actions, HTTP mounts |
 | **Product door** | **Not the product** | `mount_channel` and `uxcompose create-app` are the product. A path marked not-the-product (older notes say "leftover") must not be taught as live. |
