@@ -256,9 +256,9 @@
   // Only if there is no such element, CSS decides.
   function qs(sel, root) {
     var page = root || document;
-    var el = /^#\S+$/.test(sel) && page.getElementById && page.getElementById(sel.slice(1));
-    if (el) return el;
-    try { return page.querySelector(sel); } catch (e) { return null; }
+    try {
+      return (/^#\S+$/.test(sel) && page.getElementById && page.getElementById(sel.slice(1))) || page.querySelector(sel);
+    } catch (e) { return null; }
   }
 
   // The selector for an attribute with this value, whatever characters it has.

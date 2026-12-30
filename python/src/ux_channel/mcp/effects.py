@@ -13,7 +13,7 @@ from ux_channel.protocol.types import Result
 
 __all__ = ["effects_from_result", "region_uid_from_target"]
 
-_UID_IN_TARGET = re.compile(r'data-channel-id=["\']([^"\']+)["\']')
+_UID_IN_TARGET = re.compile(r'data-channel-id=(["\'])((?:\\.|(?!\1)[^\\])+)\1')
 _UID_BARE = re.compile(r"^#?([A-Za-z0-9_.:-]+)$")
 
 
@@ -23,8 +23,9 @@ def region_uid_from_target(target: Any) -> Optional[str]:
         return None
     s = str(target).strip()
     m = _UID_IN_TARGET.search(s)
-    if m:
-        return m.group(1)
+    if m:  # as ``having`` in protocol/targets.py wrote it
+        breaks = {"a ": "\n", "c ": "\f", "d ": "\r"}
+        return re.sub(r"\\([acd] |.)", lambda c: breaks.get(c[1], c[1]), m.group(2))
     # [data-channel-id=cart] without quotes
     m2 = re.search(r"data-channel-id=([A-Za-z0-9_.:-]+)", s)
     if m2:

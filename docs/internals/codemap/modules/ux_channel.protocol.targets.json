@@ -1,0 +1,76 @@
+{
+ "ux_channel.protocol.targets": {
+  "consumers": [],
+  "doc": "How the target of an op is written, and how the ids in HTML are read.",
+  "exported_as": [],
+  "features": [],
+  "imported_by": {
+   "function_level": [],
+   "module_level": [
+    "ux_channel.bridge.bridge_api",
+    "ux_channel.host.channel",
+    "ux_channel.host.testing",
+    "ux_channel.protocol.encode",
+    "ux_channel.render.projections"
+   ],
+   "type_checking": []
+  },
+  "imports_external": {
+   "function_level": {},
+   "module_level": {
+    "stdlib": [
+     "__future__",
+     "html.parser",
+     "typing"
+    ]
+   },
+   "type_checking": {}
+  },
+  "imports_internal": {
+   "function_level": [],
+   "module_level": [],
+   "type_checking": []
+  },
+  "is_public": true,
+  "layer": "protocol",
+  "path": "python/src/ux_channel/protocol/targets.py",
+  "public": [
+   "attributes_in",
+   "having"
+  ],
+  "symbols": {
+   "_StartTags": {
+    "bases": [
+     "HTMLParser"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "handle_starttag": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, tag: str, attrs: list[tuple[str, str | None]]) -> None"
+     },
+     "reset": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     }
+    },
+    "public": false
+   },
+   "attributes_in": {
+    "doc": "The attributes of each element, in order. Reads only as far as the caller goes on.",
+    "kind": "function",
+    "public": true,
+    "signature": "(html: str) -> Iterator[dict[str, str | None]]"
+   },
+   "having": {
+    "doc": "The selector for an attribute with this value, whatever characters it has.",
+    "kind": "function",
+    "public": true,
+    "signature": "(attr: str, value: Any) -> str"
+   }
+  }
+ }
+}

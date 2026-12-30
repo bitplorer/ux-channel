@@ -28,6 +28,7 @@
    "function_level": [],
    "module_level": [
     "ux_channel.host.context",
+    "ux_channel.protocol.targets",
     "ux_channel.protocol.types"
    ],
    "type_checking": []

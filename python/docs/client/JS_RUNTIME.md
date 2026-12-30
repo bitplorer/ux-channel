@@ -352,6 +352,9 @@ page has no HTTPS, they see that it was not copied, and `channel:error` has the 
 element, CSS reads it: `#cart.open` is then the element `cart` with the class `open`. An op whose
 target is not there changes nothing; `morph` and `focus` say so in the console.
 
+An element whose id is exactly that wins, wherever it stands on the page. So HTML written by
+visitors must not carry ids, nor `data-channel-id`.
+
 ### Expired Caps
 
 A Cap ends after `max_cap_age`, 15 minutes in production. A page that is open for

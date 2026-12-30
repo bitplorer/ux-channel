@@ -12,14 +12,11 @@
    "type_checking": []
   },
   "imports_external": {
-   "function_level": {
-    "stdlib": [
-     "re"
-    ]
-   },
+   "function_level": {},
    "module_level": {
     "stdlib": [
      "__future__",
+     "re",
      "typing"
     ]
    },
@@ -33,6 +30,7 @@
     "ux_channel.protocol.errors",
     "ux_channel.protocol.navigate_markers",
     "ux_channel.protocol.ops",
+    "ux_channel.protocol.targets",
     "ux_channel.protocol.types"
    ],
    "type_checking": []
@@ -45,7 +43,7 @@
   ],
   "symbols": {
    "_guess_target_from_html": {
-    "doc": "Best-effort: first data-channel-id=\"...\" in fragment.",
+    "doc": "The first data-channel-id of an element in the fragment, or else the first id.",
     "kind": "function",
     "public": false,
     "signature": "(html: str) -> Optional[str]"
