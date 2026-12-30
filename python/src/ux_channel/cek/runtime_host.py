@@ -23,6 +23,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Optional, Sequence
 
+from ux_channel.host.stores import SECURITY_PREFIX
+
 log = logging.getLogger("ux_channel.cek.runtime_host")
 
 KERNEL_SSOT = "cek-runtime"
@@ -178,9 +180,7 @@ class StateStoreOnceBackend:
 
     _wraps = "_store"
 
-    # "/" never appears in a state key (session/shared keys forbid it), so no
-    # st.shared / st.session key can read or overwrite a once record.
-    PREFIX = "cek/once/"
+    PREFIX = SECURITY_PREFIX + "once/"
     # Workers' clocks and the store's clock (Redis TTL) may disagree.
     SKEW_S = 300
 

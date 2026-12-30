@@ -51,7 +51,9 @@
    "function_level": [
     "ux_channel.redis_extra"
    ],
-   "module_level": [],
+   "module_level": [
+    "ux_channel.host.stores"
+   ],
    "type_checking": []
   },
   "is_public": true,

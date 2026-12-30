@@ -823,20 +823,20 @@
     var key = (ev.key === "/" || (/^[!-~]$/.test(ev.key) && !/^\d$/.test(place)) ? ev.key : place).toUpperCase();
     if (!/^[A-Z0-9/]$/.test(key) || (ev.shiftKey && key !== "/")) return;
     var name = (mac ? "META+" : "CONTROL+") + key;
-    // click() also works on what the visitor can not press: behind a dialog, inert, invisible.
+    // click() also works on what the visitor can not press: behind a dialog, inert, invisible, in closed details.
     var dialogs = qsa("dialog:modal");
     var found = qsa("button[data-channel-action][data-channel-shortcut]").filter(function (el) {
       return (el.getAttribute("aria-keyshortcuts") || "").toUpperCase().split(/\s+/).indexOf(name) !== -1
-        && dialogs.every(function (d) { return d.contains(el); }) && !el.closest("[inert]")
+        && dialogs.every(function (d) { return d.contains(el); }) && !el.closest("[inert], details:not([open]) > :not(summary)")
         && el.getClientRects().length && getComputedStyle(el).visibility === "visible";
     });
     if (!found.length) return;
-    var edits = /^[ACVXYZ]$/.test(key);
-    if ((edits || found.length > 1) && !warnedKeys[name]) {
+    var forText = /^[ACVXYZ]$/.test(key);
+    if ((forText || found.length > 1) && !warnedKeys[name]) {
       warnedKeys[name] = true;
-      console.warn("[ux-channel] data-channel-shortcut: " + (edits ? "this key edits text, so it stays with the browser:" : "more than one button has this key, so none is clicked:"), name, found);
+      console.warn("[ux-channel] data-channel-shortcut: " + (forText ? "this key edits text, so it stays with the browser:" : "more than one button has this key, so none is clicked:"), name, found);
     }
-    if (edits) return;
+    if (forText) return;
     ev.preventDefault();
     if (found.length > 1) return; // one of them may be HTML of a visitor
     var button = found[0];
@@ -3900,6 +3900,7 @@
   var ENDED_TEXT = "This page gets no live updates any more. Reload it to go on.";
   var LINE_STEADY_MS = 30000; // open for longer: the next loss is a new one
   var LINE_REFUSED_MAX = 6; // in a row, while the page itself can be loaded
+  var OFFLINE_ATTR = "data-channel-offline";
   var downLines = [];
   var lineTries = 0;
   var lineTimer = null;
@@ -3913,9 +3914,25 @@
     });
   }
 
+  // <html data-channel-offline> while the server cannot be reached, for a banner of the page.
+  function setOffline(offline) {
+    var root = document.documentElement;
+    if (root.hasAttribute(OFFLINE_ATTR) === offline) return;
+    if (offline) root.setAttribute(OFFLINE_ATTR, "");
+    else root.removeAttribute(OFFLINE_ATTR);
+    emitChannel("channel:connection", { online: !offline });
+  }
+
+  // The network is there again, which does not say that the server is: an open line does.
+  function onOnline() {
+    if (downLines.length) onVisible();
+    else setOffline(false);
+  }
+
   function lineOpened(line) {
     line.openedAt = Date.now();
     line.refused = 0;
+    setOffline(false);
   }
 
   function lineDown(line) {
@@ -3928,6 +3945,7 @@
 
   function forgetLine(line) {
     downLines = downLines.filter(function (l) { return l !== line; });
+    if (!downLines.length && navigator.onLine !== false) setOffline(false); // nothing is left that could open
   }
 
   function endLines(lines) {
@@ -3958,6 +3976,7 @@
       if (page === null) {
         endLines(Object.keys(pushSubs).map(function (key) { return pushSubs[key]; }).concat(wsLine));
       }
+      if (page === undefined && downLines.length) setOffline(true); // the app may have closed them meanwhile
       if (!page) return;
       return Promise.resolve(page).then(takeRegions).catch(function (err) {
         console.warn("[ux-channel] live regions not painted again", err); // the line opens all the same
@@ -4231,7 +4250,7 @@
     if (wsHandle && lastWsBaseUrl === baseUrl && (wsHandle.readyState === 0 || wsHandle.readyState === 1)) {
       return wsControl();
     }
-    wsLine.close();
+    if (wsHandle || downLines.indexOf(wsLine) !== -1) wsLine.close(); // not when linesUp opens it again: the sign stays
     lastWsBaseUrl = baseUrl;
     lastWsOpts = opts;
     var fullUrl = _buildWsUrl(baseUrl, { token: token, ticket: ticket }, _wsTopicList().join(",") || null);
@@ -4350,6 +4369,8 @@
     closeOnBackdrop();
     afterPaint(null);
     document.addEventListener("visibilitychange", onVisible);
+    window.addEventListener("offline", function () { setOffline(true); });
+    window.addEventListener("online", onOnline);
     scanBridges(); // an adapter that comes later mounts its own hosts (ux-bridge.js register)
     autoSubscribePush();
     autoSubscribeWs();

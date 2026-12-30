@@ -98,7 +98,7 @@ Common core ops (must be understood by any DOM surface):
 | `push_url` | History push | `href` |
 | `reload` | Full reload | |
 | `focus` / `scroll` | Focus / scroll control | `target` |
-| `signal_set` | Client signal / store update | `name`, `value` |
+| `signal.set` | Client signal / store update; `null` clears it | `path`, `value` |
 | `clear_errors` | Clear field errors | |
 | `noop` | Explicit no-op (with optional reason) | `reason?` |
 | `bridge.*` | Bridge lifecycle | see bridge contract |

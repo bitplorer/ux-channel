@@ -12,8 +12,8 @@
       "level": "success"
     },
     {
-      "op": "signal_set",
-      "name": "cart.count",
+      "op": "signal.set",
+      "path": "cart.count",
       "value": 3
     }
   ],

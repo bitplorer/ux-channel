@@ -42,7 +42,9 @@
    "function_level": [
     "ux_channel.cek.config"
    ],
-   "module_level": [],
+   "module_level": [
+    "ux_channel.host.stores"
+   ],
    "type_checking": []
   },
   "is_public": true,

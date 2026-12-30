@@ -114,6 +114,11 @@ async function page(html, { idio, script = true }) {
     async push(...ops) { await t.ev(`uxChannel.applyResult({ v: "1", ok: true, ops: ${JSON.stringify(ops)} }).then(() => 1)`); await t.painted(); },
     deliver: async (script) => call("Fetch.fulfillRequest", { requestId: await held.promise, responseCode: 200,
       responseHeaders: [{ name: "content-type", value: "text/javascript" }], body: Buffer.from(script).toString("base64") }),
+    // As when the Wi-Fi goes away and comes back.
+    async network(up) {
+      await call("Network.enable");
+      await call("Network.emulateNetworkConditions", { offline: !up, latency: 0, downloadThroughput: -1, uploadThroughput: -1 });
+    },
     sent: () => t.ev("calls.map((c) => c.text)"),
     focus: () => t.ev("document.activeElement.id || document.activeElement.tagName"),
     // The open modal dialogs. A dialog that only has the attribute is not one.

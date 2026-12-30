@@ -110,7 +110,7 @@ Where the list is kept decides who sees a revoke:
 - **No Redis, but a shared state store** (`FileStateStore`, as under `serve dev`):
   every process on that store, also after a restart. `uxcompose serve
   restart-channel` empties that store: the revokes survive it only with a ux-compose
-  that keeps the `ticket/revoked/` keys (its `clear_shared_state`, ux-compose#174).
+  that keeps the `sec/revoked/` keys (its `clear_shared_state`, ux-compose#174).
   With an older one, that command forgets every revoke. Stopping `serve dev` always
   deletes the store.
 - **Neither**: only this Channel in this process. **A restart forgets every revoke,

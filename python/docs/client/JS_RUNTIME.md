@@ -462,6 +462,7 @@ is, also in a text field. It is a click like any other: the same action, the sam
   visitor was when it closes. If they typed or went on before a popover opened, it stays there.
 - **While a modal dialog is open** only buttons in it count, also if a script of yours opened it. For
   others, and for a button that is not visible or `inert`, the key stays with the browser.
+  With two modal dialogs open, only a button that is inside both counts.
 - **If the button is disabled or still waits for its answer**, nothing is sent, but the browser does not get
   the key either.
 - **If two visible buttons have the same key**, none is clicked, and the console names both. So HTML of a
@@ -535,6 +536,30 @@ connections of the page):
   it out to use the one of the page.
 - A region that only a push would show for the first time, and that is not bound, stays old.
 - An answer that comes over `/ws` counts as a push here: its regions are painted as the page has them.
+
+### A sign that the server cannot be reached
+
+While the client knows that the server is away, `<html>` has `data-channel-offline`:
+
+```css
+.offline-banner { visibility: hidden; }
+[data-channel-offline] .offline-banner { visibility: visible; }
+```
+
+`channel:connection` tells a script the same, with `{ online: false }` and `{ online: true }`, once
+per change: `uxChannel.on("channel:connection", (d) => …)`. To have it read out, write the text into
+an element with `role="status"` then.
+
+- **On a page with a push topic or a WebSocket** the sign comes when the connection is lost and the page
+  cannot be loaded either, or the server answers that load with an error of its own. A connection that
+  only drops shows nothing. The sign goes when the connection is open again, after the page took what it missed.
+- **When the browser says that the network is gone**, it comes at once, on every page. When the network is
+  back, a page with a lost connection tries at once and the sign goes when that opens. On other pages it goes then.
+- **Nothing asks the server just for this.** So a page without a live connection does not notice that only the
+  server is away. An action that fails there shows its own message, and no sign.
+- If the live updates end for good, the sign goes and the message above stays.
+- With the server on the same machine the sign can show although the server answers: the network is
+  gone, but not needed.
 
 ## Client persist vs morph restore-focus
 

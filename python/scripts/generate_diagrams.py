@@ -257,7 +257,7 @@ def diagram_op_planes():
         (3.85, "#D1FAE5", "#047857", "Bridge plane",
          "bridge_mount\nbridge_update\nbridge_call\nbridge_destroy\n\nnpm islands\n(ux-bridge.js)"),
         (7.4, "#FEF3C7", "#B45309", "Chrome plane",
-         "toast  navigate\npush_url  reload\nfocus  scroll\ndispatch\nsignal_set  noop\n\nUX / navigation"),
+         "toast  navigate\npush_url  reload\nfocus  scroll\ndispatch\nsignal.set  noop\n\nUX / navigation"),
     ]
     for x, fc, ec, title, body in planes:
         _box(ax, x, 0.7, 3.3, 4.5, "", fc=fc, ec=ec)

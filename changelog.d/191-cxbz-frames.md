@@ -1,0 +1,1 @@
+- The Rust CXB decoder refuses the compressed frames that Python refuses: one that is cut off, has bytes after its end, or whose content does not start with `CXB1` (#191).

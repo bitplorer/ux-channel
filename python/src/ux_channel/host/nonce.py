@@ -12,6 +12,7 @@ import time
 from typing import Any, Protocol
 
 from ux_channel.host.idempotency import MemoryIdempotencyStore
+from ux_channel.host.stores import SECURITY_PREFIX
 
 
 class NonceStore(Protocol):
@@ -76,8 +77,7 @@ class StateNonceStore:
 
     _wraps = "_store"
 
-    # "/" never appears in a session or shared key, so none can reach a record.
-    PREFIX = "nonce/"
+    PREFIX = SECURITY_PREFIX + "nonce/"
 
     def __init__(self, store: Any) -> None:
         self._store = store

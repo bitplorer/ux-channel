@@ -5,7 +5,7 @@
 //! Display safety (this demo):
 //! - Morph HTML escapes free-form args (`sku`) so markup cannot be injected.
 //! - Toast messages use the same escaped display text.
-//! - `signal_set` keeps **raw** semantic values (not HTML) — intentional.
+//! - `signal.set` keeps **raw** semantic values (not HTML) — intentional.
 
 use crate::types::{ErrorObject, Op, ResultDoc};
 use serde_json::{json, Value};
@@ -82,9 +82,9 @@ fn cart_add(args: Option<&HashMap<String, Value>>) -> ResultDoc {
                 ]),
             },
             Op {
-                op: "signal_set".into(),
+                op: "signal.set".into(),
                 fields: HashMap::from([
-                    ("name".into(), json!("cart.last_sku")),
+                    ("path".into(), json!("cart.last_sku")),
                     // Signal carries the raw semantic value (not HTML).
                     ("value".into(), json!(sku_raw)),
                 ]),
@@ -127,9 +127,9 @@ fn counter_inc(args: Option<&HashMap<String, Value>>) -> ResultDoc {
         ok: true,
         ops: vec![
             Op {
-                op: "signal_set".into(),
+                op: "signal.set".into(),
                 fields: HashMap::from([
-                    ("name".into(), json!("counter")),
+                    ("path".into(), json!("counter")),
                     ("value".into(), json!(n)),
                 ]),
             },
@@ -168,9 +168,9 @@ fn counter_get() -> ResultDoc {
     ResultDoc {
         ok: true,
         ops: vec![Op {
-            op: "signal_set".into(),
+            op: "signal.set".into(),
             fields: HashMap::from([
-                ("name".into(), json!("counter")),
+                ("path".into(), json!("counter")),
                 ("value".into(), json!(n)),
             ]),
         }],
@@ -229,7 +229,8 @@ mod tests {
         let msg = toast.fields.get("message").and_then(|v| v.as_str()).unwrap();
         assert!(!msg.contains(&dirty));
         // signal keeps raw semantic value
-        let sig = r.ops.iter().find(|o| o.op == "signal_set").unwrap();
+        let sig = r.ops.iter().find(|o| o.op == "signal.set").unwrap();
+        assert_eq!(sig.fields.get("path"), Some(&json!("cart.last_sku")));
         let val = sig.fields.get("value").and_then(|v| v.as_str()).unwrap();
         assert_eq!(val, dirty);
     }
