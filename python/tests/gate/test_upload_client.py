@@ -36,8 +36,14 @@ WANT = {
     "cut off after the last byte": ["The connection was lost, and this may be done all the same. Check before you try again."],
     "silence": [CUT],
     "an expired Cap": ["c2", "x" * 10],
+    "expired after a cut": 3,
+    "expired after a lost answer": 2,  # the action may have run: never again by itself
+    "expired after a lost answer and a cut": 3,
+    "expired after a cancel": 2,
     "a second click": [1, 0],
     "another file meanwhile": [1, True],
+    "ends of a field that sends on change": [0, 0, 0],
+    "a field that is emptied meanwhile": [True, True, True, 1],
     "a field that sends on change": [[True, False], 0, True],
     "an action that takes none": [0, {}],
 }

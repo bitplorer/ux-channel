@@ -2626,7 +2626,7 @@
     });
   }
 
-  // They are saved: the next submit of the form must not send them again.
+  // Out of the field, unless it has other ones by now.
   function clearFiles(item) {
     var sent = item.files.map(function (f) { return fileKeys([f]); });
     qsa("input[type=file]" + having("name", item.rule.field), uploadRoot(item)).forEach(function (input) {
@@ -2642,10 +2642,11 @@
       Object.keys(init.headers).forEach(function (name) { xhr.setRequestHeader(name, init.headers[name]); });
       xhr.upload.onprogress = function (ev) { onProgress(ev.total ? ev.loaded / ev.total : 0); };
       xhr.upload.onload = function () { onProgress(1); };
+      var received = { get: function (name) { return xhr.getResponseHeader(name); } };
       xhr.onload = function () {
         resolve({
           status: xhr.status,
-          headers: { get: function (name) { return xhr.getResponseHeader(name); } },
+          headers: received,
           text: function () { return Promise.resolve(xhr.responseText); },
           json: function () { return new Promise(function (r) { r(JSON.parse(xhr.responseText)); }); },
         });
@@ -2676,8 +2677,9 @@
     }
     wait();
     var accept = intent.accept_stream ? "text/event-stream, application/ux-channel+json" : "application/ux-channel+json";
+    var type = files.length ? "application/ux-channel+upload" : "application/ux-channel+json";
     var headers = buildIntentHeaders({
-      "Content-Type": files.length ? "application/ux-channel+upload" : "application/ux-channel+json",
+      "Content-Type": type,
       Accept: accept,
       "X-Channel-Client-Version": VERSION,
     });
@@ -2798,7 +2800,8 @@
         if (timer) clearTimeout(timer);
         if (err && err.handled) throw err; // a second send has shown it
         var cut = files.length > 0 && !holder.allSent; // the server runs nothing without the last byte
-        if (cut) delete sentCaps[intent.cap];
+        // Not after a cancel: the last byte may have left in that moment.
+        if (cut && !sentBefore && !holder.cancelled) delete sentCaps[intent.cap];
         if (holder.replaced) return dropped();
         var msg = cut ? "The upload was interrupted. Nothing was saved. Send it again."
           : err && err.name === "AbortError"
@@ -3262,6 +3265,7 @@
       // Its answer will not be read, and it may have been saved.
       item.replaced = (inflight.item.replaced || []).concat(inflight.item.choices);
       try { inflight.abort(); } catch (eAb) {}
+      if (inflight.item.files.length) showUpload(inflight.item, null); // the new call may have no files
     }
     var holder = {
       ctrl: ctrl,
@@ -3311,10 +3315,7 @@
     holder.run = run;
     var answered = new Promise(function (resolve) { holder.answered = function () { noteAnswer(holder); resolve(); }; });
     var done = (replace ? run() : afterLiveFields(ctrl, run, holder.live))
-      .then(function (body) {
-        holder.refused = !!body && body.ok === false;
-        if (holder.item.files.length && !holder.refused && !holder.replaced) clearFiles(holder.item);
-      })
+      .then(function (body) { holder.refused = !!body && body.ok === false; })
       .catch(function (err) {
         holder.refused = true;
         console.error("[ux-channel] signal", signal, err);
@@ -3325,7 +3326,11 @@
         if (signalInFlight[key] !== holder) return;
         ctrl.removeAttribute("aria-busy");
         ctrl.classList.remove("ux-busy");
-        if (holder.item.files.length) showUpload(holder.item, null);
+        if (holder.item.files.length) {
+          showUpload(holder.item, null);
+          // A file field that sends by itself cannot send the same file again while it still has it.
+          if (!holder.refused || ctrl.type === "file") clearFiles(holder.item);
+        }
         delete signalInFlight[key];
         noteAnswer(holder);
         if (holder.item.event && !holder.next) holder.item.event.over(holder.refused);

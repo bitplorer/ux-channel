@@ -39,8 +39,9 @@ def _client_headers() -> tuple[set[str], set[str]]:
 
 SENT, READ = _client_headers()
 
-CALLS = [  # every fetch() in the client files
+CALLS = [  # every request in the client files
     ("POST", "/ux-channel/action"),
+    ("POST", "/ux-channel/upload"),
     ("POST", "/ux-channel/rtc"),
     ("GET", "/ux-channel/rtc"),
     ("GET", "/ux-channel/rtc/ice"),

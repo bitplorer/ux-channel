@@ -400,13 +400,16 @@ name, together with the form. The progress bar and the button are optional.
 - **`data-channel-upload-progress`** on a `<progress>` of the form is shown while the upload runs, from 0 to 1.
 - **`data-channel-upload-cancel`** on a `<button type="button">` of the form is shown until the last byte is sent.
   Then nothing is saved, and the chosen files stay. After the last byte the action may run already, so the
-  button is gone.
+  button is gone. A click in the very moment of the last byte can come too late: the action then runs, and the
+  page does not show its answer.
 - After a success the file field is empty, so the next submit does not send the files again. After a refusal they stay.
 - An upload ends when no byte moves for `data-channel-timeout` (30 seconds), however long it takes in all. If the
   connection is lost before the last byte, the visitor reads that nothing was saved. Nothing is sent again by
   itself, except after an expired Cap.
 - **Leaving the page ends the upload.** Nothing is saved then either.
 - A file field with an action of its own and `data-channel-on="change"` sends as soon as a file is chosen.
+  It is empty after every end, so that the same file can be chosen again. Without a form, give each such field a
+  component of its own (`data-channel-id`): the progress bar and the button belong to all uploads of one.
 - For an action without `uploads=`, or a control without `data-channel-uploads`, no file is sent.
 
 ### Show a typed password

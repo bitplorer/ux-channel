@@ -8,6 +8,11 @@ const inner = (cap) => `<input type="file" multiple id="files" name="files"><p i
   <button type="submit" id="go" ${attrs(cap)}>Send</button>`;
 const form = (cap) => `<form id="f" data-channel-id="f">${inner(cap)}</form>`;
 
+const ALONE = `<div data-channel-id="d"><input type="file" id="files" name="files" ${attrs()} data-channel-on="change">
+  <progress id="bar" data-channel-upload-progress hidden></progress>
+  <button type="button" id="stop" data-channel-upload-cancel hidden>Cancel</button></div>`;
+const change = "document.getElementById('files').dispatchEvent(new Event('change', { bubbles: true })), 1";
+
 const STUB = `
   window.uploads = [];
   window.XMLHttpRequest = class {
@@ -41,7 +46,26 @@ const shown = (t) => t.ev(`[bar.hidden ? null : Math.round(bar.value * 100), !do
 const PDF = ["a.pdf", 10], PNG = ["é.PNG", 5, "y"];
 const EXPIRED = { ok: false, error: { code: "cap_expired", message: "expired", details: { once: false } } };
 
+// After these ends of an upload its once-Cap expires: how many uploads there are then. One more than sent: it went again by itself.
+const expired = (...ends) => ({ html: form(), async run(t) {
+  await t.ev(`window.fetch = async (url) => ({ ok: true, status: 200, redirected: false, url: String(url),
+    headers: { get: () => "text/html" }, text: async () => ${JSON.stringify(`<!doctype html><body>${form("c2")}</body>`)} })`);
+  await ready(t, PDF);
+  for (const [i, steps] of ends.entries()) {
+    await t.until(`(go.click(), uploads.length === ${i + 1})`);
+    for (const step of steps) await (step === "cancel" ? t.click("stop") : upload(t, step));
+  }
+  await t.until(`(go.click(), uploads.length === ${ends.length + 1})`);
+  await upload(t, `answer(${JSON.stringify({ ok: false, error: { code: "cap_expired", message: "expired", details: { once: true } } })}, 401)`);
+  await t.until(`uploads.length > ${ends.length + 1} || document.querySelector("#ux-channel-toasts")?.textContent.includes("too long")`);
+  return t.ev("uploads.length");
+} });
+
 export const cases = {
+  "expired after a cut": expired(["sent(0.5)", "fail()"]),
+  "expired after a lost answer": expired(["sent(1)", "fail()"]),
+  "expired after a lost answer and a cut": expired(["sent(1)", "fail()"], ["sent(0.5)", "fail()"]),
+  "expired after a cancel": expired(["sent(0.5)", "cancel"]),
   "the request": { html: form(), async run(t) {
     await send(t, PDF, PNG);
     return t.ev(`(async () => { const u = uploads[0]; const bytes = new Uint8Array(await u.body.arrayBuffer());
@@ -140,10 +164,31 @@ export const cases = {
     await t.until("uploads.length === 2");
     return [await picked(t), await t.ev("uploads[1].body.slice(4).text().then((text) => text.includes('b.pdf'))")];
   } },
-  "a field that sends on change": { html: `<div data-channel-id="d"><input type="file" id="files" name="files" ${attrs()} data-channel-on="change">
-      <progress id="bar" data-channel-upload-progress hidden></progress></div>`, async run(t) {
+  // The same file cannot be chosen again in a field that still has it: no change event.
+  "ends of a field that sends on change": { html: ALONE, async run(t) {
+    await ready(t);
+    const left = [];
+    for (const end of ["fail()", "cancel", `answer(${JSON.stringify({ ok: false, error: { code: "validation", message: "no" } })}, 422)`]) {
+      await t.ev(`pick(${JSON.stringify(PDF)})`);
+      await t.ev(change);
+      await t.until(`uploads.length === ${left.length + 1}`);
+      await upload(t, "sent(0.5)");
+      await (end === "cancel" ? t.click("stop") : upload(t, end));
+      left.push(await picked(t));
+    }
+    return left;
+  } },
+  "a field that is emptied meanwhile": { html: ALONE, async run(t) {
     await ready(t, PDF);
-    const change = "document.getElementById('files').dispatchEvent(new Event('change', { bubbles: true })), 1";
+    await t.ev(change);
+    await t.until("uploads.length === 1");
+    await upload(t, "sent(0.5)");
+    await t.ev(`document.getElementById("files").value = "", ${change}`);
+    await t.until("calls.length === 1");
+    return t.ev(`[uploads[0].aborted, bar.hidden, document.getElementById("stop").hidden, calls.length]`);
+  } },
+  "a field that sends on change": { html: ALONE, async run(t) {
+    await ready(t, PDF);
     await t.ev(change);
     await t.until("uploads.length === 1");
     await t.ev("pick(['b.pdf', 10])");
