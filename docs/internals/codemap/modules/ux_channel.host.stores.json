@@ -146,9 +146,9 @@
       "decorators": [
        "contextmanager"
       ],
-      "doc": "One write transaction; ``BEGIN IMMEDIATE`` serializes processes.",
+      "doc": "One write transaction for ``key``; ``BEGIN IMMEDIATE`` serializes processes.",
       "kind": "function",
-      "signature": "(self) -> Iterator[None]"
+      "signature": "(self, key: str) -> Iterator[None]"
      },
      "change": {
       "doc": "Hold a sqlite write lock for ``mutator(current)`` → store.",

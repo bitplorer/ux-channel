@@ -93,6 +93,38 @@ def test_a_security_record_is_under_sec(tmp_path, write):
         store.close()
 
 
+def test_only_a_security_record_waits_for_the_disk(tmp_path):
+    store = FileStateStore(tmp_path / "s.sqlite")
+
+    def level_after(write):
+        write()
+        return store._conn.execute("PRAGMA synchronous").fetchone()[0]
+
+    def edit():
+        with store.edit("n") as slot:
+            slot.value = 1
+
+    normal, full = 1, 2
+    app = [
+        lambda: store.set("n", 1),
+        lambda: store.change("n", lambda n: n + 1),
+        lambda: store.set_if_absent("other", 1, ttl_s=60),
+        edit,
+    ]
+    security = [
+        lambda: StateStoreOnceBackend(store, ttl_s=60).commit("id"),
+        lambda: StateRevocationStore(store).revoke("id"),
+        lambda: StateNonceStore(store).use_once("id"),
+    ]
+    try:
+        for record in security:
+            assert level_after(record) == full
+            for write in app:
+                assert level_after(write) == normal
+    finally:
+        store.close()
+
+
 def _record_exp(store, ch, cap):
     jti = ch.registry._caps.host.caps.decode(cap)["jti"]
     row = store._conn.execute(

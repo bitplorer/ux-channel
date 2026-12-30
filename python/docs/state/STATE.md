@@ -103,6 +103,11 @@ a Region's `state_get` / `state_set` are app-wide in the same way.
    env `REDIS_URL`.
 3. `FileStateStore` on env `UXCOMPOSE_STATE_STORE` (serve-dev's shared sqlite), for the
    processes of one machine. A write waits up to 8 seconds while another one writes.
+   After a power cut the last writes of the app's state (`ch.draft`, `st.shared`,
+   `st.session`) can be missing. The records of used Caps, used nonces and revoked
+   tickets (keys under `sec/`) are not: each is on the disk before the call returns.
+   Idempotency keys are never in this file. Without Redis they are in the memory of one
+   process, so any restart forgets them, and a repeated call runs its action again.
 4. `MemoryStateStore`, one per process.
 
 Every store of a Channel is on that one Redis: used once-Caps, idempotency keys,
