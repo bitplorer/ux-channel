@@ -45,6 +45,10 @@ TtlFor = float | Callable[[Any], float] | None
 _SWEEP_EVERY = 256
 
 
+# Used Caps, used nonces and revoked tickets: a reset of the app's state keeps every
+# key under it. "/" never appears in a session or shared key, so none can reach one.
+SECURITY_PREFIX = "sec/"
+
 _SCALARS = frozenset({str, int, float, bool, type(None)})
 
 

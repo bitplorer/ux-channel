@@ -9,7 +9,10 @@ import fakeredis
 import pytest
 
 from ux_channel import Channel
+from ux_channel.cek.runtime_host import StateStoreOnceBackend
+from ux_channel.devtools.ticket_revoke import StateRevocationStore
 from ux_channel.host.config import ChannelConfig
+from ux_channel.host.nonce import StateNonceStore
 from ux_channel.host.stores import _SWEEP_EVERY, FileStateStore, MemoryStateStore
 from ux_channel.protocol.types import Intent
 from ux_channel.redis_extra import RedisStateStore
@@ -72,10 +75,28 @@ def test_once_cap_refused_on_second_worker_sharing_redis():
     assert _pay(a, cap).ok is False
 
 
+@pytest.mark.parametrize(
+    "write",
+    [
+        lambda store: StateStoreOnceBackend(store, ttl_s=60).commit("id"),
+        lambda store: StateRevocationStore(store).revoke("id"),
+        lambda store: StateNonceStore(store).use_once("id"),
+    ],
+    ids=["once", "revoked", "nonce"],
+)
+def test_a_security_record_is_under_sec(tmp_path, write):
+    store = FileStateStore(tmp_path / "s.sqlite")
+    try:
+        write(store)
+        assert [key.split("/")[0] for key in store.keys()] == ["sec"]
+    finally:
+        store.close()
+
+
 def _record_exp(store, ch, cap):
     jti = ch.registry._caps.host.caps.decode(cap)["jti"]
     row = store._conn.execute(
-        "SELECT exp FROM kv WHERE k = ?", (f"cek/once/{jti}",)
+        "SELECT exp FROM kv WHERE k = ?", (f"sec/once/{jti}",)
     ).fetchone()
     return row[0]
 
@@ -118,7 +139,7 @@ def test_backend_commit_refuses_a_second_commit(tmp_path):
         with pytest.raises(OnceUsed):
             once.commit("j1")
         exp = store._conn.execute(
-            "SELECT exp FROM kv WHERE k = ?", ("cek/once/j1",)
+            "SELECT exp FROM kv WHERE k = ?", ("sec/once/j1",)
         ).fetchone()[0]
         assert exp >= time.time() + 3600  # cek_host's commit(jti): ttl_s + skew
     finally:
@@ -170,7 +191,7 @@ def test_once_key_cannot_collide_with_shared_state(tmp_path):
         cap = ch.registry.mint("pay", {}, once=True)
         assert _pay(ch, cap).ok
         jti = ch.registry._caps.host.caps.decode(cap)["jti"]
-        assert store.get(f"cek/once/{jti}") is not None
+        assert store.get(f"sec/once/{jti}") is not None
         assert all(not k.startswith("cek.once.") for k in store.keys())
     finally:
         store.close()
