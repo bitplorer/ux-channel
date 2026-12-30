@@ -179,11 +179,18 @@ refusal and the form has other values now. A second click is one on the same con
 same `id`, or without one the same action and args in the same region. Another option or
 another row is another control and is sent, however fast it comes.
 
-An answer can put another row under the pointer or under the focus. If the visitor did not go
-there, a second click or Enter of these 280 ms with the same action belongs to the first
-control. That is so when the pointer is still in the box of the first control, or when no key
-but Enter and space was pressed since. It is dropped, with or without an `id`, and the visitor
-reads that only the first click counted.
+An answer can put another row under the pointer. If the pointer is still in the box of the first
+control, a second click of these 280 ms with the same action belongs to that control. It is
+dropped, with or without an `id`, and the visitor reads that only the first click counted.
+
+An answer can also give the focus to something else: the first item of the menu that it opened,
+a button of a dialog, the target of a `focus` op. A second Enter or space of these 280 ms then
+does nothing there, whatever the action is, and the visitor reads the same. That holds for a link,
+a checkbox and a button without an action too: the click's default is prevented. A `click` listener
+of your own on such an element still runs, so look at `event.defaultPrevented` if you add one to
+the document. The key counts again as soon as the visitor presses any other key or the pointer,
+or changes a field of the form. The first press must have been a key: after a mouse click that
+opens a menu, the first Enter chooses.
 
 A press counts from where and when it goes down. Mouse, finger or space held past the end of
 the 280 ms is still a press of these 280 ms. One that went down before the answer belongs to the

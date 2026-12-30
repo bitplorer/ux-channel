@@ -2927,13 +2927,16 @@
   // it is a second key press and no key moved the focus. What is there may be another control by now.
   // A click without a pointer or a key is from a script or from assistive technology, and means its own control.
   function samePlace(last) {
-    if (!clicked) return keyed && last.steps === steps;
+    if (!clicked) return keyed && last.item.steps === steps;
     var box = last.box;
     return !!box && clicked.x >= box.left && clicked.x <= box.right && clicked.y >= box.top && clicked.y <= box.bottom;
   }
 
+  var MOVED_TEXT = "Only your first click counted. The page changed under the second one. Click again if you meant both.";
+
   // The call this one repeats, if its answer came a moment ago: the second half of a double click.
-  // `moved`: on what the answer put in the place of its control.
+  // `moved`: on what the answer put in the place of its control. After a key that is whatever the
+  // answer gave the focus to, such as the first item of the menu that it opened.
   function repeated(ctrl, key, action, signal) {
     var item = takeForm(ctrl), found = null;
     var calls = Object.assign({}, (clicked || keyed) && pressed && pressed.calls, signalCooling);
@@ -2942,8 +2945,9 @@
       var last = calls[k];
       if (!last.cooled) return; // no answer yet, or its next submit went out
       var same = k === key && (ctrl.getAttribute("id") || hasArgs(item.key) || sameThing(last.item.thing, item.thing, last.item));
-      if (!same && !(last.action === action && last.signal === signal && samePlace(last))) return;
-      if (formEditedAfter(ctrl, last.item.taken) || (last.refused && !sameSubmit(item, last.item))) return;
+      var given = !same && last.item.keyed && !clicked && samePlace(last);
+      if (!same && !given && !(last.action === action && last.signal === signal && samePlace(last))) return;
+      if (formEditedAfter(ctrl, last.item.taken) || (last.refused && !given && !sameSubmit(item, last.item))) return;
       if (!found || same) found = { moved: !same };
     });
     return found;
@@ -2960,10 +2964,10 @@
   }
 
   // The values of this moment, and what they are for. `event`: of a widget, only its own values.
-  // It is { values, over(refused), applying }, see ux-bridge.js.
+  // It is { values, over(refused), applying }, see ux-bridge.js. `steps`, `keyed`: of the press.
   function takeForm(ctrl, event) {
     var thing = belongsTo(ctrl);
-    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event, choices: event ? [] : choicesOf(ctrl) };
+    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event, choices: event ? [] : choicesOf(ctrl), steps: steps, keyed: keyed && !clicked };
   }
 
   function sameSubmit(a, b) {
@@ -3007,7 +3011,7 @@
     }
     var again = replace || item ? null : repeated(ctrl, key, action, signal);
     if (again) {
-      if (again.moved) tellVisitor("Only your first click counted. The page changed under the second one. Click again if you meant both.");
+      if (again.moved) tellVisitor(MOVED_TEXT);
       else if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
       return Promise.resolve();
     }
@@ -3028,7 +3032,6 @@
       waiting: waiting || [],
       item: item,
       box: replace ? null : clicked ? clicked.box : ctrl.getBoundingClientRect(),
-      steps: steps,
       replaced: false,
       abort: function () { holder.replaced = true; }
     };
@@ -3520,6 +3523,12 @@
     });
   }
 
+  // Its submit comes next, and decides.
+  function submitsAction(el) {
+    var button = el.closest("button, input");
+    return !!button && /^(submit|image)$/.test(button.type) && !!button.form && button.form.hasAttribute("data-channel-action");
+  }
+
   function onClick(ev) {
     noteClick(ev);
     // A key or click() has detail 0, and no press.
@@ -3527,6 +3536,14 @@
       spentPress = null;
       ev.preventDefault();
       ev.stopPropagation();
+      return;
+    }
+    var el = ev.target.closest("[data-channel-action]");
+    var calls = !!el && !isForm(el) && acceptsSignal(el, "click");
+    // A key on what calls nothing itself: a link, a checkbox, a button of the page.
+    if (keyed && !clicked && !calls && !submitsAction(ev.target) && repeated(ev.target, "", "", "")) {
+      ev.preventDefault();
+      tellVisitor(MOVED_TEXT);
       return;
     }
     var reveal = ev.target.closest("[data-channel-reveal]");
@@ -3544,10 +3561,7 @@
       if (ev.isTrusted && !isControlDisabled(copy)) copyText(copy); // only the visitor, no script
       return;
     }
-    var el = ev.target.closest("[data-channel-action]");
-    if (!el || isForm(el)) return;
-    if (isControlDisabled(el)) return;
-    if (!acceptsSignal(el, "click")) return;
+    if (!calls || isControlDisabled(el)) return;
     ev.preventDefault();
     hidePasswords(el.form || el.closest("form")); // no submit event comes
     fireControl(el, "click");
