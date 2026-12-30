@@ -46,7 +46,7 @@ There is **one IR** (Intermediate Representation): **Intent → Result + ops**.
 | **IR** | The shared message shapes (`Intent`, `Result`, `Op`) everyone must understand |
 | **Peer** | Any process that can accept an Intent and return a Result |
 | **Action** | Named thing to do, e.g. `Cart.add`, `Counter.inc` |
-| **Ops** | Ordered side-effects the client should apply (`toast`, `morph`, `signal_set`, …) |
+| **Ops** | Ordered side-effects the client should apply (`toast`, `morph`, `signal.set`, …) |
 | **Cap** | Signed **capability token** — portable permission for one action + sealed args |
 | **JSON floor** | Everyone always works over JSON text first; binary is optional upgrade |
 | **CXB** | Optional dense binary encoding of the same Intent/Result documents |
@@ -134,7 +134,7 @@ Clients should still branch on **`ok` / `error.code`**, not only on status.
   "ops": [
     { "op": "toast", "message": "Added 2 x abc-123", "level": "success" },
     { "op": "morph", "target": "#cart", "html": "<div ...>...</div>" },
-    { "op": "signal_set", "name": "cart.last_sku", "value": "abc-123" }
+    { "op": "signal.set", "path": "cart.last_sku", "value": "abc-123" }
   ],
   "meta": { "action": "Cart.add", "peer": "ux_channel_rs", "runtime": "ux_channel_rs" }
 }
@@ -163,7 +163,7 @@ Each op is a flat object with `"op": "<type>"` plus fields.
 |------|--------------------------------|------------|
 | `toast` | Show a short message | Display text is HTML-escaped |
 | `morph` | Patch DOM at `target` with `html` | HTML is escaped for free-form args |
-| `signal_set` | Store `name = value` on the client | **Raw** semantic value (not escaped) |
+| `signal.set` | Store `value` at `path` on the client | **Raw** semantic value (not escaped) |
 | `navigate` / `noop` / … | See SPEC | Not all used by the demo |
 
 **Why escape morph/toast but not signal?**  
@@ -286,7 +286,7 @@ flowchart TD
 | 10 | `uxc_peer` | Map `ok`/`error.code` → HTTP status | Proxies / curl convenience | — | HTTP response |
 | 11 | Client | If `ok`, apply each op | UI updates | Ops applied in order | Visible UI / signals |
 
-**What you get at the end of a good Cart.add:** toast + morph HTML + `signal_set` for last sku, with free-form sku escaped in display fields.
+**What you get at the end of a good Cart.add:** toast + morph HTML + `signal.set` for last sku, with free-form sku escaped in display fields.
 
 ---
 
@@ -354,9 +354,9 @@ Full checklist: [OPERATIONAL.md](OPERATIONAL.md).
 
 | Action | Cap? | Args | On success ops | On failure |
 |--------|------|------|----------------|------------|
-| `Cart.add` | **required** | `sku` string, `qty` integer ≥ 1 (default 1) | toast, morph `#cart`, signal_set last sku | validation / unauthorized |
-| `Counter.inc` | open* | `by` integer (default 1) | signal_set counter, toast | validation |
-| `Counter.get` | open* | none | signal_set counter | — |
+| `Cart.add` | **required** | `sku` string, `qty` integer ≥ 1 (default 1) | toast, morph `#cart`, signal.set last sku | validation / unauthorized |
+| `Counter.inc` | open* | `by` integer (default 1) | signal.set counter, toast | validation |
+| `Counter.get` | open* | none | signal.set counter | — |
 | anything else | — | — | — | `not_found` |
 
 \*Open unless a `cap` is present — then present-cap-must-verify applies.

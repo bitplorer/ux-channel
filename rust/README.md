@@ -143,7 +143,7 @@ the peer knows no caller.
 
 1. `Cart.add` always requires a valid cap → `unauthorized` / “capability token required” if missing
 2. Any Intent that includes `cap` must verify (open actions cannot carry a bogus cap and proceed)
-3. Morph HTML **and** toast display text escape free-form strings; `signal_set` keeps raw semantic values
+3. Morph HTML **and** toast display text escape free-form strings; `signal.set` keeps raw semantic values
 4. Integer args (`qty`, `by`) reject non-integers (no silent coercion)
 5. once/jti: **enforced** (`mint_once` + `MemoryNonceStore`; health: `once_jti_enforced: true`)
 

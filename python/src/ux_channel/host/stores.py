@@ -45,6 +45,10 @@ TtlFor = float | Callable[[Any], float] | None
 _SWEEP_EVERY = 256
 
 
+# Used Caps, used nonces and revoked tickets: a reset of the app's state keeps every
+# key under it. "/" never appears in a session or shared key, so none can reach one.
+SECURITY_PREFIX = "sec/"
+
 _SCALARS = frozenset({str, int, float, bool, type(None)})
 
 
@@ -380,6 +384,9 @@ class FileStateStore:
     increments. CAS (``edit``) checks and writes in one such transaction.
     Versions come from the ``kv_seq`` row, shared by every key.
 
+    A power cut (not a crash of the process) can undo the last writes, except the
+    records of used Caps and nonces and of revoked tickets.
+
     The file is closed while the process forks, and opened again by the next call. A
     forked copy of a connection holds no file lock, so whoever closes the file next
     deletes the log that the copy still writes to. A new connection in the child does
@@ -501,9 +508,16 @@ class FileStateStore:
             raise
 
     @contextmanager
-    def _tx(self) -> Iterator[None]:
-        """One write transaction; ``BEGIN IMMEDIATE`` serializes processes."""
+    def _tx(self, key: str) -> Iterator[None]:
+        """One write transaction for ``key``; ``BEGIN IMMEDIATE`` serializes processes.
+
+        A wait for the disk under the write lock keeps other processes from ever
+        getting it, so only a security record waits: a power cut must not undo it.
+        """
         with self._lock:
+            # A setting of the connection, fixed inside a transaction: so set before each one.
+            level = "FULL" if key.startswith(SECURITY_PREFIX) else "NORMAL"
+            self._conn.execute(f"PRAGMA synchronous={level}")
             self._conn.execute("BEGIN IMMEDIATE")
             try:
                 yield
@@ -543,7 +557,7 @@ class FileStateStore:
         True. Once-Cap use is recorded this way.
         """
         payload = dump_value(key, value)
-        with self._tx():
+        with self._tx(key):
             row = self._conn.execute(
                 "SELECT 1 FROM kv WHERE k = ? AND (exp IS NULL OR exp > ?)",
                 (key, time.time()),
@@ -565,7 +579,7 @@ class FileStateStore:
 
     def set(self, key: str, value: Any, *, ttl_s: float | None = None) -> None:
         payload = dump_value(key, value)
-        with self._tx():
+        with self._tx(key):
             self._put(key, payload, ttl_s)
 
     def delete(self, key: str) -> None:
@@ -586,7 +600,7 @@ class FileStateStore:
 
     def _cas_set(self, key: str, expected_ver: int, value: Any) -> None:
         payload = dump_value(key, value)
-        with self._tx():
+        with self._tx(key):
             row = self._conn.execute(
                 "SELECT ver FROM kv WHERE k = ?", (key,)
             ).fetchone()
@@ -632,7 +646,7 @@ class FileStateStore:
         ui + channel). Thread ``RLock`` serializes in-process. Redis uses
         WATCH/MULTI for the same job.
         """
-        with self._tx():
+        with self._tx(key):
             row = self._conn.execute(
                 "SELECT v FROM kv WHERE k = ? AND (exp IS NULL OR exp > ?)",
                 (key, time.time()),

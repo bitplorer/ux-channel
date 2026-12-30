@@ -180,7 +180,7 @@ All three register into the same **RegionBook** (`ch.regions`): uid → loader/r
 |---------|------|------|
 | **Action** | *does* | Truth change |
 | **Region** | *shows* | HTML for a slot after truth change |
-| **Op** | *instructs client* | Morph, toast, navigate, signal_set, … |
+| **Op** | *instructs client* | Morph, toast, navigate, signal.set, … |
 | **Cap** | *authorizes* | That this Intent may run with these sealed args |
 
 **Confusion pattern:** putting business logic in `render()`.  
@@ -301,7 +301,7 @@ Alphabetized `ls ux_channel/` is **not** the product map. This section is.
 | Python host | Shared law | Rust peer |
 |-------------|------------|-----------|
 | `CapService.mint/verify` | Cap 0.1 + args_hash | `CapService.mint/verify` |
-| Regions + morph ops | Result `ops[]` | Demo actions emit morph/toast/signal_set |
+| Regions + morph ops | Result `ops[]` | Demo actions emit morph/toast/signal.set |
 | `wire` / CXB | conformance vectors | `cxb` + `wire_json` |
 | Full ASGI product | IR `v: "1"` | Thin HTTP `uxc_peer` |
 

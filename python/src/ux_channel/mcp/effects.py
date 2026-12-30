@@ -70,8 +70,8 @@ def effects_from_result(result: Result) -> dict[str, Any]:
             href = op.get("href") or op.get("url")
             entry["href"] = href
             navigated = href
-        elif kind == "signal_set":
-            path = op.get("path") or op.get("key")
+        elif kind == "signal.set":
+            path = op.get("path")
             if path is not None:
                 signals[str(path)] = op.get("value")
                 entry["path"] = path

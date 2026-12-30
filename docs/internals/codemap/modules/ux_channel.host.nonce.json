@@ -34,7 +34,8 @@
   "imports_internal": {
    "function_level": [],
    "module_level": [
-    "ux_channel.host.idempotency"
+    "ux_channel.host.idempotency",
+    "ux_channel.host.stores"
    ],
    "type_checking": []
   },

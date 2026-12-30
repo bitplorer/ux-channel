@@ -1,0 +1,1 @@
+- With a `FileStateStore`, processes that write all the time no longer keep another one waiting until it fails with `database is locked` (#221). A write of the app's state does not wait for the disk any more, so a power cut can undo the last ones. Used Caps, used nonces and revoked tickets are still on the disk before the call returns.

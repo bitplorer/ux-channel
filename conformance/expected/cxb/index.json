@@ -93,8 +93,8 @@
       "category": "result",
       "magic": "CXB1",
       "len": 109,
-      "sha256": "6e4fe48b08d01bf24455d9351a8e4ea0c5e2ac9903c08dc64755fd5213837420",
-      "sha256_prefix": "6e4fe48b08d01bf2"
+      "sha256": "0402834d7e493122931001c84b311960caeebf84f1f17c081c8f4bb6aeec0e61",
+      "sha256_prefix": "0402834d7e493122"
     },
     {
       "source": "vectors/result/07-ok-multi-ops.json",
@@ -102,8 +102,8 @@
       "category": "result",
       "magic": "CXB1",
       "len": 214,
-      "sha256": "a78e26a8d48f75545bf3e52f67298810c9a25d164e067564f37871a158d22999",
-      "sha256_prefix": "a78e26a8d48f7554"
+      "sha256": "4c3d04c7b668d411be25cdb64788b9ccd6ccc804d4d92532079ae2997182a0e7",
+      "sha256_prefix": "4c3d04c7b668d411"
     },
     {
       "source": "vectors/trace/01-single-hop.json",

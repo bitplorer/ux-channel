@@ -85,7 +85,7 @@ Not classic REST-per-resource. You usually `POST /ux-channel/action` with an **I
 | | Action | Op |
 |--|--------|-----|
 | Side | Server (peer) | Client (surface) |
-| Example | `Cart.add` | `toast`, `morph`, `signal_set` |
+| Example | `Cart.add` | `toast`, `morph`, `signal.set` |
 | When | Peer runs handler | Client applies Result.ops in order |
 
 ---
@@ -151,7 +151,7 @@ A **public** test secret in the repo so languages share golden cap tokens. Anyon
 
 ---
 
-### Why escape toast/morph but not signal_set?
+### Why escape toast/morph but not signal.set?
 
 Display fields may be rendered as HTML (XSS risk). Signals are data for code. See INVARIANTS / TERMINOLOGY.
 
