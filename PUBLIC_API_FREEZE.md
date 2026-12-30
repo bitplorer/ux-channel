@@ -94,6 +94,7 @@ What ux-compose and ux-behavior need beyond the application imports. What each o
 | `ux_channel.host.current_verified()` | The `VerifiedContext` of the action that runs now; `None` outside of one, and in one that was called without a Cap |
 | `ux_channel.ActionPolicy` | `registry.register(name, fn, policy=ActionPolicy(once=True))`, `ch.policies.set(name, policy)` |
 | `ux_channel.security.client_ip_from_scope(scope, trusted_proxy=False)` | The `client=` for a dispatch of your own |
+| `ux_channel.protocol.targets.having(attr, value)` | The target of an op as a CSS selector, `[attr="value"]`. `value` may be any text: a backslash, a quote and the line breaks `\n`, `\f` and `\r` are escaped, so it stays one value and finds that element only. `attr` is written as it is: never take it from a visitor |
 | `registry.actions_running()` | How many calls of this registry run in this process, also those whose request has ended. A call that an action makes counts too |
 | `registry.uses_cap_host()` | True if the Cap Host mints and checks the Caps, False for `CapService` |
 
