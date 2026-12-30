@@ -12,7 +12,7 @@ import uuid
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from typing import Any, Callable
 
-from scripts.soak.report import ScenarioResult, SloConfig, p95, rate
+from scripts.soak.report import ScenarioResult, SloConfig, p95, rate, within
 
 
 def _peer(prefix: str = "p") -> str:
@@ -143,7 +143,7 @@ def scenario_rtc_mesh(client: Any, slo: SloConfig, **kw: Any) -> ScenarioResult:
     total = ok_n + err_n
     sr = rate(ok_n, total)
     p = p95(latencies)
-    ok = sr >= slo.rtc_success and p <= slo.p95_rtc_ms
+    ok = sr >= slo.rtc_success and within(p, slo.p95_rtc_ms)
     return ScenarioResult(
         name="rtc_mesh",
         ok=ok,
@@ -310,7 +310,7 @@ def scenario_action_mix(client: Any, slo: SloConfig, **kw: Any) -> ScenarioResul
     total = ok_n + err_n
     sr = rate(ok_n, total)
     p = p95(latencies)
-    ok = sr >= slo.action_success and p <= slo.p95_action_ms
+    ok = sr >= slo.action_success and within(p, slo.p95_action_ms)
     return ScenarioResult(
         name="action_mix",
         ok=ok,

@@ -76,6 +76,9 @@ use with production-shaped doors (tickets, optional Redis), and emit a
 
 Pass = all enabled scenarios meet SLOs. Fail = any breach (exit code 1).
 
+`--no-time-limits` reports the two p95 times but does not fail on them. The test suite uses it,
+because a busy machine is slow without a fault. Leave it out for a real soak run.
+
 ## Threats / chaos (optional flags)
 
 * **`--chaos-stale-ticket`** — expired tickets must 403  
