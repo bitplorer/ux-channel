@@ -2,12 +2,8 @@
 
 from __future__ import annotations
 
-import re
-from html import unescape
+from html.parser import HTMLParser
 from typing import Any, Iterator
-
-_START_TAG = re.compile(r"""<[a-zA-Z](?:[^<>"']++|"[^"]*"|'[^']*')*+>""")
-_ATTRIBUTE = re.compile(r"""(?<=[\s"'])([^\s"'<>/=]+)=("[^"]*"|'[^']*')""")
 
 
 def having(attr: str, value: Any) -> str:
@@ -16,7 +12,22 @@ def having(attr: str, value: Any) -> str:
     return f'[{attr}="{quoted}"]'
 
 
-def attributes_in(html: str) -> Iterator[dict[str, str]]:
-    """The quoted attributes of each element, in order."""
-    for tag in _START_TAG.finditer(html):
-        yield {name: unescape(value[1:-1]) for name, value in _ATTRIBUTE.findall(tag[0])}
+class _StartTags(HTMLParser):
+    def reset(self) -> None:
+        super().reset()
+        self.seen: list[dict[str, str | None]] = []
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        self.seen.append(dict(reversed(attrs)))  # of two with the same name the first counts
+
+
+def attributes_in(html: str) -> Iterator[dict[str, str | None]]:
+    """The attributes of each element, in order. Reads only as far as the caller goes on."""
+    parser, start, size = _StartTags(), 0, 4096
+    while start < len(html):
+        parser.feed(html[start:start + size])
+        yield from parser.seen
+        parser.seen.clear()
+        start, size = start + size, size * 2  # a tag may be long: a part that did not end is read again
+    parser.close()
+    yield from parser.seen

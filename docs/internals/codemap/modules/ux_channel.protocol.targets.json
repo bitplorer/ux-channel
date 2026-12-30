@@ -20,8 +20,7 @@
    "module_level": {
     "stdlib": [
      "__future__",
-     "html",
-     "re",
+     "html.parser",
      "typing"
     ]
    },
@@ -40,11 +39,31 @@
    "having"
   ],
   "symbols": {
+   "_StartTags": {
+    "bases": [
+     "HTMLParser"
+    ],
+    "doc": "",
+    "kind": "class",
+    "methods": {
+     "handle_starttag": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, tag: str, attrs: list[tuple[str, str | None]]) -> None"
+     },
+     "reset": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     }
+    },
+    "public": false
+   },
    "attributes_in": {
-    "doc": "The quoted attributes of each element, in order.",
+    "doc": "The attributes of each element, in order. Reads only as far as the caller goes on.",
     "kind": "function",
     "public": true,
-    "signature": "(html: str) -> Iterator[dict[str, str]]"
+    "signature": "(html: str) -> Iterator[dict[str, str | None]]"
    },
    "having": {
     "doc": "The selector for an attribute with this value, whatever characters it has.",

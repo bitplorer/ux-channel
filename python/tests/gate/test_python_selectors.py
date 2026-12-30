@@ -75,6 +75,11 @@ def test_a_plain_id_keeps_its_short_selector():
 @pytest.mark.parametrize("text", [
     '<p id="" class="c"><b id="own">x</b></p>',
     '<p data-id="other" id="own">x</p>',
+    '<p id="own" id="other">x</p>',
+    '<p id = "own" class="a">x</p><p id="other">x</p>',
+    """<p id="own" title = "is id='other'">x</p>""",
+    '<!-- <p id="other"> --><p id="own">x</p>',
+    """<p data-x=it's id="own">x</p><p id="other">x</p>""",
     """<p title="is id='other'" id="own">x</p>""",
     '<!doctype html><title>is id="other"</title><p id="own">x</p>',
     '<p id="own">x</p><p data-x-data-channel-id="other">x</p>',
