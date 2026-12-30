@@ -43,7 +43,7 @@ class Upload:
         self._rest, self._more = b"", True
         self._started, self._read = 0.0, 0
         self.announced: list[tuple[str, int]] = []  # names and sizes, as the visitor says
-        self.field, self.names = "", [""]  # by the dispatch: its parameter, and the names to show
+        self.field, self.names = "", []  # by the dispatch: its parameter, and the names to show
         self.files: list[UploadFile] = []
 
     async def _some(self, most: int) -> bytes:

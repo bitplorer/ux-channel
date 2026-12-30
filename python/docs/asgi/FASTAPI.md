@@ -284,8 +284,8 @@ async def add(ctx, files, folder: str):
   it. There is no `content_type`: like the ending, it would only be what the visitor says. A `.png` can
   hold HTML. When you serve such a file, send `Content-Disposition: attachment` and
   `X-Content-Type-Options: nosniff`, best from another host name.
-- An agent, a batch and a WebSocket cannot send files, and neither can an action with
-  `verify_form_in_cap=True`: a Cap cannot cover a file.
+- An agent, a batch and a WebSocket cannot send files. With `verify_form_in_cap=True` no action of the
+  registry takes any: a Cap cannot cover a file.
 
 There are two ways to send them. A plain form needs no JavaScript, but the whole form has to fit
 `max_request_bytes` ([see above](#forms-without-javascript)). `POST /ux-channel/upload` has no such limit,
@@ -314,11 +314,14 @@ the roles, the rules for the files, a place, the limit per visitor and the befor
 | `max_uploads_per_visitor` | those of one visitor: the principal, or the address when nobody is signed in. An office behind one address shares them | 2 |
 | `upload_min_bytes_per_s` | the lowest speed. An upload may last 30 seconds plus its size divided by this, and 30 seconds without a byte end it | 32000 |
 
+The time starts with the files. How long the Intent in front of them may take is up to your proxy, as on every
+route; an upload has no place yet then.
+
 The places protect the disk, not the uploads of others: a few addresses can keep all of them busy. If people who
 are not signed in can upload, limit the connections in the proxy too.
 
 An upload keeps its place until its files are closed, so the disk holds at most `max_uploads` ×
-`max_files` × `max_bytes`. Files over 1 MB are in the temporary folder of the system. The slot of
+`max_files` × `max_bytes` for each worker process. Files over 1 MB are in the temporary folder of the system. The slot of
 `max_in_flight` is asked for only when all bytes are there; if none is free, the visitor has to send again.
 
 **What changes while the bytes come:**
