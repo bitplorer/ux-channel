@@ -156,7 +156,7 @@
       "signature": "(self, key: str, mutator: Mutator, *, default: Any=None, ttl_s: TtlFor=None) -> Any"
      },
      "clear": {
-      "doc": "",
+      "doc": "Delete the app's state. The security records (`SECURITY_PREFIX`) stay.",
       "kind": "function",
       "signature": "(self) -> None"
      },
@@ -264,7 +264,7 @@
       "signature": "(self, key: str, mutator: Mutator, *, default: Any=None, ttl_s: TtlFor=None) -> Any"
      },
      "clear": {
-      "doc": "",
+      "doc": "Delete the app's state. The security records (`SECURITY_PREFIX`) stay.",
       "kind": "function",
       "signature": "(self) -> None"
      },

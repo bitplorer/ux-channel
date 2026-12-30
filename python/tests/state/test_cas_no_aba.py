@@ -10,6 +10,7 @@ import sqlite3
 
 import pytest
 
+from ux_channel.devtools.ticket_revoke import StateRevocationStore
 from ux_channel.host.stores import FileStateStore, MemoryStateStore, StateConflict
 
 
@@ -43,6 +44,14 @@ def test_stale_edit_after_clear_and_set_conflicts(store):
     with pytest.raises(StateConflict):
         slot.__exit__(None, None, None)
     assert store.get("k") == "B"
+
+
+def test_clear_keeps_the_security_records(store):
+    store.set("k", "A")
+    store.set("other", 1, ttl_s=60)
+    StateRevocationStore(store).revoke("id")
+    store.clear()
+    assert store.keys() == ["sec/revoked/id"]
 
 
 def test_file_stale_edit_conflicts_across_connections(tmp_path):
@@ -93,6 +102,8 @@ def test_file_store_recovers_after_a_failed_commit(tmp_path):
     failed: list[str] = []
 
     class _CommitFailsOnce:
+        in_transaction = False
+
         def execute(self, sql, *args):
             if sql == "COMMIT" and not failed:
                 failed.append(sql)
@@ -116,6 +127,8 @@ def test_file_store_writes_without_returning(tmp_path):
     real = st._conn
 
     class _NoReturning:
+        in_transaction = False
+
         def execute(self, sql, *args):
             if "RETURNING" in sql.upper():
                 raise sqlite3.OperationalError('near "RETURNING": syntax error')
