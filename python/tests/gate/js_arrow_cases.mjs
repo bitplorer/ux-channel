@@ -1,0 +1,190 @@
+// Cases for test_arrow_keys.py. `t` is from js_browser.mjs.
+// No item has an id, as in the components: a paint must find it again without one.
+const act = (name, args = {}) => `data-channel-action="${name}" data-channel-args='${JSON.stringify(args)}'`;
+const region = (inner, more = "") => `<div data-channel-id="r" id="r" ${more}>${inner}</div>`;
+const item = (role, name, more = "") => `<button type="button" role="${role}" ${act("pick", { key: name })} ${more}>${name}</button>`;
+const items = (role, ...names) => names.map((name) => item(role, name)).join("");
+const opener = (open, more = "") => `<button type="button" id="o" ${act("toggle")} aria-haspopup="menu" aria-expanded="${open}" aria-controls="p" ${more}>Menu</button>`;
+const menuItems = items("menuitem", "Copy", "Cut", "Delete");
+// Two ways to close: `hidden` as in Dropdown, or not in the page as in Select.
+const menu = (open, inner = menuItems) => region(`<button id="before">b</button>${opener(open)}<div id="p" role="menu" data-channel-popover="o" data-channel-keys ${open ? "" : "hidden"}>${inner}</div><button id="after">a</button>`);
+const select = (open, inner) => region(`<input id="text"><button type="button" id="o" ${act("toggle")} aria-haspopup="listbox" aria-expanded="${open}" ${open ? `aria-controls="p"` : ""}>Pick</button>
+  ${open ? `<div id="p" role="listbox" data-channel-popover="o" data-channel-keys>${inner}</div>` : ""}`);
+const options = item("option", "Asia") + `<div role="group">${item("option", "Europe", `aria-selected="true"`)}</div>` + item("option", "Africa");
+const tabs = (more = "", inner = item("tab", "One") + item("tab", "Two", `aria-selected="true"`) + item("tab", "Three")) =>
+  region(`<button id="before">b</button><div role="tablist" data-channel-keys ${more}>${inner}</div><button id="after">a</button>`);
+const bar = (open) => region(`<div role="menubar" data-channel-keys>${["file", "edit"].map((name) => `<div role="none">
+  <button type="button" role="menuitem" id="${name}" ${act(name)} aria-haspopup="menu" aria-controls="${name}-menu" aria-expanded="${open === name}">${name}</button>
+  <div role="menu" id="${name}-menu" data-channel-popover="${name}" data-channel-keys ${open === name ? "" : "hidden"}>${items("menuitem", name + " 1", name + " 2")}</div></div>`).join("")}</div>`);
+const paint = (html) => ({ op: "morph", target: "#r", html });
+
+const at = (t) => t.ev("document.activeElement.id || (document.activeElement === document.body ? 'BODY' : document.activeElement.textContent)");
+const stops = (t) => t.ev("[...document.querySelectorAll('[data-channel-keys] [tabindex=\"0\"]')].filter((e) => e.getClientRects().length).map((e) => e.id || e.textContent)");
+const focus = (t, text) => t.ev(`[...document.querySelectorAll('[role] button, button[role]')].find((b) => b.textContent === '${text}').focus()`);
+async function walk(t, ...keys) {
+  const seen = [];
+  for (const key of keys) { await t.key(key); seen.push(await at(t)); }
+  return seen;
+}
+async function openMenu(t, html) { await t.ev("o.focus()"); await t.key("Enter"); await t.answer([paint(html)]); }
+
+export const cases = {
+  "menu": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true));
+    return [await at(t), await walk(t, "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End", "ArrowLeft", "c", "c", "x"), await t.sent()];
+  } },
+  "menu: Enter chooses once": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true));
+    await t.key("ArrowDown");
+    await t.key("Enter", { autoRepeat: true }); // the key that opened it, still down
+    const held = await t.sent();
+    await t.key("Enter");
+    await t.answer([paint(menu(false))]);
+    return [held, await at(t), await t.sent()];
+  } },
+  "menu: escape": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true));
+    await t.key("Escape");
+    await t.answer([paint(menu(false))]);
+    return [await at(t), await t.sent()];
+  } },
+  "menu: tab": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true));
+    await t.key("ArrowDown");
+    await t.key("Tab");
+    const next = await at(t);
+    await t.answer([paint(menu(false))]);
+    await t.ev("o.focus()");
+    await t.key("Enter");
+    await t.answer([paint(menu(true))]);
+    await t.key("Tab", { modifiers: 8 });
+    return [next, await at(t), await t.ev("p.getClientRects().length"), await t.sent()];
+  } },
+  "menu: opened with the mouse": { html: menu(false), async run(t) {
+    await t.click("o");
+    await t.answer([paint(menu(true))]);
+    return at(t);
+  } },
+  "menu: opened by a push": { html: menu(false), async run(t) {
+    await t.ev("before.focus()");
+    await t.push(paint(menu(true)));
+    return at(t);
+  } },
+  "menu: painted open with the page": { html: menu(true), async run(t) { return [await at(t), await stops(t)]; } },
+  "menu: its item opens a dialog": { html: menu(false), async run(t) {
+    const ask = (open) => region(menu(false) + (open ? `<dialog open id="d" data-channel-modal="x"><button id="x" ${act("close")}>x</button></dialog>` : ""));
+    await openMenu(t, menu(true));
+    await t.key("Enter");
+    await t.answer([paint(ask(true))]);
+    const inside = await at(t);
+    await t.key("Escape");
+    return [inside, await at(t)];
+  } },
+  "menu: aria-disabled can be read, disabled not": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true, item("menuitem", "Copy") + item("menuitem", "Cut", `aria-disabled="true"`) + item("menuitem", "Paste", "disabled") + item("menuitem", "Delete")));
+    await t.key("ArrowDown");
+    await t.key("Enter");
+    return [await at(t), await walk(t, "ArrowDown"), await t.sent()];
+  } },
+  "menu: items that are no buttons": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true, `<div role="menuitem" ${act("one")}>One</div><a role="menuitem" href="#two">Two</a><div role="menuitem" ${act("no")} aria-disabled="true">No</div>`));
+    await t.key("Enter");
+    await t.key(" ");
+    await t.answer();
+    await t.key("ArrowDown");
+    await t.key(" ");
+    await t.key("ArrowDown");
+    await t.key("Enter");
+    return [await t.sent(), await t.ev("location.hash")];
+  } },
+  "menu: a push while it is open": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true));
+    await t.key("ArrowDown");
+    await t.push(paint(menu(true, items("menuitem", "New", "Copy", "Cut", "Delete"))));
+    const moved = [await at(t), await stops(t)];
+    await t.push(paint(menu(true, items("menuitem", "New", "Copy", "Delete"))));
+    return [moved, await at(t)];
+  } },
+  "menu: a push after the visitor left": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true));
+    await t.ev("document.activeElement.blur()");
+    await t.push(paint(menu(true)));
+    return at(t);
+  } },
+  "menu: the focus op wins": { html: menu(false), async run(t) {
+    await openMenu(t, menu(true));
+    await t.key("Enter");
+    await t.answer([paint(menu(false)), { op: "focus", target: "#after" }]);
+    return at(t);
+  } },
+  "list": { html: select(false), async run(t) {
+    await openMenu(t, select(true, options));
+    return [await at(t), await stops(t), await walk(t, "ArrowDown", "ArrowDown", "Home", "ArrowUp", "End", "a", "a", "e"), await t.sent()];
+  } },
+  "list: the choice closes it": { html: select(false), async run(t) {
+    await openMenu(t, select(true, options));
+    await t.key("End");
+    await t.key(" ");
+    await t.answer([paint(select(false))]);
+    return [await at(t), await t.sent()];
+  } },
+  "list: several, beside a button in the panel": { html: select(false), async run(t) {
+    const many = (on) => region(`${opener(true)}<div id="p" data-channel-popover="o"><button id="all">All</button><div role="listbox" aria-multiselectable="true" data-channel-keys>
+      ${["A", "B", "C"].map((n) => item("option", n, `aria-selected="${on === n}"`)).join("")}</div><button id="done">Done</button></div>`);
+    await openMenu(t, many("B"));
+    const first = await at(t);
+    await t.key("ArrowDown");
+    await t.key(" ");
+    await t.answer([paint(many("C"))]);
+    const kept = await at(t);
+    await t.key("Tab");
+    return [first, kept, await at(t), await t.ev("p.getClientRects().length"), await t.sent()];
+  } },
+  "tabs": { html: tabs(), async run(t) {
+    await t.ev("before.focus()");
+    const home = await stops(t);
+    return [home, await walk(t, "Tab", "ArrowRight", "ArrowRight", "ArrowLeft", "Home", "End", "ArrowDown", "o", "Tab"), await stops(t), await t.sent()];
+  } },
+  "tabs: right to left": { html: tabs(`dir="rtl"`), async run(t) { await focus(t, "Two"); return walk(t, "ArrowLeft", "ArrowRight", "ArrowRight"); } },
+  "tabs: one above the other": { html: tabs(`aria-orientation="vertical"`), async run(t) { await focus(t, "Two"); return walk(t, "ArrowDown", "ArrowUp", "ArrowUp", "ArrowRight"); } },
+  "tabs: the choice": { html: tabs(), async run(t) {
+    await focus(t, "Two");
+    await t.key("ArrowRight");
+    await t.key("Enter");
+    await t.answer([paint(tabs("", item("tab", "One") + item("tab", "Two") + item("tab", "Three", `aria-selected="true"`)))]);
+    return [await at(t), await stops(t), await t.sent()];
+  } },
+  "tabs: other keys stay with the browser": { html: tabs(), async run(t) {
+    await focus(t, "Two");
+    await t.ev("window.taken = []; window.addEventListener('keydown', (ev) => taken.push(ev.defaultPrevented)) || 1");
+    for (const [key, modifiers] of [["ArrowRight", 1], ["ArrowRight", 2], ["ArrowRight", 4], ["End", 8], ["ArrowDown", 0]]) await t.key(key, { modifiers });
+    return [await at(t), await t.ev("taken")];
+  } },
+  "menubar": { html: bar(""), async run(t) {
+    const flat = [await stops(t)];
+    await t.ev("file.focus()");
+    flat.push(await walk(t, "ArrowRight", "ArrowRight", "ArrowDown", "e"), await t.sent());
+    await t.key("Home");
+    await t.key("Enter");
+    await t.answer([paint(bar("file"))]);
+    const inside = [await at(t), await walk(t, "ArrowDown", "ArrowDown")];
+    await t.key("ArrowRight");
+    const beside = [await at(t), await t.ev("document.getElementById('file-menu').getClientRects().length"), await t.sent()];
+    await t.answer([paint(bar(""))]);
+    return [flat, inside, beside, await at(t), await stops(t)];
+  } },
+  "menubar: down into the open menu": { html: bar("edit"), async run(t) { await t.ev("edit.focus()"); return [await walk(t, "ArrowDown"), (await t.ev("edit.focus()"), await walk(t, "ArrowUp")), await t.sent()]; } },
+  "toolbar": { html: region(`<button id="before">b</button><div role="toolbar" data-channel-keys><div role="group"><button disabled>Off</button><button ${act("bold")}>B</button></div><div role="separator"></div>
+      <a href="#x">Link</a><input id="size" value="12"><button>Last</button></div><button id="after">a</button>`), async run(t) {
+    await t.ev("before.focus()");
+    const walked = await walk(t, "Tab", "ArrowRight", "ArrowRight", "ArrowRight", "ArrowLeft", "Home", "l", "End");
+    await t.ev("size.focus(); size.setSelectionRange(0, 0)");
+    await t.key("ArrowRight");
+    return [walked, await at(t), await t.ev("size.selectionStart"), await t.sent()];
+  } },
+  "without the attribute": { html: tabs().replace("data-channel-keys", ""), async run(t) {
+    await focus(t, "Two");
+    return [await walk(t, "ArrowRight", "Tab"), await t.ev("document.querySelectorAll('[tabindex]').length")];
+  } },
+  "without the script": { html: tabs(), script: false, async run(t) { await t.ev("before.focus()"); return walk(t, "Tab", "Tab", "Tab", "Tab"); } },
+};
