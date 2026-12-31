@@ -505,6 +505,11 @@
       "kind": "function",
       "signature": "(self, name: str, **extra: Any) -> None"
      },
+     "uploads_of": {
+      "doc": "The files that the action takes, if it takes any.",
+      "kind": "function",
+      "signature": "(self, action: str) -> Optional[Uploads]"
+     },
      "uses_cap_host": {
       "doc": "True if the Cap Host mints and checks the Caps (``cek=\"require\"``), False for ``CapService``.",
       "kind": "function",

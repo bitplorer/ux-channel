@@ -81,6 +81,7 @@ class ControlAttrs:
         trust: Optional[Mapping[str, Any]] = None,
         cap: Optional[str] = None,
         target: Optional[str] = None,
+        uploads: Optional[Mapping[str, Any]] = None,
         extra: Optional[Mapping[str, Any]] = None,
     ) -> None:
         m: dict[str, str] = {"data-channel-action": str(action)}
@@ -90,6 +91,8 @@ class ControlAttrs:
             m["data-channel-cap"] = str(cap)
         if target:
             m["data-channel-target"] = str(target)
+        if uploads:
+            m["data-channel-uploads"] = _serde().dumps(uploads)
         self._map = attr_values(m, extra or {})
         self._parts = _written(self._map)
 

@@ -12,7 +12,7 @@ from __future__ import annotations
 import logging
 import os
 
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
@@ -955,7 +955,11 @@ class Channel:
                 scopes=scopes,
                 extra=cap_extra,
             )
-        return ControlAttrs(action=action_name, trust=sealed, cap=cap, target=tgt, extra=extra)
+        rule = self.registry.uploads_of(action_name)
+        uploads = asdict(rule) if rule else None  # the browser checks the files too, before it sends them
+        return ControlAttrs(
+            action=action_name, trust=sealed, cap=cap, target=tgt, uploads=uploads, extra=extra
+        )
 
     def control(
         self,

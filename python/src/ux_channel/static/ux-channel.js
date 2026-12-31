@@ -2563,29 +2563,130 @@
     });
   }
 
+  // --- Files -------------------------------------------------------------
+  // They go to /upload, beside the form. The body: four bytes with the length of the
+  // Intent, the Intent, and the bytes of each file, in the order of `intent.files`.
+
+  // What the action of a control takes: { field, max_bytes, max_files, types }, or null.
+  function uploadRule(ctrl) {
+    return parseJSON(ctrl.getAttribute("data-channel-uploads"), null);
+  }
+
+  // The chosen files for the action. They leave `form`: JSON cannot hold them.
+  function takeFiles(rule, form) {
+    var files = rule && form ? [].concat(form[rule.field] || []) : [];
+    if (!files.length || !files.every(function (f) { return f instanceof File; })) return [];
+    delete form[rule.field];
+    return files;
+  }
+
+  function fileKeys(files) {
+    return JSON.stringify(files.map(function (f) { return [f.name, f.size, f.lastModified]; }));
+  }
+
+  // The same check and texts as Uploads.check on the server, which has the last word.
+  function wrongFiles(rule, files) {
+    var wrong = files.length > rule.max_files ? ["at most " + rule.max_files + " file" + (rule.max_files > 1 ? "s" : "")] : [];
+    files.slice(0, rule.max_files).forEach(function (f) {
+      if (f.size > rule.max_bytes) wrong.push(f.name + ": larger than " + Number((rule.max_bytes / 1e6).toPrecision(6)) + " MB");
+      var known = rule.types.some(function (type) { return f.name.toLowerCase().slice(-type.length) === type; });
+      if (rule.types.length && !known) wrong.push(f.name + ": only " + rule.types.join(", "));
+    });
+    return wrong;
+  }
+
+  function uploadRoot(item) {
+    return formThatSent(item) || regionOf(item.ctrl);
+  }
+
+  // `part` of the bytes that are sent, 0 to 1. Null: it is over. Looked up each time, a paint may have replaced them.
+  function showUpload(item, part) {
+    var root = uploadRoot(item);
+    qsa("progress[data-channel-upload-progress]", root).forEach(function (bar) {
+      bar.hidden = part === null;
+      bar.value = part || 0;
+    });
+    qsa("button[data-channel-upload-cancel]", root).forEach(function (button) {
+      var over = part === null || part === 1; // all is sent, so the action may run
+      if (over && document.activeElement === button) {
+        var field = qs(having("name", item.rule.field), root);
+        if (field) field.focus();
+      }
+      button.hidden = over;
+    });
+  }
+
+  function cancelUpload(button) {
+    Object.keys(signalInFlight).forEach(function (key) {
+      var holder = signalInFlight[key];
+      if (!holder.item.files.length || holder.allSent || !uploadRoot(holder.item).contains(button)) return;
+      holder.cancelled = true;
+      holder.waiting.length = 0;
+      holder.abort();
+    });
+  }
+
+  // Out of the field, unless it has other ones by now.
+  function clearFiles(item) {
+    var sent = item.files.map(function (f) { return fileKeys([f]); });
+    qsa("input[type=file]" + having("name", item.rule.field), uploadRoot(item)).forEach(function (input) {
+      if (Array.from(input.files).every(function (f) { return sent.indexOf(fileKeys([f])) !== -1; })) input.value = "";
+    });
+  }
+
+  // Like fetch, which cannot tell how much of a body is sent.
+  function postFiles(url, init, onProgress) {
+    return new Promise(function (resolve, reject) {
+      var xhr = new XMLHttpRequest();
+      xhr.open("POST", url);
+      Object.keys(init.headers).forEach(function (name) { xhr.setRequestHeader(name, init.headers[name]); });
+      xhr.upload.onprogress = function (ev) { onProgress(ev.total ? ev.loaded / ev.total : 0); };
+      xhr.upload.onload = function () { onProgress(1); };
+      var received = { get: function (name) { return xhr.getResponseHeader(name); } };
+      xhr.onload = function () {
+        resolve({
+          status: xhr.status,
+          headers: received,
+          text: function () { return Promise.resolve(xhr.responseText); },
+          json: function () { return new Promise(function (r) { r(JSON.parse(xhr.responseText)); }); },
+        });
+      };
+      xhr.onerror = function () { reject(new Error("network")); };
+      xhr.onabort = function () { reject(new DOMException("aborted", "AbortError")); };
+      init.signal.addEventListener("abort", function () { xhr.abort(); });
+      xhr.send(init.body);
+    });
+  }
+
   function postIntent(intent, attempt, holder) {
     attempt = attempt || 0;
     holder = holder || {};
+    var files = (holder.item && holder.item.files) || [];
+    function dropped() { return { ok: !holder.cancelled, ops: [], meta: { replaced: true } }; }
     var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
     holder.abort = function () {
       holder.replaced = true;
       try { if (ctrl) ctrl.abort(); } catch (e) {}
     };
-    if (holder.replaced) {
-      return Promise.resolve({ ok: true, ops: [], meta: { replaced: true } });
-    }
+    if (holder.replaced) return Promise.resolve(dropped());
     var timer = null;
     var ms = fetchTimeoutMs();
-    if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms);
+    function wait() {
+      clearTimeout(timer);
+      if (ctrl) timer = setTimeout(function () { try { ctrl.abort(); } catch (e) {} }, ms);
+    }
+    wait();
     var accept = intent.accept_stream ? "text/event-stream, application/ux-channel+json" : "application/ux-channel+json";
+    var type = files.length ? "application/ux-channel+upload" : "application/ux-channel+json";
     var headers = buildIntentHeaders({
-      "Content-Type": "application/ux-channel+json",
+      "Content-Type": type,
       Accept: accept,
       "X-Channel-Client-Version": VERSION,
     });
     intent.cap = newestCap(intent.cap);
+    if (files.length) intent.files = files.map(function (f) { return { name: f.name, size: f.size }; });
     var payload = JSON.stringify(intent);
-    var kept = holder.kept ? new Blob([payload]).size : 0;
+    var kept = holder.kept && !files.length ? new Blob([payload]).size : 0;
     if (keepaliveBytes + kept > KEEPALIVE_MAX_BYTES) kept = 0;
     keepaliveBytes += kept;
     function release() { keepaliveBytes -= kept; kept = 0; }
@@ -2607,28 +2708,44 @@
         return ok ? postIntent(intent, 0, holder) : show(body);
       });
     }
-    return fetch(endpoint(), {
+    function sendFiles() {
+      var length = new DataView(new ArrayBuffer(4));
+      length.setUint32(0, new Blob([payload]).size);
+      holder.allSent = false;
+      showUpload(holder.item, 0);
+      return postFiles(endpoint().replace(/\/action(?=$|\?)/, "/upload"), {
+        headers: headers,
+        body: new Blob([length, payload].concat(files)),
+        signal: ctrl.signal,
+      }, function (part) {
+        if (holder.replaced) return;
+        wait(); // the limit is for silence, not for the whole upload
+        holder.allSent = part === 1;
+        showUpload(holder.item, part);
+      });
+    }
+    return (files.length ? sendFiles() : fetch(endpoint(), {
       method: "POST",
       headers: headers,
       body: payload,
       keepalive: kept > 0,
       credentials: "same-origin",
       signal: ctrl ? ctrl.signal : undefined,
-    })
+    }))
       .then(function (res) {
         if (timer) clearTimeout(timer);
-        if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
+        if (holder.replaced) return dropped();
         var ct = res.headers.get("content-type") || "";
         if (ct.indexOf("event-stream") !== -1) {
           return res.text().then(function show(text) {
-            if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
+            if (holder.replaced) return dropped();
             var parts = parseSSE(text);
             var again = renewed(parts[0], function () { return show(text); });
             if (again) return again;
             var chain = Promise.resolve();
             parts.forEach(function (body) {
               chain = chain.then(function () {
-                if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
+                if (holder.replaced) return dropped();
                 return applyResult(body, { source: "sse-response", sent: holder.item });
               });
             });
@@ -2637,7 +2754,7 @@
         }
         if (ct.indexOf("json") === -1) {
           return res.text().then(function (t) {
-            if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
+            if (holder.replaced) return dropped();
             var body = syntheticFailure(
               res.status === 429 ? "rate_limited" : "http_error",
               "non-JSON response (" + res.status + "): " + String(t).slice(0, 120),
@@ -2650,7 +2767,7 @@
         return res.json().then(function show(body) {
           release();
           // Sent again by itself only if the server says that the action has not started.
-          if (attempt < 1 && (res.status === 503 || res.status === 504) && body && body.error && body.error.retryable === true) {
+          if (attempt < 1 && !files.length && (res.status === 503 || res.status === 504) && body && body.error && body.error.retryable === true) {
             return new Promise(function (r) { setTimeout(r, 400); }).then(function () {
               return postIntent(intent, attempt + 1, holder);
             });
@@ -2658,7 +2775,7 @@
           var again = renewed(body, show);
           if (again) return again;
           if (holder.answered) holder.answered(); // applying it may never end (navigate, a hanging library)
-          if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
+          if (holder.replaced) return dropped();
           if (body && body.ok === undefined && res.status >= 400) {
             body = syntheticFailure(
               (body.error && body.error.code) || ("http_" + res.status),
@@ -2682,15 +2799,19 @@
       .catch(function (err) {
         if (timer) clearTimeout(timer);
         if (err && err.handled) throw err; // a second send has shown it
-        if (holder.replaced) return { ok: true, ops: [], meta: { replaced: true } };
-        var msg = err && err.name === "AbortError"
+        var cut = files.length > 0 && !holder.allSent; // the server runs nothing without the last byte
+        // The mark of the Cap stays: a newer call may have set it, or a cancel came with the last byte.
+        if (holder.replaced) return dropped();
+        if (cut && !sentBefore) delete sentCaps[intent.cap];
+        var msg = cut ? "The upload was interrupted. Nothing was saved. Send it again."
+          : err && err.name === "AbortError"
           ? "This is taking longer than expected and may still finish. Check before you try again."
           : "The connection was lost, and this may be done all the same. Check before you try again.";
         var body = syntheticFailure(
           err && err.name === "AbortError" ? "timeout" : "network",
           msg,
           null,
-          false // it may have arrived
+          cut // else it may have arrived
         );
         // applyResult reports protocol-style error once (avoid double toast)
         emitChannel("channel:networkError", { error: err, message: msg, result: body });
@@ -2975,6 +3096,7 @@
       var formObj = {};
       fd.forEach(function (v, k) {
         if (k.slice(0, 4) === "_ux_") return; // for the browser's own post
+        if (v instanceof File && !v.name && !v.size) return; // a file field without a file
         if (Object.prototype.hasOwnProperty.call(formObj, k)) {
           if (!Array.isArray(formObj[k])) formObj[k] = [formObj[k]];
           formObj[k].push(v);
@@ -3074,7 +3196,7 @@
     var tag = String(ctrl.tagName).toLowerCase();
     if ((tag === "input" || tag === "textarea" || tag === "select") && ctrl.name) {
       formObj = Object.assign({}, formObj || {});
-      if (formObj[ctrl.name] == null) formObj[ctrl.name] = ctrl.value;
+      if (formObj[ctrl.name] == null) formObj[ctrl.name] = ctrl.type === "file" ? Array.from(ctrl.files) : ctrl.value;
     }
     return formObj;
   }
@@ -3083,11 +3205,13 @@
   // It is { values, over(refused), applying }, see ux-bridge.js.
   function takeForm(ctrl, event) {
     var thing = belongsTo(ctrl);
-    return { ctrl: ctrl, form: event ? event.values : liveForm(ctrl), taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event, choices: event ? [] : choicesOf(ctrl), press: pressNow() };
+    var form = event ? event.values : liveForm(ctrl);
+    var rule = event ? null : uploadRule(ctrl); // now: a paint may take it away
+    return { ctrl: ctrl, rule: rule, files: takeFiles(rule, form), form: form, taken: edits, key: capKey(ctrl), thing: thing, live: thing.live, event: event, choices: event ? [] : choicesOf(ctrl), press: pressNow() };
   }
 
   function sameSubmit(a, b) {
-    return a.key === b.key && JSON.stringify(a.form) === JSON.stringify(b.form);
+    return a.key === b.key && JSON.stringify(a.form) === JSON.stringify(b.form) && fileKeys(a.files) === fileKeys(b.files);
   }
 
   // `item`: values taken earlier, by a call that had to wait. `waiting`: the ones after it.
@@ -3141,6 +3265,7 @@
       // Its answer will not be read, and it may have been saved.
       item.replaced = (inflight.item.replaced || []).concat(inflight.item.choices);
       try { inflight.abort(); } catch (eAb) {}
+      if (inflight.item.files.length) showUpload(inflight.item, null); // the new call may have no files
     }
     var holder = {
       ctrl: ctrl,
@@ -3169,6 +3294,17 @@
       if (holder.sent || holder.passed) return holder.sent || Promise.resolve();
       holder.edits = (holder.item.event ? [] : fieldsWith(ctrl)).map(function (f) { return edited.get(f); })
         .filter(function (last) { return last && last.at <= holder.item.taken; });
+      if (holder.item.files.length) {
+        var rule = holder.item.rule;
+        var fields = {};
+        fields[rule.field] = wrongFiles(rule, holder.item.files);
+        if (fields[rule.field].length) {
+          var refused = syntheticFailure("validation", "Invalid input");
+          refused.error.fields = fields;
+          return holder.sent = applyResult(refused, { source: "client", sent: holder.item });
+        }
+        applyFieldErrors(fields, uploadRoot(holder.item)); // the last refusal is over
+      }
       holder.edits.forEach(function (last) { last.sent = true; });
       return holder.sent = runAction(action, args, cap, target, {
         idempotency_key: idem,
@@ -3190,6 +3326,11 @@
         if (signalInFlight[key] !== holder) return;
         ctrl.removeAttribute("aria-busy");
         ctrl.classList.remove("ux-busy");
+        if (holder.item.files.length) {
+          showUpload(holder.item, null);
+          // A file field that sends by itself cannot send the same file again while it still has it.
+          if (!holder.refused || ctrl.type === "file") clearFiles(holder.item);
+        }
         delete signalInFlight[key];
         noteAnswer(holder);
         if (holder.item.event && !holder.next) holder.item.event.over(holder.refused);
@@ -3684,6 +3825,12 @@
     } else if (copy) {
       ev.preventDefault();
       if (ev.isTrusted && !isControlDisabled(copy)) copyText(copy); // only the visitor, no script
+      return;
+    }
+    var cancel = ev.target.closest("button[data-channel-upload-cancel]");
+    if (cancel) {
+      ev.preventDefault();
+      cancelUpload(cancel);
       return;
     }
     if (!calls || isControlDisabled(el)) return;

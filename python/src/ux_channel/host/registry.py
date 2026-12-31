@@ -329,6 +329,11 @@ def _cap_refusal(exc: CapError) -> ActionError:
 
 def _digest(value: Any) -> str:
     def plain(v: Any) -> Any:  # a set's order differs between workers
+        if is_file(v):  # what is in it: another file can have the same name and size
+            v.file.seek(0)  # a before-hook may have read it
+            content = hashlib.file_digest(v.file, "sha256").hexdigest()
+            v.file.seek(0)
+            return [v.filename, content]
         return sorted(v, key=str) if isinstance(v, (set, frozenset)) else str(v)
 
     try:
@@ -1043,12 +1048,16 @@ class ActionRegistry:
             raise ActionError("unauthorized", _SIGN_IN_CHANGED)
         return now
 
+    def uploads_of(self, action: str) -> Optional[Uploads]:
+        """The files that the action takes, if it takes any."""
+        return self._action_meta.get(action, {}).get("uploads")
+
     def _check_files(self, intent: Intent, args: dict[str, Any], upload: Any) -> None:
         """Refuse what the action does not take, and put the files of a form in ``args``.
 
         Those of an ``upload`` come later. It gets the field and the names to show.
         """
-        rule: Optional[Uploads] = self._action_meta.get(intent.action, {}).get("uploads")
+        rule = self.uploads_of(intent.action)
         field = rule and rule.field
         if (rule is None and upload is not None) or files_in({k: v for k, v in args.items() if k != field}):
             raise ActionError("bad_request", "this action takes no file here")

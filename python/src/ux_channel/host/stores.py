@@ -359,10 +359,10 @@ class MemoryStateStore:
         return self.change(key, _mut, default=default)  # type: ignore[return-value]
 
     def clear(self) -> None:
+        """Delete the app's state. The security records (`SECURITY_PREFIX`) stay."""
         with self._lock:
-            self._data.clear()
-            self._ver.clear()
-            self._exp.clear()
+            for key in [k for k in self._data if not k.startswith(SECURITY_PREFIX)]:
+                self._drop(key)
 
     def keys(self) -> list[str]:
         with self._lock:
@@ -515,6 +515,8 @@ class FileStateStore:
         getting it, so only a security record waits: a power cut must not undo it.
         """
         with self._lock:
+            if self._conn.in_transaction:
+                raise RuntimeError(f"no write of {key!r} inside change(): do it before or after")
             # A setting of the connection, fixed inside a transaction: so set before each one.
             level = "FULL" if key.startswith(SECURITY_PREFIX) else "NORMAL"
             self._conn.execute(f"PRAGMA synchronous={level}")
@@ -695,8 +697,9 @@ class FileStateStore:
         return self.change(key, _mut, default=default)  # type: ignore[return-value]
 
     def clear(self) -> None:
+        """Delete the app's state. The security records (`SECURITY_PREFIX`) stay."""
         with self._lock:
-            self._conn.execute("DELETE FROM kv")
+            self._conn.execute("DELETE FROM kv WHERE k NOT GLOB ?", (SECURITY_PREFIX + "*",))
 
     def keys(self) -> list[str]:
         with self._lock:
