@@ -8,6 +8,7 @@ import threading
 import time
 from urllib.parse import parse_qs, unquote, urlsplit
 
+import fakeredis
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -138,14 +139,8 @@ def test_p7_memory_session_chaos_concurrent():
     assert not errors
 
 
-def test_p7_redis_session_store_if_available():
-    try:
-        import redis  # noqa: F401
-        r = redis.Redis.from_url("redis://127.0.0.1:6379/15")
-        r.ping()
-    except Exception:
-        pytest.skip("redis not available")
-    store = RedisMcpSessionStore("redis://127.0.0.1:6379/15", prefix="uidch:test:mcp:")
+def test_p7_redis_session_store():
+    store = RedisMcpSessionStore(fakeredis.FakeRedis(decode_responses=True), prefix="uidch:test:mcp:")
     s = store.create(
         agent_id="bot",
         room="lab",
