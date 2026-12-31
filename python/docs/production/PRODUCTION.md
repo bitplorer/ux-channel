@@ -85,7 +85,7 @@ and change only what a variable sets; an empty one counts as not set. Switches t
 | `UX_CHANNEL_SECRET` | **Required** HMAC secret (≥32) |
 | `REDIS_URL` | **Required** unless you pass shared stores or set `allow_memory_stores=True` (one worker) |
 | `UX_CHANNEL_ENV` | `production` / `development`. Counts wherever the code names no environment. Not set: `from_env()` takes `production`, `Channel(app)` without `config=` takes `development` and logs a warning. Development is open, also with a secret: no `X-Channel` header needed, no limit per address. Not for a server that strangers can reach |
-| `UX_CHANNEL_STATE_FILE` | A file for `ch.state` when there is no Redis: the processes of one machine share it. See [STATE.md](../state/STATE.md#which-store-holds-it) |
+| `UX_CHANNEL_STATE_FILE` | A file for `ch.state` instead of `REDIS_URL`, both together raise: the processes of one machine share it. See [STATE.md](../state/STATE.md#which-store-holds-it) |
 | `UX_CHANNEL_PATH` | Control-plane mount (default **`/ux-channel`**; not `/_uid`) |
 | `UX_CHANNEL_MAX_REQUEST_BYTES` | Largest body of any POST route, forms and MCP calls included (default 256000); of `/upload` it limits the Intent, not the files. Counted while it arrives; more is a 413. It does not cover a form or stream that your own middleware or dependency reads first, nor how long a slow body may take: limit those in your proxy |
 | `UX_CHANNEL_MAX_UPLOADS`, `UX_CHANNEL_MAX_UPLOADS_PER_VISITOR`, `UX_CHANNEL_UPLOAD_MIN_BYTES_PER_S` | Uploads at once per worker (default 8) and of one visitor (2), and the lowest speed (32000). Leave room for them in the temporary folder. See [Files](../asgi/FASTAPI.md#files) |

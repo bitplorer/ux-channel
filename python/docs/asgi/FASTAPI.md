@@ -33,7 +33,7 @@ ch = Channel(app)
 ```
 
 Without `config=`, each field of `ChannelConfig` that has a `UX_CHANNEL_*` variable is read from it. With
-`config=` only the config counts, except for `REDIS_URL` and `UX_CHANNEL_STATE_FILE`, which fill an empty field.
+`config=` only the config counts, except that `REDIS_URL`, `UX_CHANNEL_REDIS_PREFIX` and `UX_CHANNEL_STATE_FILE` fill a field that is not set.
 `secret=` replaces `UX_CHANNEL_SECRET`; next to `config=` it raises. Everything else is a field of the config,
 such as `path`, `cek` or `require_cap`.
 

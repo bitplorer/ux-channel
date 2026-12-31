@@ -18,14 +18,14 @@ from ux_channel.host.registry import ActionRegistry
 
 
 def resolve_redis_url(config: Any = None) -> str | None:
-    """The one Redis URL every backend uses: config > env ``REDIS_URL``."""
-    url = getattr(config, "redis_url", None) or None
+    """The one Redis URL every backend uses: config, ``""`` for none > env ``REDIS_URL``."""
+    url = getattr(config, "redis_url", None)
     if not isinstance(url, (str, type(None))):
         raise TypeError(
             f"redis_url= takes a URL, not a {type(url).__name__}. To use a client of your "
             "own, pass stores made with it, such as nonce_store=RedisNonceStore(client)"
         )
-    return url or os.environ.get("REDIS_URL") or None
+    return (os.environ.get("REDIS_URL") if url is None else url) or None
 
 
 def redis_prefix(config: Any) -> str:
@@ -39,11 +39,21 @@ def redis_prefix(config: Any) -> str:
 
 
 def state_file(config: Any) -> str | None:
-    """Where ``ch.state`` is kept without Redis: config > env ``UX_CHANNEL_STATE_FILE`` > ``None``, in memory."""
+    """The file of ``ch.state``, or ``None``: what the config names, Redis or a file, wins over the environment.
+
+    ``ValueError`` if the environment has to decide and names both.
+    """
     if os.environ.get("UXCOMPOSE_STATE_STORE"):
         raise ValueError("UXCOMPOSE_STATE_STORE has a new name: set UX_CHANNEL_STATE_FILE instead")
-    path = getattr(config, "state_file", None)
-    return os.environ.get("UX_CHANNEL_STATE_FILE") or None if path is None else path or None
+    if config.state_file is not None or config.redis_url:
+        return config.state_file or None
+    path = os.environ.get("UX_CHANNEL_STATE_FILE") or None
+    if path and resolve_redis_url(config):
+        raise ValueError(
+            "REDIS_URL and UX_CHANNEL_STATE_FILE both say where ch.state is kept: unset one, "
+            "or choose with redis_url= or state_file= on the ChannelConfig"
+        )
+    return path
 
 
 def _configure_process(config: Any) -> None:

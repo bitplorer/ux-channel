@@ -4,3 +4,4 @@
   - Without `config=`, all `UX_CHANNEL_*` variables count, not only `UX_CHANNEL_ENV`. **Check what is set where your app runs.**
   - `create_channel(config=cfg, app=app)` → `ch = Channel(app, config=cfg)`, then `ch.registry` and `ch.hub`.
 - **Breaking:** the variable `UXCOMPOSE_STATE_STORE` is now `UX_CHANNEL_STATE_FILE`, or `ChannelConfig(state_file=…)`. A start with the old name set raises and names the new one.
+- **Breaking:** a store named in the code wins over the environment, and two in the same place raise. `state_file` on the config was ignored when `REDIS_URL` was set, and so was the variable for the file. `redis_url=""` now means no Redis. `Channel.from_registry` raises for a config with `state_file`, which it does not open.

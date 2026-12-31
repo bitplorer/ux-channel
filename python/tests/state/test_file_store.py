@@ -292,8 +292,8 @@ def test_boot_explicit_state_wins_over_env(tmp_path, monkeypatch):
     assert ch.state is mem
 
 
-def test_boot_redis_url_env_skips_file_store(tmp_path, monkeypatch):
+def test_two_variables_for_the_state_raise(tmp_path, monkeypatch):
     monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "x.sqlite"))
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
-    ch = _boot()
-    assert not isinstance(ch.state, FileStateStore)
+    with pytest.raises(ValueError, match="REDIS_URL.*UX_CHANNEL_STATE_FILE.*both"):
+        _boot()

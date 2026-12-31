@@ -96,12 +96,20 @@ a Region's `state_get` / `state_set` are app-wide in the same way.
 
 ## Which store holds it
 
-`Channel(app)` picks `ch.state` once, in this order:
+`Channel(app)` picks `ch.state` once. What the code names wins over the environment, and two stores named
+in the same place raise `ValueError`:
 
-1. `state=` passed to `Channel`.
-2. `RedisStateStore` on the one Redis URL: `config.redis_url` > env `REDIS_URL`.
-3. `FileStateStore` on `config.state_file` or env `UX_CHANNEL_STATE_FILE` (serve-dev's shared sqlite), for the
-   processes of one machine. A write waits up to 8 seconds while another one writes.
+| | in the code | in the environment |
+|---|---|---|
+| your own | `state=` passed to `Channel` | |
+| `RedisStateStore` | `config.redis_url` | `REDIS_URL` |
+| `FileStateStore` | `config.state_file` | `UX_CHANNEL_STATE_FILE` (serve-dev's shared sqlite) |
+
+An empty text in the code, `redis_url=""` or `state_file=""`, means none, also if the variable is set. Without
+any of them it is `MemoryStateStore`, one per process. `Channel.from_registry` takes only `state=`, else it is in memory.
+
+- With `state_file` in the code and `REDIS_URL` set, only `ch.state` is in the file. All the rest is on Redis.
+- The file is for the processes of one machine. A write waits up to 8 seconds while another one writes.
    After a power cut the last writes of the app's state (`ch.draft`, `st.shared`,
    `st.session`) can be missing. The records of used Caps, used nonces and revoked
    tickets (keys under `sec/`) are not: each is on the disk before the call returns.
@@ -109,14 +117,13 @@ a Region's `state_get` / `state_set` are app-wide in the same way.
    happen again, or undo a sign-out or a ban, needs a key under `sec/`.
    Idempotency keys are never in this file. Without Redis they are in the memory of one
    process, so any restart forgets them, and a repeated call runs its action again.
-4. `MemoryStateStore`, one per process.
 
 Every store of a Channel is on that one Redis: used once-Caps, idempotency keys,
 ticket revokes, rate limits, push, MCP sessions, WebRTC rooms and
 `attach_outbox`, however you start it (`Channel(app)` or
 `mount_channel` with a registry). A store you pass yourself is kept. The URL is in
-`ch.registry.redis_url`. A set `REDIS_URL` is always used, also when it is there
-for something else such as a job queue: give the Channel its own URL then. The
+`ch.registry.redis_url`. A set `REDIS_URL` is used, also when it is there
+for something else such as a job queue: give the Channel its own `redis_url` then, or `""`. The
 URL is settled with the config of the registry: a later `mount_channel` or `Channel`
 whose config names another one raises `ValueError`, as for every other setting.
 

@@ -17,9 +17,9 @@ def _port(store) -> int:
     return store.r.connection_pool.connection_kwargs["port"]
 
 
-def test_env_redis_url_reaches_state_like_nonce(tmp_path, monkeypatch):
+def test_env_redis_url_reaches_state_like_nonce(monkeypatch):
     monkeypatch.setenv("REDIS_URL", URL)
-    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "x.sqlite"))
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
     cfg = ChannelConfig.development(secret=SECRET)
     assert cfg.redis_url is None
     ch = Channel(config=cfg)

@@ -461,7 +461,7 @@
     "signature": "(redis_url: str, *, prefix: str, production: bool) -> Any"
    },
    "_settle_config": {
-    "doc": "The one config; its ``redis_url`` is the URL that is really used.",
+    "doc": "The one config, also of a Channel that gets none.",
     "kind": "function",
     "public": false,
     "signature": "(secret: str | None, config: ChannelConfig | None) -> ChannelConfig"

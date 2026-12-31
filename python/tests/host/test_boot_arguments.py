@@ -13,7 +13,8 @@ from ux_channel import Channel, ChannelConfig
 from ux_channel.asgi import fastapi as fastapi_host
 from ux_channel.asgi import starlette as starlette_host
 from ux_channel.host.registry import ActionRegistry
-from ux_channel.host.stores import FileStateStore
+from ux_channel.host.stores import FileStateStore, MemoryStateStore
+from ux_channel.redis_extra import RedisStateStore
 
 SECRET = "test-secret-key-32chars-minimum!!"
 apps = pytest.mark.parametrize("app_type", [FastAPI, Starlette])
@@ -143,6 +144,49 @@ def test_the_state_file(monkeypatch, tmp_path, where):
         assert file.exists() and not other.exists()
     finally:
         ch.state.close()
+
+
+REDIS = "redis://127.0.0.1:6390/3"  # never connected
+
+
+def _both_variables(monkeypatch, tmp_path):
+    monkeypatch.setenv("REDIS_URL", REDIS)
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "variable.sqlite"))
+
+
+def test_the_store_named_in_the_code_wins_over_the_environment(monkeypatch, tmp_path):
+    _both_variables(monkeypatch, tmp_path)
+    ch = Channel(config=_cfg(state_file=str(tmp_path / "state.sqlite")))
+    try:
+        assert isinstance(ch.state, FileStateStore) and (tmp_path / "state.sqlite").exists()
+        assert ch.registry.redis_url == REDIS  # used Caps and all the rest: the code names nothing else for them
+    finally:
+        ch.state.close()
+    ch = Channel(config=_cfg(redis_url="redis://127.0.0.1:6391/0"))
+    assert isinstance(ch.state, RedisStateStore) and ch.registry.redis_url.endswith(":6391/0")
+    ch = Channel(config=_cfg(redis_url="", state_file=""))
+    assert isinstance(ch.state, MemoryStateStore) and ch.registry.redis_url is None
+    assert not (tmp_path / "variable.sqlite").exists()
+
+
+@pytest.mark.parametrize("start", ["config", "variables", "variables next to a config"])
+def test_two_stores_named_in_one_place_raise(monkeypatch, tmp_path, start):
+    if start == "config":
+        with pytest.raises(ValueError, match="redis_url.*state_file.*both"):
+            _cfg(redis_url=REDIS, state_file=str(tmp_path / "state.sqlite"))
+        return
+    _both_variables(monkeypatch, tmp_path)
+    monkeypatch.setenv("UX_CHANNEL_ENV", "development")
+    with pytest.raises(ValueError, match="REDIS_URL.*UX_CHANNEL_STATE_FILE.*both"):
+        Channel(config=_cfg() if start.endswith("config") else None)
+
+
+def test_from_registry_takes_no_state_file(tmp_path):
+    config = _cfg(state_file=str(tmp_path / "state.sqlite"))
+    with pytest.raises(ValueError, match="from_registry does not open it"):
+        Channel.from_registry(ActionRegistry.from_config(config))
+    mine = MemoryStateStore()
+    assert Channel.from_registry(ActionRegistry.from_config(config), state=mine).state is mine
 
 
 def test_the_old_name_of_the_state_file_raises(monkeypatch):

@@ -266,15 +266,14 @@ def _host_of(app: Any) -> str:
 
 
 def _settle_config(secret: str | None, config: ChannelConfig | None) -> ChannelConfig:
-    """The one config; its ``redis_url`` is the URL that is really used."""
+    """The one config, also of a Channel that gets none."""
     if secret is not None and not secret:
         raise ValueError("secret is empty")
     if config is None:
-        config = ChannelConfig._from_env(environment_or_development(), secret=secret)
-    elif secret is not None:
+        return ChannelConfig._from_env(environment_or_development(), secret=secret)
+    if secret is not None:
         raise ValueError("secret=: config= has one; set it on the ChannelConfig")
-    url = resolve_redis_url(config)
-    return config if url == config.redis_url else replace(config, redis_url=url)
+    return config
 
 
 class Channel:
@@ -364,6 +363,8 @@ class Channel:
             raise TypeError(f"{', '.join(mount_options)}: needs an app to mount on")
         config = _settle_config(secret, config)
         file = state_file(config)
+        if not file and config.redis_url is None and (url := resolve_redis_url(config)):
+            config = replace(config, redis_url=url)  # ch.config says what is used
 
         from ux_channel.bridge.plugins import get_hub, load_builtin_hosts, load_builtin_renderers, set_hub
 
@@ -378,14 +379,14 @@ class Channel:
             auth_resolver=auth_resolver,
         )
         set_hub(hub)
-        if state is None and reg.redis_url:
-            state = _redis_state(
-                reg.redis_url, prefix=reg.redis_prefix, production=config.environment == "production"
-            )
-        elif state is None and file:
+        if state is None and file:
             from ux_channel.host.stores import FileStateStore
 
             state = FileStateStore(file)
+        elif state is None and reg.redis_url:
+            state = _redis_state(
+                reg.redis_url, prefix=reg.redis_prefix, production=config.environment == "production"
+            )
         self._attach(reg, hub=hub, path=config.path, state=state)
         self._share_once_and_revokes()
         if app is None:  # else the start of the app checks
@@ -441,8 +442,13 @@ class Channel:
         path: str = "/ux-channel",
         state: Any = None,
     ) -> "Channel":
-        """The façade of a registry that you made and mount yourself."""
-        connect_stores(registry, config)
+        """The façade of a registry that you made and mount yourself.
+
+        ``ch.state`` is ``state=``, or in memory: no config and no variable chooses it.
+        """
+        config = connect_stores(registry, config)
+        if state is None and config is not None and config.state_file:
+            raise ValueError("state_file: from_registry does not open it. Pass state=FileStateStore(path)")
         ch = cls.__new__(cls)
         ch._attach(registry, hub=hub, path=path, state=state)
         return ch

@@ -88,13 +88,13 @@
     "signature": "(config: Any) -> str"
    },
    "resolve_redis_url": {
-    "doc": "The one Redis URL every backend uses: config > env ``REDIS_URL``.",
+    "doc": "The one Redis URL every backend uses: config, ``\"\"`` for none > env ``REDIS_URL``.",
     "kind": "function",
     "public": true,
     "signature": "(config: Any=None) -> str | None"
    },
    "state_file": {
-    "doc": "Where ``ch.state`` is kept without Redis: config > env ``UX_CHANNEL_STATE_FILE`` > ``None``, in memory.",
+    "doc": "The file of ``ch.state``, or ``None``: what the config names, Redis or a file, wins over the environment.",
     "kind": "function",
     "public": true,
     "signature": "(config: Any) -> str | None"

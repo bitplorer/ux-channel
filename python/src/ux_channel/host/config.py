@@ -338,13 +338,14 @@ class ChannelConfig:
     # Wave 5: optional tenant topic prefix enforced on private topics
     tenant_topic_prefix: str = ""
     allow_memory_stores: bool = False
+    # None = REDIS_URL. "" = no Redis
     redis_url: Optional[str] = None
     # Names the app in Redis: a second app on the same Redis needs another one. Changing it
     # starts with an empty Redis: used once-Caps and revoked tickets work again
     # None = UX_CHANNEL_REDIS_PREFIX, else "uidch"
     redis_prefix: Optional[str] = None
-    # The file that keeps ch.state when there is no Redis, for several workers of one machine.
-    # None = UX_CHANNEL_STATE_FILE, else memory
+    # The file that keeps ch.state, for several workers of one machine. With REDIS_URL set, all the
+    # rest is still on Redis. None = UX_CHANNEL_STATE_FILE. "" = no file
     state_file: Optional[str] = None
     # off | dev | otel. The trace flags that are not given follow from it, see
     # production() and development().
@@ -375,6 +376,10 @@ class ChannelConfig:
             raise ValueError('observe="otel" exports what tracing records: it needs trace_enabled=True')
         if self.morph_html_policy not in ("off", "strict"):  # blank too, also from the environment
             raise ValueError('morph_html_policy must be "off" or "strict"')
+        if self.redis_url and self.state_file:
+            raise ValueError(
+                "redis_url (REDIS_URL) and state_file (UX_CHANNEL_STATE_FILE) both say where ch.state is kept: set one"
+            )
         if self.agent_token and not getattr(self.agent_principal, "id", None):
             raise ValueError(
                 "agent_token needs agent_principal=Principal(id, scopes=...): who its holder "
