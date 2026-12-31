@@ -50,7 +50,7 @@ ROOM = "pulse"
 
 @ch.region
 def pulse_badge(ctx):
-    n = int(ch.draft.get("pulses", 0) or 0)
+    n = int(ch.shared.get("pulses", 0) or 0)
     label = "pulse" if n == 1 else "pulses"
     # Return a fragment string OR build with ux-dom and str()/__render__
     return str(
@@ -64,7 +64,7 @@ def pulse_badge(ctx):
 
 @ch.region
 def activity_feed(ctx):
-    items = ch.draft.get("feed") or []
+    items = ch.shared.get("feed") or []
     if not items:
         return str(p("No activity yet — hit Pulse.", className="feed empty"))
     lis = "".join(f"<li>{_esc(x)}</li>" for x in list(items)[-8:][::-1])
@@ -77,18 +77,18 @@ def _esc(s: object) -> str:
     return H.escape(str(s), quote=True)
 
 
-@ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
+@ch.on(refresh=[pulse_badge, activity_feed])
 def pulse(note: str = ""):
-    n = ch.draft.incr("pulses")
+    n = ch.shared.incr("pulses")
     line = f"#{n} · {(note or 'Pulse').strip()[:80]}"
-    ch.draft.change("feed", lambda feed: [*feed, line][-20:], default=[])
+    ch.shared.change("feed", lambda feed: [*feed, line][-20:], default=[])
     return ch.done(notice=f"Pulse #{n}")
 
 
-@ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
+@ch.on(refresh=[pulse_badge, activity_feed])
 def reset_desk():
-    ch.draft.set("pulses", 0)
-    ch.draft.set("feed", [])
+    ch.shared.set("pulses", 0)
+    ch.shared.set("feed", [])
     return ch.done(notice="Desk cleared")
 
 
@@ -127,7 +127,7 @@ class DeskPage(Component):
                                 "Reset",
                                 type="button",
                                 className="ghost",
-                                **ch.control(reset_desk).as_ux_dom(),
+                                **ch.control(reset_desk),
                             ),
                             className="row",
                         ),

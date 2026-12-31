@@ -942,7 +942,7 @@ class RedisStateStore:
         ``mutator`` runs again when another writer got in first. After
         ``_WRITE_TRIES`` lost races it raises ``StateConflict`` and writes nothing.
 
-        For very hot keys prefer a Lua script in the app; this covers common drafts.
+        For very hot keys prefer a Lua script in the app; this covers common cases.
         """
         import copy
 

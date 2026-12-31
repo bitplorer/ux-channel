@@ -1,7 +1,7 @@
 {
  "ux_channel.host.stores": {
   "consumers": [],
-  "doc": "State / draft stores — ephemeral UI memory, not your database.",
+  "doc": "State stores — ephemeral UI memory, not your database.",
   "exported_as": [],
   "features": [],
   "imported_by": {
@@ -390,7 +390,7 @@
     "decorators": [
      "runtime_checkable"
     ],
-    "doc": "Minimal durable-enough state port for channel regions / drafts.",
+    "doc": "Minimal durable-enough state port for channel regions.",
     "kind": "class",
     "methods": {
      "change": {

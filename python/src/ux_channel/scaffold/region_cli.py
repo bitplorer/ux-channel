@@ -108,7 +108,7 @@ class {class_name}(Region):
         # A region returns raw HTML: escape every value that a client can choose.
         sel = esc(self.state_get("selected_order_id", ""))
         return (
-            f'<div data-channel-id="{{self.uid}}">'
+            f'<div>'
             f"step={{step}} selected={{sel}}</div>"
         )
 
@@ -149,7 +149,7 @@ class {class_name}(Region):
 
     def render(self, ctx: Any) -> str:
         n = int(self.state_get("n", 0) or 0)
-        return f'<div data-channel-id="{{self.uid}}"><strong>{{n}}</strong></div>'
+        return f'<div><strong>{{n}}</strong></div>'
 
     @Region.action(summary="Increment")
     def inc(self):
@@ -169,7 +169,7 @@ class {class_name}(Region):
     uid = "{uid}"
 
     def render(self, ctx: Any) -> str:
-        return f'<div data-channel-id="{{self.uid}}">{{type(self).__name__}}</div>'
+        return f'<div>{{type(self).__name__}}</div>'
 
     @Region.action(summary="Sample action")
     def ping(self):

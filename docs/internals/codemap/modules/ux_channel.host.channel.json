@@ -62,6 +62,7 @@
     "ux_channel.host.region_component",
     "ux_channel.host.region_directory",
     "ux_channel.host.regions",
+    "ux_channel.host.state_api",
     "ux_channel.host.stores",
     "ux_channel.redis_extra",
     "ux_channel.render.html_document",
@@ -307,13 +308,13 @@
       "kind": "function",
       "signature": "(uid_id: str) -> str"
      },
-     "sign_push": {
-      "doc": "Mint short-lived SSE subscribe ticket for ``topic`` (production push auth).",
+     "session": {
+      "doc": "One value per visitor, the same cell as ``state(ch).session``::",
       "kind": "function",
-      "signature": "(self, topic: str, *, sub: Optional[str]=None, max_age: Optional[int]=None, **kwargs: Any) -> str"
+      "signature": "(self, key: str, default: Any=None, *, refresh: Any=None) -> Any"
      },
-     "sign_ws": {
-      "doc": "Alias of ``sign_push`` — same ticket authorizes SSE and WebSocket.",
+     "sign_push": {
+      "doc": "Mint a short-lived subscribe ticket for ``topic``, for SSE and WebSocket (production push auth).",
       "kind": "function",
       "signature": "(self, topic: str, *, sub: Optional[str]=None, max_age: Optional[int]=None, **kwargs: Any) -> str"
      },

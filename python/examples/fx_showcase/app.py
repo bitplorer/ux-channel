@@ -43,7 +43,7 @@ def celebrate():
 
 @ch.on
 def bump_mrr():
-    n = ch.draft.incr("mrr", 420, default=12840)
+    n = ch.shared.incr("mrr", 420, default=12840)
     return mrr.commit(value=n, notice="MRR up")
 
 

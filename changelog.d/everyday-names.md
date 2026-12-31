@@ -1,0 +1,4 @@
+- `ch.session("n", 0)` is one value per visitor, the same as `state(ch).session("n", 0)`.
+- `**ch.control(add)` works without `.as_ux_dom()` or `.as_dict()`, and `<body {ch.body_attrs()}>` without `attr_string`. It printed a Python dict there.
+- **Breaking:** `@ch.on` has one name for each option: `notice` (not `toast`), `notice_level` (not `toast_level`), `auth` (not `login`), `refresh` (not `after`).
+- **Breaking:** `ch.sign_ws` is gone; it was `ch.sign_push`, whose ticket is for SSE and WebSocket.

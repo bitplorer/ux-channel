@@ -14,7 +14,7 @@
 |---------|--------|
 | `core/` | Intent → Action → Result, registry, control, caps |
 | `regions/` | Regions, morph |
-| `state/` | Server state / draft / SSR |
+| `state/` | Server state / shared / SSR |
 | `asgi/` | FastAPI mount, batch, hooks, HTML helpers |
 | `bridges/` | Bridge contracts, fx/ui, scaffold |
 | `client/` | `ux-channel.js`, CSRF headers, wire parity |

@@ -50,7 +50,7 @@ ch.bridge.register(
 )
 
 # ---------------------------------------------------------------------------
-# Draft state + chart props
+# Shared state + chart props
 # ---------------------------------------------------------------------------
 
 LABELS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
@@ -82,7 +82,7 @@ _START: dict[str, Any] = {
 
 
 def _state() -> dict[str, Any]:
-    return ch.draft.get("dash", _START)
+    return ch.shared.get("dash", _START)
 
 
 def _change(edit: Any) -> dict[str, Any]:
@@ -92,7 +92,7 @@ def _change(edit: Any) -> dict[str, Any]:
         edit(s)
         return s
 
-    return ch.draft.change("dash", run, default=_START)
+    return ch.shared.change("dash", run, default=_START)
 
 
 def _chart_props() -> dict[str, Any]:
@@ -297,7 +297,7 @@ def _btn(label: str, action, *, primary: bool = False):
         label,
         type="button",
         className=cls,
-        **ch.control(action).as_ux_dom(),
+        **ch.control(action),
     )
 
 

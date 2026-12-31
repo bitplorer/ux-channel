@@ -8,7 +8,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
   id counts as a signed-in caller, in the rate limit and in the idempotency store. Guests who share one id are one caller to the registry:
   a Result stored under an `idempotency_key` goes to any of them who sends the same request with that key.
 - Prefer `trust_*` for sealed resource ids on controls.
-- Multi-worker: shared Redis for once-caps, idempotency, rate limits, draft if shared.
+- Multi-worker: shared Redis for once-caps, idempotency, rate limits, state.
 - Audit: `@ch.on(..., audit=True)` records each call whose handler started in `ch.audit_log` (assign your own
   object with `emit` to send it elsewhere); `ch.audit(...)` records your own events there.
   - A record holds the action, the user (the principal's `user_id` claim, else its id), the principal's `tenant_id`, its roles and a `status`: `ok`; `failed` for an

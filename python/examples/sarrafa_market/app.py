@@ -24,7 +24,6 @@ from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel, ChannelConfig, Region, Result
 from ux_channel.render.kit import (
-    attr_string,
     demo_button,
     demo_page,
     demo_scripts,
@@ -91,7 +90,7 @@ def _new_market() -> dict[str, Any]:
 
 
 def _market() -> dict[str, Any]:
-    return ch.draft.get("market") or _change(lambda m: None)
+    return ch.shared.get("market") or _change(lambda m: None)
 
 
 def _change(edit: Any) -> dict[str, Any]:
@@ -102,7 +101,7 @@ def _change(edit: Any) -> dict[str, Any]:
         edit(m)
         return m
 
-    return ch.draft.change("market", run)
+    return ch.shared.change("market", run)
 
 
 def _apply_city(m: dict[str, Any]) -> dict[str, float]:
@@ -408,7 +407,7 @@ def run_calc(
 
 @ch.on(name="Market.reset", refresh=[ticker, board, pulse, calc, cities])
 def reset_board():
-    ch.draft.clear("market")
+    ch.shared.clear("market")
     _market()
     return ch.done(notice="Board reset to baseline")
 
@@ -615,16 +614,16 @@ def index():
         )
         html = str(doc(page))
         if "<body" in html:
-            html = html.replace("<body", f"<body {attr_string(ch.body_attrs())}", 1)
+            html = html.replace("<body", f"<body {ch.body_attrs()}", 1)
         else:
-            html = f"<!doctype html><html><body {attr_string(ch.body_attrs())}>{html}</body></html>"
+            html = f"<!doctype html><html><body {ch.body_attrs()}>{html}</body></html>"
         return HTMLResponse(html)
     except ImportError:
         return HTMLResponse(
             f"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sarrafa Market</title><style>{CSS}</style>{scripts}</head>
-<body {attr_string(ch.body_attrs())}>
+<body {ch.body_attrs()}>
 <div class="wrap">
   <div class="brand">
     <div>

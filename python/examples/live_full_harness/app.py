@@ -37,13 +37,13 @@ def counter_html(n: int) -> str:
 
 @ch.region("counter")
 def counter(ctx):
-    n = int(ch.draft.get("n", 0) or 0)
+    n = int(ch.shared.get("n", 0) or 0)
     return counter_html(n)
 
 
-@ch.on("Counter.inc", refresh=[counter], idempotent=False)
+@ch.on("Counter.inc", refresh=[counter])
 def counter_inc():
-    ch.draft.incr("n")
+    ch.shared.incr("n")
 
 
 @ch.on("Counter.boom")
@@ -51,7 +51,7 @@ def counter_boom():
     return ch.fail.valid(
         {"n": ["cannot boom"]},
         region="Counter:root",
-        html=counter_html(int(ch.draft.get("n", 0) or 0)),
+        html=counter_html(int(ch.shared.get("n", 0) or 0)),
         message="validation demo",
         notice=True,
     )

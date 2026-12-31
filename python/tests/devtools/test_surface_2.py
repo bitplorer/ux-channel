@@ -17,7 +17,7 @@ def test_core_present():
     ch = Channel(secret=SECRET)
     for name in (
         "region", "regions", "on", "done", "fail", "refresh", "patch",
-        "notice", "html", "control", "runtime", "body_attrs", "draft",
+        "notice", "html", "control", "runtime", "body_attrs", "shared",
     ):
         assert hasattr(ch, name), name
     for name in ("page", "button", "scripts", "link", "form"):

@@ -60,7 +60,7 @@ Think in **five strata**. Never mix them.
 |---|---------|----|--------|-------------|
 | **0** | **Wire IR** | `Intent`, `Result`, `ops[]`, error object | UI, HTML, React | “What crosses the network” |
 | **1** | **Authority** | Caps, secrets, nonce/idempotency, CSRF helpers | Business rules | “Is this Intent allowed?” |
-| **2** | **Action** | Named handler: mutates **truth/draft**, returns Result | A DOM node | “What happened?” |
+| **2** | **Action** | Named handler: mutates **truth/state**, returns Result | A DOM node | “What happened?” |
 | **3** | **Region** | Stable **DOM slot** the server can re-HTML | An npm widget | “What re-paints?” |
 | **4** | **Placement** | ASGI mount, placement attrs, demo HTML | The protocol itself | “How it sits in my app” |
 
@@ -170,7 +170,7 @@ All three register into the same **RegionBook** (`ch.regions`): uid → loader/r
 1. User clicks control (attrs from ch.control / cap)
 2. Intent { action, args, cap } hits peer
 3. Capability verifies (stratum 1)
-4. Action handler runs (stratum 2) — mutates draft/db
+4. Action handler runs (stratum 2) — mutates state/db
 5. Refresh list → RegionBook re-renders (stratum 3)
 6. Result { ok, ops: [morph…, toast…] } (stratum 0)
 7. Client applies ops in order
@@ -209,12 +209,12 @@ ch = Channel(app, config=ChannelConfig.development(secret="…"))
 
 @ch.region
 def cart_badge(ctx):
-    n = ch.draft.get("n", 0)
-    return f'<span data-channel-id="cart_badge">Cart ({n})</span>'
+    n = ch.shared.get("n", 0)
+    return f'<span>Cart ({n})</span>'
 
 @ch.on(refresh=[cart_badge])
 def cart_add(product_id: str = "sku"):
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
     return ch.done(notice=f"Added {product_id}")
 ```
 
@@ -223,12 +223,12 @@ Class form (same ontology):
 ```python
 class CartBadge(Region):
     def render(self, ctx):
-        n = self.ch.draft.get("n", 0)
+        n = self.ch.shared.get("n", 0)
         return f"<strong>{n}</strong>"
 
     @Region.action
     def add(self, product_id: str = "sku"):
-        self.ch.draft.incr("n")
+        self.ch.shared.incr("n")
 
 badge = ch.use(CartBadge)   # registers region + actions
 ```

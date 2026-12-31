@@ -28,5 +28,5 @@ Optional: Pause / Resume / Manual tick / Faster / Slower.
 
 ## Client (0.1)
 
-Auto-subscribe: `attr_string(ch.body_attrs(push_topic="live.board"))`.
+Auto-subscribe: `ch.body_attrs(push_topic="live.board")`.
 No hand-rolled EventSource required.
