@@ -178,14 +178,17 @@ export const cases = {
     "a press, the form has another address": [(n) => `<form method="post" action="/items/${n}/delete"><button>x</button></form>`, "button"],
     "a press, the button has another address": [(n) => `<form method="post"><button formaction="/items/${n}/delete">x</button></form>`, "button"],
     "a press on a link with another address": [(n) => `<a href="#/items/${n}/delete">x</a>`, "a"],
+    "a press, the choices are for another record": [(n) => `<form method="post"><input type="radio" name="address" value="${n}"><input type="radio" name="address" value="${n + 1}"><button>x</button></form>`, "button"],
+    "a file, the record is outside of the form": [(n) => `<form id="edit"><input type="file" name="doc"></form><input type="hidden" form="edit" name="record" value="${n}">`, "file"],
+    "a file, the target gets another tag": [(n) => `<input type="hidden" name="record" value="${n}"><input type="file" id="doc" name="doc">`, "file", "form", "section"],
     "a press on the label of a box outside": [(n) => `<label for="box">x</label><form><input type="hidden" name="record" value="${n}"><input type="checkbox" id="box" name="terms"></form>`, "label"],
-  }).map(([name, [make, at, tag = "div"]]) => [`begun: ${name}`, {
+  }).map(([name, [make, at, tag = "div", next = "div"]]) => [`begun: ${name}`, {
     html: `<${tag}><div data-channel-id="r" id="r">${make(1)}</div></${tag}>`, async run(t) {
       await t.ev(`window.f = r.querySelector("${at}"); document.addEventListener("submit", (e) => { if (!e.defaultPrevented) calls.push({ text: "page" }); e.preventDefault(); }); 0`);
       const press = !/^(file|select)$/.test(at), [x, y] = press ? await t.ev(`(() => { const b = f.getBoundingClientRect(); return [b.x + 4, b.y + 4]; })()`) : [];
       if (press) await t.input("Mouse", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       if (at === "file") await t.ev(`{ f = r.querySelector("[type=file]"); const all = new DataTransfer(); all.items.add(new File(["x"], "x.txt")); f.files = all.files; } 0`);
-      await push(t, make(2));
+      await t.push({ op: "morph", target: "#r", html: `<${next} data-channel-id="r" id="r">${make(2)}</${next}>` });
       if (at === "select") await t.ev(`f.value = "b"; f.dispatchEvent(new Event("change", { bubbles: true })); 0`);
       if (press) await t.input("Mouse", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
       await t.painted();

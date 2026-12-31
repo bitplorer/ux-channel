@@ -1556,20 +1556,23 @@
   }
 
   // What a form, or a control without one, stands for, as in belongsTo. By name: `next` is not in the page yet.
-  function recordOf(el, whole) {
-    var nth = {};
+  // With `outer`, the elements with a form attribute, all of `el` counts and what belongs to it from outside.
+  function recordOf(el, outer) {
+    var nth = {}, all = [el];
+    if (outer) all = all.concat(qsa("input, textarea, select, [data-channel-action]", el), outer.filter(function (f) {
+      return !!el.id && f.getAttribute("form") === el.id && !el.contains(f);
+    }));
     return {
-      actions: (whole ? [el].concat(qsa("[data-channel-action]", el)) : [el])
-        .filter(function (c) { return c.hasAttribute("data-channel-action"); }).map(capKey),
-      fields: (whole ? qsa("input, textarea, select", el) : [el]).filter(isRecordField).map(function (f) {
-        nth[f.name] = (nth[f.name] || 0) + 1;
-        return { el: f, name: f.name + " " + nth[f.name], painted: String(paintedState(f)).trim() };
+      actions: all.filter(function (c) { return c.hasAttribute("data-channel-action"); }).map(capKey),
+      fields: all.filter(isRecordField).map(function (f) {
+        var name = JSON.stringify([f.name, /^(checkbox|radio)$/.test(f.type) && f.value]);
+        nth[name] = (nth[name] || 0) + 1;
+        return { el: f, name: name + nth[name], painted: String(paintedState(f)).trim() };
       }),
     };
   }
 
-  function sameRecordIn(el, next, whole) {
-    var was = recordOf(el, whole), now = recordOf(next, whole);
+  function sameRecordIn(was, now) {
     if (!sameControls(was, now)) return false;
     if (was.actions.length && was.actions.every(hasArgs)) return true;
     return was.fields.every(function (f) {
@@ -1596,20 +1599,32 @@
   // What a visitor can begin something with is a new element if it is another one, or stands for another record: a
   // press that began on the old one, its open picker, a chosen file and a text that waits for its delay all go
   // with that. In doubt it is a new one. Returns what Idiomorph asks before it changes `el` to be like `next`.
-  function replacer(target, replaced) {
+  function replacer(target, painted, replaced) {
     var forms = new Map(); // element -> its form before the paint
     var stays = new Map(); // form -> what is painted for it
+    var records = new Map(); // form -> its record before the paint
     var around = isForm(target) ? null : formAround(target);
-    if (around) stays.set(around, null); // the painted part has no form of its own
-    [target].concat(qsa(BEGINS, target)).forEach(function (el) { if (el.matches(BEGINS)) forms.set(el, formAround(el)); });
+    var outer = qsa("[form]", target), outerNext = qsa("[form]", painted);
+    [target].concat(qsa(BEGINS, target)).forEach(function (el) {
+      if (el.matches(BEGINS)) forms.set(el, formAround(el));
+      if (isForm(el) || (el === target && around)) records.set(el, recordOf(el, outer));
+    });
     function same(el, next) {
-      if (el === target && around && !sameRecordIn(el, next, true)) return false;
+      if (el === target && around) {
+        if (!sameRecordIn(records.get(el), recordOf(next, outerNext))) return false;
+        stays.set(around, null); // the painted part has no form of its own
+      }
       if (el.nodeType !== 1 || next.nodeType !== 1 || !(el.matches(BEGINS) || next.matches(BEGINS))) return true;
       if (sortOf(el) !== sortOf(next)) return false;
       if (el.hasAttribute("data-channel-action") || next.hasAttribute("data-channel-action")) {
-        if (capKey(el) !== capKey(next) || !sameRecordIn(el, next, isForm(el))) return false;
-      } else if (isForm(el) && !sameRecordIn(el, next, true)) return false;
-      if (isForm(el)) { stays.set(el, next); return true; }
+        if (capKey(el) !== capKey(next) || (!isForm(el) && !sameRecordIn(recordOf(el), recordOf(next)))) return false;
+      }
+      if (isForm(el)) {
+        // One that Idiomorph made for this paint has no record and is still empty.
+        if (records.has(el) && !sameRecordIn(records.get(el), recordOf(next, outerNext))) return false;
+        stays.set(el, next);
+        return true;
+      }
       var form = forms.has(el) ? forms.get(el) : formAround(el);
       return el.hasAttribute("form") || (form ? stays.has(form) && stays.get(form) === formAround(next) : !formAround(next));
     }
@@ -1690,7 +1705,7 @@
     var replaced = [];
     try {
       // The focus is given back here, for all fields.
-      Idiomorph.morph(target, next, { restoreFocus: false, callbacks: { beforeNodeMorphed: replacer(target, replaced) } });
+      Idiomorph.morph(target, next, { restoreFocus: false, callbacks: { beforeNodeMorphed: replacer(target, next, replaced) } });
     } finally {
       replaced.forEach(function (r) { Element.prototype.remove.call(r.el); });
       putBack();

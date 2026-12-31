@@ -83,6 +83,9 @@ WANT = {
             "a press, the form has another address",
             "a press, the button has another address",
             "a press on a link with another address",
+            "a press, the choices are for another record",
+            "a file, the record is outside of the form",
+            "a file, the target gets another tag",
             "a press on the label of a box outside",
         )
     },
