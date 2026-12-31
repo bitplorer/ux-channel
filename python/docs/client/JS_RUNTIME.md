@@ -615,7 +615,8 @@ the same `id`, or, without an `id`, the same tag in the same place.
 
 - **Give each row of a list the `id` of its record**, not of its position. Without one a row that is taken
   away can leave its state, such as a class that a script set, at the next one. In development the console warns
-  once per target. The client never moves typed text to another record.
+  once per target, and for 200 rows or more also if they hold no field: the time to paint them grows with the square
+  of their number. 1,000 rows took about 130 ms with ids and 400 ms without. The client never moves typed text to another record.
 - **Scroll stays**, down and sideways, of the page and of every box in it. Media goes on playing and a CSS transition runs on.
 - **`<details>` stays as the visitor left it** until the server's own `open` changes. So does a `<dialog>` without `data-channel-modal`.
 - **A field shows what the server painted**, except for what the visitor changed after the request had left. That
@@ -624,6 +625,8 @@ the same `id`, or, without an `id`, the same tag in the same place.
 - **An entry animation does not run again** for an element that stays, and a script that waits for a new element
   sees none. For something new give it another `id`.
 - **What a script added is gone**: classes, styles and attributes that the server does not paint.
+- **A form with a field named `id`**, or like a member of every element (`attributes`, `parentNode`), is a new form with each
+  paint. What was typed after the request left still stays.
 - **A script in painted HTML never runs**, and one that is in the page is left as it is. Only JSON in a `<script>` is updated.
 
 ### `data-ux-keep-value` — live value, this document only

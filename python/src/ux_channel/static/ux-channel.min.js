@@ -880,10 +880,10 @@
   }
 
   function closestChannelRoot(el) {
-    var node = el && el.parentNode;
+    var node = el && nativeRead(global.Node, "parentNode", el);
     while (node && node.nodeType === 1) {
       if (node.getAttribute && node.getAttribute("data-channel-id")) return node;
-      node = node.parentNode;
+      node = nativeRead(global.Node, "parentNode", node);
     }
     return null;
   }
@@ -1512,23 +1512,52 @@
       if (paintedOpen.get(el) === open) next.toggleAttribute("open", el.hasAttribute("open"));
       paintedOpen.set(el, open);
     }
-    // A form with a field named "attributes", which Idiomorph would take for the attributes of the form.
-    var had = nativeRead(global.Element, "attributes", el), gets = nativeRead(global.Element, "attributes", next);
-    if (had !== el.attributes || gets !== next.attributes) {
-      Array.from(had).forEach(function (a) { if (!next.hasAttribute(a.name)) el.removeAttribute(a.name); });
-      Array.from(gets).forEach(function (a) { el.setAttribute(a.name, a.value); });
-      Idiomorph.morph(el, next.childNodes, { morphStyle: "innerHTML", callbacks: MORPH_CALLBACKS });
-      return false;
-    }
     return true;
   }
 
-  var MORPH_CALLBACKS = { beforeNodeMorphed: beforeMorph };
+  // What Idiomorph reads of an element. In a form a field with such a name answers instead.
+  var MEMBERS = /^(attributes|childNodes|contains|firstChild|getAttribute|hasAttribute|insertBefore|moveBefore|nextSibling|nodeType|parentElement|parentNode|querySelectorAll|removeAttribute|removeChild|setAttribute|tagName)$/;
+  function hidesMembers(el) {
+    if (!isForm(el)) return false;
+    return Array.from(nativeRead(global.HTMLFormElement, "elements", el))
+      .concat(Array.from(Element.prototype.querySelectorAll.call(el, "img, input[type=image]")))
+      .some(function (field) { return MEMBERS.test(field.getAttribute("name")) || MEMBERS.test(field.id); });
+  }
+
+  // Such a form is a new one with each paint: it is not there while Idiomorph works.
+  function morph(target, next) {
+    if (hidesMembers(target) || hidesMembers(next)) { Element.prototype.replaceWith.call(target, next); return; }
+    qsa("form", target).filter(hidesMembers).forEach(function (form) { Element.prototype.remove.call(form); });
+    var forms = qsa("form", next).filter(hidesMembers);
+    forms.forEach(function (form, i) {
+      var place = document.createElement("ux-form");
+      place.id = "ux-form-" + i;
+      Element.prototype.replaceWith.call(form, place);
+    });
+    try {
+      Idiomorph.morph(target, next, { callbacks: { beforeNodeMorphed: beforeMorph } });
+    } finally {
+      forms.forEach(function (form, i) {
+        var place = qs("#ux-form-" + i);
+        if (place) place.replaceWith(form);
+      });
+    }
+  }
 
   // Rows are matched by id, and without one by their place: then a row that goes takes its state from the next one.
   var warnedRows = {};
   function warnRows(root, targetSel) {
     if (warnedRows[targetSel]) return;
+    // The time to find the old row for each new one grows with the square of their number.
+    var many = qsa("*", root).filter(function (el) {
+      var rows = Array.from(el.children || []).filter(function (row) { return !row.hasAttribute("id") && row.tagName === el.firstElementChild.tagName; });
+      return rows.length >= 200;
+    })[0];
+    if (many) {
+      console.warn("[ux-channel] a long list without ids in " + targetSel + " is slow to paint. Give each row the id of its record.", many);
+      warnedRows[targetSel] = true;
+      return;
+    }
     var CONTROL = "input[name], textarea[name], select[name], [data-channel-action]";
     function kind(el) {
       return [el.getAttribute("name"), el.getAttribute("data-channel-action"), /^(radio|checkbox)$/.test(el.type) && el.value].join();
@@ -1561,17 +1590,19 @@
     }
     // ch.refresh often leaves these out. Without them the next op would not find the element.
     ["data-channel-id", "id"].forEach(function (name) {
-      var value = target.getAttribute(name);
-      if (value && !next.hasAttribute(name) && !qs(having(name, value), next)) next.setAttribute(name, value);
+      var value = Element.prototype.getAttribute.call(target, name);
+      if (value && !Element.prototype.hasAttribute.call(next, name) && !Element.prototype.querySelector.call(next, having(name, value))) {
+        Element.prototype.setAttribute.call(next, name, value);
+      }
     });
     // Reason: a throw while restoring kept values only warns. It does not
     // replace a morph error, and it does not create an op error when the
     // morph succeeded.
     try {
-      Idiomorph.morph(target, next, { callbacks: MORPH_CALLBACKS });
+      morph(target, next);
     } finally {
       try {
-        var root = target.parentNode ? target : qs(targetSel); // another tag is another element
+        var root = nativeRead(global.Node, "parentNode", target) ? target : qs(targetSel); // another tag is another element
         if (root) {
           paintedAnew(root);
           restoreKeepValues(root, keepSnap);

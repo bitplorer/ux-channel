@@ -23,10 +23,11 @@
     "addEventListener", "appendChild", "childNodes", "classList", "click", "clientHeight", "cloneNode", "closest", "constructor",
     "contains", "dataset", "dispatchEvent", "firstChild", "firstElementChild", "focus", "getAttribute", "getAttributeNames", "getAttributeNode",
     "getBoundingClientRect", "getClientRects", "hasAttribute", "hasOwnProperty", "hidePopover", "innerHTML",
-    "insertAdjacentHTML", "insertBefore", "isConnected", "isContentEditable", "localName", "matches", "moveBefore",
-    "nextSibling", "nodeType", "outerHTML", "parentElement", "parentNode", "querySelector", "querySelectorAll",
+    "insertAdjacentElement", "insertAdjacentHTML", "insertBefore", "isConnected", "isContentEditable", "localName", "matches", "moveBefore",
+    "nextElementSibling", "nextSibling",
+    "nodeType", "nodeValue", "outerHTML", "parentElement", "parentNode", "previousSibling", "querySelector", "querySelectorAll",
     "releasePointerCapture", "removeAttribute", "removeChild", "removeEventListener", "replaceChildren",
     "replaceWith", "scrollIntoView", "scrollLeft", "scrollTo", "scrollTop", "setAttribute", "setAttributeNode",
-    "setPointerCapture", "showPopover", "textContent", "toString"
+    "setPointerCapture", "showPopover", "textContent", "toString", "toggleAttribute"
   ]
 }

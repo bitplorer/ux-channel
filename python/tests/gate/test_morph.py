@@ -18,6 +18,8 @@ WANT = {
     "rows: a checked box": False,
     "warns: rows without an id": 1,
     "warns: not with one": 0,
+    "warns: a long list without ids": 1,
+    "warns: not for a long list with ids": 0,
     "warns: not for the fields of a form": 0,
     "details: opened by the visitor": [True, True, True],
     "details: closed by the visitor": [False, False, False],
@@ -30,7 +32,12 @@ WANT = {
     "the target keeps its id": ["c", "r"],
     "another tag": ["section", "c", 1],
     "a form with a field named id": ["2", 1, "2"],
-    "a form with a field named attributes": [True, "class", "b", "2", "2", "2end"],
+    # Idiomorph reads these of the form and would get the field.
+    **{
+        f"a form with a field named {name}{target}": ["2" if target else "top 2 end", 1, "b", "2"]
+        for name in ("attributes", "childNodes", "hasAttribute", "nextSibling", "parentNode", "tagName")
+        for target in ("", ", the target")
+    },
     "a sent form is emptied": ["", False],
     "a script does not run": [True, "2"],
     "a frame loads with its new limits": ["sandbox", "src", "sandbox", "src"],

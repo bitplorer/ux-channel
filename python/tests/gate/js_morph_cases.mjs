@@ -28,6 +28,7 @@ const opens = (first, click, ...paints) => ({ html: region(details(first)), asyn
   for (const open of paints) { await push(t, details(open, "new")); seen.push(await opened(t)); }
   return seen;
 } });
+const form = (kind, name, n, id = "") => `<form class="${kind}" ${id && `id="${id}"`}><input name="${name}" value="${n}"><b>${n}</b></form>`;
 const wide = `<div style="width: 900px; height: 900px">x</div>`;
 const box = (attr, inner = wide) => `<div ${attr} style="overflow: auto; width: 200px; height: 200px; scroll-behavior: smooth">${inner}</div>`;
 const page = (inner) => `<div style="width: 3000px; height: 3000px">${inner}</div>`;
@@ -41,7 +42,7 @@ const scrolled = (before, after) => ({ html: page(region(before)), async run(t) 
 const warned = (first, then) => ({ html: region(first), async run(t) {
   await warnings(t);
   await push(t, then); await push(t, then);
-  return t.ev(`warned.filter((text) => /rows without an id/.test(text)).length`);
+  return t.ev(`warned.filter((text) => /rows without an id|list without ids/.test(text)).length`);
 } });
 
 export const cases = {
@@ -54,6 +55,8 @@ export const cases = {
   } },
   "warns: rows without an id": warned(list(without, 1, 2), list(without, 1)  + list(without, 2, 3)),
   "warns: not with one": warned(list(withId, 1, 2), list(withId, 2, 3)),
+  "warns: a long list without ids": warned("", `<ul>${"<li>x</li>".repeat(200)}</ul>`),
+  "warns: not for a long list with ids": warned("", `<ul>${Array.from({ length: 200 }, (_, n) => `<li id="n${n}">x</li>`).join("")}</ul>`),
   "warns: not for the fields of a form": warned("", `<form><p><input name="a"></p><p><input name="b"></p><p><input type="radio" name="c" value="1"></p><p><input type="radio" name="c" value="2"></p></form>`),
   "details: opened by the visitor": opens(false, true, false, false),
   "details: closed by the visitor": opens(true, true, true, true),
@@ -88,11 +91,12 @@ export const cases = {
     await push(t, `<form><input name="id" value="2"><b>2</b></form>`);
     return t.ev(`[document.querySelector("form").textContent, document.querySelectorAll("form").length, document.querySelector("form input").value]`);
   } },
-  "a form with a field named attributes": { html: region(`<form class="a" title="t"><input name="attributes" value="1"><b>1</b></form>`), async run(t) {
-    await t.ev(`window.form = document.querySelector("form"); 0`);
-    await push(t, `<form class="b"><input name="attributes" value="2"><b>2</b></form><p>end</p>`);
-    return t.ev(`[form.isConnected, form.getAttributeNames().join(), form.className, form.textContent, form.elements[0].value, r.textContent]`);
-  } },
+  // Members of the form that Idiomorph reads. Once inside the target, once as the target.
+  ...Object.fromEntries(["attributes", "childNodes", "hasAttribute", "nextSibling", "parentNode", "tagName"].flatMap((name) => ["", "r"].map((id) => [`a form with a field named ${name}${id && ", the target"}`,
+    { html: id ? form("a", name, 1, id) : region("<p>top</p>" + form("a", name, 1)), async run(t) {
+      await t.push(id ? { op: "morph", target: "#r", html: form("b", name, 2) } : paint("<p>top</p>" + form("b", name, 2) + "<p>end</p>"));
+      return t.ev(`[document.body.innerText.trim().split(/\\s+/).join(" "), document.forms.length, document.forms[0].className, document.forms[0].elements[0].value]`);
+    } }]))),
   "a sent form is emptied": { html: region(`<form data-channel-action="add"><input name="text"><input type="checkbox" name="c"><button id="s">x</button></form>`), async run(t) {
     await t.ev(`document.querySelector("form input").focus(); document.execCommand("insertText", false, "milk"); document.querySelector("[name=c]").click(); 0`);
     await t.click("s");
