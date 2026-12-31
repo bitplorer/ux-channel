@@ -1,5 +1,5 @@
 """
-``ssr_state`` — session values (server draft) that drive region re-paint.
+``ssr_state`` — session values (server state) that drive region re-paint.
 
 A session value belongs to one visitor: it is keyed by the subject of the
 verified Cap of the action that reads or writes it. A host that knows the
@@ -206,7 +206,7 @@ class SessionVar:
         full = self._full_key()
         if full is None:
             return copy.deepcopy(d)
-        return self._ui.ch.draft.get(full, d)
+        return self._ui.ch.shared.get(full, d)  # per visitor: the key carries the subject
 
     def get(self, default: Any = None) -> Any:
         self._ui._track(self.key)
@@ -260,7 +260,7 @@ class SessionVar:
 
     def reset(self) -> None:
         """Drop stored value; next read returns ``default``."""
-        self._ui.ch.draft.clear(self._write_key())
+        self._ui.ch.shared.clear(self._write_key())
         self._ui._mark_dirty(self.key)
 
 

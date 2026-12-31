@@ -58,12 +58,12 @@ def build_soak_app(
 
     @ch.region
     def soak_badge(ctx):  # type: ignore[no-untyped-def]
-        n = int(ch.draft.get("n", 0) or 0)
+        n = int(ch.shared.get("n", 0) or 0)
         return f'<b data-channel-id="soak_badge">{n}</b>'
 
-    @ch.on(refresh=[soak_badge], idempotent=False)
+    @ch.on(refresh=[soak_badge])
     def soak_inc():  # type: ignore[no-untyped-def]
-        ch.draft.incr("n")
+        ch.shared.incr("n")
 
     @ch.on(idempotent=True)
     def soak_ping():  # type: ignore[no-untyped-def]
@@ -74,7 +74,7 @@ def build_soak_app(
         return {
             "ok": True,
             "webrtc": ch.webrtc.diagnose(),
-            "n": ch.draft.get("n", 0),
+            "n": ch.shared.get("n", 0),
         }
 
     # expose channel for harness ticket minting in inline mode

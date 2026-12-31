@@ -21,6 +21,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol
 
 from ux_channel.devtools.ticket_revoke import RTC_TICKET_SALT
+from ux_channel.render.html import Attrs
 
 _log = logging.getLogger(__name__)
 
@@ -977,11 +978,11 @@ class WebRTCPlane:
         prefer_ws: bool = True,
     ) -> dict[str, str]:
         if not self.enabled:
-            return {}
-        attrs = {
+            return Attrs()
+        attrs = Attrs({
             "data-channel-webrtc-rtc": self.path,
             "data-channel-webrtc-room": rtc_name(room or DEFAULT_ROOM),
-        }
+        })
         if prefer_ws:
             attrs["data-channel-webrtc-ws"] = self.ws_path
         if auto:

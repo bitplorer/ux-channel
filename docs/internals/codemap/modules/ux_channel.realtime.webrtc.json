@@ -57,7 +57,8 @@
    ],
    "module_level": [
     "ux_channel.devtools.ticket_revoke",
-    "ux_channel.protocol.serde"
+    "ux_channel.protocol.serde",
+    "ux_channel.render.html"
    ],
    "type_checking": []
   },

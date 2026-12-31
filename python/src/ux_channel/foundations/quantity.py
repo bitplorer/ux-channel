@@ -7,7 +7,7 @@ Power public::
     Quantity.from_store(magnitude, unit, *, source, revision=0, principal=None)
 
 Builds ``Provenance`` internally. Prefer this over hand-building provenance.
-Session and draft values may hold **references** (order_id, sku), never a ``Quantity``.
+Session and shared values may hold **references** (order_id, sku), never a ``Quantity``.
 """
 
 from __future__ import annotations

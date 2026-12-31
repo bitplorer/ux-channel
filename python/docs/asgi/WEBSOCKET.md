@@ -32,7 +32,7 @@ Same doors as SSE where applicable:
 |---------|----------|
 | `push_require_auth` | Production fail-closed on connect without ticket/token/public topics |
 | `push_token` | When set, required for private connect/subscribe |
-| **Tickets** | `ch.sign_push` / `ch.sign_ws` (identical HMAC) |
+| **Tickets** | `ch.sign_push`, the same for SSE and WebSocket |
 | **Public prefixes** | `public.*` open when `push_allow_public` |
 | **Origin** | `allowed_origins` / `enforce_same_origin` via `check_ws_origin` |
 | **Actions** | Caps still verified; `ws_allow_actions=False` disables Intent over WS |
@@ -86,15 +86,13 @@ Same doors as SSE where applicable:
 ## Server usage
 
 ```python
-from ux_channel.render.kit import attr_string
-
 # Feeder (same as SSE)
 ch.live.publish("public.rates", ticker)
 
 # Private page
-ticket = ch.sign_ws("shop.lobby", sub=user_id)
+ticket = ch.sign_push("shop.lobby", sub=user_id)
 # body:
-attr_string(ch.body_attrs(ws=True, push_topic="shop.lobby", push_ticket=ticket))
+ch.body_attrs(ws=True, push_topic="shop.lobby", push_ticket=ticket)
 ```
 
 ### Config / env

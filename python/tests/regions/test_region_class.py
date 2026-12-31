@@ -11,11 +11,11 @@ def test_use_mount_render_action_button_page():
 
     class CartBadge(Region):
         def render(self, ctx):
-            return f"<b>{self.ch.draft.get('n', 0)}</b>"
+            return f"<b>{self.ch.shared.get('n', 0)}</b>"
 
         @Region.action
         def add(self, product_id: str = "sku"):
-            self.ch.draft.set("n", self.ch.draft.get("n", 0) + 1)
+            self.ch.shared.set("n", self.ch.shared.get("n", 0) + 1)
 
         @Region.action(refresh=False, name="cart.noop")
         def noop(self):
@@ -48,15 +48,15 @@ def test_refresh_targets_class_and_self():
 
     class Header(Region):
         def render(self, ctx):
-            return f"<h1>{self.ch.draft.get('n', 0)}</h1>"
+            return f"<h1>{self.ch.shared.get('n', 0)}</h1>"
 
     class Body(Region):
         def render(self, ctx):
-            return f"<p>{self.ch.draft.get('n', 0)}</p>"
+            return f"<p>{self.ch.shared.get('n', 0)}</p>"
 
         @Region.action(refresh=[Header, True])
         def inc(self):
-            self.ch.draft.set("n", self.ch.draft.get("n", 0) + 1)
+            self.ch.shared.set("n", self.ch.shared.get("n", 0) + 1)
 
     header = ch.use(Header)
     body = ch.use(Body)

@@ -190,6 +190,17 @@ def reload(*, meta: Optional[Mapping[str, Any]] = None) -> Op:
     return _op("reload", meta=dict(meta) if meta else None)
 
 
+def refresh(*targets: str, meta: Optional[Mapping[str, Any]] = None) -> Op:
+    """The page fetches itself and paints these elements as it shows them now.
+
+    For what else an action changed: ``refresh("#cart", "#total")``. Give each an ``id``. The
+    client does it once, after the answer. Only in the answer to an action, not in a push.
+    """
+    if not targets or not all(isinstance(t, str) and t.strip() for t in targets):
+        raise ValueError("refresh needs one or more CSS selectors")
+    return _op("refresh", targets=list(targets), meta=dict(meta) if meta else None)
+
+
 def push_url(
     href: str, *, replace: bool = False, meta: Optional[Mapping[str, Any]] = None
 ) -> Op:

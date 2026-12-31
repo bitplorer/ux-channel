@@ -88,7 +88,7 @@ def test_howto_covers_core_topics():
         "ch = Channel(",
         "region",
         "control",
-        "draft",
+        "shared",
         "Intent",
         "Result",
         "FastAPI",
@@ -157,5 +157,5 @@ def test_sse_doc_has_security_bottom_line():
 def test_websocket_doc_has_security():
     text = (DOCS / "asgi" / "WEBSOCKET.md").read_text()
     assert "Bottom line" in text
-    assert "sign_ws" in text or "sign_push" in text
+    assert "sign_push" in text
     assert "/ux-channel/ws" in text

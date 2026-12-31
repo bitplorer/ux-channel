@@ -1,8 +1,8 @@
 """Channel — the app-facing façade for ux-channel.
 
-  ``draft`` / ``done`` / ``fail`` / ``webrtc`` / …
+  ``shared`` / ``done`` / ``fail`` / ``webrtc`` / …
 * Does **not** own HTML trees (ux-dom / templates do).
-* Owns registration, capabilities, ephemeral draft, Results, live plane.
+* Owns registration, capabilities, shared UI state, Results, live plane.
 
 See ``Channel.describe()`` and python/docs/start/API_SURFACE.md."""
 
@@ -190,7 +190,7 @@ class UiBuilder:
 
 
 # Public API architecture overview (keep small — decades of DX)
-# Public API: Channel(app) → region → on → control → runtime → draft/done → media → bridge
+# Public API: Channel(app) → region → on → control → runtime → shared/done → media → bridge
 # Power: webrtc, sign_*, live, outcomes, before/after, multi, diagnose, enterprise
 # Demo HTML — ux_channel.render.kit only (not on Channel)
 # Layers: webrtc / scaffold / sfu / otel — never grow root exports
@@ -200,7 +200,8 @@ CHANNEL_PUBLIC_API = (
     "region",
     "control",
     "runtime",  # Placement: script URLs + client (no HTML)
-    "draft",
+    "session",
+    "shared",
     "done",
     "fail",
     "mint",  # CapService.mint — Rust-parity (not sign)
@@ -288,13 +289,13 @@ class Channel:
 
         @ch.region
         def badge(ctx):
-            return f"<b>{ch.draft.get('n', 0)}</b>"
+            return f"<b>{ch.shared.get('n', 0)}</b>"
 
         @ch.on(refresh=[badge])
         def add():
-            ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+            ch.shared.incr("n")
 
-        # markup: ch.control(add).as_dict() + ch.runtime().scripts (Placement)
+        # markup: ch.control(add) + ch.runtime().scripts (Placement)
         # media:  ch.media.plugin(room, sub=…)
         # bridge: ch.bridge.mount_spec + mount_ops / call
 
@@ -304,13 +305,14 @@ class Channel:
     | ``region`` / ``on`` | morph slots + actions |
     | ``control`` | signed attrs for buttons/forms |
     | ``runtime`` | Placement — script URLs (no HTML) |
-    | ``draft`` / ``done`` / ``fail`` / ``refresh`` | state + Result verbs |
+    | ``session`` / ``shared`` | a value per visitor / one for every visitor |
+    | ``done`` / ``fail`` / ``refresh`` | Result verbs |
     | ``media`` | mesh/SFU placement bags |
     | ``bridge`` | npm widget mount_spec + ops |
 
     Power (when you need them)
     --------------------------
-    ``mint`` / ``sign_push`` / ``sign_ws``, ``live``, ``before``/``after``,
+    ``mint`` / ``sign_push``, ``live``, ``before``/``after``,
     ``multi``, ``patch``, ``outcomes``, ``diagnose``, ``audit*``, ``policies``.
 
     Demo only (not production UI kit)
@@ -572,7 +574,7 @@ class Channel:
             "You own: all HTML (ux-dom / templates / React)\n"
             "\n"
             "Public API\n"
-            "  Channel(app) → @region → @on → control → runtime → draft/done\n"
+            "  Channel(app) → @region → @on → control → runtime → shared/done\n"
             "  media.plugin → Placement (attrs, client, scripts[])\n"
             "  bridge.mount_spec → Placement + mount_ops (widgets only)\n"
             "\n"
@@ -818,6 +820,22 @@ class Channel:
     ) -> str:
         return self.registry.mint(action, dict(args or {}), **kwargs)
 
+    def session(self, key: str, default: Any = None, *, refresh: Any = None) -> Any:
+        """One value per visitor, the same cell as ``state(ch).session``::
+
+            step = ch.session("step", 1)
+
+            @ch.on(refresh=[wizard])
+            def next_step():
+                step.add(1)
+
+        The visitor is the subject of the verified Cap: mint it with ``sub=``. Without one a
+        read gives ``default`` and a write raises ``NoSessionSubject``.
+        """
+        from ux_channel.host.state_api import state
+
+        return (self.__dict__.get("st") or state(self)).session(key, default, refresh=refresh)
+
     def sign_push(
         self,
         topic: str,
@@ -826,24 +844,13 @@ class Channel:
         max_age: Optional[int] = None,
         **kwargs: Any,
     ) -> str:
-        """Mint short-lived SSE subscribe ticket for ``topic`` (production push auth)."""
+        """Mint a short-lived subscribe ticket for ``topic``, for SSE and WebSocket (production push auth)."""
         from ux_channel.security.push_security import sign_push_ticket
 
         cfg = self.config
         if cfg is None:
             raise RuntimeError("Channel.sign_push requires a registry with a config")
         return sign_push_ticket(cfg, topic, sub=sub, max_age=max_age, **kwargs)
-
-    def sign_ws(
-        self,
-        topic: str,
-        *,
-        sub: Optional[str] = None,
-        max_age: Optional[int] = None,
-        **kwargs: Any,
-    ) -> str:
-        """Alias of ``sign_push`` — same ticket authorizes SSE and WebSocket."""
-        return self.sign_push(topic, sub=sub, max_age=max_age, **kwargs)
 
     def revoke_ticket(self, ticket: str, *, ttl_s: float | None = None) -> None:
         """Revoke a ticket of this Channel or of an add-on (logout / ban).
@@ -989,8 +996,8 @@ class Channel:
 
         ::
 
-            button("Add", **ch.control(add_item, trust_sku=sku).as_ux_dom())
-            button("Save", **ch.control(save).as_dict())
+            button("Add", **ch.control(add_item, trust_sku=sku))
+            button("Save", **ch.control(save))
 
         ``extra`` adds HTML attributes; ``cap_extra`` is signed into the Cap.
         """

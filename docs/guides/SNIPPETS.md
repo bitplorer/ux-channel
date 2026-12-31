@@ -62,7 +62,7 @@ Learn: boot, region, on, control, done/fail, morph/toast. Do not import ActionRe
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from ux_channel import Channel, ChannelConfig, morph, toast
-from ux_channel.render.kit import attr_string, demo_scripts
+from ux_channel.render.kit import demo_scripts
 
 app = FastAPI()
 ch = Channel(
@@ -72,12 +72,12 @@ ch = Channel(
 
 @ch.region
 def badge(ctx):
-    n = ch.draft.get("n", 0) or 0  # one value for every visitor; st.session has one per visitor
-    return f'<span data-channel-id="badge">Cart ({n})</span>'
+    n = ch.shared.get("n", 0) or 0  # one value for every visitor; ch.session has one per visitor
+    return f'<span>Cart ({n})</span>'
 
-@ch.on(refresh=[badge], idempotent=False)
+@ch.on(refresh=[badge])
 def add(product_id: str = "sku"):
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
     return ch.done()
 
 @ch.on
@@ -88,7 +88,7 @@ def ping():
 def index():
     return (
         "<!doctype html>"
-        + f"<html><head>{demo_scripts(ch)}</head><body {attr_string(ch.body_attrs())}>"
+        + f"<html><head>{demo_scripts(ch)}</head><body {ch.body_attrs()}>"
         + ch.html(badge)
         + f'<button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>'
         + "</body></html>"
@@ -109,7 +109,7 @@ ops = [
     toast("Added"),
     set_text("#count", "1"),
 ]
-# In a handler, prefer ch.done() after draft.change, or return Result(ops=...)
+# In a handler, prefer ch.done() after shared.change, or return Result(ops=...)
 ```
 
 ### Intent and Result (wire types)
@@ -236,6 +236,9 @@ ops = [
 ]
 print([op["op"] if isinstance(op, dict) else op for op in ops][:4])
 ```
+
+For a part of the page that is no region: `ux_channel.protocol.refresh("#cart")`. The page fetches itself and paints
+that part ([how](../../python/docs/client/JS_RUNTIME.md#paint-a-part-of-the-page-again)).
 
 ### sel() / uid_attr() region helpers
 

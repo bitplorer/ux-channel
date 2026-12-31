@@ -35,7 +35,7 @@ push topics without tickets — reject. Prefer soft UI noop only when documented
 
 ## 5. Caps seal authority; loaders re-read truth
 
-Sealed `trust_*` args identify *what* was clicked. Handlers reload DB/draft
+Sealed `trust_*` args identify *what* was clicked. Handlers reload DB/state
 state rather than trusting a full client snapshot.
 
 ## 6. Idempotent by declaration

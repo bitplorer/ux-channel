@@ -14,8 +14,10 @@
    "module_level": [
     "ux_channel.host.channel",
     "ux_channel.realtime.media",
+    "ux_channel.realtime.webrtc",
     "ux_channel.realtime.webrtc_ui",
     "ux_channel.render",
+    "ux_channel.render.html_document",
     "ux_channel.render.kit",
     "ux_channel_ux_dom.control"
    ],
@@ -46,6 +48,7 @@
   "layer": "render",
   "path": "python/src/ux_channel/render/html.py",
   "public": [
+   "Attrs",
    "ControlAttrs",
    "action_attrs",
    "attr_escape",
@@ -56,6 +59,21 @@
    "json_script"
   ],
   "symbols": {
+   "Attrs": {
+    "bases": [
+     "dict"
+    ],
+    "doc": "Attributes as a dict. In a string template they are their HTML: ``<body {ch.body_attrs()}>``.",
+    "kind": "class",
+    "methods": {
+     "__str__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> str"
+     }
+    },
+    "public": true
+   },
    "ControlAttrs": {
     "bases": [],
     "doc": "Ingestible control binding for any UI library.",
@@ -65,6 +83,11 @@
       "doc": "",
       "kind": "function",
       "signature": "(self, other: Any) -> str"
+     },
+     "__getitem__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, name: str) -> str | bool"
      },
      "__html__": {
       "doc": "",
@@ -129,6 +152,11 @@
       "doc": "Signed capability token if minted.",
       "kind": "function",
       "signature": "(self) -> str | None"
+     },
+     "keys": {
+      "doc": "With ``__getitem__`` what ``**attrs`` needs.",
+      "kind": "function",
+      "signature": "(self) -> Any"
      }
     },
     "public": true

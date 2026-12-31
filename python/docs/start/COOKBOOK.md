@@ -5,35 +5,33 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 ## Counter
 
-`ch.draft` holds one value for every visitor: they all count together.
+`ch.shared` holds one value for every visitor: they all count together.
 
 ```python
 @ch.region
 def counter(ctx):
-    n = ch.draft.get("n", 0)
-    return f'<span data-channel-id="counter">{n}</span>'
+    n = ch.shared.get("n", 0)
+    return f'<span>{n}</span>'
 
 @ch.on(refresh=[counter])
 def inc():
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
     return ch.done()
 ```
 
 ## Flash message region
 
-`st.session` holds one value per visitor. Mint the Cap with `sub=`, see
+`ch.session` holds one value per visitor. Mint the Cap with `sub=`, see
 [STATE.md](../state/STATE.md).
 
 ```python
-from ux_channel import state
 from ux_channel.render import esc
 
-st = state(ch)
-message = st.session("flash", "")
+message = ch.session("flash", "")
 
 @ch.region
 def flash(ctx):
-    return f'<div data-channel-id="flash">{esc(message())}</div>'
+    return f'<div>{esc(message())}</div>'
 
 @ch.on(refresh=[flash])
 def save():
@@ -58,7 +56,7 @@ Wire: `ch.control(save)` without trust for free-typed fields; use `trust_user_id
 ```python
 @ch.on(refresh=["kpi.row", "chart.main", "flash.bar"])
 def apply_filters(period: str = "7d"):
-    st.session("period", "7d").set(period)  # each visitor has a filter
+    ch.session("period", "7d").set(period)  # each visitor has a filter
     return ch.done(notice=f"Period {period}")
 ```
 
@@ -77,7 +75,7 @@ r = client.post(
 
 ```python
 ch.live.publish("sarrafa.board", "board.ticker", "board.rates")
-# HTML: attr_string(ch.body_attrs(push_topic="sarrafa.board"))
+# HTML: ch.body_attrs(push_topic="sarrafa.board")
 ```
 
 See [SSE.md](../asgi/SSE.md).

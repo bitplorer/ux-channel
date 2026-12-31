@@ -30,7 +30,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
         ┌─────────────────────────────────────┐
         │  Application (learn once)                 │
         │  boot region on control scripts     │
-        │  draft done fail webrtc             │
+        │  shared done fail webrtc            │
         │  agents(ch)  state(ch)  attach_audit│
         └─────────────────┬───────────────────┘
                           │
@@ -65,8 +65,9 @@ from ux_channel import Channel, ChannelConfig, Region, agents, state, attach_aud
 | `@ch.on` | Action (+ optional refresh) |
 | `ch.control(...)` | Signed attrs for your button/form |
 | `ch.runtime()` | Client runtime script URLs (`demo_scripts(ch)` in `render.kit` makes the tags) |
-| `ch.body_attrs(...)` | Body data-* as a dict (SSE/WS/WebRTC) |
-| `ch.draft` | Ephemeral UI state, one value for every visitor |
+| `ch.body_attrs(...)` | Body data-* (SSE/WS/WebRTC): a dict, and its HTML in `<body {ch.body_attrs()}>` |
+| `ch.session("n", 0)` | One value per visitor |
+| `ch.shared` | Ephemeral UI state, one value for every visitor |
 | `ch.done` / `ch.fail` / `ch.refresh` | Result verbs |
 | `ch.webrtc` | P2P plane (tickets, paths) |
 | `ch.diagnose()` | Health, no secrets |

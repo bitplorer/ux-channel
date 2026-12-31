@@ -30,7 +30,6 @@ from ux_channel.bridge.bridge_api import (
 )
 from ux_channel.protocol.ops import bridge_call
 from ux_channel.render.kit import (
-    attr_string,
     demo_scripts,
 )
 
@@ -82,7 +81,7 @@ _START: dict[str, Any] = {
 
 
 def _state() -> dict[str, Any]:
-    return ch.draft.get("scene3d", _START)
+    return ch.shared.get("scene3d", _START)
 
 
 def _change(edit: Any) -> dict[str, Any]:
@@ -92,7 +91,7 @@ def _change(edit: Any) -> dict[str, Any]:
         edit(s)
         return s
 
-    return ch.draft.change("scene3d", run, default=_START)
+    return ch.shared.change("scene3d", run, default=_START)
 
 
 def _props() -> dict[str, Any]:
@@ -353,7 +352,7 @@ def index():
                 label,
                 type="button",
                 className=cls,
-                **ch.control(action).as_ux_dom(),
+                **ch.control(action),
             )
 
         doc = Document(
@@ -406,11 +405,11 @@ def index():
         )
         html = str(doc(page))
         if "<body" in html:
-            html = html.replace("<body", f"<body {attr_string(ch.body_attrs())}", 1)
+            html = html.replace("<body", f"<body {ch.body_attrs()}", 1)
         else:
             html = (
                 f"<!doctype html><html><head></head>"
-                f"<body {attr_string(ch.body_attrs())}>{html}</body></html>"
+                f"<body {ch.body_attrs()}>{html}</body></html>"
             )
         return HTMLResponse(html)
     except ImportError:
@@ -418,7 +417,7 @@ def index():
             f"""<!doctype html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <style>{CSS}</style>{scripts}{extra}</head>
-<body {attr_string(ch.body_attrs())}>
+<body {ch.body_attrs()}>
 <div class="wrap">
   <header>
     <div class="tags"><span>HTML</span><span>ux-channel</span><span>three.js</span></div>

@@ -109,7 +109,7 @@ and change only what a variable sets; an empty one counts as not set. Switches t
 |---------|---------------|--------------|
 | Caps | Stateless HMAC | Same secret on all pods |
 | Once / idempotency / rate | Memory OK for dev | **Redis** |
-| Draft / state | Memory | Redis / DB |
+| State | Memory | Redis / DB |
 | Static JS | `/ux-channel/static` | CDN optional; **one package copy** |
 
 ## Client body

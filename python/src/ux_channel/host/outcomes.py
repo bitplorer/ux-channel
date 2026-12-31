@@ -140,30 +140,30 @@ class Fail:
         return Result.failure(code, message, **kwargs)
 
 
-class DraftBag:
+class SharedState:
     """
-    Ephemeral UI drafts — not business truth.
+    Ephemeral UI state — not business truth.
 
     One value for every visitor. What belongs to one visitor (a typed form, a
-    message, a filter) goes into ``state(ch).session``.
+    message, a filter) goes into ``ch.session``.
 
     ``get`` / ``set`` are each atomic; the **pair** is not (see ``state`` module).
 
     Preferred patterns::
 
         # feels like get/set — CAS commit on exit
-        with ch.draft.edit("n", default=0) as slot:
+        with ch.shared.edit("n", default=0) as slot:
             slot.value += 1
 
         # same inside async actions
-        async with ch.draft.edit("n", default=0) as slot:
+        async with ch.shared.edit("n", default=0) as slot:
             slot.value += 1
 
         # pure transform under the store lock
-        ch.draft.change("n", lambda n: n + 1, default=0)
+        ch.shared.change("n", lambda n: n + 1, default=0)
 
         # dict fields
-        ch.draft.merge("board", title=title, columns=4)
+        ch.shared.merge("board", title=title, columns=4)
     """
 
     def __init__(self, channel: Any):
@@ -228,7 +228,7 @@ class Outcomes:
     def __init__(self, channel: Any):
         self.ch = channel
         self.fail = Fail(channel)
-        self.draft = DraftBag(channel)
+        self.shared = SharedState(channel)
         self._auto: ContextVar[Any] = ContextVar("ux_channel_refresh", default=None)
 
     @contextmanager
@@ -464,7 +464,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
     channel.refresh = outcomes.refresh  # region reload (overrides morph helper name)
     channel.notice = outcomes.notice
     channel.filter = outcomes.filter
-    channel.draft = outcomes.draft
+    channel.shared = outcomes.shared
 
     # removed from product surface — keep only if tests still need via registry path
     # do NOT bind: ok, err, view, sync, notify, search
@@ -485,10 +485,6 @@ def attach_outcomes(channel: Any) -> Outcomes:
         roles: Sequence[str] = (),
         audit: bool = False,
         uploads: Optional[Uploads] = None,
-        after: Sequence[Any] = (),
-        toast: Optional[str] = None,
-        login: bool = False,
-        toast_level: str = "info",
         replace: bool = False,
     ):
         """
@@ -525,12 +521,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 replace=replace,
             )(fn)
 
-        rev = resolve_uids(refresh) if refresh else resolve_uids(after)
-        if toast is not None and notice is None:
-            notice = toast
-        if toast_level and notice_level == "info":
-            notice_level = toast_level
-        need_auth = auth or login
+        rev = resolve_uids(refresh)
         explicit_name = name if isinstance(name, str) else None
 
         def decorator(fn: Handler):
@@ -584,7 +575,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
             user_fn.__wrapped__ = fn  # type: ignore[attr-defined]  # keeps @agent_tool readable
             user_fn.__name__ = getattr(fn, "__name__", action_name)
             user_fn.__doc__ = fn.__doc__
-            if need_auth:
+            if auth:
                 user_fn = _auth_wrap(channel, user_fn)
 
             registered = book.command(
@@ -592,7 +583,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 revalidate=rev,
                 toast=notice,
                 toast_level=notice_level,
-                policy=ActionPolicy(once=once, roles=roles or (), audit=audit, login=need_auth),
+                policy=ActionPolicy(once=once, roles=roles or (), audit=audit, login=auth),
                 idempotent=idempotent,
                 uploads=uploads,
                 replace=replace,
@@ -634,7 +625,8 @@ CHANNEL_PUBLIC = frozenset(
         "patch",
         "notice",
         "filter",
-        "draft",
+        "session",
+        "shared",
         "snapshot",
         # UI protocol (minimal)
         "control",

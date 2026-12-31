@@ -59,13 +59,13 @@ def test_push_url_unsafe_noop():
     assert (op.get("op") if isinstance(op, dict) else op.to_dict().get("op")) == "noop"
 
 
-def test_draft_edit_concurrency_400():
+def test_shared_edit_concurrency_400():
     ch, _ = _ch()
-    ch.draft.set("counter", 0)
+    ch.shared.set("counter", 0)
 
     def worker():
         for _ in range(50):
-            with ch.draft.edit("counter", default=0) as slot:
+            with ch.shared.edit("counter", default=0) as slot:
                 slot.value = int(slot.value or 0) + 1
 
     th = [threading.Thread(target=worker) for _ in range(8)]
@@ -73,7 +73,7 @@ def test_draft_edit_concurrency_400():
         t.start()
     for t in th:
         t.join()
-    assert ch.draft.get("counter") == 400
+    assert ch.shared.get("counter") == 400
 
 
 def test_live_ws_publish_roundtrip():

@@ -166,7 +166,7 @@ A start that fails adds no routes to the app. One app can have more than one Cha
 ## HTML shell
 
 ```python
-from ux_channel.render.kit import attr_string, demo_scripts
+from ux_channel.render.kit import demo_scripts
 
 @app.get("/", response_class=HTMLResponse)
 def index():
@@ -175,7 +175,7 @@ def index():
 <head>
   {demo_scripts(ch)}
 </head>
-<body {attr_string(ch.body_attrs())}>
+<body {ch.body_attrs()}>
   {ch.html(my_region)}
   <!-- controls: ch.control(...).as_dict() → HTML attributes -->
 </body>
@@ -532,7 +532,7 @@ Same security knobs as FastAPI.
 ## Live SSE push
 
 ```python
-attr_string(ch.body_attrs(push_topic="live.board"))
+ch.body_attrs(push_topic="live.board")
 # GET /ux-channel/push/live.board — EventSource auto-wired by ux-channel.js
 ```
 

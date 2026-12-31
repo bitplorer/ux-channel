@@ -146,14 +146,6 @@
       "kind": "function",
       "signature": "(self) -> Any"
      },
-     "draft": {
-      "decorators": [
-       "property"
-      ],
-      "doc": "",
-      "kind": "function",
-      "signature": "(self) -> Any"
-     },
      "flash": {
       "doc": "Write app flash payload; pair with @ch.region(\"app.flash\").",
       "kind": "function",
@@ -163,6 +155,14 @@
       "doc": "",
       "kind": "function",
       "signature": "(self, name: str, default: Any=None) -> Any"
+     },
+     "shared": {
+      "decorators": [
+       "property"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> Any"
      },
      "subject": {
       "decorators": [

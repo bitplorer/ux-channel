@@ -24,7 +24,6 @@ from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel, ChannelConfig, Region
 from ux_channel.render.kit import (
-    attr_string,
     demo_button,
     demo_page,
     demo_scripts,
@@ -49,7 +48,7 @@ _START: dict[str, Any] = {
 
 
 def _state() -> dict[str, Any]:
-    return ch.draft.get("live", _START)
+    return ch.shared.get("live", _START)
 
 
 def _change(edit: Any) -> dict[str, Any]:
@@ -59,7 +58,7 @@ def _change(edit: Any) -> dict[str, Any]:
         edit(s)
         return s
 
-    return ch.draft.change("live", run, default=_START)
+    return ch.shared.change("live", run, default=_START)
 
 
 def _spark(vals: list[float], color: str, w: int = 200, h: int = 44) -> str:
@@ -414,16 +413,16 @@ def index():
         )
         html = str(doc(raw(body)))
         if "<body" in html:
-            html = html.replace("<body", f"<body {attr_string(ch.body_attrs(push_topic=TOPIC))}", 1)
+            html = html.replace("<body", f"<body {ch.body_attrs(push_topic=TOPIC)}", 1)
         else:
-            html = f"<!doctype html><html><body {attr_string(ch.body_attrs(push_topic=TOPIC))}>{html}</body></html>"
+            html = f"<!doctype html><html><body {ch.body_attrs(push_topic=TOPIC)}>{html}</body></html>"
         return HTMLResponse(html)
     except ImportError:
         return HTMLResponse(
             f"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>SSE auto-tick</title><style>{CSS}</style>{scripts}{SSE_JS}</head>
-<body {attr_string(ch.body_attrs(push_topic=TOPIC))}>{body}</body></html>"""
+<body {ch.body_attrs(push_topic=TOPIC)}>{body}</body></html>"""
         )
 
 
