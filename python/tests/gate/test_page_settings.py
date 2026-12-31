@@ -21,7 +21,6 @@ WANT = {
     "inspector": 0,
     "media": 0,
 }
-both = pytest.mark.parametrize("morph", ["plain", "idiomorph"])
 
 
 @pytest.fixture(scope="module")
@@ -30,42 +29,37 @@ def seen() -> dict:
 
 
 @pytest.mark.browser
-@both
 @pytest.mark.parametrize("kind", ["form", "image", "image id"])
 @pytest.mark.parametrize("case", WANT)
-def test_a_painted_element_brings_no_settings(seen, case, kind, morph):
-    assert seen[f"{case}: {kind} {morph}"] == WANT[case]
+def test_a_painted_element_brings_no_settings(seen, case, kind):
+    assert seen[f"{case}: {kind}"] == WANT[case]
 
 
 @pytest.mark.browser
-@both
 @pytest.mark.parametrize("name", ["tagName", "disabled", "elements", "id"])
-def test_a_form_works_with_a_field_of_any_name(seen, name, morph):
-    assert seen[f"field: {name} {morph}"] == ["", 1]
+def test_a_form_works_with_a_field_of_any_name(seen, name):
+    assert seen[f"field: {name}"] == ["", 1]
 
 
 @pytest.mark.browser
-@both
-def test_an_element_is_no_setting_of_the_page(seen, morph):
-    assert seen[f"window names {morph}"] == []
+def test_an_element_is_no_setting_of_the_page(seen):
+    assert seen["window names"] == []
 
 
 @pytest.mark.browser
-@both
-def test_an_element_does_not_stand_in_for_a_loaded_script(seen, morph):
-    assert seen[f"loaded flags {morph}"] == [True, "object", True, False]
-    assert seen[f"library names {morph}"] == [True, 0]
+def test_an_element_does_not_stand_in_for_a_loaded_script(seen):
+    assert seen["loaded flags"] == [True, "object", True, False]
+    assert seen["library names"] == [True, 0]
 
 
 @pytest.mark.browser
-@both
-def test_a_form_with_a_field_remove_can_be_removed(seen, morph):
-    assert seen[f"field remove {morph}"] == 0
+def test_a_form_with_a_field_remove_can_be_removed(seen):
+    assert seen["field remove"] == 0
 
 
 @pytest.mark.browser
 def test_the_lists_hold_every_name_that_our_scripts_read(seen):
-    document, form = seen["names plain"]
+    document, form = seen["names"]
     assert set(document) <= set(NAMES["document_names"])
     # A field may have these two names: our scripts do not rely on them for a form.
     assert set(form) - {"tagName", "className"} <= set(NAMES["form_names"])

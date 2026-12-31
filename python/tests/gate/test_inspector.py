@@ -38,7 +38,6 @@ def seen() -> dict:
     return run_cases("js_inspector_cases.mjs")
 
 
-@pytest.mark.parametrize("morph", ["plain", "idiomorph"])
 @pytest.mark.parametrize("case", WANT)
-def test_inspector(seen, case, morph):
-    assert seen[f"{case} {morph}"] == WANT[case]
+def test_inspector(seen, case):
+    assert seen[case] == WANT[case]

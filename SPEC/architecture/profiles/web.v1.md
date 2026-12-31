@@ -28,4 +28,4 @@ profiles: ["web.v1"]
 ## Assumptions
 
 - DOM document exists.  
-- Idiomorph optional; replace strategies documented in driver README.
+- `ux-channel.js` has Idiomorph inside: a morph keeps the elements that are there.

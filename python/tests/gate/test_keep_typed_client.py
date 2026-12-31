@@ -1,6 +1,6 @@
 """``applyResult(result, {keepTyped: true})``: HTML that nobody asked for overwrites no typed text (ux-compose #226).
 
-The real client in jsdom, with and without Idiomorph.
+The real client in jsdom.
 """
 
 from __future__ import annotations
@@ -9,7 +9,7 @@ import json
 
 import pytest
 
-from gate.test_second_submit import libs, run
+from gate.test_second_submit import run
 
 _STEPS = """
     const at = (name) => doc.querySelector(`[name=${name}]`);
@@ -52,9 +52,8 @@ _TYPED = ["typed item", "typed note", "typed pw", True, False, True, "M", ["S", 
 _PAINTED = ["", "", "", False, True, False, "S", []]
 
 
-@libs
 @pytest.mark.parametrize("opts, kept", [("{ keepTyped: true }", _TYPED), ("undefined", _PAINTED)])
-def test_every_kind_of_changed_field_stays_and_an_untouched_one_is_new(opts, kept, idiomorph):
+def test_every_kind_of_changed_field_stays_and_an_untouched_one_is_new(opts, kept):
     seen, twice = run(
         f"""{_STEPS}{_CHANGE}
         await apply({json.dumps(_page(size="L", extra="<p>new</p>"))}, {opts});
@@ -63,13 +62,11 @@ def test_every_kind_of_changed_field_stays_and_an_untouched_one_is_new(opts, kep
         return [seen, state()];
         """,
         _page(),
-        idiomorph,
     )
     assert (seen, twice) == ([*kept, "L"], [*kept, "M"])
 
 
-@libs
-def test_a_form_that_may_show_another_record_is_painted_anew_and_says_so(idiomorph):
+def test_a_form_that_may_show_another_record_is_painted_anew_and_says_so():
     value, told = run(
         f"""{_STEPS}
         t.type(at("note"), "typed note");
@@ -77,7 +74,6 @@ def test_a_form_that_may_show_another_record_is_painted_anew_and_says_so(idiomor
         return [at("note").value, toasts()];
         """,
         _page(),
-        idiomorph,
     )
     assert (value, told) == ("", ["Your last change was not kept"])
 
@@ -86,7 +82,6 @@ _NR = """<div data-channel-id="todo"><form><input name="item"><input type="hidde
   <button data-channel-action="add">Add</button></form></div>"""  # paint(2) shows the record cap-2
 
 
-@libs
 @pytest.mark.parametrize(
     "steps",
     [
@@ -99,7 +94,7 @@ _NR = """<div data-channel-id="todo"><form><input name="item"><input type="hidde
     ],
     ids=["answer", "answer after next", "keepTyped", "keepTyped after an answer", "record gone, another left"],
 )
-def test_text_never_reaches_another_record_when_a_widget_filled_the_hidden_number(steps, idiomorph):
+def test_text_never_reaches_another_record_when_a_widget_filled_the_hidden_number(steps):
     shown, told = run(
         f"""{_STEPS}
         const pick = (nr) => {{ at("nr").value = nr; change(at("nr")); }};
@@ -107,13 +102,11 @@ def test_text_never_reaches_another_record_when_a_widget_filled_the_hidden_numbe
         return [state(), toasts()];
         """,
         _NR,
-        idiomorph,
     )
     assert (shown, told) == (["", "cap-2"], ["Your last change was not kept"])
 
 
-@libs
-def test_a_changed_field_that_is_gone_is_dropped_and_no_value_is_logged_or_stored(idiomorph):
+def test_a_changed_field_that_is_gone_is_dropped_and_no_value_is_logged_or_stored():
     out = run(
         f"""{_STEPS}{_CHANGE}
         await apply('<div data-channel-id="todo"><p>empty</p></div>', {{ keepTyped: true }});
@@ -122,7 +115,6 @@ def test_a_changed_field_that_is_gone_is_dropped_and_no_value_is_logged_or_store
           errors: t.win.uxChannel.lastErrors() }};
         """,
         _page(),
-        idiomorph,
     )
     assert out["told"] == [] and out["calls"] == 0 and out["stored"] == [0, 0, ""]
     assert sorted(line.split()[-1] for line in out["log"]) == sorted(

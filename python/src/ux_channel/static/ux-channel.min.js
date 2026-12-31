@@ -880,10 +880,10 @@
   }
 
   function closestChannelRoot(el) {
-    var node = el && el.parentNode;
+    var node = el && nativeRead(global.Node, "parentNode", el);
     while (node && node.nodeType === 1) {
       if (node.getAttribute && node.getAttribute("data-channel-id")) return node;
-      node = node.parentNode;
+      node = nativeRead(global.Node, "parentNode", node);
     }
     return null;
   }
@@ -1133,10 +1133,23 @@
     return !!last && last.at > at;
   }
 
+  // The nearest id around a field: that of its row, if the rows have one.
+  function rowId(el) {
+    var row = el.parentElement && el.parentElement.closest("[id]");
+    return row && row.getAttribute("id");
+  }
+
   function fieldKey(el) {
     var group = el.type === "checkbox" || el.type === "radio" ? el.value : "";
-    return JSON.stringify([keepComponentId(el), keepFormPart(el), el.id, el.getAttribute("name"),
+    return JSON.stringify([keepComponentId(el), keepFormPart(el), rowId(el), el.id, el.getAttribute("name"),
       keepKind(el) || el.type, group]);
+  }
+
+  function isRecordField(f) {
+    var name = f.getAttribute("name");
+    return !!name && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)
+      && !/^(file|submit|button|reset|image)$/.test(f.type)
+      && !/^_ux_|csrf|xsrf|authenticity/i.test(name); // new with every answer
   }
 
   // What a field or a control belongs to: the actions of its form with their args, and
@@ -1148,10 +1161,7 @@
       if (c.getAttribute("data-channel-action")) thing.actions.push(capKey(c));
     });
     (form ? qsa("input, textarea, select", form) : [el]).forEach(function (f) {
-      var name = f.getAttribute("name");
-      if (!name || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)
-          || /^(file|submit|button|reset|image)$/.test(f.type)
-          || /^_ux_|csrf|xsrf|authenticity/i.test(name)) return; // new with every answer
+      if (!isRecordField(f)) return;
       thing.painted[fieldKey(f)] = String(paintedState(f)).trim();
       thing.live[fieldKey(f)] = String(fieldState(f)).trim();
     });
@@ -1195,9 +1205,12 @@
   }
 
   function snapshotEdits(root) {
-    if (!answerTo) return [];
     var fields = qsa("input, textarea, select", root);
+    // What waits for its delay is not sent yet, so nobody but the visitor has it.
+    var waits = Object.keys(signalPending).map(function (key) { return signalPending[key].ctrl; });
+    function waiting(el) { return waits.some(function (ctrl) { return Node.prototype.contains.call(ctrl, el); }); }
     return fields.filter(function (el) {
+      if (!answerTo) return edited.has(el) && waiting(el);
       var last = edited.get(el);
       // The event of a widget did not send the text next to it.
       return editedAfter(el, answerTo.taken)
@@ -1205,7 +1218,7 @@
     }).map(function (el) {
       var key = fieldKey(el), thing = belongsTo(el);
       return {
-        el: el, key: key, thing: thing, last: Object.assign(edited.get(el), { state: fieldState(el) }),
+        el: el, key: key, thing: thing, waits: waiting(el), last: Object.assign(edited.get(el), { state: fieldState(el) }),
         alone: fields.filter(function (other) {
           return fieldKey(other) === key && sameThing(thing, belongsTo(other));
         }).length === 1,
@@ -1227,7 +1240,7 @@
       }
       // The name only: the key of a checkbox holds its value.
       console.warn("[ux-channel] changed field not kept: it is gone or may belong to something else", item.el.getAttribute("name"));
-      if (named.length) tellVisitor("Your last change was not kept. The page shows something else now.");
+      if (named.length && !(item.waits && !item.el.isConnected)) tellVisitor("Your last change was not kept. The page shows something else now.");
     });
   }
 
@@ -1351,7 +1364,7 @@
   // What a field keeps when it is painted without an id: component, form, name and kind.
   function focusKey(el) {
     if (!el.getAttribute("name")) return null;
-    return JSON.stringify([keepComponentId(el), keepFormPart(el), el.getAttribute("name"), keepKind(el) || el.type,
+    return JSON.stringify([keepComponentId(el), keepFormPart(el), rowId(el), el.getAttribute("name"), keepKind(el) || el.type,
       el.type === "checkbox" || el.type === "radio" ? el.value : ""]);
   }
 
@@ -1375,8 +1388,8 @@
     var named = namedLike(snap.key);
     if (snap.alone && named.length === 1) return sameControls(snap.thing, belongsTo(named[0])) ? named[0] : null;
     var same = ofThing(snap.thing, named, answerTo);
-    if (same.indexOf(snap.el) !== -1) return snap.el;
-    return same.length === snap.count ? same[snap.at] : null;
+    if (same.length !== snap.count) return null;
+    return same.indexOf(snap.el) !== -1 ? snap.el : same[snap.at];
   }
 
   function restoreFocus(snap) {
@@ -1393,29 +1406,19 @@
           el.setSelectionRange(snap.selStart, snap.selEnd);
         }
       } catch (e) {}
-    }
+    } else if (!el && snap.key && document.activeElement === snap.el) snap.el.blur(); // it may be a field of another row now
   }
 
-  function snapshotScroll(targetSel) {
-    var map = {};
-    if (targetSel) {
-      var t = qs(targetSel);
-      if (t) map[targetSel] = t.scrollTop;
-    }
-    map["__window"] = window.scrollY || 0;
-    return map;
-  }
-
-  function restoreScroll(map) {
-    if (!map) return;
-    Object.keys(map).forEach(function (k) {
-      if (k === "__window") {
-        window.scrollTo(0, map[k]);
-        return;
-      }
-      var el = qs(k);
-      if (el) el.scrollTop = map[k];
+  // A paint keeps the elements, but it can take them out for a moment, or make the page shorter until it is done.
+  function snapshotScroll(target) {
+    var boxes = [target].concat(qsa("*", target)).filter(function (el) { return el.scrollTop || el.scrollLeft; });
+    return boxes.concat(window).map(function (el) {
+      return { el: el, to: { top: el === window ? el.scrollY : el.scrollTop, left: el === window ? el.scrollX : el.scrollLeft, behavior: "instant" } };
     });
+  }
+
+  function restoreScroll(saved) {
+    saved.forEach(function (box) { box.el.scrollTo(box.to); });
   }
 
   var painting = 0;
@@ -1469,13 +1472,280 @@
     }
     html = guardedHtml(html, null, targetSel);
     if (html === null) return false;
-    var scrollSnap = snapshotScroll(targetSel);
+    var scrollSnap = snapshotScroll(target);
     var painted = aroundWidgets(target, function (root, inWidget) {
       return morphInto(root, targetSel, html, inWidget);
     });
     // Now, with the widgets back in it, the page is as long as before.
     restoreScroll(scrollSnap);
     return painted;
+  }
+
+  // Idiomorph 0.7.3, its dist/idiomorph.min.js as it is. https://github.com/bigskysoftware/idiomorph
+  // Zero-Clause BSD: Permission to use, copy, modify, and/or distribute this software for any purpose with or
+  // without fee is hereby granted. THE SOFTWARE IS PROVIDED "AS IS" AND THE AUTHOR DISCLAIMS ALL WARRANTIES WITH
+  // REGARD TO THIS SOFTWARE INCLUDING ALL IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS. IN NO EVENT SHALL THE
+  // AUTHOR BE LIABLE FOR ANY SPECIAL, DIRECT, INDIRECT, OR CONSEQUENTIAL DAMAGES OR ANY DAMAGES WHATSOEVER RESULTING
+  // FROM LOSS OF USE, DATA OR PROFITS, WHETHER IN AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING
+  // OUT OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
+  // prettier-ignore
+  var Idiomorph=function(){"use strict";const e=()=>{};const n={morphStyle:"outerHTML",callbacks:{beforeNodeAdded:e,afterNodeAdded:e,beforeNodeMorphed:e,afterNodeMorphed:e,beforeNodeRemoved:e,afterNodeRemoved:e,beforeAttributeUpdated:e},head:{style:"merge",shouldPreserve:e=>e.getAttribute("im-preserve")==="true",shouldReAppend:e=>e.getAttribute("im-re-append")==="true",shouldRemove:e,afterHeadMorphed:e},restoreFocus:true};function t(t,e,n={}){t=d(t);const r=f(e);const o=u(t,r,n);const i=a(o,()=>{return c(o,t,r,e=>{if(e.morphStyle==="innerHTML"){s(e,t,r);return Array.from(t.childNodes)}else{return l(e,t,r)}})});o.pantry.remove();return i}function l(e,t,n){const r=f(t);s(e,r,n,t,t.nextSibling);return Array.from(r.childNodes)}function a(e,t){if(!e.config.restoreFocus)return t();let n=document.activeElement;if(!(n instanceof HTMLInputElement||n instanceof HTMLTextAreaElement)){return t()}const{id:r,selectionStart:o,selectionEnd:i}=n;const l=t();if(r&&r!==document.activeElement?.id){n=e.target.querySelector(`[id="${r}"]`);n?.focus()}if(n&&!n.selectionEnd&&i){n.setSelectionRange(o,i)}return l}const s=function(){function e(e,t,n,r=null,o=null){if(t instanceof HTMLTemplateElement&&n instanceof HTMLTemplateElement){t=t.content;n=n.content}r||=t.firstChild;for(const i of n.childNodes){if(r&&r!=o){const a=d(e,i,r,o);if(a){if(a!==r){m(e,r,a)}p(a,i,e);r=a.nextSibling;continue}}if(i instanceof Element&&e.persistentIds.has(i.id)){const s=h(t,i.id,r,e);p(s,i,e);r=s.nextSibling;continue}const l=u(t,i,r,e);if(l){r=l.nextSibling}}while(r&&r!=o){const c=r;r=r.nextSibling;f(e,c)}}function u(e,t,n,r){if(r.callbacks.beforeNodeAdded(t)===false)return null;if(r.idMap.has(t)){const o=document.createElement(t.tagName);e.insertBefore(o,n);p(o,t,r);r.callbacks.afterNodeAdded(o);return o}else{const i=document.importNode(t,true);e.insertBefore(i,n);r.callbacks.afterNodeAdded(i);return i}}const d=function(){function e(e,t,n,r){let o=null;let i=t.nextSibling;let l=0;let a=n;while(a&&a!=r){if(c(a,t)){if(s(e,a,t)){return a}if(o===null){if(!e.idMap.has(a)){o=a}}}if(o===null&&i&&c(a,i)){l++;i=i.nextSibling;if(l>=2){o=undefined}}if(a.contains(document.activeElement))break;a=a.nextSibling}return o||null}function s(e,t,n){let r=e.idMap.get(t);let o=e.idMap.get(n);if(!o||!r)return false;for(const i of r){if(o.has(i)){return true}}return false}function c(e,t){const n=e;const r=t;return n.nodeType===r.nodeType&&n.tagName===r.tagName&&(!n.id||n.id===r.id)}return e}();function f(e,t){if(e.idMap.has(t)){l(e.pantry,t,null)}else{if(e.callbacks.beforeNodeRemoved(t)===false)return;t.parentNode?.removeChild(t);e.callbacks.afterNodeRemoved(t)}}function m(t,e,n){let r=e;while(r&&r!==n){let e=r;r=r.nextSibling;f(t,e)}return r}function h(e,t,n,r){const o=r.target.id===t&&r.target||r.target.querySelector(`[id="${t}"]`)||r.pantry.querySelector(`[id="${t}"]`);i(o,r);l(e,o,n);return o}function i(t,n){const r=t.id;while(t=t.parentNode){let e=n.idMap.get(t);if(e){e.delete(r);if(!e.size){n.idMap.delete(t)}}}}function l(t,n,r){if(t.moveBefore){try{t.moveBefore(n,r)}catch(e){t.insertBefore(n,r)}}else{t.insertBefore(n,r)}}return e}();const p=function(){function e(e,t,n){if(n.ignoreActive&&e===document.activeElement){return null}if(n.callbacks.beforeNodeMorphed(e,t)===false){return e}if(e instanceof HTMLHeadElement&&n.head.ignore){}else if(e instanceof HTMLHeadElement&&n.head.style!=="morph"){m(e,t,n)}else{r(e,t,n);if(!f(e,n)){s(n,e,t)}}n.callbacks.afterNodeMorphed(e,t);return e}function r(e,t,n){let r=t.nodeType;if(r===1){const o=e;const i=t;const l=o.attributes;const a=i.attributes;for(const s of a){if(d(s.name,o,"update",n)){continue}if(o.getAttribute(s.name)!==s.value){o.setAttribute(s.name,s.value)}}for(let e=l.length-1;0<=e;e--){const c=l[e];if(!c)continue;if(!i.hasAttribute(c.name)){if(d(c.name,o,"remove",n)){continue}o.removeAttribute(c.name)}}if(!f(o,n)){u(o,i,n)}}if(r===8||r===3){if(e.nodeValue!==t.nodeValue){e.nodeValue=t.nodeValue}}}function u(n,r,o){if(n instanceof HTMLInputElement&&r instanceof HTMLInputElement&&r.type!=="file"){let e=r.value;let t=n.value;i(n,r,"checked",o);i(n,r,"disabled",o);if(!r.hasAttribute("value")){if(!d("value",n,"remove",o)){n.value="";n.removeAttribute("value")}}else if(t!==e){if(!d("value",n,"update",o)){n.setAttribute("value",e);n.value=e}}}else if(n instanceof HTMLOptionElement&&r instanceof HTMLOptionElement){i(n,r,"selected",o)}else if(n instanceof HTMLTextAreaElement&&r instanceof HTMLTextAreaElement){let e=r.value;let t=n.value;if(d("value",n,"update",o)){return}if(e!==t){n.value=e}if(n.firstChild&&n.firstChild.nodeValue!==e){n.firstChild.nodeValue=e}}}function i(e,t,n,r){const o=t[n],i=e[n];if(o!==i){const l=d(n,e,"update",r);if(!l){e[n]=t[n]}if(o){if(!l){e.setAttribute(n,"")}}else{if(!d(n,e,"remove",r)){e.removeAttribute(n)}}}}function d(e,t,n,r){if(e==="value"&&r.ignoreActiveValue&&t===document.activeElement){return true}return r.callbacks.beforeAttributeUpdated(e,t,n)===false}function f(e,t){return!!t.ignoreActiveValue&&e===document.activeElement&&e!==document.body}return e}();function c(t,e,n,r){if(t.head.block){const o=e.querySelector("head");const i=n.querySelector("head");if(o&&i){const l=m(o,i,t);return Promise.all(l).then(()=>{const e=Object.assign(t,{head:{block:false,ignore:true}});return r(e)})}}return r(t)}function m(e,t,r){let o=[];let i=[];let l=[];let a=[];let s=new Map;for(const n of t.children){s.set(n.outerHTML,n)}for(const u of e.children){let e=s.has(u.outerHTML);let t=r.head.shouldReAppend(u);let n=r.head.shouldPreserve(u);if(e||n){if(t){i.push(u)}else{s.delete(u.outerHTML);l.push(u)}}else{if(r.head.style==="append"){if(t){i.push(u);a.push(u)}}else{if(r.head.shouldRemove(u)!==false){i.push(u)}}}}a.push(...s.values());let c=[];for(const d of a){let n=document.createRange().createContextualFragment(d.outerHTML).firstChild;if(r.callbacks.beforeNodeAdded(n)!==false){if("href"in n&&n.href||"src"in n&&n.src){let t;let e=new Promise(function(e){t=e});n.addEventListener("load",function(){t()});c.push(e)}e.appendChild(n);r.callbacks.afterNodeAdded(n);o.push(n)}}for(const f of i){if(r.callbacks.beforeNodeRemoved(f)!==false){e.removeChild(f);r.callbacks.afterNodeRemoved(f)}}r.head.afterHeadMorphed(e,{added:o,kept:l,removed:i});return c}const u=function(){function e(e,t,n){const{persistentIds:r,idMap:o}=d(e,t);const i=a(n);const l=i.morphStyle||"outerHTML";if(!["innerHTML","outerHTML"].includes(l)){throw`Do not understand how to morph style ${l}`}return{target:e,newContent:t,config:i,morphStyle:l,ignoreActive:i.ignoreActive,ignoreActiveValue:i.ignoreActiveValue,restoreFocus:i.restoreFocus,idMap:o,persistentIds:r,pantry:s(),callbacks:i.callbacks,head:i.head}}function a(e){let t=Object.assign({},n);Object.assign(t,e);t.callbacks=Object.assign({},n.callbacks,e.callbacks);t.head=Object.assign({},n.head,e.head);return t}function s(){const e=document.createElement("div");e.hidden=true;document.body.insertAdjacentElement("afterend",e);return e}function c(e){let t=Array.from(e.querySelectorAll("[id]"));if(e.id){t.push(e)}return t}function u(n,e,r,t){for(const o of t){if(e.has(o.id)){let t=o;while(t){let e=n.get(t);if(e==null){e=new Set;n.set(t,e)}e.add(o.id);if(t===r)break;t=t.parentElement}}}}function d(e,t){const n=c(e);const r=c(t);const o=f(n,r);let i=new Map;u(i,o,e,n);const l=t.__idiomorphRoot||t;u(i,o,l,r);return{persistentIds:o,idMap:i}}function f(e,t){let n=new Set;let r=new Map;for(const{id:i,tagName:l}of e){if(r.has(i)){n.add(i)}else{r.set(i,l)}}let o=new Set;for(const{id:i,tagName:l}of t){if(o.has(i)){n.add(i)}else if(r.get(i)===l){o.add(i)}}for(const i of n){o.delete(i)}return o}return e}();const{normalizeElement:d,normalizeParent:f}=function(){const o=new WeakSet;function e(e){if(e instanceof Document){return e.documentElement}else{return e}}function r(e){if(e==null){return document.createElement("div")}else if(typeof e==="string"){return r(l(e))}else if(o.has(e)){return e}else if(e instanceof Node){if(e.parentNode){return new i(e)}else{const t=document.createElement("div");t.append(e);return t}}else{const t=document.createElement("div");for(const n of[...e]){t.append(n)}return t}}class i{constructor(e){this.originalNode=e;this.realParentNode=e.parentNode;this.previousSibling=e.previousSibling;this.nextSibling=e.nextSibling}get childNodes(){const e=[];let t=this.previousSibling?this.previousSibling.nextSibling:this.realParentNode.firstChild;while(t&&t!=this.nextSibling){e.push(t);t=t.nextSibling}return e}querySelectorAll(r){return this.childNodes.reduce((t,e)=>{if(e instanceof Element){if(e.matches(r))t.push(e);const n=e.querySelectorAll(r);for(let e=0;e<n.length;e++){t.push(n[e])}}return t},[])}insertBefore(e,t){return this.realParentNode.insertBefore(e,t)}moveBefore(e,t){return this.realParentNode.moveBefore(e,t)}get __idiomorphRoot(){return this.originalNode}}function l(n){let r=new DOMParser;let e=n.replace(/<svg(\s[^>]*>|>)([\s\S]*?)<\/svg>/gim,"");if(e.match(/<\/html>/)||e.match(/<\/head>/)||e.match(/<\/body>/)){let t=r.parseFromString(n,"text/html");if(e.match(/<\/html>/)){o.add(t);return t}else{let e=t.firstChild;if(e){o.add(e)}return e}}else{let e=r.parseFromString("<body><template>"+n+"</template></body>","text/html");let t=e.body.querySelector("template").content;o.add(t);return t}}return{normalizeElement:e,normalizeParent:r}}();return{morph:t,defaults:n}}();
+  if (!global.Idiomorph) global.Idiomorph = Idiomorph; // for ux-motion and the reload of a dev server
+
+  // The visitor opens and closes these, and no request tells the server. So they stay as they are until the
+  // server's own value changes: el -> whether the server painted it open.
+  var OPENS = "details, dialog:not([" + MODAL_ATTR + "])";
+  var paintedOpen = new WeakMap();
+  function noteOpen() {
+    qsa(OPENS).forEach(function (el) { if (!paintedOpen.has(el)) paintedOpen.set(el, el.hasAttribute("open")); });
+  }
+
+  var NAME = /^[A-Za-z_][\w.:-]*$/; // the parser takes other names too, setAttribute and createElement do not
+  var FRAME_LIMITS = /^(sandbox|allow|allowfullscreen|referrerpolicy|credentialless|csp)$/;
+
+  // As nodes, for the names that setAttribute refuses. Returns the names of those that changed.
+  function copyAttributes(el, next, which) {
+    var gets = attributesOf(next), had = attributesOf(el);
+    var gone = Array.from(had).filter(function (a) { return which(a.name) && !gets.getNamedItem(a.name); });
+    var fresh = Array.from(gets).filter(function (a) { return which(a.name) && (!had.getNamedItem(a.name) || had.getNamedItem(a.name).value !== a.value); });
+    gone.forEach(function (a) { had.removeNamedItem(a.name); });
+    fresh.forEach(function (a) { had.setNamedItem(document.importNode(a)); });
+    return gone.concat(fresh).map(function (a) { return a.name; });
+  }
+
+  // What would be wrong for an element that stays. False: Idiomorph leaves it as it is.
+  function beforeMorph(el, next) {
+    if (el.nodeType !== 1) return true;
+    var tag = nativeRead(global.Element, "localName", el);
+    // A script in painted HTML never runs, but one that is changed in the page could.
+    if (tag === "script") return el.type === next.type && /json$/i.test(el.type);
+    if (tag === "iframe" || tag === "link") {
+      // The others hold from the next load on, so what loads comes after them.
+      var loads = tag === "link" ? "href" : "src";
+      var changed = copyAttributes(el, next, function (name) { return name !== loads; });
+      if (tag === "iframe" && next.hasAttribute(loads) && changed.some(function (name) { return FRAME_LIMITS.test(name); })) el.setAttribute(loads, next.getAttribute(loads));
+    }
+    copyAttributes(el, next, function (name) { return !NAME.test(name); });
+    if ((tag === "details" || tag === "dialog") && el.matches(OPENS)) {
+      var open = next.hasAttribute("open");
+      if (paintedOpen.get(el) === open) next.toggleAttribute("open", el.hasAttribute("open"));
+      paintedOpen.set(el, open);
+    }
+    return true;
+  }
+
+  // What Idiomorph reads of an element. In a form a field with such a name answers instead.
+  var MEMBERS = /^(attributes|childNodes|contains|firstChild|getAttribute|hasAttribute|insertBefore|matches|moveBefore|nextSibling|nodeType|parentElement|parentNode|previousSibling|querySelectorAll|removeAttribute|removeChild|setAttribute|tagName)$/;
+  function hidesMembers(el) {
+    if (!isForm(el)) return false;
+    return Array.from(nativeRead(global.HTMLFormElement, "elements", el))
+      .concat(Array.from(Element.prototype.querySelectorAll.call(el, "img, input[type=image]")))
+      .some(function (field) { return MEMBERS.test(field.getAttribute("name")) || MEMBERS.test(field.id); });
+  }
+
+  // Ids that Idiomorph cannot use: with a quote or a backslash it finds no element, or another one. And an element
+  // that is new and has an id in it that the page has already comes from createElement: that makes no svg, and
+  // refuses some names that the parser takes. So the way to an id in an svg has to be the old one.
+  function unusable(el, target) {
+    if (/["\\\n\r\f]/.test(el.id)) return true;
+    function way(from) {
+      for (var names = [], at = from; at && at.closest("svg, math"); at = nativeRead(global.Node, "parentElement", at)) names.push(at.localName);
+      return names.join();
+    }
+    return !!el.closest("svg, math") && way(el) !== way(qs('[id="' + el.id + '"]', target));
+  }
+
+  // What a form, or a control without one, stands for, as in belongsTo. By name: `next` is not in the page yet.
+  // With `outer`, the elements with a form attribute, all of `el` counts and what belongs to it from outside.
+  function recordOf(el, outer) {
+    var nth = {}, all = [el];
+    if (outer) all = all.concat(qsa("input, textarea, select, [data-channel-action]", el), outer.filter(function (f) {
+      return !!el.id && f.getAttribute("form") === el.id && !el.contains(f);
+    }));
+    return {
+      actions: all.filter(function (c) { return c.hasAttribute("data-channel-action"); }).map(capKey),
+      fields: all.filter(isRecordField).map(function (f) {
+        var name = JSON.stringify([f.name, /^(checkbox|radio)$/.test(f.type) && f.value]);
+        nth[name] = (nth[name] || 0) + 1;
+        return { el: f, name: name + nth[name], painted: String(paintedState(f)).trim() };
+      }),
+    };
+  }
+
+  function sameRecordIn(was, now) {
+    if (!sameControls(was, now)) return false;
+    if (was.actions.length && was.actions.every(hasArgs)) return true;
+    return was.fields.every(function (f) {
+      return now.fields.some(function (g) {
+        return g.name === f.name && (g.painted === f.painted || (!!answerTo && g.painted === answerTo.live[fieldKey(f.el)]));
+      });
+    });
+  }
+
+  var BEGINS = "form, input, textarea, select, button, a[href], [data-channel-action]"; // what a visitor can begin something with
+  function formAround(el) {
+    return (!isForm(el) && el.form) || Element.prototype.closest.call(el, "form");
+  }
+
+  // Which field, button or link it is, and where it goes. Text types are one: a shown password is type=text.
+  function sortOf(el) {
+    var all = attributesOf(el);
+    function at(name) { var a = all.getNamedItem(name); return a && a.value; }
+    var type = String(at("type")).toLowerCase().replace(/^(null|password|email|search|tel|url)$/, "text");
+    var says = el.localName === "button" || /^(checkbox|radio|button|submit|image|reset)$/.test(type) ? at("value") : null;
+    return JSON.stringify([type, says, at("name"), at("form"), at("action"), at("formaction"), at("href")]);
+  }
+
+  // What a visitor can begin something with is a new element if it is another one, or stands for another record: a
+  // press that began on the old one, its open picker, a chosen file and a text that waits for its delay all go
+  // with that. In doubt it is a new one. Returns what Idiomorph asks before it changes `el` to be like `next`.
+  function replacer(target, painted, replaced) {
+    var forms = new Map(); // element -> its form before the paint
+    var stays = new Map(); // form -> what is painted for it
+    var records = new Map(); // form -> its record before the paint
+    var around = isForm(target) ? null : formAround(target);
+    var outer = qsa("[form]", target), outerNext = qsa("[form]", painted);
+    [target].concat(qsa(BEGINS, target)).forEach(function (el) {
+      if (el.matches(BEGINS)) forms.set(el, formAround(el));
+      if (isForm(el) || (el === target && around)) records.set(el, recordOf(el, outer));
+    });
+    function same(el, next) {
+      if (el === target && around) {
+        if (!sameRecordIn(records.get(el), recordOf(next, outerNext))) return false;
+        stays.set(around, null); // the painted part has no form of its own
+      }
+      if (el.nodeType !== 1 || next.nodeType !== 1 || !(el.matches(BEGINS) || next.matches(BEGINS))) return true;
+      if (sortOf(el) !== sortOf(next)) return false;
+      if (el.hasAttribute("data-channel-action") || next.hasAttribute("data-channel-action")) {
+        if (capKey(el) !== capKey(next) || (!isForm(el) && !sameRecordIn(recordOf(el), recordOf(next)))) return false;
+      }
+      if (isForm(el)) {
+        // One that Idiomorph made for this paint has no record and is still empty.
+        if (records.has(el) && !sameRecordIn(records.get(el), recordOf(next, outerNext))) return false;
+        stays.set(el, next);
+        return true;
+      }
+      var form = forms.has(el) ? forms.get(el) : formAround(el);
+      return el.hasAttribute("form") || (form ? stays.has(form) && stays.get(form) === formAround(next) : !formAround(next));
+    }
+    return function (el, next) {
+      if (same(el, next)) return beforeMorph(el, next);
+      var fresh = document.importNode(next, true);
+      Element.prototype.before.call(el, fresh); // the old one goes at the end, as Idiomorph goes on from its place
+      replaced.push({ el: el, fresh: fresh });
+      return false;
+    };
+  }
+
+  // A call that still waits reads its component and its target from the parents of its control. If the paint takes
+  // that out of the page, it gets empty copies of them. Returns what to do after the paint.
+  function keepPlaces(target) {
+    var held = Object.keys(signalPending).map(function (key) { return signalPending[key].ctrl; });
+    Object.keys(signalInFlight).forEach(function (key) {
+      var h = signalInFlight[key];
+      held.push(h.ctrl, h.next && h.next.ctrl);
+      h.waiting.forEach(function (item) { held.push(item.ctrl); });
+    });
+    if (signalState) held.push(signalState.longEl);
+    function parent(el) { return nativeRead(global.Node, "parentNode", el); }
+    var places = held.filter(function (el) { return el && Node.prototype.contains.call(target, el); }).map(function (el) {
+      for (var up = [el]; el !== target; up.push(el)) el = parent(el);
+      return up;
+    });
+    return function () {
+      places.forEach(function (up) {
+        if (up[0].isConnected) return;
+        for (var top = up.shift(); up.length && parent(top) === up[0];) top = up.shift();
+        up.forEach(function (el) {
+          var shell = Node.prototype.cloneNode.call(el, false);
+          shell.append(top);
+          top = shell;
+        });
+      });
+    };
+  }
+
+  // A press on a label, or on a button outside of its form, reaches the new one too. So these are new as well.
+  function replaceAround(replaced) {
+    if (!replaced.length) return;
+    var fresh = new Set(replaced.map(function (r) { return r.fresh; }));
+    var around = qsa("label").filter(function (label) {
+      for (var at = label.control; at; at = nativeRead(global.Node, "parentNode", at)) if (fresh.has(at)) return true;
+      return false;
+    });
+    fresh.forEach(function (form) {
+      if (isForm(form)) around = around.concat(formFields(form).filter(function (f) { return !Node.prototype.contains.call(form, f); }));
+    });
+    around.forEach(function (el) {
+      var copy = el.cloneNode(true);
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(copy.tagName)) setFieldState(copy, copy.type === "file" ? "" : paintedState(copy)); // a copy has the typed text
+      el.replaceWith(copy);
+    });
+  }
+
+  function morph(target, next) {
+    if (hidesMembers(target) || hidesMembers(next)) { Element.prototype.replaceWith.call(target, next); return; }
+    var putBack = keepPlaces(target);
+    var mark = "data-ux-" + Math.random().toString(36).slice(2); // nobody else can have painted it
+    // A form that hides members is a new one with each paint: it is not there while Idiomorph works.
+    qsa("form", target).filter(hidesMembers).forEach(function (form) { Element.prototype.remove.call(form); });
+    var forms = qsa("form", next).filter(hidesMembers);
+    forms.forEach(function (form, i) {
+      var place = document.createElement("ux-form");
+      place.setAttribute(mark, i);
+      Element.prototype.replaceWith.call(form, place);
+    });
+    // Without their id these are new too. They get it back below.
+    var odd = [next].concat(qsa("*", next)).filter(function (el) { return !NAME.test(el.localName); });
+    var hidden = [next].concat(qsa("[id]", next)).filter(function (el) {
+      return el.hasAttribute("id") && (unusable(el, target) || odd.some(function (o) { return o.contains(el); }));
+    });
+    var ids = hidden.map(function (el) { return el.id; });
+    hidden.forEach(function (el, i) { el.removeAttribute("id"); el.setAttribute(mark, i); });
+    var replaced = [];
+    try {
+      // The focus is given back here, for all fields.
+      Idiomorph.morph(target, next, { restoreFocus: false, callbacks: { beforeNodeMorphed: replacer(target, next, replaced) } });
+    } finally {
+      replaced.forEach(function (r) { Element.prototype.remove.call(r.el); });
+      putBack();
+      replaceAround(replaced);
+      qsa("[" + mark + "]").forEach(function (el) {
+        var i = el.getAttribute(mark);
+        if (el.localName === "ux-form") { el.replaceWith(forms[i]); return; }
+        el.removeAttribute(mark);
+        el.setAttribute("id", ids[i]);
+      });
+    }
+  }
+
+  // Rows are matched by id, and without one by their place: then a row that goes takes its state from the next one.
+  var warnedRows = {};
+  function warnRows(root, targetSel) {
+    if (warnedRows[targetSel]) return;
+    // The time to find the old row for each new one grows with the square of their number.
+    var many = qsa("*", root).filter(function (el) {
+      var rows = Array.from(el.children || []).filter(function (row) { return !row.hasAttribute("id") && row.tagName === el.firstElementChild.tagName; });
+      return rows.length >= 200;
+    })[0];
+    if (many) {
+      console.warn("[ux-channel] a long list without ids in " + targetSel + " is slow to paint. Give each row the id of its record.", many);
+      warnedRows[targetSel] = true;
+      return;
+    }
+    var CONTROL = "input[name], textarea[name], select[name], [data-channel-action]";
+    function kind(el) {
+      return [el.getAttribute("name"), el.getAttribute("data-channel-action"), /^(radio|checkbox)$/.test(el.type) && el.value].join();
+    }
+    qsa(CONTROL, root).some(function (ctrl) {
+      for (var row = ctrl.parentElement; row && row !== root; row = row.parentElement) {
+        var other = row.nextElementSibling;
+        if (!other || other.tagName !== row.tagName || row.hasAttribute("id") || other.hasAttribute("id")) continue;
+        if (!qsa(CONTROL, other).some(function (el) { return kind(el) === kind(ctrl); })) continue;
+        console.warn("[ux-channel] rows without an id in " + targetSel + ": when one goes, its state can end up at another. Give each row the id of its record.", row);
+        return warnedRows[targetSel] = true;
+      }
+    });
   }
 
   function morphInto(target, targetSel, html, inWidget) {
@@ -1493,45 +1763,31 @@
       restoreFocus(focusSnap);
       return target;
     }
-    // CRITICAL: ch.refresh morphs often omit data-channel-id on the fragment root.
-    // Without Idiomorph we replaceWith(next), which would drop the stable id and
-    // every later morph would warn "target not found". Copy id / other uid attrs.
-    if (target.hasAttribute("data-channel-id") && !next.hasAttribute("data-channel-id")) {
-      next.setAttribute("data-channel-id", target.getAttribute("data-channel-id"));
-    }
+    // ch.refresh often leaves these out. Without them the next op would not find the element.
+    ["data-channel-id", "id"].forEach(function (name) {
+      var value = Element.prototype.getAttribute.call(target, name);
+      if (value && !Element.prototype.hasAttribute.call(next, name) && !Element.prototype.querySelector.call(next, having(name, value))) {
+        Element.prototype.setAttribute.call(next, name, value);
+      }
+    });
     // Reason: a throw while restoring kept values only warns. It does not
     // replace a morph error, and it does not create an op error when the
     // morph succeeded.
-    var restoreRoot;
-    if (global.Idiomorph && typeof global.Idiomorph.morph === "function") {
+    try {
+      morph(target, next);
+    } finally {
       try {
-        global.Idiomorph.morph(target, next);
-        paintedAnew(target);
-      } finally {
-        try {
-          if (target.parentNode) {
-            restoreKeepValues(target, keepSnap);
-            restoreEdits(target, editSnap);
-          }
-        } catch (re) {
-          keepFailure(re);
+        var root = nativeRead(global.Node, "parentNode", target) ? target : qs(targetSel); // another tag is another element
+        if (root) {
+          paintedAnew(root);
+          restoreKeepValues(root, keepSnap);
+          restoreEdits(root, editSnap);
         }
-      }
-    } else {
-      try {
-        target.replaceWith(next);
-      } finally {
-        try {
-          restoreRoot = next.parentNode ? next : target;
-          if (restoreRoot && restoreRoot.parentNode) {
-            restoreKeepValues(restoreRoot, keepSnap);
-            restoreEdits(restoreRoot, editSnap);
-          }
-        } catch (re2) {
-          keepFailure(re2);
-        }
+      } catch (re) {
+        keepFailure(re);
       }
     }
+    if (isDev()) warnRows(next, targetSel);
     restoreFocus(focusSnap);
     reaperBridges();
     return qs(targetSel) || next;
@@ -1948,6 +2204,7 @@
         if ((op.op === "morph" ? applyMorph(op.target, op.html) : applySwap(op.target, op.html, op.swap)) === false) {
           throw new Error("unsafe html refused");
         }
+        noteOpen();
         break;
       case "remove":
         var rm = qs(op.target); if (rm) { Element.prototype.remove.call(rm); reaperBridges(); }
@@ -4448,6 +4705,7 @@
   };
 
   function bootClient() {
+    noteOpen();
     readErrorConfigFromDom();
     try { hydrateSignalsFromStorage(); } catch (eH) {}
   }
