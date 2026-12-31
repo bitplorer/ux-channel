@@ -21,7 +21,7 @@ def _ch(monkeypatch=None, **kw):
         webrtc_require_ticket=False,
     )
     base.update(kw)
-    ch = Channel.boot(app, config=ChannelConfig.development(**base))
+    ch = Channel(app, config=ChannelConfig.development(**base))
     return app, ch
 
 

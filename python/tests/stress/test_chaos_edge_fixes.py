@@ -17,7 +17,7 @@ def _ch(**kw):
         secret="dev-secret-key-32chars-minimum!!!!",
         **kw,
     )
-    return Channel.boot(app, config=cfg), app
+    return Channel(app, config=cfg), app
 
 
 def test_auth_principal_with_default_timeout():

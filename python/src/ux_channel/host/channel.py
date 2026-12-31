@@ -10,15 +10,14 @@ See ``Channel.describe()`` and python/docs/start/API_SURFACE.md."""
 from __future__ import annotations
 
 import logging
-import os
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
 from ux_channel.host.config import ChannelConfig, environment_or_development
 from ux_channel.protocol.navigate_markers import Go
-from ux_channel.host.factory import _MOUNT_OPTIONS, connect_stores, create_channel
+from ux_channel.host.factory import connect_stores, resolve_redis_url, state_file
 from ux_channel.render.html import ControlAttrs, attrs_html
 from ux_channel.render.html_safe import attr_names, esc
 from ux_channel.protocol.ops import (
@@ -191,12 +190,12 @@ class UiBuilder:
 
 
 # Public API architecture overview (keep small — decades of DX)
-# Public API: boot → region → on → control → runtime → draft/done → media → bridge
+# Public API: Channel(app) → region → on → control → runtime → draft/done → media → bridge
 # Power: webrtc, sign_*, live, outcomes, before/after, multi, diagnose, enterprise
 # Demo HTML — ux_channel.render.kit only (not on Channel)
 # Layers: webrtc / scaffold / sfu / otel — never grow root exports
 CHANNEL_PUBLIC_API = (
-    "boot",
+    "from_registry",
     "on",
     "region",
     "control",
@@ -250,17 +249,42 @@ def _redis_state(redis_url: str, *, prefix: str, production: bool) -> Any:
         raise RuntimeError(f"RedisStateStore attach failed: {type(exc).__name__}") from exc
 
 
+def _host_of(app: Any) -> str:
+    """Which host adapter mounts on ``app``."""
+    from starlette.applications import Starlette
+
+    if not isinstance(app, Starlette):
+        raise TypeError(
+            f"Channel(app) takes a FastAPI or Starlette app, not {type(app).__name__}. "
+            "For a registry of your own: Channel.from_registry(registry)"
+        )
+    try:
+        from fastapi import FastAPI
+    except ImportError:
+        return "starlette"
+    return "fastapi" if isinstance(app, FastAPI) else "starlette"
+
+
+def _settle_config(secret: str | None, config: ChannelConfig | None, state: Any) -> ChannelConfig:
+    """The one config, also of a Channel that gets none."""
+    if secret is not None and not secret:
+        raise ValueError("secret is empty")
+    if config is None:
+        return ChannelConfig._from_env(environment_or_development(), secret=secret, state=state)
+    if secret is not None:
+        raise ValueError("secret=: config= has one; set it on the ChannelConfig")
+    return config
+
+
 class Channel:
     """
     Application façade — **one object** for control + trust + regions.
-
-    Construct only via ``Channel.boot`` (tests: ``from_registry``).
 
     Public API (learn only these)
     ------------------------
     ::
 
-        ch = Channel.boot(app, config=ChannelConfig.development(...))
+        ch = Channel(app, config=ChannelConfig.development(...))
 
         @ch.region
         def badge(ctx):
@@ -276,7 +300,7 @@ class Channel:
 
     | Call | Why |
     |------|-----|
-    | ``boot`` | registry + mount + this façade |
+    | ``Channel(app)`` | registry + mount + this façade |
     | ``region`` / ``on`` | morph slots + actions |
     | ``control`` | signed attrs for buttons/forms |
     | ``runtime`` | Placement — script URLs (no HTML) |
@@ -304,14 +328,132 @@ class Channel:
 
     def __init__(
         self,
+        app: Any = None,
+        *,
+        secret: str | None = None,
+        config: ChannelConfig | None = None,
+        state: Any = None,
+        nonce_store: Any = None,
+        idempotency_store: Any = None,
+        auth_resolver: Any = None,
+        renderer: Any = None,
+        hub: Any = None,
+        trusted_proxy: bool = False,
+        static_path: str | None = None,
+    ):
+        """
+        Registry, stores and façade, mounted on ``app`` if there is one.
+
+        ::
+
+            ch = Channel(app, secret="dev-secret-key-32chars-minimum!!!!")
+
+        ``app`` is a FastAPI or Starlette app. Everything that is a field of
+        ``ChannelConfig`` is set there; ``config=`` brings its own secret.
+        Without ``config=`` the ``UX_CHANNEL_*`` variables count, as in
+        ``ChannelConfig.from_env()``, and without ``UX_CHANNEL_ENV`` it is
+        ``development``, with a line in the log.
+
+        ``trusted_proxy=True`` only behind a proxy that rewrites ``X-Forwarded-For``.
+        """
+        host = _host_of(app) if app is not None else None
+        given = {"trusted_proxy": trusted_proxy, "static_path": static_path}
+        mount_options = {k: v for k, v in given.items() if v}
+        if mount_options and app is None:
+            raise TypeError(f"{', '.join(mount_options)}: needs an app to mount on")
+        config = _settle_config(secret, config, state)
+        file = state_file(config, state)
+        if not file and config.redis_url is None and (url := resolve_redis_url(config)):
+            config = replace(config, redis_url=url)  # ch.config says what is used
+
+        from ux_channel.bridge.plugins import get_hub, load_builtin_hosts, load_builtin_renderers, set_hub
+
+        hub = hub or get_hub()
+        load_builtin_hosts(hub)
+        load_builtin_renderers(hub)
+        reg = ActionRegistry.from_config(
+            config,
+            renderer=renderer or hub.chain_renderer(),
+            nonce_store=nonce_store,
+            idempotency_store=idempotency_store,
+            auth_resolver=auth_resolver,
+        )
+        set_hub(hub)
+        if state is None and file:
+            from ux_channel.host.stores import FileStateStore
+
+            state = FileStateStore(file)
+        elif state is None and reg.redis_url:
+            state = _redis_state(
+                reg.redis_url, prefix=reg.redis_prefix, production=config.environment == "production"
+            )
+        self._attach(reg, hub=hub, path=config.path, state=state)
+        self._share_once_and_revokes()
+        if app is None:  # else the start of the app checks
+            from ux_channel.devtools.doctor import check_start
+
+            check_start(reg)
+        from ux_channel.devtools.inspect_api import inspect_channel
+        from ux_channel.enhance.attach import attach_enhance
+
+        # Always there; inspect_enabled decides about its use.
+        self.inspect = lambda region=None, **kw: inspect_channel(self, region, **kw)
+        attach_enhance(self)
+        if host:  # last: a start that fails adds no routes
+            hub.mount(host, app, reg, path=config.path, **mount_options)
+
+    def _share_once_and_revokes(self) -> None:
+        """Let a shared state store also keep used once-Caps and revoked tickets.
+
+        Without a shared nonce store, a shared state store (File / Redis)
+        records once-Cap use, so a once-Cap is not replayable per worker or
+        after a restart (ADR 0006). Memory has no set_if_absent: the Host
+        keeps its memory once set.
+        """
+        from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, StateRevocationStore
+        from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore, is_shared
+        from ux_channel.host.stores import MemoryStateStore
+
+        reg, shares = self.registry, hasattr(self.state, "set_if_absent")
+        host_shares = is_shared(reg.nonce_store)  # the Host has this store already
+        # By type: a subclass is the app's own store.
+        if shares and type(reg.nonce_store) is MemoryNonceStore:
+            reg.nonce_store = StateNonceStore(self.state)
+        use_once_store = getattr(reg._caps, "use_once_store", None)
+        if use_once_store is not None and not host_shares:
+            if shares:
+                use_once_store(self.state)
+            elif not isinstance(self.state, MemoryStateStore) and reg.config.environment == "production":
+                logging.getLogger("ux_channel.boot").warning(
+                    "%s has no set_if_absent: once-Caps are recorded per process, "
+                    "so each worker accepts a once-Cap again (ADR 0006)",
+                    type(self.state).__name__,
+                )
+        if shares and isinstance(reg.revocations.store, MemoryRevocationStore):
+            reg.revocations.store = StateRevocationStore(self.state)
+
+    @classmethod
+    def from_registry(
+        cls,
         registry: ActionRegistry,
         *,
         config: Any = None,
         hub: Any = None,
         path: str = "/ux-channel",
         state: Any = None,
-    ):
-        connect_stores(registry, config)
+    ) -> "Channel":
+        """The façade of a registry that you made and mount yourself.
+
+        ``ch.state`` is ``state=``, or in memory: no config and no variable chooses it.
+        """
+        config = connect_stores(registry, config)
+        if config is not None and config.state_file:
+            raise ValueError("state_file: from_registry does not open it. Pass state=FileStateStore(path) instead")
+        ch = cls.__new__(cls)
+        ch._attach(registry, hub=hub, path=path, state=state)
+        return ch
+
+    def _attach(self, registry: ActionRegistry, *, hub: Any, path: str, state: Any) -> None:
         self.registry = registry
         self.hub = hub
         self.path = path
@@ -366,13 +508,9 @@ class Channel:
         """Audit trail and region package: once per registry, on its first Channel."""
         reg = self.registry
         cfg, first = reg.config, reg.channel
-        _blog = logging.getLogger("ux_channel.boot")
-        try:
-            from ux_channel.devtools.agents_api import agents as _agents
+        from ux_channel.devtools.agents_api import agents
 
-            _agents(self)
-        except Exception:
-            _blog.exception("agents façade attach failed (non-fatal)")
+        agents(self)
         if getattr(cfg, "audit", False):  # a failure ends the start: nothing runs unrecorded
             if first is None:
                 from ux_channel.devtools.audit import attach_audit
@@ -393,7 +531,7 @@ class Channel:
             # regions is explicit opt-in — fail closed if strict
             if getattr(cfg, "regions_strict", True):
                 raise
-            _blog.exception("regions load failed (regions_strict=False)")
+            logging.getLogger("ux_channel.boot").exception("regions load failed (regions_strict=False)")
         if first is None:
             reg.channel = self
 
@@ -403,7 +541,7 @@ class Channel:
         return self.registry.config
 
     # Optional L4 façades. Names stay on Channel (PUBLIC_API_FREEZE:
-    # media / bridge). Attach is deferred so a headless Channel.boot()
+    # media / bridge). Attach is deferred so a headless Channel()
     # does not import WebRTC / widget presets.
     _LAZY_PLANES: dict[str, tuple[str, str]] = {
         "webrtc": ("ux_channel.realtime.webrtc", "attach_webrtc"),
@@ -424,132 +562,6 @@ class Channel:
         fn(self)
         return object.__getattribute__(self, name)
 
-    # --- bootstrap ---------------------------------------------------------
-
-    @classmethod
-    def boot(
-        cls,
-        app: Any = None,
-        *,
-        secret: str | None = None,
-        config: ChannelConfig | None = None,
-        host: str = "fastapi",
-        path: str | None = None,
-        environment: str | None = None,
-        redis_url: str | None = None,
-        require_cap: bool | None = None,
-        state: Any = None,
-        **kwargs: Any,
-    ) -> "Channel":
-        """
-        One-call bootstrap: registry + mount + Channel façade.
-
-        ::
-
-            ch = Channel.boot(app, secret="dev-secret-key-32chars-minimum!!!!")
-
-        The other keywords are those of ``create_channel``, such as
-        ``trusted_proxy=True`` behind a proxy that rewrites ``X-Forwarded-For``.
-        One that cannot be used, or that contradicts ``config=``, raises.
-        Without ``config=`` and ``environment=``, ``UX_CHANNEL_ENV`` decides;
-        without that too it is ``development``.
-        """
-        if config is None:
-            environment = environment_or_development(environment)
-        if config is None and environment == "development":
-            fields = ChannelConfig.__dataclass_fields__.keys() - set(_MOUNT_OPTIONS)
-            given = {k: kwargs.pop(k) for k in fields & kwargs.keys()}
-            given.update(secret=secret, path=path, require_cap=require_cap)
-            config = ChannelConfig.development(
-                **{k: v for k, v in given.items() if v is not None}
-            )
-        mounts = app is not None and bool(host)
-        mount_options = {k: kwargs.pop(k) for k in _MOUNT_OPTIONS if mounts and k in kwargs}
-        reg, hub = create_channel(
-            secret=secret,
-            config=config,
-            path=path,
-            environment=environment,
-            redis_url=redis_url,
-            require_cap=require_cap,
-            **kwargs,
-        )
-        config = reg.config  # with the Redis URL that is really used
-        mount_path = getattr(config, "path", path) if config else path or "/ux-channel"
-        # Precedence: state= > Redis (reg.redis_url) > File (UXCOMPOSE_STATE_STORE) > Memory.
-        if state is None and reg.redis_url:
-            state = _redis_state(
-                reg.redis_url,
-                prefix=reg.redis_prefix,
-                production=(
-                    getattr(config, "environment", environment) if config else environment
-                )
-                == "production",
-            )
-        elif state is None:
-            file_path = os.environ.get("UXCOMPOSE_STATE_STORE")
-            if file_path:
-                from ux_channel.host.stores import FileStateStore
-
-                state = FileStateStore(file_path)
-        ch = cls(reg, config=config, hub=hub, path=mount_path, state=state)
-        # Without a shared nonce store, a shared state store (File / Redis)
-        # records once-Cap use, so a once-Cap is not replayable per worker or
-        # after a restart (ADR 0006). Memory has no set_if_absent: the Host
-        # keeps its memory once set.
-        from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore, is_shared
-        from ux_channel.host.stores import MemoryStateStore
-
-        host_shares = is_shared(reg.nonce_store)  # create_channel gave the Host this store
-        # By type: a subclass is the app's own store.
-        if hasattr(ch.state, "set_if_absent") and type(reg.nonce_store) is MemoryNonceStore:
-            reg.nonce_store = StateNonceStore(ch.state)
-        use_once_store = getattr(reg._caps, "use_once_store", None)
-        if host_shares:
-            pass
-        elif use_once_store is not None and hasattr(ch.state, "set_if_absent"):
-            use_once_store(ch.state)
-        elif use_once_store is not None and not isinstance(ch.state, MemoryStateStore):
-            env = getattr(config, "environment", environment) if config else environment
-            if env == "production":
-                logging.getLogger("ux_channel.boot").warning(
-                    "%s has no set_if_absent: once-Caps are recorded per process, "
-                    "so each worker accepts a once-Cap again (ADR 0006)",
-                    type(ch.state).__name__,
-                )
-        # The same store keeps ticket revokes when no Redis does.
-        from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, StateRevocationStore
-
-        if isinstance(reg.revocations.store, MemoryRevocationStore):
-            if hasattr(ch.state, "set_if_absent"):
-                reg.revocations.store = StateRevocationStore(ch.state)
-        if app is None:  # else the start of the app checks
-            from ux_channel.devtools.doctor import check_start
-
-            check_start(reg)
-        _blog = logging.getLogger("ux_channel.boot")
-        # inspect helper (always bind; inspect_enabled gates use)
-        try:
-            from ux_channel.devtools.inspect_api import inspect_channel
-
-            ch.inspect = lambda region=None, **kw: inspect_channel(  # type: ignore
-                ch, region, **kw
-            )
-        except Exception:
-            _blog.exception("inspect helper bind failed")
-        # Optional enhancement plane (handshake / continuations / recorder)
-        try:
-            from ux_channel.enhance.attach import attach_enhance
-
-            attach_enhance(ch)
-        except Exception:
-            _blog.exception("enhance plane attach failed (non-fatal)")
-        if mounts:  # last: a start that fails adds no routes
-            given = {k: v for k, v in mount_options.items() if v is not None}
-            hub.mount(host, app, reg, path=mount_path, **given)
-        return ch
-
-
     @classmethod
     def describe(cls) -> str:
         """One source of truth: control plane data — not HTML, not alias soup."""
@@ -560,7 +572,7 @@ class Channel:
             "You own: all HTML (ux-dom / templates / React)\n"
             "\n"
             "Public API\n"
-            "  boot → @region → @on → control → runtime → draft/done\n"
+            "  Channel(app) → @region → @on → control → runtime → draft/done\n"
             "  media.plugin → Placement (attrs, client, scripts[])\n"
             "  bridge.mount_spec → Placement + mount_ops (widgets only)\n"
             "\n"
@@ -575,10 +587,10 @@ class Channel:
 
     @classmethod
     def public_api_names(cls) -> tuple[str, ...]:
-        """Application façade verbs (boot/on/region/control/…).
+        """Application façade verbs (on/region/control/…).
 
         Not every name is a bare class attribute — many bind on the
-        instance after ``boot`` (e.g. ``on``, ``region``, ``runtime``).
+        instance (e.g. ``on``, ``region``, ``runtime``).
         """
         return CHANNEL_PUBLIC_API
 
@@ -712,10 +724,6 @@ class Channel:
             "previous_secrets": diagnose_previous_secrets(cfg, self.registry),
         }
 
-    @classmethod
-    def from_registry(cls, registry: ActionRegistry, **kwargs: Any) -> "Channel":
-        return cls(registry, **kwargs)
-
     # --- concurrency (first-class) ----------------------------------------
 
     def dispatch_parallel(
@@ -823,7 +831,7 @@ class Channel:
 
         cfg = self.config
         if cfg is None:
-            raise RuntimeError("Channel.sign_push requires config (Channel.boot with config=)")
+            raise RuntimeError("Channel.sign_push requires a registry with a config")
         return sign_push_ticket(cfg, topic, sub=sub, max_age=max_age, **kwargs)
 
     def sign_ws(

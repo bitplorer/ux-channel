@@ -15,7 +15,7 @@ from ux_channel.host.stores import StateConflict
 
 def _ch():
     app = FastAPI()
-    return Channel.boot(
+    return Channel(
         app,
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )

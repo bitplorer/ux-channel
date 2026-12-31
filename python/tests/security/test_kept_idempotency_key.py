@@ -25,7 +25,7 @@ def ch(request):
     if request.param == "redis":
         fakeredis = pytest.importorskip("fakeredis")
         registry.idempotency_store = RedisIdempotencyStore(fakeredis.FakeRedis())
-    return Channel(registry)
+    return Channel.from_registry(registry)
 
 
 def call(ch, how, action="pay"):

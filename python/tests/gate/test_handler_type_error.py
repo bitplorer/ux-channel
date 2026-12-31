@@ -27,7 +27,7 @@ class Form(BaseModel):
 def boot(**config):
     app = FastAPI()
     config = {"require_cap": False, **config}
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret="handler-errors-secret-32-bytes!!", allow_memory_stores=True, **config

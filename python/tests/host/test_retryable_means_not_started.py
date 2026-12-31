@@ -20,7 +20,7 @@ STOPPED = "This took too long and was stopped. Part of it may be done, so check 
 @pytest.fixture
 def ch():
     config = ChannelConfig.development(secret="retryable-means-not-started-32-chars", action_timeout_s=0.05)
-    return Channel.boot(config=config)
+    return Channel(config=config)
 
 
 def intent(ch):

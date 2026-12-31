@@ -20,7 +20,6 @@ from ux_channel import Channel, ChannelConfig, Intent
 from ux_channel.asgi import fastapi as fastapi_host
 from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
-from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import _WITHOUT_CONFIG, ActionRegistry
 from ux_channel.transport.concurrency import get_concurrency_settings, reset_concurrency_settings
 from ux_channel.transport.push import PushBus
@@ -33,7 +32,7 @@ OTHER = "hunter2-swordfish"
 GIVE = {
     "FastAPI": lambda reg, cfg=None: mount_channel(FastAPI(), reg, config=cfg),
     "Starlette": lambda reg, cfg=None: starlette_host.mount_channel(Starlette(), reg, config=cfg),
-    "Channel": lambda reg, cfg=None: Channel(reg, config=cfg),
+    "Channel": lambda reg, cfg=None: Channel.from_registry(reg, config=cfg),
 }
 every_way = pytest.mark.parametrize("give", GIVE.values(), ids=GIVE)
 
@@ -143,11 +142,6 @@ def test_an_argument_that_contradicts_the_config_is_refused(give, name):
     give(reg, _with(cfg, name, ARGUMENTS[name]))  # nothing half-taken is in the way
 
 
-def test_create_channel_without_a_config_keeps_the_life_of_a_cap(monkeypatch):
-    monkeypatch.setenv("UX_CHANNEL_CEK", "require")
-    assert _cap_life(create_channel(SECRET, max_cap_age=77)[0]) == 77
-
-
 def test_a_setting_changed_on_the_registry_is_not_overwritten_in_silence():
     reg = ActionRegistry(SECRET)
     reg.require_principal = True
@@ -231,7 +225,7 @@ def test_the_path_of_the_registrys_config_counts():
 
 @pytest.mark.parametrize("part", [ActionRegistry, Channel])
 def test_the_config_cannot_be_set_past_the_check(part):
-    ch = Channel.boot(config=ChannelConfig.development(SECRET))
+    ch = Channel(config=ChannelConfig.development(SECRET))
     with pytest.raises(AttributeError):
         setattr(ch if part is Channel else ch.registry, "config", None)
 
@@ -264,8 +258,9 @@ def _readers():
 
 def test_every_setting_is_read_where_each_way_to_start_applies_it():
     """What only these read is ignored by a mount, or by all (#276)."""
-    boot = {"create_channel", "boot", "diagnose", "build_sections"}
-    assert not {name for name, where in _readers().items() if where <= boot}
+    boot = {"Channel", "state_file", "from_registry", "diagnose", "build_sections"}
+    # The file holds `ch.state`, and only a Channel has that.
+    assert {name for name, where in _readers().items() if where <= boot} == {"state_file"}
 
 
 @every_way
@@ -309,21 +304,10 @@ def test_every_way_exports_to_opentelemetry(give, monkeypatch):
     assert calls == ["setup", "attach"]
 
 
-@pytest.mark.parametrize("given", [
-    {"config": ChannelConfig.development(SECRET, max_in_flight=9)},
-    {"secret": SECRET},
-    {"secret": SECRET, "environment": "production", "allow_memory_stores": True},
-])
-def test_the_max_in_flight_argument_wins(given):
-    reg, _ = create_channel(max_in_flight=4, **given)
-    assert reg._bulkhead.max_in_flight == 4
-    assert reg.config is None or reg.config.max_in_flight == 4
-
-
 def test_a_channel_records_the_audit_trail_once():
     reg = ActionRegistry.from_config(ChannelConfig.development(SECRET, audit=True, require_cap=False))
     reg.register("act", lambda: None)
-    first, second = Channel(reg), Channel(reg)
+    first, second = Channel.from_registry(reg), Channel.from_registry(reg)
     reg.dispatch(Intent(action="act"))
     assert [e["action"] for e in first.audit.export()["intents"]] == ["act"]
     assert second.audit is first.audit and second.intent_log is first.intent_log
@@ -341,7 +325,7 @@ def test_no_channel_starts_without_the_audit_trail_it_was_asked_for(cfg, monkeyp
 
     monkeypatch.setattr(audit, "attach_audit", broken)
     with pytest.raises(OSError, match="no audit log"):
-        Channel.boot(config=cfg)
+        Channel(config=cfg)
 
 
 REGION = """
@@ -367,7 +351,7 @@ def region_package(tmp_path, monkeypatch):
 
 def test_a_channel_loads_the_regions_of_its_registry_once(region_package):
     reg = ActionRegistry.from_config(region_package)
-    first, second = Channel(reg), Channel(reg)
+    first, second = Channel.from_registry(reg), Channel.from_registry(reg)
     assert first.regions_dir.uids() == ["desk"]
     assert second.regions_dir is first.regions_dir
 
@@ -381,7 +365,7 @@ def test_an_audit_that_no_channel_keeps_is_logged_at_the_start(way, caplog):
     with TestClient(app):
         assert "audit: nothing is recorded" in caplog.text
     caplog.clear()
-    Channel(reg)
+    Channel.from_registry(reg)
     with TestClient(app):
         assert "audit" not in caplog.text
 
@@ -394,7 +378,7 @@ def test_an_app_whose_regions_no_channel_loads_does_not_start(way, region_packag
     mount(app, reg := ActionRegistry(SECRET), config=region_package)
     with pytest.raises(ValueError, match="^regions: "), TestClient(app):
         pass
-    Channel(reg)
+    Channel.from_registry(reg)
     with TestClient(app):
         pass
 
@@ -437,7 +421,7 @@ def test_an_app_that_nobody_started_runs_no_action_when_the_check_refuses_it(nes
         for _ in range(2):
             with pytest.raises(ValueError, match="^regions: "):
                 _ping(http)
-        Channel(reg)
+        Channel.from_registry(reg)
         assert ran == [] and _ping(http).json()["ok"]
 
 

@@ -134,7 +134,7 @@ class ChartBridge:
         auto_register: bool = True,
     ) -> None:
         if ch is None:
-            raise ValueError("ChartBridge requires a Channel instance (from Channel.boot)")
+            raise ValueError("ChartBridge requires a Channel instance")
         self.ch = ch
         self._defaults = dict(
             labels=list(labels or []) if labels is not None else None,

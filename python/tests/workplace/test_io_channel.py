@@ -163,7 +163,7 @@ def test_sealed_bridge_projection():
 
 def test_attach_io_gate_on_channel():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=False

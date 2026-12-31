@@ -137,6 +137,7 @@ _VARIABLES: dict[str, tuple[str, Callable[[str], object]]] = {
     "allow_memory_stores": ("ALLOW_MEMORY_STORES", _flag),
     "redis_url": ("REDIS_URL", str),
     "redis_prefix": ("REDIS_PREFIX", str),
+    "state_file": ("STATE_FILE", str),
     "observe": ("OBSERVE", str),
     "cek": ("CEK", str),
     "morph_html_policy": ("MORPH_HTML_POLICY", str),
@@ -337,11 +338,15 @@ class ChannelConfig:
     # Wave 5: optional tenant topic prefix enforced on private topics
     tenant_topic_prefix: str = ""
     allow_memory_stores: bool = False
+    # None = REDIS_URL. "" = no Redis
     redis_url: Optional[str] = None
     # Names the app in Redis: a second app on the same Redis needs another one. Changing it
     # starts with an empty Redis: used once-Caps and revoked tickets work again
     # None = UX_CHANNEL_REDIS_PREFIX, else "uidch"
     redis_prefix: Optional[str] = None
+    # The file that keeps ch.state, for several workers of one machine. With REDIS_URL set, all the
+    # rest is still on Redis. None = UX_CHANNEL_STATE_FILE. "" = no file
+    state_file: Optional[str] = None
     # off | dev | otel. The trace flags that are not given follow from it, see
     # production() and development().
     observe: str = "off"
@@ -371,6 +376,10 @@ class ChannelConfig:
             raise ValueError('observe="otel" exports what tracing records: it needs trace_enabled=True')
         if self.morph_html_policy not in ("off", "strict"):  # blank too, also from the environment
             raise ValueError('morph_html_policy must be "off" or "strict"')
+        if self.redis_url and self.state_file:
+            raise ValueError(
+                "redis_url (REDIS_URL) and state_file (UX_CHANNEL_STATE_FILE) both say where ch.state is kept: set one"
+            )
         if self.agent_token and not getattr(self.agent_principal, "id", None):
             raise ValueError(
                 "agent_token needs agent_principal=Principal(id, scopes=...): who its holder "
@@ -573,8 +582,14 @@ class ChannelConfig:
             prefix = "UX_CHANNEL_"
         if not prefix.endswith("_"):
             prefix = prefix + "_"
-        env = environment_name(prefix=prefix) or "production"
-        secret = os.environ.get(f"{prefix}SECRET", "")
+        return cls._from_env(environment_name(prefix=prefix) or "production", prefix)
+
+    @classmethod
+    def _from_env(
+        cls, env: str, prefix: str = "UX_CHANNEL_", secret: str | None = None, state: object = None
+    ) -> "ChannelConfig":
+        """``from_env`` for the environment that the caller settled; ``secret`` and ``state`` win over the variables."""
+        secret = secret or os.environ.get(f"{prefix}SECRET", "")
         if not secret and env == "production":
             raise ValueError(f"{prefix}SECRET environment variable is required")
 
@@ -583,6 +598,8 @@ class ChannelConfig:
 
         given: dict[str, object] = {}
         for name, (variable, parse) in _VARIABLES.items():
+            if name == "state_file" and state is not None:
+                continue
             raw = os.environ.get(f"{prefix}{variable}")
             # An empty security policy is an error, not the default.
             if raw or (raw is not None and name in ("cek", "morph_html_policy")):
@@ -609,8 +626,7 @@ class ChannelConfig:
         """
         Attach Redis URL and force durable stores (allow_memory_stores=False).
 
-        ``Channel.boot`` / ``create_channel`` read ``config.redis_url`` when
-        the ``redis_url=`` argument is omitted.
+        ``Channel`` reads ``config.redis_url``.
         """
         import os
 

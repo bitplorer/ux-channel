@@ -23,7 +23,7 @@ SHOP = "http://testserver/shop?q=1"
 class Shop:
     def __init__(self, app_class, host, cek, **limits):
         app = app_class()
-        self.ch = Channel.boot(app, host=host, config=ChannelConfig.development(
+        self.ch = Channel(app, config=ChannelConfig.development(
             secret="form-door-secret-of-32-bytes-ok!", cek=cek, navigate_allowed_hosts=("pay.example",),
             **{"rate_limit_per_minute": 0, **limits},
         ))

@@ -64,7 +64,7 @@ def test_unpacking_stops_at_the_limit(decode, monkeypatch):
 
 
 def asgi_only(config):
-    registry = Channel.boot(config=config).registry
+    registry = Channel(config=config).registry
 
     async def app(scope, receive, send):
         await handle_action_asgi(scope, receive, send, registry)
@@ -75,7 +75,7 @@ def asgi_only(config):
 def on(app_class, host):
     def build(config):
         app = app_class()
-        Channel.boot(app, host=host, config=config)
+        Channel(app, config=config)
         return app
 
     return build

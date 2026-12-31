@@ -1,5 +1,5 @@
 """
-High-level factory — production and development bootstrap.
+How a registry gets its config and stores, whichever way it is started.
 
 With a Redis URL every store the app did not pass is a Redis store; see
 ``connect_stores`` (requires the redis package).
@@ -10,27 +10,22 @@ from __future__ import annotations
 import logging
 import os
 import re
-from dataclasses import replace
-from typing import TYPE_CHECKING, Any, Optional, Tuple
-
-if TYPE_CHECKING:
-    pass
+from typing import Any
 
 from ux_channel._version import INSTALL
 from ux_channel.host.nonce import require_shared_stores
 from ux_channel.host.registry import ActionRegistry
 
 
-def resolve_redis_url(redis_url: str | None, config: Any = None) -> str | None:
-    """The one Redis URL every backend uses: ``redis_url=`` > config > env ``REDIS_URL``."""
-    if redis_url is None and config is not None:
-        redis_url = getattr(config, "redis_url", None) or None
-    if not isinstance(redis_url, (str, type(None))):
+def resolve_redis_url(config: Any = None) -> str | None:
+    """The one Redis URL every backend uses: config, ``""`` for none > env ``REDIS_URL``."""
+    url = getattr(config, "redis_url", None)
+    if not isinstance(url, (str, type(None))):
         raise TypeError(
-            f"redis_url= takes a URL, not a {type(redis_url).__name__}. To use a client of your "
+            f"redis_url= takes a URL, not a {type(url).__name__}. To use a client of your "
             "own, pass stores made with it, such as nonce_store=RedisNonceStore(client)"
         )
-    return redis_url or os.environ.get("REDIS_URL") or None
+    return (os.environ.get("REDIS_URL") if url is None else url) or None
 
 
 def redis_prefix(config: Any) -> str:
@@ -41,6 +36,27 @@ def redis_prefix(config: Any) -> str:
     if not re.fullmatch(r"[A-Za-z0-9_.-]+", prefix):
         raise ValueError(f"redis_prefix must be letters, digits, _ - and . only, not {prefix!r}")
     return prefix
+
+
+def state_file(config: Any, state: Any = None) -> str | None:
+    """The file of ``ch.state``, or ``None``: what the code names wins over the environment.
+
+    The code names ``state=``, or Redis or a file on the config. ``ValueError`` if it names
+    ``state=`` and a file, or if the environment has to decide and names both.
+    """
+    if os.environ.get("UXCOMPOSE_STATE_STORE"):
+        raise ValueError("UXCOMPOSE_STATE_STORE has a new name: set UX_CHANNEL_STATE_FILE instead")
+    if state is not None and config.state_file:
+        raise ValueError("state= and state_file on the ChannelConfig both say where ch.state is kept: give one")
+    if state is not None or config.state_file is not None or config.redis_url:
+        return config.state_file or None
+    path = os.environ.get("UX_CHANNEL_STATE_FILE") or None
+    if path and resolve_redis_url(config):
+        raise ValueError(
+            "REDIS_URL and UX_CHANNEL_STATE_FILE both say where ch.state is kept: unset one, "
+            "or choose with redis_url= or state_file= on the ChannelConfig"
+        )
+    return path
 
 
 def _configure_process(config: Any) -> None:
@@ -86,13 +102,10 @@ def _export_to_otel() -> None:
 def connect_stores(
     registry: ActionRegistry,
     config: Any,
-    *,
-    redis_url: str | None = None,
-    max_in_flight: int | None = None,
 ) -> Any:
     """Settle the one config of ``registry``, apply it, connect the stores, and return that config.
 
-    A registry with a config, ``create_channel``, ``Channel`` and both mounts call this, so
+    A registry with a config, ``Channel.from_registry`` and both mounts call this, so
     every way to start has the same rules and stores. The first call decides: a registry
     without a config takes ``config``, or stays without one. Later calls only refuse a
     config that says something else. Each store the app did not give is on the one Redis
@@ -108,7 +121,7 @@ def connect_stores(
     registry.refuse_other_config(config)
     if registry._stores_connected:
         return registry.config
-    url = resolve_redis_url(redis_url, config)
+    url = resolve_redis_url(config)
 
     from ux_channel.devtools.ticket_revoke import MemoryRevocationStore, RedisRevocationStore
 
@@ -134,8 +147,7 @@ def connect_stores(
         from ux_channel.security.ratelimit import action_limiter
 
         limiter = action_limiter(config, redis_url=url)
-    if max_in_flight is None and config is not None:
-        max_in_flight = config.max_in_flight
+    max_in_flight = config.max_in_flight if config is not None else None
     if max_in_flight is None:
         from ux_channel.transport.concurrency import get_concurrency_settings
 
@@ -161,165 +173,3 @@ def connect_stores(
     if config is not None and str(config.observe or "").lower() == "otel":
         _export_to_otel()
     return registry.config
-
-
-# Options of the host mount, not of the registry.
-_MOUNT_OPTIONS = ("trusted_proxy", "static_path", "mount_agent_mcp")
-
-
-def create_channel(
-    secret: str | None = None,
-    *,
-    config: Any = None,
-    app: Any = None,
-    host: Optional[str] = "fastapi",
-    path: str | None = None,
-    hub: Any = None,
-    renderer: Any = None,
-    require_cap: bool | None = None,
-    load_entry_points: bool = False,
-    environment: str | None = None,
-    redis_url: str | None = None,
-    max_in_flight: int | None = None,
-    **options: Any,
-) -> Tuple[ActionRegistry, Any]:
-    """
-    Create ActionRegistry + PluginHub and optionally mount a host.
-
-    Prefer ``config=ChannelConfig.from_env()`` in production.
-    Set ``REDIS_URL`` or ``redis_url=`` for multi-worker stores (optional).
-
-    ``None`` means "not given" for every argument. With ``config=``, a
-    ``secret``, ``path``, ``environment`` or ``require_cap`` that says
-    something else than the config raises
-    ``ValueError``; ``redis_url``, ``max_in_flight`` and ``mount_agent_mcp``
-    win over it. ``trusted_proxy``, ``static_path`` and ``mount_agent_mcp`` go
-    to the host mount. Any other option that cannot be used raises
-    ``TypeError``.
-    """
-    from ux_channel.host.config import ChannelConfig, check_environment, environment_or_development
-    from ux_channel.host.config import mount_path as resolve_path
-
-    if secret is not None and not secret:
-        raise ValueError("secret is empty")
-    if environment is not None:
-        check_environment(environment)
-    path = resolve_path(path, config)
-    if config is not None:
-        given = {
-            "secret": secret,
-            "environment": environment,
-            "require_cap": require_cap,
-        }
-        clash = [k for k, v in given.items() if v is not None and v != getattr(config, k)]
-        if clash:
-            raise ValueError(
-                f"{', '.join(clash)}: config= says otherwise; set it on the ChannelConfig"
-            )
-    if config is None:
-        environment = environment_or_development(environment)
-    require_cap = True if require_cap is None else require_cap
-    mount_options = {k: options.pop(k) for k in _MOUNT_OPTIONS if k in options}
-    mount_options = {k: v for k, v in mount_options.items() if v is not None}
-    if mount_options and (app is None or not host):
-        raise TypeError(f"{', '.join(mount_options)}: needs an app and a host to mount on")
-
-    from ux_channel.bridge.plugins import (
-        get_hub,
-        load_builtin_hosts,
-        load_builtin_renderers,
-        set_hub,
-    )
-
-    hub = hub or get_hub()
-    load_builtin_hosts(hub)
-    load_builtin_renderers(hub)
-    if load_entry_points:
-        hub.load_entry_points()
-
-    if config is not None:
-        # ch.config names the values that are used, whichever way they were given.
-        url = resolve_redis_url(redis_url, config)
-        if url != config.redis_url:
-            config = replace(config, redis_url=url)
-        if max_in_flight is not None:
-            config = replace(config, max_in_flight=max_in_flight)
-    nonce_store = options.pop("nonce_store", None)
-    idempotency_store = options.pop("idempotency_store", None)
-    auth_resolver = options.pop("auth_resolver", None)
-
-    if config is not None:
-        if options:
-            known = [k for k in options if k in ChannelConfig.__dataclass_fields__]
-            if known:
-                raise TypeError(f"{', '.join(known)}: set it on the ChannelConfig")
-            raise TypeError(f"{', '.join(options)}: unknown option")
-        reg = ActionRegistry.from_config(
-            config,
-            renderer=renderer or hub.chain_renderer(),
-            nonce_store=nonce_store,
-            idempotency_store=idempotency_store,
-            auth_resolver=auth_resolver,
-        )
-    else:
-        if not secret:
-            raise ValueError("secret or config is required")
-        if environment == "production":
-            cfg = ChannelConfig.production(
-                secret,
-                require_cap=require_cap,
-                path=path,
-                redis_url=resolve_redis_url(redis_url),
-                max_in_flight=max_in_flight,
-                **options,
-            )
-            reg = ActionRegistry.from_config(
-                cfg,
-                renderer=renderer or hub.chain_renderer(),
-                nonce_store=nonce_store,
-                idempotency_store=idempotency_store,
-                auth_resolver=auth_resolver,
-            )
-        else:
-            reg = ActionRegistry(
-                secret,
-                renderer=renderer or hub.chain_renderer(),
-                require_cap=require_cap,
-                nonce_store=nonce_store,
-                idempotency_store=idempotency_store,
-                auth_resolver=auth_resolver,
-                **options,
-            )
-            connect_stores(reg, None, redis_url=redis_url, max_in_flight=max_in_flight)
-            # A config brings its Cap host; without one the environment says which.
-            from ux_channel.cek.config import parse_cek
-
-            cek_mode = parse_cek(os.environ.get("UX_CHANNEL_CEK", "require"))
-            if cek_mode != "off":
-                from types import SimpleNamespace
-
-                from ux_channel.cek.host_adapter import apply_host_adapter
-
-                prev = tuple(options.get("previous_secrets") or ()) or tuple(
-                    s.strip()
-                    for s in (os.environ.get("UX_CHANNEL_PREVIOUS_SECRETS") or "").split(",")
-                    if s.strip()
-                )
-                apply_host_adapter(reg, SimpleNamespace(
-                    cek=cek_mode,
-                    secret=secret,
-                    max_cap_age=options.get("max_cap_age"),
-                    previous_secrets=prev,
-                ))
-
-    if app is not None and host:
-        hub.mount(host, app, reg, path=path, **mount_options)
-
-    # Importing transport.push at module level loads transport/__init__.py,
-    # which pulls the outbox and the wire codec. Keep this local.
-    from ux_channel.transport.push import registry_push_bus
-
-    registry_push_bus(reg)
-
-    set_hub(hub)
-    return reg, hub

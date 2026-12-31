@@ -32,7 +32,7 @@ from ux_channel.scaffold import ScaffoldOptions, create_app
 
 
 def _ch():
-    return Channel.boot(
+    return Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="x" * 40, allow_memory_stores=True, require_cap=False

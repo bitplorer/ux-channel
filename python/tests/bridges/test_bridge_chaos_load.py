@@ -45,7 +45,7 @@ def _ch(**kwargs):
         require_cap=False,
         **kwargs,
     )
-    return Channel.boot(FastAPI(), config=cfg)
+    return Channel(FastAPI(), config=cfg)
 
 
 # ── defaults & allowlist ──────────────────────────────────────────────

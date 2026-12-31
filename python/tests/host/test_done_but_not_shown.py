@@ -23,7 +23,7 @@ ASKS_FOR_HTML = {"accept": "text/html", "origin": "http://testserver"}
 @pytest.fixture
 def site():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(secret="done-but-not-shown-secret-32-chars", max_html_bytes=LIMIT),
     )

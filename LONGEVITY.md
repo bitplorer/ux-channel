@@ -34,7 +34,7 @@ L6  DEMOS        examples/, demos/, uxc_peer HTML
 |---------|-------------------|----------|
 | **L0 Law** | Freeze on IR major; vectors are truth | `SPEC/`, `conformance/`, args_hash, op tags |
 | **L1 Peer core** | Dual-language forever | `CapService.mint/verify`, `Intent`/`Result`, CXB decode |
-| **L2 Host core** | App speech for years | `Channel.boot`, `@on`/`@region`, `control`, `done`/`fail`, `state()` |
+| **L2 Host core** | App speech for years | `Channel(app)`, `@on`/`@region`, `control`, `done`/`fail`, `state()` |
 | **L3 Adapters** | Stable *contracts*, swappable *impl* | FastAPI mount, Redis stores, wire formats |
 | **L4 Planes** | May grow/split; never pollute L0–L2 | MCP, WebRTC, workplace, bridges |
 | **L5 Tooling** | Free to churn | CLI, audit dashboards, codegen |

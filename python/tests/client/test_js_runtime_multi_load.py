@@ -62,7 +62,7 @@ def test_demo_scripts_order_mentions_bridge_before_adapters():
     from fastapi import FastAPI
 
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret="js-runtime-order-secret-key-32b!!!!",

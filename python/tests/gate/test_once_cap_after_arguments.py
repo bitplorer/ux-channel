@@ -114,7 +114,7 @@ def ch(request):
         push_require_auth=False,
         rate_limit_per_minute=0,
     )
-    ch = Channel.boot(app, config=config)
+    ch = Channel(app, config=config)
     ch.http, ch.ran = TestClient(app), []
     return ch
 

@@ -65,7 +65,7 @@ class TestRtcHttp(unittest.TestCase):
             require_channel_header=False,
             webrtc_enabled=True,
         )
-        self.ch = Channel.boot(self.app, config=cfg)
+        self.ch = Channel(self.app, config=cfg)
         self.client = TestClient(self.app)
 
     def test_scripts_include_webrtc(self):
@@ -133,7 +133,7 @@ class TestWebrtcDisabled(unittest.TestCase):
             allow_memory_stores=True,
             webrtc_enabled=False,
         )
-        ch = Channel.boot(app, config=cfg)
+        ch = Channel(app, config=cfg)
         c = TestClient(app)
         # route not mounted
         r = c.get("/ux-channel/rtc", params={"room": "r", "peer": "p", "since": 0})
@@ -156,7 +156,7 @@ class TestWebrtcMediaClientContract(unittest.TestCase):
             enforce_same_origin=False,
             require_channel_header=False,
         )
-        self.ch = Channel.boot(self.app, config=cfg)
+        self.ch = Channel(self.app, config=cfg)
         self.client = TestClient(self.app)
 
     def test_js_has_media_api(self):
@@ -195,7 +195,7 @@ class TestWebrtcGapsFilled(unittest.TestCase):
             require_channel_header=False,
             webrtc_enabled=True,
         )
-        self.ch = Channel.boot(self.app, config=self.cfg)
+        self.ch = Channel(self.app, config=self.cfg)
         self.client = TestClient(self.app)
 
     def test_ice_done_kind(self):
@@ -221,7 +221,7 @@ class TestWebrtcGapsFilled(unittest.TestCase):
             enforce_same_origin=False,
             require_channel_header=False,
         )
-        ch = Channel.boot(app, config=cfg)
+        ch = Channel(app, config=cfg)
         c = TestClient(app)
         denied = c.get("/ux-channel/rtc", params={"room": "x", "peer": "p", "since": 0})
         self.assertEqual(denied.status_code, 403)
@@ -253,7 +253,7 @@ class TestWebrtcGapsFilled(unittest.TestCase):
 class TestIceRestartAndRedisFlag(unittest.TestCase):
     def test_js_has_restart_ice(self):
         app = FastAPI()
-        ch = Channel.boot(
+        ch = Channel(
             app,
             config=ChannelConfig.development(
                 secret="dev-secret-key-32chars-minimum!!!!",
@@ -266,7 +266,7 @@ class TestIceRestartAndRedisFlag(unittest.TestCase):
 
     def test_diagnose_store_memory(self):
         app = FastAPI()
-        ch = Channel.boot(
+        ch = Channel(
             app,
             config=ChannelConfig.development(
                 secret="dev-secret-key-32chars-minimum!!!!",

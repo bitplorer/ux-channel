@@ -619,7 +619,6 @@ def attach_outcomes(channel: Any) -> Outcomes:
 CHANNEL_PUBLIC = frozenset(
     {
         # lifecycle
-        "boot",
         "from_registry",
         "diagnose",
         # regions + actions

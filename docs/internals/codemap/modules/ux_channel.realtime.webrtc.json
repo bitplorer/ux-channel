@@ -282,7 +282,7 @@
     "decorators": [
      "dataclass"
     ],
-    "doc": "P2P plane attached as ``ch.webrtc`` after ``Channel.boot``.",
+    "doc": "P2P plane attached as ``ch.webrtc`` after ``Channel(app)``.",
     "kind": "class",
     "methods": {
      "body_attrs": {

@@ -28,7 +28,7 @@ from ux_channel.render.response import HTMLResponse as UidHTMLResponse
 
 app = FastAPI(title="ux_dom-shop")
 SECRET = "ux_dom-shop-secret-key-32chars-min!!"
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(secret=SECRET, allow_memory_stores=True),
 )

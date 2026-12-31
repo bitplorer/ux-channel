@@ -22,7 +22,7 @@ SECRET = "workplace-ship-test-secret-key-32b!!!"
 
 def _boot(**kw):
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET,

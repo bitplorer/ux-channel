@@ -21,7 +21,7 @@ from ux_channel.foundations.quantity import Quantity, QuantityError
 SECRET = "payment-agents-demo-secret-key-32b!!"
 
 app = FastAPI(title="uxchannel payment agents")
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret=SECRET,

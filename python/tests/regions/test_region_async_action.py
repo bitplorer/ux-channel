@@ -43,7 +43,7 @@ class Box(Region):
 
 @pytest.fixture
 def box():
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.development(
             secret="region-async-secret-32-bytes!!!!!", allow_memory_stores=True, require_cap=False
         )

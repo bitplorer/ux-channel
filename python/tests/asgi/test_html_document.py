@@ -7,7 +7,7 @@ from ux_channel.render.kit import attr_string, demo_page, demo_scripts, script_t
 
 
 def _ch():
-    return Channel.boot(
+    return Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

@@ -8,7 +8,7 @@ from ux_channel.protocol.ops import bridge_call
 
 
 def test_call_requires_package_and_allowlists():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

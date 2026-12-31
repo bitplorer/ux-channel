@@ -33,7 +33,7 @@ def ch(request):
     config = ChannelConfig.development(
         secret="empty-is-not-everything-key-32bytes!!", allow_memory_stores=True, cek=request.param
     )
-    ch = Channel.boot(FastAPI(), config=config)
+    ch = Channel(FastAPI(), config=config)
     ch.registry.register("pos.add", lambda sku="": ch.done())
     return ch
 

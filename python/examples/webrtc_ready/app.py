@@ -37,7 +37,7 @@ else:
     )
 
 app = FastAPI(title="WebRTC Ready", version="0.1.0")
-ch = Channel.boot(app, config=cfg)
+ch = Channel(app, config=cfg)
 
 
 def _plugin(request: Request, **kw):

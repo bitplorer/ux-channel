@@ -6,7 +6,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 
 def test_after_none_keeps_result():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on(name="A.ok")
     def ok():
@@ -22,7 +22,7 @@ def test_after_none_keeps_result():
 
 
 def test_after_dict_ignored():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on(name="B.ok")
     def ok():
@@ -38,7 +38,7 @@ def test_after_dict_ignored():
 
 
 def test_diagnose_unique_keys():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     d = ch.diagnose()
     assert list(d.keys()).count("regions") == 1
     assert d["action_endpoint"].endswith("/action")

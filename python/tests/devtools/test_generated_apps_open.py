@@ -80,7 +80,7 @@ def test_a_region_of_every_recipe_renders(recipe, generated, tmp_path):
     assert cli(["region", "add", "demo/box", "--recipe", recipe, "--out", str(out)]) == 0
     module = generated("app.demo.box")
     assert issubclass(module.Box, Region)
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.development(secret="s" * 32, allow_memory_stores=True)
     )
     box = ch.use(module.Box)

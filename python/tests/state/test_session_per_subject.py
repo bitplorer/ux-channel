@@ -15,7 +15,7 @@ from helpers.channel import as_visitor
 
 
 def _boot():
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.development(secret="s" * 40, allow_memory_stores=True)
     )
     return ch, state(ch)

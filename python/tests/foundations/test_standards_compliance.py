@@ -64,7 +64,7 @@ def test_store_rejects_bad_offer():
 
 def test_rtc_http_cache_headers():
     app = FastAPI()
-    Channel.boot(
+    Channel(
         app,
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
@@ -81,7 +81,7 @@ def test_rtc_http_cache_headers():
 def test_soc_no_media_plane_in_plugin():
     """Channel plugin must not claim media/SFU ownership."""
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

@@ -1,6 +1,6 @@
 # Pulse Desk — uxchannel demo
 
-**Day-1 only:** `Channel.boot` → `@region` → `@on` → `control` → `scripts` → `ch.webrtc`.
+**Day-1 only:** `Channel(app)` → `@region` → `@on` → `control` → `scripts` → `ch.webrtc`.
 
 Shows two planes in one app:
 

@@ -26,7 +26,7 @@ def _client(environment, **fields):
     metrics.incr("orders")
     fields = {"trace_enabled": True, "trace_capture_payloads": False, "trace_http": True, **fields}
     make = getattr(ChannelConfig, environment)
-    Channel.boot(app, config=make("operator-routes-secret-0123456789-abcdef", allow_memory_stores=True, **fields))
+    Channel(app, config=make("operator-routes-secret-0123456789-abcdef", allow_memory_stores=True, **fields))
     return TestClient(app, base_url="https://app.example.com")
 
 

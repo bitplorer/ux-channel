@@ -11,7 +11,6 @@ from ux_channel import Channel, ChannelConfig, Result
 from ux_channel.host.stores import MemoryStateStore
 from ux_channel.host.testing import ChannelTest
 from ux_channel.devtools.cli import main as cli_main
-from ux_channel.host.factory import create_channel
 
 
 SECRET = "prod-secret-key-32chars-minimum!!!!!"
@@ -21,17 +20,16 @@ def test_production_fails_without_durable_or_opt_in():
     cfg = ChannelConfig.production(SECRET)
     assert cfg.allow_memory_stores is False
     with pytest.raises(ValueError, match="durable stores|allow_memory"):
-        create_channel(config=cfg, app=None, host=None)
+        Channel(config=cfg)
 
 
 def test_production_ok_with_allow_memory():
     cfg = ChannelConfig.production(SECRET, allow_memory_stores=True)
-    reg, _ = create_channel(config=cfg, app=None, host=None)
-    assert reg is not None
+    assert Channel(config=cfg).registry is not None
 
 
 def test_development_boot_state_and_diagnose():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     assert isinstance(ch.state, MemoryStateStore)
     ch.state.set("Cart:root", {"n": 1})
     assert ch.state.get("Cart:root")["n"] == 1
@@ -41,7 +39,7 @@ def test_development_boot_state_and_diagnose():
 
 
 def test_channel_test_fluent():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.action("Counter.inc")
     def inc(n: int = 0):
@@ -57,13 +55,13 @@ def test_channel_test_fluent():
 
 
 def test_fail_auth_helper():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     r = ch.fail.auth()
     assert not r.ok and r.error.code == "unauthorized"
 
 
 def test_region_decorator():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("Box:root")
     def box(ctx):
@@ -91,7 +89,7 @@ def test_cli_check_and_new(tmp_path: Path, monkeypatch):
     assert cli_main(["check", "--env", "production", "--secret", SECRET]) == 1
     out = tmp_path / "app.py"
     assert cli_main(["new", "--path", str(out)]) == 0
-    assert "Channel.boot" in out.read_text()
+    assert "Channel(app" in out.read_text()
 
 
 def test_observe_dev_maps_trace():

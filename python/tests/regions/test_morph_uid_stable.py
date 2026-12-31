@@ -7,7 +7,7 @@ from ux_channel import Channel, ChannelConfig, Region
 
 def test_refresh_morph_html_includes_data_channel_id():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )

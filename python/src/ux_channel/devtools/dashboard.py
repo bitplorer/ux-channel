@@ -1234,7 +1234,7 @@ def run_dashboard_suite(
 
             from ux_channel import Channel, ChannelConfig
 
-            ch = Channel.boot(
+            ch = Channel(
                 FastAPI(),
                 config=ChannelConfig.development(
                     secret="dashboard-dev-secret-key-32chars!!!!",

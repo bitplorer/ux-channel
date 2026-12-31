@@ -7,7 +7,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 
 def test_use_mount_render_action_button_page():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     class CartBadge(Region):
         def render(self, ctx):
@@ -44,7 +44,7 @@ def test_use_mount_render_action_button_page():
 
 
 def test_refresh_targets_class_and_self():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     class Header(Region):
         def render(self, ctx):
@@ -71,7 +71,7 @@ def test_refresh_targets_class_and_self():
 
 
 def test_explicit_uid_and_idempotent_mount():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     class Flash(Region):
         uid = "app.flash"
@@ -87,7 +87,7 @@ def test_explicit_uid_and_idempotent_mount():
 
 
 def test_function_and_class_style_coexist():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region
     def note(ctx):

@@ -29,7 +29,6 @@
     "ux_channel.host.channel",
     "ux_channel.host.config",
     "ux_channel.host.context",
-    "ux_channel.host.factory",
     "ux_channel.host.region_component",
     "ux_channel.host.regions",
     "ux_channel.host.registry",
@@ -48,7 +47,6 @@
    "RegionBook",
    "RegionContext",
    "RegionDef",
-   "create_channel",
    "current_verified",
    "no_visitor",
    "reading_as"

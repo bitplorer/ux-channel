@@ -12,7 +12,7 @@ def test_registry_finalize_honors_policy():
         observe="off",
         trace_enabled=False,
     )
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
 
     @ch.on
     def paint():

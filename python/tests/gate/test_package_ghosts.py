@@ -5,7 +5,7 @@ Evidence (tree + tests) for mapping rather than deleting:
 * ``ops/``: Wave A composition (``Op`` / ``plan`` / ``to_classic``). Imported by
   ``cek.project``, ``enhance.delta``, and ``tests/gate/test_enhance_waves.py``.
   Distinct from ``protocol.ops`` wire dicts.
-* ``enhance/``: Waves B–G additive envelopes. Attached by ``Channel.boot``
+* ``enhance/``: Waves B–G additive envelopes. Attached by ``Channel(app)``
   (opt-out) and gated by ``test_enhance_*.py``.
 
 Neither package is a leftover stub. Map + lock; do not delete.

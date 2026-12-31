@@ -130,7 +130,7 @@ Client apply ops ── morph / toast / navigate (dangerous schemes already stri
 | `require_cap` | No-go: `require_cap=False` |
 | `require_channel_header` | No-go: `require_channel_header=False` |
 | `memory_stores` | No-go: `allow_memory_stores=True` while used once-Caps or idempotency keys stay in this process, also with one worker |
-| `redis_or_opt_in` | No-go: the same without `allow_memory_stores=True`. `Channel.boot` already refuses to start such a Channel |
+| `redis_or_opt_in` | No-go: the same without `allow_memory_stores=True`. `Channel(app)` already refuses to start such a Channel |
 | `morph_html_policy` | Hint: the policy is `off`, which is not a sanitizer |
 | `agent_token` | No-go: `mount_agent_mcp=True` without `agent_token` |
 | `push_open` | No-go: `push_open=True` |

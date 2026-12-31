@@ -69,7 +69,7 @@ else:
         redis_url=REDIS_URL,
     )
 
-ch = Channel.boot(app, config=cfg, redis_url=REDIS_URL)
+ch = Channel(app, config=cfg)
 st = state(ch)
 audit_bundle = attach_audit(ch)
 scanner = ScannerAdapter()

@@ -34,7 +34,7 @@ SECRET = "brutal-pay-agents-secret-key-32b!!!"
 
 def _boot(*, audit: bool = True, require_cap: bool = False) -> Channel:
     app = FastAPI()
-    return Channel.boot(
+    return Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET,

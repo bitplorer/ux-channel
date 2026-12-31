@@ -30,7 +30,7 @@ def test_js_file_documents_wire_contract():
 
 def test_browser_like_jsep_payloads_roundtrip_http():
     app = FastAPI()
-    Channel.boot(
+    Channel(
         app,
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
@@ -92,7 +92,7 @@ def test_browser_like_jsep_payloads_roundtrip_http():
 
 def test_plugin_client_matches_js_join_opts():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

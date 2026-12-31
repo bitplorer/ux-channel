@@ -57,14 +57,14 @@ from ux_channel import Channel, ChannelConfig, agents, state, attach_audit
 |--|--|
 | **What** | Process façade: registry, config, ASGI mount, DX helpers |
 | **Use when** | Every app — single entry to boot the control plane |
-| **API** | `Channel`, `Channel.boot(app, config=...)`, `UiBuilder`, `sel` |
+| **API** | `Channel`, `Channel(app, config=...)`, `UiBuilder`, `sel` |
 | **Implements** | `channel.py`, `factory.py`, `config.py`, `registry.py` |
 | **Config** | `ChannelConfig.development` / production builders; secret, path, CSRF, wire |
 | **Tests** | `tests/core/`, `tests/asgi/`, `tests/dx/` |
 | **Docs** | [GOLDEN_PATH](start/GOLDEN_PATH.md) · [API_SURFACE](start/API_SURFACE.md) · [LAYERS](start/LAYERS.md) |
 
 ```python
-ch = Channel.boot(app, config=ChannelConfig.development(secret="…32+ chars…"))
+ch = Channel(app, config=ChannelConfig.development(secret="…32+ chars…"))
 ```
 
 Default HTTP mount path is product-defined (override with config / env such as
@@ -239,7 +239,7 @@ batch workers default sequential (opt-in parallelism).
 |--|--|
 | **What** | Mount channel routes, middleware, dependency wiring |
 | **Use when** | FastAPI/Starlette apps (primary host story) |
-| **API** | `Channel.boot(app, …)`; `ux_channel.asgi` helpers |
+| **API** | `Channel(app, …)`; `ux_channel.asgi` helpers |
 | **Implements** | `asgi/fastapi.py`, `asgi/starlette.py`, `asgi/pipeline.py`, `asgi/core.py`, `middleware.py` |
 | **Tests** | `tests/asgi/` · `tests/gate/test_http_surface_honesty.py` |
 | **Docs** | [FASTAPI](asgi/FASTAPI.md) |
@@ -719,7 +719,7 @@ pytest tests/core tests/regions tests/asgi -q
 
 | You want… | Use |
 |-----------|-----|
-| First app | Channel.boot + region + toast/morph · GOLDEN_PATH |
+| First app | Channel(app) + region + toast/morph · GOLDEN_PATH |
 | Login / signup style forms | Regions + Flow + caps + CSRF |
 | Dense multi-op updates | Result ops; CXB on server hops |
 | Chart / editor island | bridge_mount + sealed protocol |

@@ -16,7 +16,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | **Quantity** | Store-grounded measure: `magnitude` + `unit` + `provenance`. Prefer `Quantity.from_store(...)`. Never stored in a session or sent to the client. |
 | **QuantityBudget** | Ceiling on a quantity under a cap (`max_magnitude` + `unit`) |
 | **Capability (cap)** | HMAC token binding action + args |
-| **Channel** | Façade from `Channel.boot` |
+| **Channel** | Façade from `Channel(app)` |
 | **Region** | Morph paint surface with stable `data-channel-id` |
 | **Intent** | Client JSON invoking an action |
 | **Op** | Apply instruction inside a Result |

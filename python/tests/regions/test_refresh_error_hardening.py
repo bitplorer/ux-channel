@@ -15,7 +15,7 @@ from ux_channel.protocol.types import Result as R
 
 def _ch():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )

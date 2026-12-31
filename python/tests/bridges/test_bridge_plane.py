@@ -7,7 +7,7 @@ from ux_channel.render.placement import Placement
 
 
 def test_bridge_mount_spec_is_placement():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
@@ -26,7 +26,7 @@ def test_bridge_mount_spec_is_placement():
 
 
 def test_runtime_placement():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

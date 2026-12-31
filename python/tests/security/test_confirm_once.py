@@ -30,7 +30,7 @@ def boot(ran, *, state=None, cek="require"):
         agent_rooms=("till",),
         rate_limit_per_minute=0,
     )
-    ch = Channel.boot(app, config=config, state=state)
+    ch = Channel(app, config=config, state=state)
     app.state.uid_agent_policy = AgentPolicy.production(allow=[NAME], confirm=[NAME])
 
     @ch.registry.action(NAME)
@@ -183,7 +183,7 @@ def test_boot_keeps_the_nonce_store_of_the_app(tmp_path):
     def store_after_boot(nonce_store):
         state = FileStateStore(tmp_path / "state.sqlite")
         config = ChannelConfig.development(secret=SECRET, allow_memory_stores=True)
-        return Channel.boot(config=config, state=state, nonce_store=nonce_store).registry.nonce_store
+        return Channel(config=config, state=state, nonce_store=nonce_store).registry.nonce_store
 
     mine = Logged()
     assert store_after_boot(mine) is mine
@@ -210,7 +210,7 @@ def test_production_workers_never_accept_a_token_twice_in_silence(
     def worker():
         state = FileStateStore(tmp_path / "state.sqlite")
         config = ChannelConfig.production(SECRET, allow_memory_stores=single_worker)
-        ch = Channel.boot(
+        ch = Channel(
             config=config, state=state, nonce_store=store(state),
             idempotency_store=RedisIdempotencyStore(redis),
         )

@@ -22,7 +22,7 @@ def site(caplog):
     before = get_security_bus()
     set_security_bus(SecurityEventBus())
     app = FastAPI()
-    yield Channel.boot(app, config=ChannelConfig.development("s" * 40, require_cap=False, push_require_auth=True)), app
+    yield Channel(app, config=ChannelConfig.development("s" * 40, require_cap=False, push_require_auth=True)), app
     set_security_bus(before)
 
 

@@ -43,7 +43,7 @@ def store(request, tmp_path):
 def ch(store):
     config = ChannelConfig.development(secret="q" * 40, allow_memory_stores=True)
     with as_visitor():
-        yield Channel.boot(FastAPI(), config=config, state=store)
+        yield Channel(FastAPI(), config=config, state=store)
 
 
 @dataclass

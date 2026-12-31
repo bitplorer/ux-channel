@@ -47,7 +47,7 @@ def _registry() -> ActionRegistry:
 def _post_fastapi(href: str) -> dict:
     app = FastAPI()
     cfg = _config()
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
 
     @ch.on("Go.there")
     def _go(href: str = "/ok") -> Result:
@@ -124,7 +124,7 @@ def test_three_hosts_drop_svg_style() -> None:
 
 def _post_style_fastapi() -> str:
     app = FastAPI()
-    ch = Channel.boot(app, config=_config())
+    ch = Channel(app, config=_config())
 
     @ch.on("Show.html")
     def _show() -> Result:

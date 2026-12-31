@@ -29,7 +29,7 @@ cfg = replace(cfg,
     sfu_api_key=os.environ["LIVEKIT_API_KEY"],
     sfu_api_secret=os.environ["LIVEKIT_API_SECRET"],
 )
-ch = Channel.boot(app, config=cfg)
+ch = Channel(app, config=cfg)
 
 p = ch.media.plugin(room_id, sub=user.id, mode="sfu")
 # place p.scripts_html + join via UidMedia / livekit-client

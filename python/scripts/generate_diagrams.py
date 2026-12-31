@@ -330,7 +330,7 @@ def diagram_deploy():
     _arrow(ax, 5.5, 3.0, 8.7, 3.0)
 
     ax.text(5.5, 0.45,
-            "create_channel auto-wires REDIS_URL when redis package installed · Memory* stores are process-local only",
+            "Channel auto-wires REDIS_URL when redis package installed · Memory* stores are process-local only",
             ha="center", fontsize=7.5, style="italic", color="#64748B")
     ax.text(5.5, 0.15,
             "Probes: GET /ux-channel/health · /ux-channel/ready",

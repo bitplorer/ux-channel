@@ -13,7 +13,7 @@ from ux_channel.bridge.bridge_scaffold import create_bridge_package
 
 
 def _ch():
-    return Channel.boot(
+    return Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

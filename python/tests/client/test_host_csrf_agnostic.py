@@ -66,7 +66,7 @@ def test_server_only_channel_header():
 
 def test_http_arbitrary_host_header():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET,

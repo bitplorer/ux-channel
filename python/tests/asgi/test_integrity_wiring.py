@@ -48,7 +48,7 @@ def test_cap_fail_emits_security_event():
     set_security_bus(SecurityEventBus(retain=50))
     get_security_bus().clear()
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )
@@ -78,7 +78,7 @@ def test_ws_subscribe_bumps_presence():
         secret="dev-secret-key-32chars-minimum!!!!",
         push_require_auth=False,
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     c = TestClient(ch.registry and app)  # app has routes
     # use app from boot
     client = TestClient(app)

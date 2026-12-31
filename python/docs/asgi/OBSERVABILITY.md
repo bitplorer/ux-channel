@@ -55,7 +55,7 @@ cfg = ChannelConfig.production(
     observe="otel",   # turns on trace_enabled, without payloads
     allow_memory_stores=True,  # or Redis
 )
-ch = Channel.boot(app, config=cfg)
+ch = Channel(app, config=cfg)
 ```
 
 Or manual:

@@ -72,7 +72,7 @@ def _boot(policy: str, *, redis: bool = False):
         agent_principal=Principal(id="agent", scopes=()),
         agent_rooms=(_MCP_TOPIC.removeprefix("mcp.resource."),),
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     holder = {"html": ""}
 
     @ch.on("Show.html")

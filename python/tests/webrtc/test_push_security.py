@@ -131,7 +131,7 @@ def test_production_rejects_push_open():
 
 
 def test_channel_sign_push():
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.production(secret=PROD_SECRET, allow_memory_stores=True)
     )
     t = ch.sign_push("orders.live", sub="u9")
@@ -185,7 +185,7 @@ def test_push_bus_publish_delivers_to_queue():
 
 
 def test_body_attr_push_ticket():
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.production(secret=PROD_SECRET, allow_memory_stores=True)
     )
     ticket = ch.sign_push("public.x")

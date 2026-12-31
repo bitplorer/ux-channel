@@ -52,7 +52,7 @@ def make(cek="require", **config):
         cek=cek,
         **{"require_cap": True, "require_channel_header": False, **config},
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     ch.app, ch.ran = app, []
 
     def add_line(sku: str = ""):

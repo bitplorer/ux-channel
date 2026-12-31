@@ -40,7 +40,7 @@ def _cfg(**kw):
 
 def _boot(**kw):
     app = FastAPI()
-    ch = Channel.boot(app, config=_cfg(**kw))
+    ch = Channel(app, config=_cfg(**kw))
     return app, ch, TestClient(app, raise_server_exceptions=False)
 
 

@@ -22,7 +22,7 @@ def dev_config(**overrides: Any) -> ChannelConfig:
 
 def boot_channel(app: FastAPI | None = None, **cfg_kw: Any) -> tuple[FastAPI, Channel]:
     app = app or FastAPI()
-    ch = Channel.boot(app, config=dev_config(**cfg_kw))
+    ch = Channel(app, config=dev_config(**cfg_kw))
     return app, ch
 
 

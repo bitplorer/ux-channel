@@ -13,7 +13,7 @@ Hosts own **all UI**.
 ## Application (two calls)
 
 ```python
-ch = Channel.boot(app, config=ChannelConfig.production(secret))
+ch = Channel(app, config=ChannelConfig.production(secret))
 p = ch.webrtc.plugin("lobby", sub=user_id)
 # place p.scripts_html + p.attr_string; join with p.client
 ```

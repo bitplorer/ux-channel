@@ -104,7 +104,7 @@ def exported(monkeypatch):
     set_tracer(ChannelTracer())
     try:
         config = ChannelConfig.production(SECRET, observe="otel", allow_memory_stores=True, trace_http=True, trace_token="t")
-        ch, frames = Channel.boot(config=config), []
+        ch, frames = Channel(config=config), []
         get_tracer().subscribe(frames.append)
         yield ch, frames
     finally:
@@ -151,7 +151,7 @@ def _post(ch, path, body):
     from fastapi.testclient import TestClient
 
     app = FastAPI()
-    Channel.boot(app, config=ch.config)
+    Channel(app, config=ch.config)
     return TestClient(app).post(
         f"/ux-channel/{path}", json=body, headers={"X-Channel": "1", "Authorization": "Bearer t"}
     )

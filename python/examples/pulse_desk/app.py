@@ -34,7 +34,7 @@ app = FastAPI(
     version="0.1.0",
 )
 
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="pulse-desk-demo-secret-key-32ch!!",
