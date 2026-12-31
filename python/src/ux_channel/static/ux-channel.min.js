@@ -3486,7 +3486,8 @@
   // once, so it waits for the answers of the live fields in its component. A field's
   // own blur call, which starts here too, has no `settled` yet.
   // `live`: a blur call waits for one answer of each only, so two never wait for each other.
-  // A click that closes a popover runs too, after it, or a late paint could open that again.
+  // A click that closes a popover runs too, after it, or a late paint could open that again. A closing
+  // dialog is the same: the client keeps it hidden until its answer, also from the click that opens it again.
   function afterLiveFields(el, run, live) {
     sendPending();
     var region = regionOf(el);
@@ -3495,7 +3496,8 @@
         return h.live && h.settled && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
       })
       .map(function (h) { return live ? h.first : (h.next && h.rest) || h.settled; })
-      .concat(live ? [] : closing.map(function (entry) { return entry.holder && entry.holder.done; }));
+      .concat(live ? [] : closing.concat(modals.filter(function (m) { return m.closing; }))
+        .map(function (entry) { return entry.holder && entry.holder.done; }));
     return running.length && !leaving ? Promise.all(running).then(run) : run();
   }
 
