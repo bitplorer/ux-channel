@@ -5,6 +5,8 @@ Every test builds two workers that share exactly what the setup shares.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import fakeredis
 import pytest
 import redis
@@ -14,7 +16,6 @@ from starlette.applications import Starlette
 from ux_channel import Channel, ChannelConfig, Intent, Result
 from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
-from ux_channel.host.factory import create_channel
 from ux_channel.host.idempotency import MemoryIdempotencyStore
 from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
 from ux_channel.host.registry import ActionRegistry
@@ -34,15 +35,11 @@ def _one_redis(monkeypatch):
 
     monkeypatch.setattr(redis.Redis, "from_url", from_url)
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
 
 
 def _boot(cfg, **kw):
     return Channel(config=cfg, **kw).registry
-
-
-def _create(cfg, **kw):
-    return create_channel(config=cfg, **kw)[0]
 
 
 def _from_config(cfg, **kw):
@@ -73,12 +70,7 @@ def _idem():
 
 SHARED = {
     "boot with_redis": lambda cfg: _boot(cfg.with_redis(URL)),
-    "boot redis_url=": lambda cfg: _boot(cfg, redis_url=URL),
-    "create_channel with_redis": lambda cfg: _create(cfg.with_redis(URL)),
-    "create_channel redis_url=": lambda cfg: _create(cfg, redis_url=URL),
-    "create_channel without config": lambda cfg: create_channel(
-        SECRET, environment="production", redis_url=URL, cek=cfg.cek
-    )[0],
+    "boot redis_url=": lambda cfg: _boot(replace(cfg, redis_url=URL)),
     "boot both stores": lambda cfg: _boot(cfg, **_nonce(), **_idem()),
     "boot URL and nonce_store": lambda cfg: _boot(cfg.with_redis(URL), **_nonce()),
     "boot URL and idempotency_store": lambda cfg: _boot(cfg.with_redis(URL), **_idem()),
@@ -102,11 +94,6 @@ REFUSED = {
     "boot URL and memory idempotency_store": (
         "idempotency_store",
         lambda cfg: _boot(cfg.with_redis(URL), idempotency_store=MemoryIdempotencyStore()),
-    ),
-    "create_channel nothing": (both, _create),
-    "create_channel without config": (
-        both,
-        lambda cfg: create_channel(SECRET, environment="production", cek=cfg.cek),
     ),
     "from_config": (both, _from_config),
 }
@@ -170,8 +157,7 @@ def test_the_message_names_the_store_that_a_shared_state_can_give(tmp_path):
 
 
 @pytest.mark.parametrize("setup", [
-    lambda cfg: _boot(cfg, app=FastAPI()),
-    lambda cfg: _create(cfg, app=FastAPI()),
+    lambda cfg: Channel(FastAPI(), config=cfg),
     _from_config,
     lambda cfg: mount_channel(FastAPI(), ActionRegistry(SECRET), config=cfg),
     lambda cfg: mount_channel(
@@ -180,7 +166,7 @@ def test_the_message_names_the_store_that_a_shared_state_can_give(tmp_path):
     lambda cfg: mount_channel(
         FastAPI(), Channel.from_registry(ActionRegistry.from_config(cfg)).registry, config=cfg
     ),
-], ids=["boot", "create_channel", "from_config", "mount only", "Channel", "Channel without config"])
+], ids=["Channel", "from_config", "mount only", "from_registry", "from_registry without config"])
 def test_one_worker_may_opt_in_to_memory_and_the_log_says_so_once(cfg, setup, caplog):
     setup(ChannelConfig.production(SECRET, cek=cfg.cek, allow_memory_stores=True))
     (record,) = [r for r in caplog.records if "allow_memory_stores" in r.getMessage()]

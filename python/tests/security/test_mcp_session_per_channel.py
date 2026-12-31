@@ -19,7 +19,7 @@ def redis_server(monkeypatch):
         lambda url: fakeredis.FakeRedis(server=server, decode_responses=True),
     )
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
 
 
 def boot(secret, token, redis_url=None, path="/ux-channel"):

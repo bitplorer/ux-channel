@@ -28,7 +28,7 @@ ANN = "203.0.113.7"
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
 
 
 async def _who(request, body, address):

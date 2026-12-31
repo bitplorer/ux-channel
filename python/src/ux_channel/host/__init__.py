@@ -27,7 +27,6 @@ from __future__ import annotations
 from ux_channel.host.channel import Channel
 from ux_channel.host.config import ChannelConfig
 from ux_channel.host.context import current_verified
-from ux_channel.host.factory import create_channel
 from ux_channel.host.region_component import Region
 from ux_channel.host.regions import RegionBook, RegionContext, RegionDef
 from ux_channel.host.registry import ActionRegistry
@@ -41,7 +40,6 @@ __all__ = [
     "RegionContext",
     "RegionDef",
     "ActionRegistry",
-    "create_channel",
     "current_verified",
     "no_visitor",
     "reading_as",

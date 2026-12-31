@@ -27,7 +27,7 @@ from ux_channel.host.stores import MemoryStateStore, FileStateStore
 | Backend | Lives | Use |
 |---------|-------|-----|
 | `MemoryStateStore` | Process RAM | Default. Single worker / tests |
-| `FileStateStore` | sqlite WAL, JSON values | serve-dev: `UXCOMPOSE_STATE_STORE` set, no `REDIS_URL`. `Channel(app)` opens it |
+| `FileStateStore` | sqlite WAL, JSON values | serve-dev: `UX_CHANNEL_STATE_FILE` set, no `REDIS_URL`. `Channel(app)` opens it |
 | `RedisStateStore` | Redis, JSON values (`redis_extra`) | Product multi-worker (`REDIS_URL` / `redis_url=`) |
 
 All three keep JSON text and refuse the same values: see [STATE.md](../../python/docs/state/STATE.md#what-a-store-keeps). `change()` is `BEGIN IMMEDIATE` across processes.

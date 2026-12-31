@@ -16,7 +16,6 @@ from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.devtools.doctor import _SHARED_BY_REDIS
 from ux_channel.devtools.ticket_revoke import StateRevocationStore
-from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.host.stores import FileStateStore, MemoryStateStore
 from ux_channel.realtime.webrtc import get_rtc_store
@@ -70,11 +69,8 @@ def _starlette_bare(cfg):
     return reg
 
 
-# create_channel without a config takes another branch; it has no MCP routes.
 STARTS = {
-    "boot": lambda cfg, **kw: Channel(FastAPI(), config=cfg, **kw).registry,
-    "create_channel": lambda cfg, **kw: create_channel(config=cfg, app=FastAPI(), **kw)[0],
-    "create_channel, no config": lambda cfg, **kw: create_channel(SECRET, app=FastAPI(), **kw)[0],
+    "Channel": lambda cfg: Channel(FastAPI(), config=cfg).registry,
     "from_config + mount": _from_config,
     "mount only": _bare,
     "Starlette": _starlette,
@@ -83,16 +79,14 @@ STARTS = {
 CASES = [
     (start, source)
     for start in STARTS
-    for source in ("argument", "config", "REDIS_URL")
-    if source != "argument" or start in ("boot", "create_channel", "create_channel, no config")
-    if source != "config" or start != "create_channel, no config"
+    for source in ("config", "REDIS_URL")
 ]
 
 
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
 
 
 def _config(start, **kw):
@@ -108,27 +102,22 @@ def _url_parts(store):
 
 @pytest.mark.parametrize("start, source", CASES)
 def test_every_store_is_on_the_one_redis(start, source, monkeypatch):
-    kw = {"redis_url": URL} if source == "argument" else {}
     if source == "REDIS_URL":
         monkeypatch.setenv("REDIS_URL", URL)
         monkeypatch.setenv("UX_CHANNEL_REDIS_PREFIX", "shop")
     given = {"redis_url": URL, "redis_prefix": "shop"} if source == "config" else {}
-    reg = STARTS[start](_config(start, **given), **kw)
+    reg = STARTS[start](_config(start, **given))
 
     want = list(STORES.items())
     if not start.startswith("Starlette"):
         want += FASTAPI_ONLY.items()
-    if start == "create_channel, no config":  # no action limit and no MCP routes without a config
-        want = [(n, get) for n, get in want if get(reg) is not None]
-        assert len(want) == len(STORES) + len(FASTAPI_ONLY) - 2
     used = [(name, get(reg)) for name, get in want]
     assert [type(store).__name__ for _, store in used] == [name for name, _ in used]
     stores = [store for _, store in used]
     if reg.ws_limiter is not None:
         stores.append(reg.ws_limiter)
     assert {_url_parts(store) for store in stores} == {URL}
-    app = "uidch" if source == "argument" else "shop"
-    assert {store.prefix.split(":")[0] for store in stores} == {app}
+    assert {store.prefix.split(":")[0] for store in stores} == {"shop"}
 
 
 @pytest.mark.parametrize("shared_state", [False, True])

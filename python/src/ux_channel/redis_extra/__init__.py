@@ -844,7 +844,7 @@ class RedisStateStore:
 
     ::
 
-        ch = Channel(app, redis_url=os.environ["REDIS_URL"])
+        ch = Channel(app, config=cfg.with_redis())
         # ch.state is RedisStateStore when redis available
     """
 

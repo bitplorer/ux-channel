@@ -40,7 +40,7 @@ class TestScaffoldTemplates(unittest.TestCase):
                     report = validate_scaffold(root, template=name)
                     self.assertTrue(report["ok"], report)
                     main = (root / "app" / "main.py").read_text()
-                    self.assertIn("Channel(app)", main)
+                    self.assertIn("Channel(app", main)
                     self.assertIn("get_channel_config", main)
                     # compile
                     compile(main, "main.py", "exec")

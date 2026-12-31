@@ -45,7 +45,7 @@ PROD_SECRET = "prod-characterization-secret-48chars-minimum!!"
 @pytest.fixture(autouse=True)
 def _isolate_store_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Serve-dev file and Redis wiring must not leak into these cases."""
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
 
 

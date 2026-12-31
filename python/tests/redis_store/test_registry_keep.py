@@ -30,7 +30,7 @@ class Store:
 @pytest.fixture(autouse=True)
 def _env(monkeypatch):
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
 
 
 @pytest.mark.parametrize("make, mount", [(FastAPI, mount_channel), (Starlette, starlette_host.mount_channel)])

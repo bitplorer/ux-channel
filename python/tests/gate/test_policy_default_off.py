@@ -12,8 +12,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from helpers.waiting import wait_until
+from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.context import Principal
-from ux_channel import Channel, ChannelConfig, Result, create_channel, swap
+from ux_channel.host.registry import ActionRegistry
+from ux_channel import Channel, ChannelConfig, Result, swap
 from ux_channel.transport.push import PushBus
 from ux_channel.transport.stream import resolve_stream_policy
 
@@ -44,13 +46,9 @@ _REFUSALS: tuple[tuple[str, dict], ...] = (
 
 def _no_config() -> tuple[FastAPI, Channel]:
     app = FastAPI()
-    reg, hub = create_channel(
-        _SECRET,
-        app=app,
-        environment="development",
-        require_cap=False,
-    )
-    return app, Channel.from_registry(reg, hub=hub)
+    reg = ActionRegistry(_SECRET, require_cap=False)
+    mount_channel(app, reg)
+    return app, Channel.from_registry(reg)
 
 
 def _off_channel() -> tuple[FastAPI, Channel]:

@@ -185,7 +185,7 @@ def validate_scaffold(root: Path, *, template: str | None = None) -> dict:
     main = root / "app" / "main.py"
     if main.is_file():
         text = main.read_text(encoding="utf-8")
-        for token in ("Channel(app)", "FastAPI", "get_channel_config"):
+        for token in ("Channel(app", "FastAPI", "get_channel_config"):
             if token not in text:
                 errors.append(f"app/main.py missing {token}")
         cfg_py = root / "app" / "config.py"
@@ -288,7 +288,7 @@ def _meta_json(opts: ScaffoldOptions) -> str:
                 "with_ux_dom": bool(opts.with_ux_dom),
                 "port": opts.port,
                 "public_api": [
-                    "Channel(app)",
+                    "Channel(app",
                     "@region",
                     "@on",
                     "control",

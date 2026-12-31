@@ -93,15 +93,11 @@ def test_default_boot_cap_authority_is_cek_runtime_host():
     assert caps.runtime_kernel is None
 
 
-def test_factory_fallback_default_require():
-    from ux_channel.host.factory import create_channel
+def test_factory_fallback_default_require(monkeypatch):
+    from ux_channel import Channel
 
-    reg, _hub = create_channel(
-        secret=SECRET,
-        environment="development",
-        app=None,
-        host=None,
-    )
+    monkeypatch.delenv("UX_CHANNEL_CEK", raising=False)
+    reg = Channel(secret=SECRET).registry
     assert type(reg._caps).__name__ == "CekHostCapService"
     assert reg._caps.kernel_ssot == "cek-runtime"
     assert reg._caps.runtime_kernel is None
@@ -306,7 +302,6 @@ def test_require_previous_secrets_refuses_loudly():
         bind_runtime_host,
     )
     from ux_channel.host.config import ChannelConfig
-    from ux_channel.host.factory import create_channel
 
     with pytest.raises((ValueError, RuntimeError), match="previous_secrets"):
         ChannelConfig.development(
@@ -322,15 +317,6 @@ def test_require_previous_secrets_refuses_loudly():
 
     with pytest.raises(RuntimeError, match="previous_secrets"):
         CekHostCapService(ROTATION_NEW, previous_secrets=[PREVIOUS])
-
-    with pytest.raises((ValueError, RuntimeError), match="previous_secrets"):
-        create_channel(
-            secret=ROTATION_NEW,
-            environment="development",
-            app=None,
-            host=None,
-            previous_secrets=[PREVIOUS],
-        )
 
     assert "HMAC previous_secrets" in PREVIOUS_SECRETS_REQUIRE_MSG
 

@@ -373,7 +373,7 @@ class FileStateStore:
     """Sqlite StateStore for multi-process serve-dev (no Redis).
 
     JSON values, not pickle. Compose serve-dev prepares the path and exports
-    ``UXCOMPOSE_STATE_STORE``. ``Channel(app)`` opens this store when
+    ``UX_CHANNEL_STATE_FILE``. ``Channel(app)`` opens this store when
     that env is set and no Redis store is attached. The order is ``state=`` >
     Redis (``redis_url=`` > ``config.redis_url`` > env
     ``REDIS_URL``) > File > Memory; see python/docs/state/STATE.md.

@@ -33,7 +33,7 @@ def server(monkeypatch):
         lambda url: fakeredis.FakeRedis(server=server, decode_responses=True),
     )
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
     return server
 
 
@@ -46,7 +46,7 @@ def boot(*, secret=SECRET, max_age=300, **config):
 def workers(request, server, monkeypatch, tmp_path):
     """Two workers on one shared store."""
     if request.param == "file":
-        monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
+        monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "state.sqlite"))
     url = "redis://cache:6379/0" if request.param == "redis" else None
     return boot(redis_url=url), boot(redis_url=url)
 

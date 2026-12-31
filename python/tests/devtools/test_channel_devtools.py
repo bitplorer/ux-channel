@@ -48,7 +48,7 @@ def test_channel_boot_and_action_cycle():
 
 
 def test_ui_fail_validation():
-    ch = Channel(secret=SECRET, app=None)
+    ch = Channel(secret=SECRET)
     r = ch.fail.valid(
         {"email": ["required"]},
         region="Login:root",

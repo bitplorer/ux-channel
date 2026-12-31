@@ -266,7 +266,7 @@ def test_file_store_edit_retry(tmp_path):
 
 def test_boot_honors_uxcompose_state_store(tmp_path, monkeypatch):
     path = tmp_path / "boot.sqlite"
-    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(path))
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(path))
     monkeypatch.delenv("REDIS_URL", raising=False)
     ch = _boot()
     assert isinstance(ch.state, FileStateStore)
@@ -278,14 +278,14 @@ def test_boot_honors_uxcompose_state_store(tmp_path, monkeypatch):
 
 
 def test_boot_without_env_stays_memory(monkeypatch):
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
     ch = _boot()
     assert isinstance(ch.state, MemoryStateStore)
 
 
 def test_boot_explicit_state_wins_over_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "ignored.sqlite"))
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "ignored.sqlite"))
     monkeypatch.delenv("REDIS_URL", raising=False)
     mem = MemoryStateStore()
     ch = _boot(state=mem)
@@ -293,7 +293,7 @@ def test_boot_explicit_state_wins_over_env(tmp_path, monkeypatch):
 
 
 def test_boot_redis_url_env_skips_file_store(tmp_path, monkeypatch):
-    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "x.sqlite"))
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "x.sqlite"))
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
     ch = _boot()
     assert not isinstance(ch.state, FileStateStore)

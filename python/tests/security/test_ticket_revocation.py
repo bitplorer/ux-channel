@@ -43,7 +43,7 @@ def server(monkeypatch):
         lambda url: fakeredis.FakeRedis(server=server, decode_responses=True),
     )
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
     yield server
     server.connected = True
 
@@ -239,7 +239,7 @@ def test_same_ticket_content_under_another_secret_is_another_ticket(server, monk
 
 def test_file_state_store_keeps_revokes_across_workers_and_restarts(server, door, monkeypatch, tmp_path):
     sign, admitted = door
-    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "state.sqlite"))
     ch, _ = _boot()
     ticket = sign(ch)
     ch.revoke_ticket(ticket)
@@ -254,7 +254,7 @@ def test_production_boot_warns_when_revokes_stay_in_the_process(
     Channel(config=ChannelConfig.production(**prod))
     assert "a ticket or subject revoked on one worker still works on the others" in caplog.text
     caplog.clear()
-    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "state.sqlite"))
     Channel(config=ChannelConfig.production(**prod))
     assert "revoked" not in caplog.text
 
@@ -262,7 +262,7 @@ def test_production_boot_warns_when_revokes_stay_in_the_process(
 @pytest.mark.parametrize("kept_in", ["memory", "file", "redis"])
 def test_a_second_revoke_never_shortens_the_first(server, monkeypatch, tmp_path, kept_in):
     if kept_in == "file":
-        monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
+        monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "state.sqlite"))
     ch, _ = _boot(REDIS if kept_in == "redis" else None)
     day = 86400
     ch.revoke_ticket("a.b.c", ttl_s=90 * day)
@@ -394,7 +394,7 @@ def test_revoke_closes_the_open_socket(server, name):
 
 
 def test_idle_rtc_socket_closes_after_a_revoke_in_another_worker(server, monkeypatch, tmp_path):
-    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "state.sqlite"))
     ch, app = _boot()
     other_worker, _ = _boot()
     ticket = ch.webrtc.sign_ticket("lobby", sub="u")

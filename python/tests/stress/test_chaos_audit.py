@@ -80,10 +80,7 @@ def test_form_cannot_override_sealed_trust_args():
 
 
 def test_once_cap_concurrent_single_success():
-    ch = Channel(
-        secret=SECRET,
-        config=ChannelConfig.development(secret=SECRET, allow_memory_stores=True),
-    )
+    ch = Channel(config=ChannelConfig.development(secret=SECRET, allow_memory_stores=True))
     hits: list[int] = []
 
     @ch.on(name="Pay.go", once=True)

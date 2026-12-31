@@ -85,7 +85,7 @@ else:
         enforce_same_origin=False,
     )
 
-ch = Channel(app, config=cfg, redis_url=REDIS_URL)
+ch = Channel(app, config=cfg)
 st = state(ch)
 audit = attach_audit(ch)
 outbox = attach_outbox(ch, MemoryIntentOutbox())

@@ -15,7 +15,6 @@ ROOT_REQUIRED = [
     "Region",
     "ActionError",
     "ChannelError",
-    "create_channel",
     "ControlAttrs",
     "morph",
     "toast",

@@ -210,18 +210,17 @@ def test_with_redis_config_url_roundtrip():
 
 
 def test_production_starts_with_own_stores_and_no_url():
-    from ux_channel.host.factory import create_channel
     from ux_channel.redis_extra import RedisNonceStore, RedisIdempotencyStore
 
     fake = fakeredis.FakeRedis(decode_responses=True)
     app = FastAPI()
     cfg = ChannelConfig.production("test-only-0123456789-abcdefghijklm", allow_memory_stores=False)
-    reg, hub = create_channel(
+    reg = Channel(
+        app,
         config=cfg,
-        app=app,
         nonce_store=RedisNonceStore(fake),
         idempotency_store=RedisIdempotencyStore(fake),
-    )
+    ).registry
     assert reg.nonce_store is not None
     assert reg.nonce_store.use_once("x", ttl_s=10)
     assert not reg.nonce_store.use_once("x", ttl_s=10)

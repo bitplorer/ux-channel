@@ -490,10 +490,11 @@ def test_workers_share_the_room_limit_and_a_dead_redis_refuses(monkeypatch):
     now = time.time()
     monkeypatch.setattr(time, "time", lambda: now)  # no refill
     cfg = ChannelConfig.development(
-        secret="dev-secret-key-32chars-minimum!!!!", webrtc_rate_per_minute=1, webrtc_rate_burst=2
+        secret="dev-secret-key-32chars-minimum!!!!", webrtc_rate_per_minute=1, webrtc_rate_burst=2,
+        redis_url="redis://cache",
     )
     one, two = (
-        Channel(FastAPI(), config=cfg, redis_url="redis://cache").registry.rtc_limiter
+        Channel(FastAPI(), config=cfg).registry.rtc_limiter
         for _ in range(2)
     )
     allowed = [webrtc.allow_rtc_traffic(w, client_key="ip")[0] for w in (one, two, one)]

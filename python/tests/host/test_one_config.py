@@ -20,7 +20,6 @@ from ux_channel import Channel, ChannelConfig, Intent
 from ux_channel.asgi import fastapi as fastapi_host
 from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
-from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import _WITHOUT_CONFIG, ActionRegistry
 from ux_channel.transport.concurrency import get_concurrency_settings, reset_concurrency_settings
 from ux_channel.transport.push import PushBus
@@ -143,11 +142,6 @@ def test_an_argument_that_contradicts_the_config_is_refused(give, name):
     give(reg, _with(cfg, name, ARGUMENTS[name]))  # nothing half-taken is in the way
 
 
-def test_create_channel_without_a_config_keeps_the_life_of_a_cap(monkeypatch):
-    monkeypatch.setenv("UX_CHANNEL_CEK", "require")
-    assert _cap_life(create_channel(SECRET, max_cap_age=77)[0]) == 77
-
-
 def test_a_setting_changed_on_the_registry_is_not_overwritten_in_silence():
     reg = ActionRegistry(SECRET)
     reg.require_principal = True
@@ -264,7 +258,7 @@ def _readers():
 
 def test_every_setting_is_read_where_each_way_to_start_applies_it():
     """What only these read is ignored by a mount, or by all (#276)."""
-    boot = {"create_channel", "boot", "diagnose", "build_sections"}
+    boot = {"Channel", "state_file", "diagnose", "build_sections"}
     assert not {name for name, where in _readers().items() if where <= boot}
 
 
@@ -307,17 +301,6 @@ def test_every_way_exports_to_opentelemetry(give, monkeypatch):
     give(reg := ActionRegistry(SECRET), ChannelConfig.development(SECRET, observe="otel"))
     give(reg)
     assert calls == ["setup", "attach"]
-
-
-@pytest.mark.parametrize("given", [
-    {"config": ChannelConfig.development(SECRET, max_in_flight=9)},
-    {"secret": SECRET},
-    {"secret": SECRET, "environment": "production", "allow_memory_stores": True},
-])
-def test_the_max_in_flight_argument_wins(given):
-    reg, _ = create_channel(max_in_flight=4, **given)
-    assert reg._bulkhead.max_in_flight == 4
-    assert reg.config is None or reg.config.max_in_flight == 4
 
 
 def test_a_channel_records_the_audit_trail_once():

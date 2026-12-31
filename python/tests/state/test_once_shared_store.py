@@ -230,7 +230,7 @@ def test_once_key_cannot_collide_with_shared_state(tmp_path):
 
 
 def test_memory_store_keeps_memory_once(monkeypatch):
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
     ch = _worker(MemoryStateStore())
     assert ch.registry._caps.host.once_label() == "memory"

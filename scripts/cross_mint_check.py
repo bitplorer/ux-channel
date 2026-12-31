@@ -43,14 +43,9 @@ def http_json(method: str, path: str, body=None):
 
 def _channel_host_mint(action: str, args: dict) -> str:
     """Mint on the product Cap machine (cek-runtime Host)."""
-    from ux_channel.host.factory import create_channel
+    from ux_channel import Channel, ChannelConfig
 
-    reg, _hub = create_channel(
-        secret=ORACLE,
-        environment="development",
-        app=None,
-        host=None,
-    )
+    reg = Channel(config=ChannelConfig.development(ORACLE)).registry
     caps = reg._caps
     if type(caps).__name__ != "CekHostCapService":
         raise SystemExit(f"cross_mint: Cap machine is {type(caps).__name__}, want CekHostCapService")

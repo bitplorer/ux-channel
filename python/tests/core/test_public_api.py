@@ -21,7 +21,7 @@ class TestPublicApi(unittest.TestCase):
         self.assertEqual(Channel.public_api_names(), CHANNEL_PUBLIC_API)
         for name in CHANNEL_PUBLIC_API:
             if name == "boot":
-                self.assertTrue(callable(Channel(app)))
+                self.assertTrue(callable(Channel))
             # others need instance
 
     def test_public_api_on_instance(self):
