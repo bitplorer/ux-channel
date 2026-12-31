@@ -62,7 +62,6 @@ from ux_channel.host import (
     ChannelConfig,
     Region,
     RegionBook,
-    create_channel,
 )
 from ux_channel.host.context import ActionContext, Principal, VerifiedContext
 from ux_channel.host.uploads import Uploads
@@ -82,7 +81,6 @@ __all__ = [
     "__version_info__",
     "Channel",
     "ChannelConfig",
-    "create_channel",
     "Region",
     "RegionBook",
     "ActionRegistry",

@@ -31,7 +31,7 @@ def _raises_ok(intent, result):
 @pytest.fixture
 def site():
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.development("s" * 40, require_cap=False))
+    ch = Channel(app, config=ChannelConfig.development("s" * 40, require_cap=False))
     ch.ran = []
 
     @ch.on("act")

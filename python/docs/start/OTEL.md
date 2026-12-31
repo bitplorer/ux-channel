@@ -32,7 +32,7 @@ pip install "ux-channel[otel] @ git+https://github.com/bitplorer/ux-channel.git#
 ```python
 from ux_channel import Channel, ChannelConfig
 
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="…",

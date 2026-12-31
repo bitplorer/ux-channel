@@ -43,7 +43,7 @@ def store(request, tmp_path):
 def ch(store):
     config = ChannelConfig.development(secret="q" * 40, allow_memory_stores=True)
     with as_visitor():
-        yield Channel.boot(FastAPI(), config=config, state=store)
+        yield Channel(FastAPI(), config=config, state=store)
 
 
 @dataclass
@@ -151,13 +151,13 @@ def test_the_store_shares_nothing_with_the_caller(store):
 
 
 def _edit(ch, value, key="k"):
-    with ch.draft.edit(key) as slot:
+    with ch.shared.edit(key) as slot:
         slot.value = value
 
 
 def _async_edit(ch, value):
     async def run():
-        async with ch.draft.edit("k") as slot:
+        async with ch.shared.edit("k") as slot:
             slot.value = value
 
     asyncio.run(run())
@@ -178,12 +178,12 @@ WRITES = {
     "session.map": lambda ch, v: _session(ch).map(lambda _: v),
     "session.merge": lambda ch, v: _session(ch).merge(a=v),
     "shared.set": lambda ch, v: state(ch).shared("ui", None).set(v),
-    "draft.set": lambda ch, v: ch.draft.set("k", v),
-    "draft.change": lambda ch, v: ch.draft.change("k", lambda _: v),
-    "draft.merge": lambda ch, v: ch.draft.merge("k", a=v),
-    "draft.edit": _edit,
-    "async draft.edit": _async_edit,
-    "draft.edit_retry": lambda ch, v: ch.draft.edit_retry("k", lambda _: v),
+    "shared.set": lambda ch, v: ch.shared.set("k", v),
+    "shared.change": lambda ch, v: ch.shared.change("k", lambda _: v),
+    "shared.merge": lambda ch, v: ch.shared.merge("k", a=v),
+    "shared.edit": _edit,
+    "async shared.edit": _async_edit,
+    "shared.edit_retry": lambda ch, v: ch.shared.edit_retry("k", lambda _: v),
 }
 
 
@@ -192,7 +192,7 @@ WRITES = {
 def test_every_write_refuses_a_quantity_and_writes_nothing(ch, write, value):
     with pytest.raises(TypeError, match="type Quantity"):
         write(ch, value)
-    assert ch.draft.get("k") is None
+    assert ch.shared.get("k") is None
     assert _session(ch).peek() is None
     assert state(ch).shared("ui", None).peek() is None
 

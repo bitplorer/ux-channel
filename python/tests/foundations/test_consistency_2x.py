@@ -21,7 +21,7 @@ REMOVED = (
 
 REQUIRED = (
     "region", "on", "done", "fail", "html", "refresh", "patch", "notice",
-    "filter", "draft", "control", "runtime", "body_attrs", "mint", "regions",
+    "filter", "shared", "control", "runtime", "body_attrs", "mint", "regions",
 )
 
 
@@ -43,7 +43,7 @@ def test_all_exports_exist():
 
 
 def test_surface():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     for n in REMOVED:
         assert not hasattr(ch, n), n
     for n in REQUIRED:
@@ -51,7 +51,7 @@ def test_surface():
 
 
 def test_form_validation():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on("Form.submit")
     def submit(email=""):
@@ -65,7 +65,7 @@ def test_form_validation():
 
 
 def test_region_refresh_on():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("app.flash")
     def flash(ctx):
@@ -90,13 +90,13 @@ def test_region_refresh_on():
 
 
 def test_unknown_region_message():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     with pytest.raises(KeyError, match="@ch.region"):
         ch.html("Nope:root")
 
 
 def test_subject_on_context():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     ctx = ch.regions.context(principal=Principal.of("u1"))
     assert ctx.subject == "u1"
     assert ctx.actor == "u1"

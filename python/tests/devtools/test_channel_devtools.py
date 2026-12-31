@@ -20,7 +20,7 @@ def test_sel_helpers():
 
 def test_channel_boot_and_action_cycle():
     app = FastAPI()
-    ch = Channel.boot(app, secret=SECRET)
+    ch = Channel(app, secret=SECRET)
 
     def view(n: int) -> str:
         return ch.wrap(
@@ -48,7 +48,7 @@ def test_channel_boot_and_action_cycle():
 
 
 def test_ui_fail_validation():
-    ch = Channel.boot(secret=SECRET, app=None)
+    ch = Channel(secret=SECRET)
     r = ch.fail.valid(
         {"email": ["required"]},
         region="Login:root",
@@ -62,13 +62,13 @@ def test_ui_fail_validation():
 
 
 def test_multi_region():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     r = ch.patch({"A:root": "<a/>", "B:root": "<b/>"}, notice="done")
     assert r.ok and len(r.ops) == 3
 
 
 def test_ui_sends_the_region_and_then_the_other_ops():
-    ui = Channel.boot(secret=SECRET).ui.region("Cat:list", "<ul></ul>").push_url("/cat?page=2")
+    ui = Channel(secret=SECRET).ui.region("Cat:list", "<ul></ul>").push_url("/cat?page=2")
     r = ui.dispatch_event("list:paged", detail={"page": 2}).toast("Page 2").ok()
     assert r.ok
     morph, url, event, toast = r.ops
@@ -79,21 +79,21 @@ def test_ui_sends_the_region_and_then_the_other_ops():
 
 
 def test_redirect_from_an_action_navigates():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     ch.register("Login.go", lambda: ch.redirect("/app"))
     r = ch.registry.dispatch(Intent(action="Login.go", cap=ch.mint("Login.go", {})))
     assert r.ok and [(op["op"], op["href"]) for op in r.ops] == [("navigate", "/app")]
 
 
 def test_page_shell():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     html = demo_page(ch, "<p>x</p>", title="Demo", dev=True, inspector=True)
     assert "data-channel-endpoint" in html
     assert "ux-inspector.js" in html
 
 
 def test_button_signs_cap():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     ch.register("X.y", lambda: Result.success())
     btn = demo_button(ch, "Go", "X.y", trust={"a": 1})
     assert "data-channel-cap=" in btn and "Go" in btn

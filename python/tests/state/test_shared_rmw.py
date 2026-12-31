@@ -1,4 +1,4 @@
-"""Draft / StateStore concurrency — get/set gap, edit, change, merge."""
+"""Shared / StateStore concurrency — get/set gap, edit, change, merge."""
 
 from __future__ import annotations
 
@@ -80,14 +80,14 @@ def test_edit_concurrent_increments_usually_win_or_conflict():
     assert store.get("n") == 300
 
 
-def test_draft_edit_and_merge():
-    ch = Channel.boot(secret=SECRET)
-    with ch.draft.edit("n", default=0) as slot:
+def test_shared_edit_and_merge():
+    ch = Channel(secret=SECRET)
+    with ch.shared.edit("n", default=0) as slot:
         slot.value += 10
-    assert ch.draft.get("n") == 10
-    ch.draft.merge("form", email="a@b.c")
-    ch.draft.merge("form", name="Ada")
-    assert ch.draft.get("form") == {"email": "a@b.c", "name": "Ada"}
+    assert ch.shared.get("n") == 10
+    ch.shared.merge("form", email="a@b.c")
+    ch.shared.merge("form", name="Ada")
+    assert ch.shared.get("form") == {"email": "a@b.c", "name": "Ada"}
 
 
 def test_update_and_patch_aliases():
@@ -120,16 +120,16 @@ def test_async_with_edit():
     assert asyncio.run(run()) == 5
 
 
-def test_draft_async_with_edit_in_action():
+def test_shared_async_with_edit_in_action():
     from ux_channel import Intent
 
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on(name="A.bump")
     async def bump():
-        async with ch.draft.edit("n", default=0) as slot:
+        async with ch.shared.edit("n", default=0) as slot:
             slot.value += 1
-        return ch.done(notice=str(ch.draft.get("n")))
+        return ch.done(notice=str(ch.shared.get("n")))
 
     def bump_once():
         # Async handlers need async_dispatch; sync dispatch refuses them (6e56a68).
@@ -137,6 +137,6 @@ def test_draft_async_with_edit_in_action():
         return asyncio.run(ch.registry.async_dispatch(intent))
 
     assert bump_once().ok
-    assert ch.draft.get("n") == 1
+    assert ch.shared.get("n") == 1
     assert bump_once().ok
-    assert ch.draft.get("n") == 2
+    assert ch.shared.get("n") == 2

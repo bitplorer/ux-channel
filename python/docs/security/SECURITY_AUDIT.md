@@ -3,7 +3,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 # Security audit summary — uxchannel 0.1
 
-**Scope:** server-driven UI channel (Intent → Action → Result/ops), caps, ASGI hosts, hooks, drafts/state, regions, agent/MCP surfaces.  
+**Scope:** server-driven UI channel (Intent → Action → Result/ops), caps, ASGI hosts, hooks, state, regions, agent/MCP surfaces.  
 **Method:** static review + adversarial unit/HTTP pentests + chaotic concurrency apps (sandbox).  
 **Status:** control plane hardened for 0.1; residual risks are mostly **app-owned** (HTML, redirects, multi-worker stores).
 
@@ -70,7 +70,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | **MED** | `Origin: null` accepted | Denied |
 | **MED** | Unknown region refresh → action `internal` KeyError | Soft-skip missing / failed paints |
 | **MED** | After-hook `return None` wiped `Result` | Ignore non-`Result`; keep prior result |
-| **MED** | Draft `get`+`set` RMW races under concurrency | `edit` / `change` / `merge` (+ `async with edit`) |
+| **MED** | Shared `get`+`set` RMW races under concurrency | `edit` / `change` / `merge` (+ `async with edit`) |
 | **LOW** | Empty morph/swap target | Reject empty CSS selector |
 | **LOW** | Region multi-instance action name clash (`Class.method`) | Wire names `{uid}.{method}`; digit segments allowed |
 | **LOW** | `diagnose()` duplicate `regions` key | Deduped; expose `action_endpoint` |
@@ -130,7 +130,7 @@ Client apply ops ── morph / toast / navigate (dangerous schemes already stri
 | `require_cap` | No-go: `require_cap=False` |
 | `require_channel_header` | No-go: `require_channel_header=False` |
 | `memory_stores` | No-go: `allow_memory_stores=True` while used once-Caps or idempotency keys stay in this process, also with one worker |
-| `redis_or_opt_in` | No-go: the same without `allow_memory_stores=True`. `Channel.boot` already refuses to start such a Channel |
+| `redis_or_opt_in` | No-go: the same without `allow_memory_stores=True`. `Channel(app)` already refuses to start such a Channel |
 | `morph_html_policy` | Hint: the policy is `off`, which is not a sanitizer |
 | `agent_token` | No-go: `mount_agent_mcp=True` without `agent_token` |
 | `push_open` | No-go: `push_open=True` |
@@ -167,7 +167,7 @@ The command `uxchannel doctor` does not see your app: it checks a Channel it bui
 | `tests/stress/test_enterprise_stress_pentest.py` / `test_enterprise_brutal.py` | HTTP pen, load edges |
 | `tests/asgi/test_auth_and_async_hooks.py` | `auth=True` + principal; async hooks |
 | `tests/asgi/test_async_on_and_timeout.py` | async actions actually run; timeouts |
-| `tests/state/test_draft_rmw.py` | RMW / CAS `edit` |
+| `tests/state/test_shared_rmw.py` | RMW / CAS `edit` |
 | `tests/stress/test_chaos_audit.py` | multi-instance, form sealed args, prod leak |
 | `tests/security/test_extreme_hardening.py` | once-cap, sanitize, Go/javascript |
 
@@ -212,7 +212,7 @@ Full write-up: **[SSE.md](../asgi/SSE.md)** (issues · bottom line · solutions)
 |-----|--------|
 | 0.1.0 | Initial adversarial pass (href, CSRF header, MCP token, secrets) |
 | 0.1.x | ContextVar principal/request; once fail-closed; push token |
-| **0.1 (this summary)** | Auth ContextVar fix; async hooks; async `@ch.on`; region multi-instance; draft `edit` CAS; refresh soft-fail; consolidated matrix |
+| **0.1 (this summary)** | Auth ContextVar fix; async hooks; async `@ch.on`; region multi-instance; shared `edit` CAS; refresh soft-fail; consolidated matrix |
 
 *Last reviewed against sandbox chaotic/pen runs and library sources under `src/ux_channel/`.*
 

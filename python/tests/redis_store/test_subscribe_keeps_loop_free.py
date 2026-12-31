@@ -95,7 +95,7 @@ def test_other_requests_are_served_while_a_subscribe_waits(server, kind, path, t
         secret=SECRET, allow_memory_stores=True, mount_agent_mcp=True, ws_require_origin=False,
         agent_token="agent-tok", agent_principal=Principal(id="agent"), agent_rooms=("t",),
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     ch.registry.push_bus = RedisPushBus(redis)
     query = {"/ws": f"topics={topic}", "/push/public.t": ""}.get(path, f"topic={topic}")
     scope = {

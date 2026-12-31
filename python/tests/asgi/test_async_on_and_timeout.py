@@ -12,7 +12,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 
 def test_async_on_handler_runs_and_returns_ops():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on(name="A.ping")
     async def ping():
@@ -29,7 +29,7 @@ def test_async_on_handler_runs_and_returns_ops():
 
 
 def test_async_timeout():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     ch.registry.action_timeout_s = 0.05
 
     @ch.on(name="A.slow")
@@ -45,7 +45,7 @@ def test_async_timeout():
 
 
 def test_a_sync_action_that_is_late_says_what_happened(caplog):
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     ch.registry.action_timeout_s = 0.05
 
     @ch.on(name="A.sslow")
@@ -59,7 +59,7 @@ def test_a_sync_action_that_is_late_says_what_happened(caplog):
 
 
 def test_paint_failure_skips_region_keeps_others():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("bad")
     def bad(ctx):

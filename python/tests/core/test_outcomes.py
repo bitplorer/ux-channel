@@ -12,7 +12,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 def test_on_view_ok_flow():
     db = {"n": 0}
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("Counter:root")
     def counter(ctx):
@@ -39,7 +39,7 @@ def test_on_view_ok_flow():
 
 
 def test_ok_none_uses_decorator_toast():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     hits = {"n": 0}
 
     @ch.region("X:root")
@@ -61,7 +61,7 @@ def test_ok_none_uses_decorator_toast():
 
 
 def test_err_namespace():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     assert ch.fail.auth().error.code == "unauthorized"
     assert ch.fail.forbidden().error.code == "forbidden"
 
@@ -78,7 +78,7 @@ def test_err_namespace():
 
 
 def test_fail_valid_needs_no_region():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     r = ch.fail.valid({"email": ["required"]}, message="Check email")
     assert (r.error.code, r.error.message, r.error.fields) == (
         "validation",
@@ -91,7 +91,7 @@ def test_fail_valid_needs_no_region():
 
 
 def test_command_and_on_coexist():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on("A.x", refresh=[])
     def a():
@@ -106,7 +106,7 @@ def test_command_and_on_coexist():
 
 
 def test_outcomes_bound_not_flow_module_name():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     assert hasattr(ch, "outcomes")
     assert not hasattr(ch, "flow")
     assert ch.fail is ch.outcomes.fail

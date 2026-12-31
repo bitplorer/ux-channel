@@ -23,7 +23,7 @@ def build_soak_app(
     whip_enabled: bool = False,
 ) -> tuple[FastAPI, Channel]:
     """
-    Build Channel.boot app with soak-friendly defaults.
+    Build Channel(app) app with soak-friendly defaults.
 
     * Tickets on by default (production door)
     * Same-origin relaxed for scripted clients
@@ -54,16 +54,16 @@ def build_soak_app(
     object.__setattr__(cfg, "webrtc_require_ticket", webrtc_require_ticket)
 
     app = FastAPI(title="ux-channel-soak", version="0.1.0")
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
 
     @ch.region
     def soak_badge(ctx):  # type: ignore[no-untyped-def]
-        n = int(ch.draft.get("n", 0) or 0)
+        n = int(ch.shared.get("n", 0) or 0)
         return f'<b data-channel-id="soak_badge">{n}</b>'
 
     @ch.on(refresh=[soak_badge], idempotent=False)
     def soak_inc():  # type: ignore[no-untyped-def]
-        ch.draft.incr("n")
+        ch.shared.incr("n")
 
     @ch.on(idempotent=True)
     def soak_ping():  # type: ignore[no-untyped-def]
@@ -74,7 +74,7 @@ def build_soak_app(
         return {
             "ok": True,
             "webrtc": ch.webrtc.diagnose(),
-            "n": ch.draft.get("n", 0),
+            "n": ch.shared.get("n", 0),
         }
 
     # expose channel for harness ticket minting in inline mode

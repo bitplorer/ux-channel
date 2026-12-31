@@ -28,7 +28,7 @@ from ux_channel.render.response import HTMLResponse as UidHTMLResponse
 
 app = FastAPI(title="ux_dom-shop")
 SECRET = "ux_dom-shop-secret-key-32chars-min!!"
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(secret=SECRET, allow_memory_stores=True),
 )
@@ -89,7 +89,7 @@ class CartPanel(Region):
 class FlashBar(Region):
     def render(self, ctx):
         user = _uid(ctx)
-        data = ch.draft.get(f"flash:{user}") or {}
+        data = ch.shared.get(f"flash:{user}") or {}
         msg = data.get("message") or ""
         level = data.get("level") or "info"
         return div(msg, className=f"flash {level}", data_channel_id=self.uid)
@@ -115,7 +115,7 @@ class Catalog(Region):
 
 class CheckoutForm(Region):
     def render(self, ctx):
-        err = (ch.draft.get(f"co_err:{_uid(ctx)}") or {})
+        err = (ch.shared.get(f"co_err:{_uid(ctx)}") or {})
         email = err.get("email_value") or ""
         msgs = err.get("fields") or {}
         email_err = (msgs.get("email") or [""])[0]
@@ -156,7 +156,7 @@ admin = ch.use(AdminRefunds)
 
 
 def _flash(ctx, msg: str, level: str = "info") -> None:
-    ch.draft.set(f"flash:{_uid(ctx)}", {"message": msg, "level": level})
+    ch.shared.set(f"flash:{_uid(ctx)}", {"message": msg, "level": level})
 
 
 # --- actions ---------------------------------------------------------------
@@ -204,7 +204,7 @@ def checkout(ctx=None, email: str = ""):
     user = _uid(ctx) if ctx is not None else "anon"
     email = (email or "").strip()
     if not email or "@" not in email:
-        ch.draft.set(
+        ch.shared.set(
             f"co_err:{user}",
             {"fields": {"email": ["Valid email required"]}, "email_value": email},
         )
@@ -223,7 +223,7 @@ def checkout(ctx=None, email: str = ""):
     oid = len(DB["orders"]) + 1
     DB["orders"].append({"id": oid, "user": user, "total": total, "email": email, "items": dict(cart)})
     DB["carts"][user] = {}
-    ch.draft.set(f"co_err:{user}", {})
+    ch.shared.set(f"co_err:{user}", {})
     if ctx is not None:
         _flash(ctx, f"Order #{oid} placed", "success")
     return None
@@ -296,7 +296,7 @@ def reset_db():
     DB["stock"] = {"sku-a": 100, "sku-b": 50, "sku-c": 25}
     DB["carts"] = {}
     DB["orders"] = []
-    # clear draft-ish via new channel state is hard; draft is on ch.state
+    # the state is on ch.state; a new channel would not clear it
     if hasattr(ch, "state") and hasattr(ch.state, "clear"):
         try:
             ch.state.clear()

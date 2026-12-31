@@ -49,7 +49,7 @@ _START: dict[str, Any] = {
 
 
 def _state() -> dict[str, Any]:
-    return ch.draft.get("live", _START)
+    return ch.shared.get("live", _START)
 
 
 def _change(edit: Any) -> dict[str, Any]:
@@ -59,7 +59,7 @@ def _change(edit: Any) -> dict[str, Any]:
         edit(s)
         return s
 
-    return ch.draft.change("live", run, default=_START)
+    return ch.shared.change("live", run, default=_START)
 
 
 def _spark(vals: list[float], color: str, w: int = 200, h: int = 44) -> str:
@@ -184,7 +184,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="SSE auto-tick · ux-channel", lifespan=lifespan)
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret=SECRET,

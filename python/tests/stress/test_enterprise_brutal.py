@@ -71,7 +71,7 @@ class EntDB:
 
 def build_enterprise(db: EntDB | None = None) -> Channel:
     db = db or EntDB()
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("Cart:badge")
     def badge(ctx):
@@ -229,7 +229,7 @@ def test_pagination_island():
 def test_http_pen_missing_channel_header():
     app = FastAPI()
     cfg = ChannelConfig.production(SECRET, allow_memory_stores=True, rate_limit_per_minute=0, address_limit_per_minute=0)
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     # re-bind enterprise after boot with production config
     from ux_channel.devtools.enterprise import attach_enterprise
     attach_enterprise(ch)
@@ -251,7 +251,7 @@ def test_http_pen_missing_channel_header():
 def test_http_forged_cap_rejected():
     app = FastAPI()
     cfg = ChannelConfig.development(SECRET, require_channel_header=False, rate_limit_per_minute=0)
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
 
     @ch.on("Ping.x")
     def ping():
@@ -329,7 +329,7 @@ def test_stress_once_caps_no_double_refund():
 
 
 def test_bulkhead_load():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     ch.registry.hooks.before.clear()
     install_bulkhead(ch.registry, max_in_flight=8)
 
@@ -348,7 +348,7 @@ def test_bulkhead_load():
 
 
 def test_surface_still_clean():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     for legacy in ("island", "command", "revalidate", "fail_auth", "form_ok"):
         assert not hasattr(ch, legacy)
     assert hasattr(ch, "audit") and hasattr(ch, "paginate") and hasattr(ch, "policies")

@@ -23,11 +23,11 @@ That loop is the product. Everything else is a door or a plane.
 | `ops/` | Wave A composition (mapped). Not `protocol.ops` | Wire dicts (`protocol/ops.py`) |
 | `enhance/` | Additive envelopes (mapped L4) | Root `__all__` |
 
-## What Channel.boot always attaches (L2)
+## What Channel(app) always attaches (L2)
 
 Regions, outcomes, live, document helpers, action policies, arch hooks.
 
-## What Channel.boot does **not** attach until you touch it (L4)
+## What Channel(app) does **not** attach until you touch it (L4)
 
 | Attribute | Package | First access |
 |-----------|---------|--------------|
@@ -48,7 +48,7 @@ so the hub import does not pull `bridge_plane`.
 ```python
 from ux_channel import Channel, ChannelConfig, Intent
 
-ch = Channel.boot(config=ChannelConfig.development(secret="dev-" + "x" * 32))
+ch = Channel(config=ChannelConfig.development(secret="dev-" + "x" * 32))
 
 @ch.on
 def ping():
@@ -57,7 +57,7 @@ def ping():
 ch.registry.dispatch(Intent(action="ping", args={}))
 ```
 
-HTTP later: `Channel.boot(app, host="fastapi")` or `from ux_channel.asgi import mount_channel`.
+HTTP later: `Channel(app)` or `from ux_channel.asgi import mount_channel`.
 
 HTTP `/action` and `/batch` require a **declared** JSON or form
 `Content-Type`. Empty / missing is not a format (`health.formats` lists
@@ -77,11 +77,11 @@ Compose may import only:
 Do not rename those. Isolation Law lives in compose `wire/`.
 
 `ActionRegistry.from_config(cfg)` applies `apply_host_adapter` when
-`cfg.cek != "off"` (same Cap machine as `Channel.boot`). A second
+`cfg.cek != "off"` (same Cap machine as `Channel(app)`). A second
 `apply_host_adapter(reg, cfg)` is idempotent. Compose should not skip
 the adapter and expect classic `CapService` while config says `require`.
 
 ## Law vs moving
 
-Frozen: Intent / Result / Cap mint-verify / `Channel.boot` / `@on` / `control` / `done`/`fail`.
+Frozen: Intent / Result / Cap mint-verify / `Channel(app)` / `@on` / `control` / `done`/`fail`.
 Moving: dashboard, presets, scaffold templates, demo HTML.

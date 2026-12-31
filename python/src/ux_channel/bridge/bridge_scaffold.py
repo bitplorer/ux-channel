@@ -470,7 +470,7 @@ Callable **factory façade** (default codegen).
 ```python
 from preset import {cls}          # or: from bridges.<mod> import {cls}
 
-widgets = {cls}(ch)               # bind Channel.boot once
+widgets = {cls}(ch)               # bind the Channel once
 w = widgets("w1", props={{}})
 return w.commit(...)              # Result + bridge ops
 # ux-dom: w.mount_spec().attrs

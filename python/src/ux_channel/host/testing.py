@@ -6,7 +6,7 @@ ChannelTest — low-ceremony tests for actions without raw Intent JSON.
     from ux_channel import Channel
     from ux_channel.host.testing import ChannelTest
 
-    ch = Channel.boot(secret="…")
+    ch = Channel(secret="…")
     t = ChannelTest(ch)
     t.call("Counter.inc", n=0).assert_ok()
     t.call("Order.refund", user_id="bob", roles=["admin"]).assert_ok()

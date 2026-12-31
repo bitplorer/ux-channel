@@ -18,7 +18,7 @@ ANN = Principal(id="ann")
 
 def boot(**settings):
     config = ChannelConfig.development(secret="framework-names-secret-32-chars!", **{"cek": "off", **settings})
-    return Channel.boot(config=config)
+    return Channel(config=config)
 
 
 def call(ch, name, who=ANN):

@@ -527,7 +527,7 @@ def test_outbox_retry_then_dead():
 
 def test_drain_through_workplace():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=False

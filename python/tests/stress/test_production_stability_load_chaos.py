@@ -40,7 +40,7 @@ def _cfg(**kw):
 
 def _boot(**kw):
     app = FastAPI()
-    ch = Channel.boot(app, config=_cfg(**kw))
+    ch = Channel(app, config=_cfg(**kw))
     return app, ch, TestClient(app, raise_server_exceptions=False)
 
 
@@ -54,11 +54,11 @@ def test_integration_action_region_media_mesh():
 
     @ch.region
     def badge(ctx):
-        return f"<b>{ch.draft.get('n', 0)}</b>"
+        return f"<b>{ch.shared.get('n', 0)}</b>"
 
     @ch.on(refresh=[badge], idempotent=False)
     def add(ctx, product_id: str = "x"):
-        ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+        ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
         return ch.done(notice="added")
 
     r = c.post("/ux-channel/action", json={"action": "add", "args": {"product_id": "sku1"}})

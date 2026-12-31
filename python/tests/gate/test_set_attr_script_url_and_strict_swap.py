@@ -170,7 +170,7 @@ def _dispatch(policy: str, action: str, op: dict) -> list[dict]:
         observe="off",
         allow_memory_stores=True,
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
 
     @ch.on(action)
     def _handler() -> Result:
@@ -740,7 +740,7 @@ def test_push_publish_filters_nested_swap_and_href() -> None:
         observe="off",
         allow_memory_stores=True,
     )
-    bus = Channel.boot(app, config=cfg).push_bus
+    bus = Channel(app, config=cfg).push_bus
     queue: asyncio.Queue = asyncio.Queue()
     bus.subscribe("probe.push", queue)
     html = '<img src="x" onerror="alert(1)">'

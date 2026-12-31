@@ -15,14 +15,14 @@ def test_public_api_facade_channel_is_same():
 
 
 def test_refresh_morph_preserves_data_channel_id():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     class Box(Region):
         def render(self, ctx):
-            return f'<div class="box">{self.ch.draft.get("n", 0)}</div>'
+            return f'<div class="box">{self.ch.shared.get("n", 0)}</div>'
 
     Box(ch, uid="box").mount()
-    ch.draft.set("n", 1)
+    ch.shared.set("n", 1)
     result = ch.refresh("box")
     assert result.ok
     assert result.ops
@@ -33,17 +33,17 @@ def test_refresh_morph_preserves_data_channel_id():
 
 
 def test_function_region_auto_uid_and_action_refresh():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region
     def cart_badge(ctx):
-        return f"<b>{ch.draft.get('n', 0)}</b>"
+        return f"<b>{ch.shared.get('n', 0)}</b>"
 
     assert cart_badge.uid == "cart.badge"
 
     @ch.on(refresh=[cart_badge])
     def add(product_id: str = "sku"):
-        ch.draft.set("n", ch.draft.get("n", 0) + 1)
+        ch.shared.set("n", ch.shared.get("n", 0) + 1)
 
     assert add.action == "add"
     r = ch.registry.dispatch(
@@ -60,7 +60,7 @@ def test_function_region_auto_uid_and_action_refresh():
 
 
 def test_explicit_action_name():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("x.root")
     def x(ctx):
@@ -82,7 +82,7 @@ def test_class_to_uid_stable():
 
 
 def test_unknown_refresh_uid_does_not_crash():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region
     def ok_region(ctx):

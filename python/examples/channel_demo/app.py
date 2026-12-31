@@ -18,7 +18,7 @@ from ux_channel.render.kit import (
 )
 
 app = FastAPI(title="uxchannel Channel DX demo")
-ch = Channel.boot(app, secret="dev-secret-key-32chars-minimum!!!!")
+ch = Channel(app, secret="dev-secret-key-32chars-minimum!!!!")
 
 
 def counter_view(n: int) -> str:
@@ -54,12 +54,12 @@ def reset():
 
 @ch.region
 def named_badge(ctx):
-    return f"<em>draft n={ch.draft.get('n', 0)}</em>"
+    return f"<em>shared n={ch.shared.get('n', 0)}</em>"
 
 
 @ch.on(refresh=[named_badge])
 def named_inc():
-    ch.draft.incr("n")
+    ch.shared.incr("n")
     return ch.done(notice="named_inc")
 
 
@@ -71,7 +71,7 @@ def index():
   {counter_view(0)}
   <h2>Region + on + trust</h2>
   {ch.html(named_badge)}
-  <p>{demo_button(ch, "+ draft", named_inc)}</p>
+  <p>{demo_button(ch, "+ shared", named_inc)}</p>
   <p style="margin-top:1rem">{demo_button(ch, "Reset", "Counter.reset")}</p>
 """
     return demo_page(ch, body, title="Channel demo", dev=True, inspector=True)

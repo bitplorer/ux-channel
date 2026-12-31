@@ -25,7 +25,7 @@ def usable(ch, cap, visitor):
 
 @pytest.fixture
 def ch():
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.development("push-shows-no-actor-32-bytes!!!!", allow_memory_stores=True)
     )
     note = state(ch).session("note", "empty")

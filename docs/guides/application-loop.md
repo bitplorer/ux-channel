@@ -10,12 +10,12 @@ Extracted from root `START_HERE.md` (Phase 2 mixed-mode split). The 5-minute pat
 Every interactive feature follows this **order**. Skipping a step is how apps become insecure or confusing.
 
 ```text
-1. boot          Channel.boot(app, config=…) or secret=…
+1. boot          Channel(app, config=…) or secret=…
 2. define        @ch.region  +  @ch.on(…) handlers
 3. mint control  ch.control(action, trust_…) → attrs / cap for the button
 4. browser       user activates control → POST Intent (+ cap)
 5. verify        registry checks cap (args must match hash), principal, hooks
-6. run           handler body (may use state(), draft, external DB)
+6. run           handler body (may use state(), shared, external DB)
 7. result        return Result / morph / toast / raise ActionError
 8. after hooks   audit, limits finalize, …
 9. client        apply ops[] to DOM

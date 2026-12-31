@@ -24,7 +24,7 @@ Browser --Intent+cap--> Host --> Registry --> Action
 
 | Layer | Package path | Owns |
 |-------|----------------|------|
-| **Core** | `uxchannel` | Intent, Result, ops, Channel, Region, caps, draft, control |
+| **Core** | `uxchannel` | Intent, Result, ops, Channel, Region, caps, shared, control |
 | **Host** | `ux_channel.asgi` | FastAPI / Starlette routes, CSRF header, static JS |
 | **Live** | `ux_channel.live`, `.push` | topic→region map, SSE/WS bus |
 | **Security** | `ux_channel.*_security`, `.policy` | tickets, origin, rate, events |
@@ -36,7 +36,7 @@ Browser --Intent+cap--> Host --> Registry --> Action
 ## Rules that stay true for decades
 
 1. **HTML libraries own trees** — Channel wires `control` / `trust_*`, does not compete as a widget kit.
-2. **One name per concept** — region, refresh, notice, control, trust, draft, bridge (not island).
+2. **One name per concept** — region, refresh, notice, control, trust, shared, bridge (not island).
 3. **Fail closed** — caps, CSRF (prod), unsafe navigate, push tickets.
 4. **Retries only when safe** — `idempotent=True` on actions for automatic batch retry; once-caps never magically re-run.
 5. **Live.bind is in-process** — Redis is the multi-worker transport; do not conflate them.
@@ -44,7 +44,7 @@ Browser --Intent+cap--> Host --> Registry --> Action
 
 ## Product vocabulary (closed)
 
-Channel · Region · Action · Control · Trust · Draft · Op · Bridge · Live · Push
+Channel · Region · Action · Control · Trust · Shared · Op · Bridge · Live · Push
 
 ## Anti-goals (do not grow into)
 

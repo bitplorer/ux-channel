@@ -26,7 +26,7 @@ def boot():
     config = ChannelConfig.development(
         secret="private-params-secret-32-bytes!!", allow_memory_stores=True, require_cap=False
     )
-    return Channel.boot(app, config=config), TestClient(app)
+    return Channel(app, config=config), TestClient(app)
 
 
 # How an app can register an action. Each appends what it got to ``seen``.

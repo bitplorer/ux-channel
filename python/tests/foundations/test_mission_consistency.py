@@ -31,7 +31,7 @@ def test_webrtc_public_api_is_plugin_not_ui():
 
 def test_core_and_webrtc_capabilities_together():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
@@ -80,7 +80,7 @@ def test_core_and_webrtc_capabilities_together():
     assert "credential" not in ba
 
     for name in CHANNEL_PUBLIC_API:
-        assert hasattr(ch, name) or name in ("boot",), name
+        assert hasattr(ch, name), name
     for name in WEBRTC_PUBLIC_API:
         assert hasattr(ch.webrtc, name), name
 

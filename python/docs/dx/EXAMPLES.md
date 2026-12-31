@@ -12,7 +12,7 @@ from ux_channel import Channel, ChannelConfig
 from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI()
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",
@@ -22,12 +22,12 @@ ch = Channel.boot(
 
 @ch.region
 def badge(ctx):
-    n = ch.draft.get("n", 0)
+    n = ch.shared.get("n", 0)
     return f'<span data-channel-id="badge">Cart ({n})</span>'
 
 @ch.on(refresh=[badge])
 def add(product_id: str = "sku"):
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
     return ch.done(notice=f"Added {product_id}")
 
 @app.get("/", response_class=HTMLResponse)
@@ -50,12 +50,12 @@ from ux_channel.render.kit import demo_scripts
 
 class CartBadge(Region):
     def render(self, ctx):
-        n = self.ch.draft.get("n", 0)
+        n = self.ch.shared.get("n", 0)
         return f'<span data-channel-id="{self.uid}">Cart ({n})</span>'
 
     @Region.action
     def add(self, product_id: str = "sku"):
-        with self.ch.draft.edit("n", default=0) as s:
+        with self.ch.shared.edit("n", default=0) as s:
             s.value += 1
 
 badge = ch.use(CartBadge)
@@ -93,19 +93,19 @@ def save(email: str = ""):
     return ch.done(notice="Saved")
 ```
 
-## Draft concurrency
+## Shared state and concurrency
 
-`ch.draft` holds one value for every visitor; `st.session` has one per visitor.
+`ch.shared` holds one value for every visitor; `st.session` has one per visitor.
 
 ```python
 # good
-ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
-with ch.draft.edit("board", default={}) as s:
+ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+with ch.shared.edit("board", default={}) as s:
     s.value["title"] = title
 
 # bad under threads
-n = ch.draft.get("n", 0)
-ch.draft.set("n", n + 1)
+n = ch.shared.get("n", 0)
+ch.shared.set("n", n + 1)
 ```
 
 ## Rename map (older drafts → 0.1)
@@ -116,6 +116,7 @@ ch.draft.set("n", n + 1)
 | `ch.islands` | `ch.regions` |
 | `ch.sync` / revalidate | `ch.refresh` / `ch.done(refresh=)` |
 | `ch.bind` | `ch.control` |
+| `ch.draft` | `ch.shared` |
 | `args=` sealed | `trust_*` / trust map |
 | `get`+`set` RMW | `edit` / `change` / `merge` |
 | `Class.method` action | `{uid}.{method}` |
@@ -130,11 +131,11 @@ from ux_channel.render.kit import attr_string, demo_scripts
 
 @ch.region
 def ticker(ctx):
-    n = ch.draft.get("n", 0)
+    n = ch.shared.get("n", 0)
     return f'<div data-channel-id="ticker">ticks {n}</div>'
 
 # feeder:
-# ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+# ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
 # ch.live.publish("live.board", ticker)
 
 @app.get("/")

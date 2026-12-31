@@ -20,7 +20,7 @@ Default Channel decide is **cek-runtime Host**:
 - `ChannelConfig.cek` field default is `require`.
 - `UX_CHANNEL_CEK` default is `require`.
 - Factory fallback (no config) is `require`.
-- `Channel.boot` without an explicit `cek=` uses the cek-runtime Host
+- `Channel(app)` without an explicit `cek=` uses the cek-runtime Host
   façade on `registry._caps` — not `arch` `HostRuntime`, not
   `attach_arch`.
 - `attach_arch` stays the L7 stamps / flow / EffectGraph plane.

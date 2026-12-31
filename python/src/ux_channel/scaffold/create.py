@@ -185,7 +185,7 @@ def validate_scaffold(root: Path, *, template: str | None = None) -> dict:
     main = root / "app" / "main.py"
     if main.is_file():
         text = main.read_text(encoding="utf-8")
-        for token in ("Channel.boot", "FastAPI", "get_channel_config"):
+        for token in ("Channel(app", "FastAPI", "get_channel_config"):
             if token not in text:
                 errors.append(f"app/main.py missing {token}")
         cfg_py = root / "app" / "config.py"
@@ -288,7 +288,7 @@ def _meta_json(opts: ScaffoldOptions) -> str:
                 "with_ux_dom": bool(opts.with_ux_dom),
                 "port": opts.port,
                 "public_api": [
-                    "Channel.boot",
+                    "Channel",
                     "@region",
                     "@on",
                     "control",
@@ -306,6 +306,7 @@ def _env_example(*, port: int) -> str:
     return f"""\
 # Copy to .env and adjust. Never commit real production secrets.
 UX_CHANNEL_SECRET=change-me-to-a-long-random-string-at-least-32-chars
+# On a public server: production
 UX_CHANNEL_ENV=development
 PORT={port}
 
@@ -367,7 +368,7 @@ Open http://127.0.0.1:{port}/
 | Piece | Role |
 |-------|------|
 | `app/config.py` | Env defaults (`ChannelConfig.development`) |
-| `app/main.py` | FastAPI + `Channel.boot` + routes |
+| `app/main.py` | FastAPI + `Channel(app)` + routes |
 | `.env` | Local secret (gitignored) |
 | `scripts/run.sh` | One-shot runner |
 
@@ -520,7 +521,7 @@ Run::
 
 Mental model
 ------------
-* ``Channel.boot`` mounts ``/ux-channel/action``, static JS, optional ``/rtc``, SSE, WS.
+* ``Channel(app)`` mounts ``/ux-channel/action``, static JS, optional ``/rtc``, SSE, WS.
 * ``@ch.region`` defines a morph target (stable ``data-channel-id``).
 * ``@ch.on(refresh=[...])`` mutates state and re-renders regions.
 * Demo HTML uses ``ux_channel.render.kit``; production apps use ux-dom + ``ch.control``.
@@ -539,7 +540,7 @@ from app.config import get_channel_config
 # Process bootstrap — one Channel per process
 
 app = FastAPI(title="{title}", version="0.1.0")
-ch = Channel.boot(app, config=get_channel_config())
+ch = Channel(app, config=get_channel_config())
 
 
 # Regions — HTML fragments the client can morph without full reload
@@ -547,7 +548,7 @@ ch = Channel.boot(app, config=get_channel_config())
 @ch.region
 def counter(ctx):
     """Live counter badge. ``ctx`` is reserved for future request scope."""
-    n = ch.draft.get("n", 0)  # one value for every visitor; state(ch).session has one per visitor
+    n = ch.shared.get("n", 0)  # one value for every visitor; state(ch).session has one per visitor
     return f'<strong>{{n}}</strong>'
 
 
@@ -556,12 +557,12 @@ def counter(ctx):
 @ch.on(refresh=[counter], idempotent=False)
 def inc():
     """Increment. Non-idempotent so clients do not auto-retry blindly."""
-    ch.draft.incr("n")
+    ch.shared.incr("n")
 
 
 @ch.on(refresh=[counter], idempotent=False)
 def reset():
-    ch.draft.set("n", 0)
+    ch.shared.set("n", 0)
 
 
 # HTTP routes — your app surface (channel is under /ux-channel/*)
@@ -618,19 +619,19 @@ from ux_channel.render.kit import demo_button, demo_page
 from app.config import get_channel_config
 
 app = FastAPI(title="{title}")
-ch = Channel.boot(app, config=get_channel_config())
+ch = Channel(app, config=get_channel_config())
 
 
 @ch.region
 def stats(ctx):
-    # ch.draft holds one value for every visitor; state(ch).session has one per visitor.
-    clicks = int(ch.draft.get("clicks", 0) or 0)
+    # ch.shared holds one value for every visitor; state(ch).session has one per visitor.
+    clicks = int(ch.shared.get("clicks", 0) or 0)
     return f'Clicks: <b>{{clicks}}</b>'
 
 
 @ch.region
 def feed(ctx):
-    items = ch.draft.get("feed") or []
+    items = ch.shared.get("feed") or []
     # A region returns raw HTML: escape every value that a client can choose.
     lis = "".join(f"<li>{{esc(x)}}</li>" for x in items[:8])
     return f'<ul>{{lis or "<li>empty</li>"}}</ul>'
@@ -638,9 +639,9 @@ def feed(ctx):
 
 @ch.on(refresh=[stats, feed], idempotent=False)
 def ping(msg: str = "ping"):
-    clicks = ch.draft.incr("clicks")
+    clicks = ch.shared.incr("clicks")
     line = f"{{clicks}}: {{msg}}"
-    ch.draft.change("feed", lambda items: [line, *items][:20], default=[])
+    ch.shared.change("feed", lambda items: [line, *items][:20], default=[])
 
 
 @app.get("/health")
@@ -699,8 +700,8 @@ def _regions_py() -> str:
 """
 Optional home for region renderers when main.py grows.
 
-Import and register from main after Channel.boot, or pass ``ch`` in.
-Keeping regions pure (HTML in, draft reads) lowers cognitive load.
+Import and register from main after Channel(app), or pass ``ch`` in.
+Keeping regions pure (HTML in, state reads) lowers cognitive load.
 """
 '''
 
@@ -750,8 +751,8 @@ Browser
 
 Server (this app)
   ├─ FastAPI routes                 → your pages / APIs
-  └─ Channel.boot                   → protocol runtime
-        regions · caps · draft · static · rtc
+  └─ Channel(app)                   → protocol runtime
+        regions · caps · shared · static · rtc
 ```
 
 ## Rules of thumb

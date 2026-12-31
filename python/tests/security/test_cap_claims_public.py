@@ -36,7 +36,7 @@ class Desk:
             cek=cek,
             max_cap_age=MAX_AGE,
         )
-        self.ch = Channel.boot(FastAPI(), config=config)
+        self.ch = Channel(FastAPI(), config=config)
         self.caps = self.ch.registry._caps
         self.ran: list = []
         self.ch.registry.register("add_line", self._record)

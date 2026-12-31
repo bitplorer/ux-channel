@@ -158,18 +158,18 @@ from fastapi import FastAPI
 from ux_channel import Channel, ChannelConfig
 
 app = FastAPI()
-ch = Channel.boot(app, config=ChannelConfig.development(
+ch = Channel(app, config=ChannelConfig.development(
     secret="dev-secret-key-32chars-minimum!!!!",
     allow_memory_stores=True,
 ))
 
 @ch.region
 def badge(ctx):
-    return f"<b>{ch.draft.get("n", 0)}</b>"
+    return f"<b>{ch.shared.get("n", 0)}</b>"
 
 @ch.on(refresh=[badge], idempotent=False)
 def add():
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
 
 # Host UI (ux-dom / HTML): place ch.runtime().scripts + button with ch.control(add)
 # attrs = ch.control(add).as_dict()
@@ -177,7 +177,7 @@ def add():
     "form": '''\
 @ch.on(idempotent=True)
 def save(ctx, title: str = ""):
-    ch.draft.set("title", title)  # one value for every visitor; state(ch).session has one per visitor
+    ch.shared.set("title", title)  # one value for every visitor; state(ch).session has one per visitor
     return ch.done(notice="saved")
 
 # open form:  ux_channel.render.kit.demo_form(ch, save)  → demo only

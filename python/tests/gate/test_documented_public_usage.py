@@ -1,7 +1,7 @@
 """Characterization of documented public usage.
 
 Pins the contracts application code is told to rely on: golden path
-(``Channel.boot``, ``@region``, ``@on``, ``control``, ``draft``, ``done``),
+(``Channel(app)``, ``@region``, ``@on``, ``control``, ``shared``, ``done``),
 the counter and login-form examples, ``CapService``, wire JSON, and the
 op builders. These are the behaviors a later refactor must keep.
 
@@ -45,12 +45,12 @@ PROD_SECRET = "prod-characterization-secret-48chars-minimum!!"
 @pytest.fixture(autouse=True)
 def _isolate_store_env(monkeypatch: pytest.MonkeyPatch) -> None:
     """Serve-dev file and Redis wiring must not leak into these cases."""
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
 
 
 def _dev_channel() -> Channel:
-    return Channel.boot(
+    return Channel(
         config=ChannelConfig.development(
             secret=DEV_SECRET,
             allow_memory_stores=True,
@@ -59,18 +59,18 @@ def _dev_channel() -> Channel:
     )
 
 
-def test_golden_path_region_control_and_dispatch_updates_draft():
+def test_golden_path_region_control_and_dispatch_updates_shared():
     """GOLDEN_PATH: region paint, sealed control, dispatch, caller HTML comes back."""
     ch = _dev_channel()
 
     @ch.region
     def badge(ctx):
-        n = ch.draft.get("n", 0) or 0
+        n = ch.shared.get("n", 0) or 0
         return f'<span data-channel-id="badge">Cart ({n})</span>'
 
     @ch.on(refresh=[badge])
     def add(product_id: str = "sku"):
-        ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+        ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
 
     assert add.action == "add"
     page = ch.html(badge)
@@ -343,9 +343,9 @@ def test_production_config_keeps_cap_and_channel_header():
     assert cfg.audit is True
     assert cfg.navigate_allowed_hosts == ("app.example",)
 
-    ch = Channel.boot(config=cfg)
+    ch = Channel(config=cfg)
     assert ch.config.require_cap is True
-    assert "boot" in Channel.public_api_names()
+    assert "from_registry" in Channel.public_api_names()
     described = Channel.describe()
     assert "Public API" in described
-    assert "boot" in described
+    assert "Channel(app)" in described

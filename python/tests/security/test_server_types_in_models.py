@@ -114,7 +114,7 @@ def app():
     config = ChannelConfig.development(
         secret="server-types-secret-32-bytes!!!!", allow_memory_stores=True, require_cap=False
     )
-    ch = Channel.boot(app, config=config)
+    ch = Channel(app, config=config)
     ch.client = TestClient(app)
     return ch
 

@@ -102,7 +102,7 @@ def test_fast_clicks_send_one_intent_that_the_server_runs(script):
     if node is None:
         pytest.skip("node is not installed")
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.development("s" * 40, require_channel_header=True))
+    ch = Channel(app, config=ChannelConfig.development("s" * 40, require_channel_header=True))
     ran = []
 
     @ch.on

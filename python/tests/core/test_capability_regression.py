@@ -28,7 +28,7 @@ def _ch(**kw):
         require_cap=True,
     )
     base.update(kw)
-    ch = Channel.boot(app, config=ChannelConfig.development(**base))
+    ch = Channel(app, config=ChannelConfig.development(**base))
     return app, ch
 
 
@@ -124,12 +124,12 @@ def test_region_morph_refresh():
 
     @ch.region
     def badge(ctx):
-        n = ch.draft.get("n", 0)
+        n = ch.shared.get("n", 0)
         return f'<span data-channel-id="badge">{n}</span>'
 
     @ch.on(refresh=[badge])
     def inc():
-        ch.draft.set("n", int(ch.draft.get("n", 0) or 0) + 1)
+        ch.shared.set("n", int(ch.shared.get("n", 0) or 0) + 1)
 
     c = TestClient(app)
     r = c.post("/ux-channel/action", json={"action": "inc", "args": {}})

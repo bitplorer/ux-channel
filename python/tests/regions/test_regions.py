@@ -24,7 +24,7 @@ class FakeDB:
 
 def test_island_html_and_revalidate():
     db = FakeDB()
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("Cart:badge")
     def badge(ctx):
@@ -55,7 +55,7 @@ def test_island_html_and_revalidate():
 
 def test_command_auto_revalidate():
     db = FakeDB()
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("Cart:badge")
     def badge(ctx):
@@ -81,7 +81,7 @@ def test_command_auto_revalidate():
 
 
 def test_etag_skips_unchanged():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     store = {"v": 1}
 
     @ch.region("X:root", etag=lambda data, ctx: str(data["v"]))
@@ -100,7 +100,7 @@ def test_etag_skips_unchanged():
 
 
 def test_command_can_return_result():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on("X.deny", refresh=["nope"])
     def deny(ctx):

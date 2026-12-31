@@ -126,7 +126,7 @@ def test_rust_parity_cap_names():
 
 def test_public_api_constants_named_consistently():
     from ux_channel.host.channel import CHANNEL_PUBLIC_API, WEBRTC_PUBLIC_API
-    assert "boot" in CHANNEL_PUBLIC_API and "mint" in CHANNEL_PUBLIC_API
+    assert "from_registry" in CHANNEL_PUBLIC_API and "mint" in CHANNEL_PUBLIC_API
     assert "plugin" in WEBRTC_PUBLIC_API
 
 

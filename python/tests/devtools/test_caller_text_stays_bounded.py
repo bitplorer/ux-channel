@@ -76,7 +76,7 @@ def _form_page(reg, monkeypatch):
     from starlette.testclient import TestClient
 
     app = Starlette()
-    ch = Channel.boot(app, host="starlette", config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx"))
+    ch = Channel(app, config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx"))
     ch.form_page(lambda *a: 1 / 0)
     # Only a caller without a browser sends this name; the page of the host raises.
     answer = TestClient(app).post("/ux-channel/action", data={"_ux_action": EVIL}, headers={"accept": "text/html"})
@@ -105,11 +105,11 @@ def _audit(reg, monkeypatch):
 
 
 def _unknown_region(reg, monkeypatch):
-    Channel.boot(config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx")).refresh(EVIL)
+    Channel(config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx")).refresh(EVIL)
 
 
 def _broken_region(reg, monkeypatch):
-    ch = Channel.boot(config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx"))
+    ch = Channel(config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx"))
     ch.regions.region(EVIL)(lambda ctx: 1 / 0)
     ch.refresh(EVIL)
 
@@ -149,7 +149,7 @@ def _region_push(call):
             def save(self):
                 return None
 
-        ch = Channel.boot(config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx"))
+        ch = Channel(config=ChannelConfig.development(secret="bounded-secret-32-characters-xxxx"))
         monkeypatch.setattr(ch, "live", None, raising=False)
         monkeypatch.setattr("ux_channel.host.region_component._publish_refresh", lambda *a: 1 / 0)
         box = Box(uid="box").broadcast_on(EVIL).mount(ch)

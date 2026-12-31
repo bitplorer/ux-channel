@@ -20,7 +20,7 @@ def test_templates_include_media():
 def test_describe_and_doctor():
     mm = Channel.describe()
     assert "Public API" in mm and "media.plugin" in mm and "ux-dom" in mm
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

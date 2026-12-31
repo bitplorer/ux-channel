@@ -154,7 +154,7 @@ def test_file_store_opens_a_file_from_before_expiry(tmp_path):
 
 
 def _boot(**config):
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.development(secret="s" * 40, allow_memory_stores=True, **config)
     )
     assert isinstance(ch.state, MemoryStateStore)

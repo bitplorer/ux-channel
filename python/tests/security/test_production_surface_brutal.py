@@ -30,7 +30,7 @@ def _boot(**kw: Any) -> tuple[FastAPI, Channel, TestClient]:
         require_channel_header=False,
     )
     base.update(kw)
-    ch = Channel.boot(app, config=ChannelConfig.development(**base))
+    ch = Channel(app, config=ChannelConfig.development(**base))
     return app, ch, TestClient(app)
 
 
@@ -47,7 +47,7 @@ def test_public_api_closed_and_no_alias_map():
     assert not hasattr(ch, "page")
     assert not hasattr(ch, "button")
     assert "ch" not in dir(ch.fail)  # no Fail.ch leak
-    assert "update" not in dir(ch.draft)
+    assert "update" not in dir(ch.shared)
     assert not hasattr(ch, "search")
 
 
@@ -67,12 +67,12 @@ def test_handler_success_fail_refresh_stack_http():
 
     @ch.region("ctr")
     def ctr(ctx):
-        return f"<b data-channel-id='ctr'>{int(ch.draft.get('n', 0) or 0)}</b>"
+        return f"<b data-channel-id='ctr'>{int(ch.shared.get('n', 0) or 0)}</b>"
 
     @ch.on(refresh=["ctr"])
     def inc():
-        ch.draft.change("n", lambda n: int(n or 0) + 1, default=0)
-        return ch.done(notice="ok", meta={"v": ch.draft.get("n")})
+        ch.shared.change("n", lambda n: int(n or 0) + 1, default=0)
+        return ch.done(notice="ok", meta={"v": ch.shared.get("n")})
 
     @ch.on
     def bad():
@@ -113,12 +113,12 @@ def test_done_refresh_empty_overrides_stack():
     assert r.ops == [] or not any(o.get("op") == "morph" for o in r.ops)
 
 
-def test_concurrent_draft_change_no_lost_updates():
+def test_concurrent_shared_change_no_lost_updates():
     _, ch, _ = _boot(require_cap=False)
 
     @ch.on
     def bump():
-        ch.draft.change("n", lambda x: int(x or 0) + 1, default=0)
+        ch.shared.change("n", lambda x: int(x or 0) + 1, default=0)
         return ch.done()
 
     def one(_i):
@@ -129,7 +129,7 @@ def test_concurrent_draft_change_no_lost_updates():
     with concurrent.futures.ThreadPoolExecutor(max_workers=32) as ex:
         oks = list(ex.map(one, range(250)))
     assert all(oks)
-    assert ch.draft.get("n") == 250
+    assert ch.shared.get("n") == 250
 
 
 def test_concurrent_http_actions_idempotent_and_mixed():
@@ -233,10 +233,10 @@ def test_region_ssr_html_and_refresh_power():
 
     @ch.region("s")
     def s(ctx):
-        return f"<span>{ch.draft.get('t', 'x')}</span>"
+        return f"<span>{ch.shared.get('t', 'x')}</span>"
 
     assert "x" in ch.html("s", wrap=False)
-    ch.draft.set("t", "y")
+    ch.shared.set("t", "y")
     r = ch.refresh("s")
     assert r.ok and any("y" in (o.get("html") or "") for o in r.ops)
 
@@ -265,12 +265,12 @@ def test_stress_mixed_workers_state_and_morph():
 
     @ch.region("bag")
     def bag(ctx):
-        n = int(ch.draft.get("n", 0) or 0)
+        n = int(ch.shared.get("n", 0) or 0)
         return f"<i data-channel-id='bag'>{n}</i>"
 
     @ch.on(refresh=["bag"])
     def add():
-        ch.draft.change("n", lambda n: int(n or 0) + 1, default=0)
+        ch.shared.change("n", lambda n: int(n or 0) + 1, default=0)
         return ch.done()
 
     @ch.on
@@ -286,7 +286,7 @@ def test_stress_mixed_workers_state_and_morph():
         codes = list(ex.map(worker, range(180)))
     assert all(c == 200 for c in codes)
     # adds = 2/3 of 180 roughly
-    n = int(ch.draft.get("n") or 0)
+    n = int(ch.shared.get("n") or 0)
     assert n >= 100
 
 

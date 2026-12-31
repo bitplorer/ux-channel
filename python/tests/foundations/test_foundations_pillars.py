@@ -64,7 +64,7 @@ def test_3_sealed_bridge_firewall():
 
 def test_4_intent_log_and_replay():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=False

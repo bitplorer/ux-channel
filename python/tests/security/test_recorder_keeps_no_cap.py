@@ -18,7 +18,7 @@ from ux_channel.enhance.attach import attach_enhance
 def boot(request):
     def start(**settings):
         config = ChannelConfig.development("s" * 40, cek=request.param, **settings)
-        ch = Channel.boot(FastAPI(), config=config)
+        ch = Channel(FastAPI(), config=config)
         ch.registry.register("pay", lambda sku=None: None)
         return ch
 

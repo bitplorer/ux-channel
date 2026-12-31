@@ -24,7 +24,7 @@ def test_every_url_attribute_of_ux_dom_is_one_here():
 
 def test_control_ux_dom_keys():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=False
@@ -58,7 +58,7 @@ def test_tree_compile_and_paint_duck():
 
 def test_attenuate_control_glue():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=True
@@ -75,7 +75,7 @@ def test_attenuate_control_glue():
 @pytest.mark.parametrize("policy", ["strict", "off"])
 def test_an_element_is_sent_as_its_html(policy):
     tags = pytest.importorskip("ux_dom.dom")
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET, morph_html_policy=policy))
+    ch = Channel(config=ChannelConfig.development(secret=SECRET, morph_html_policy=policy))
     element = tags.p("<i>3 < 4</i>", class_="note")
 
     @ch.region("Box:root")

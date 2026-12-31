@@ -14,7 +14,7 @@ from ux_channel.devtools.audit import attach_audit
 @pytest.fixture
 def site():
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.development("s" * 40, require_cap=False))
+    ch = Channel(app, config=ChannelConfig.development("s" * 40, require_cap=False))
     ch.audited = attach_audit(ch)
     ch.ran = []
 

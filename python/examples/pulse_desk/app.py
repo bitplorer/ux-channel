@@ -3,7 +3,7 @@ Pulse Desk — production-shaped demo for uxchannel 0.1.
 
 Day-1 API only (see Channel.describe()):
 
-    boot → @region → @on → control → scripts → draft/done → webrtc
+    boot → @region → @on → control → scripts → shared/done → webrtc
 
 Run::
 
@@ -34,7 +34,7 @@ app = FastAPI(
     version="0.1.0",
 )
 
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="pulse-desk-demo-secret-key-32ch!!",
@@ -58,14 +58,14 @@ def _esc(s: str) -> str:
 @ch.region
 def pulse_badge(ctx):
     # Wrapper from ch.html() is data-channel-id="pulse.badge" — keep inner free of uid ids
-    n = int(ch.draft.get("pulses", 0) or 0)
+    n = int(ch.shared.get("pulses", 0) or 0)
     label = "pulse" if n == 1 else "pulses"
     return f'<span class="badge"><em>{n}</em> {label}</span>'
 
 
 @ch.region
 def activity_feed(ctx):
-    items = ch.draft.get("feed") or []
+    items = ch.shared.get("feed") or []
     if not isinstance(items, list):
         items = []
     if not items:
@@ -82,16 +82,16 @@ def activity_feed(ctx):
 
 @ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
 def pulse(note: str = ""):
-    n = ch.draft.incr("pulses")
+    n = ch.shared.incr("pulses")
     msg = (note or "").strip() or "Pulse"
-    ch.draft.change("feed", lambda feed: [*feed, f"#{n} · {msg[:80]}"][-20:], default=[])
+    ch.shared.change("feed", lambda feed: [*feed, f"#{n} · {msg[:80]}"][-20:], default=[])
     return ch.done(notice=f"Pulse #{n}")
 
 
 @ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
 def reset_desk():
-    ch.draft.set("pulses", 0)
-    ch.draft.set("feed", [])
+    ch.shared.set("pulses", 0)
+    ch.shared.set("feed", [])
     return ch.done(notice="Desk cleared")
 
 

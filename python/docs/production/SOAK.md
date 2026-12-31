@@ -41,7 +41,7 @@ use with production-shaped doors (tickets, optional Redis), and emit a
               │ or live base URL│  OR multi-worker uvicorn
               └────────┬────────┘
                        ▼
-              Channel.boot + /rtc + optional Redis
+              Channel(app) + /rtc + optional Redis
 ```
 
 ### Modes

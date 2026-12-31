@@ -126,7 +126,7 @@ def test_dispatch_ops_parity_off_vs_require():
             require_cap=True,
             cek=mode,
         )
-        ch = Channel.boot(app, config=cfg)
+        ch = Channel(app, config=cfg)
 
         @ch.on
         def ping():

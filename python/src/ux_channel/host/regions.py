@@ -115,7 +115,7 @@ class RegionContext:
       ``*_id`` claims (tenant_id, …); on paint, what server code passed
     * args — the Intent args of the action, read-only. Client data: never
       trusted, and never merged into scope
-    * draft — ephemeral UI state
+    * shared — ephemeral UI state, one value for every visitor
     * verified — the verified Cap (``ActionContext.verified``); ``None`` on
       paint or when the Intent carried no Cap.
 
@@ -151,7 +151,7 @@ class RegionContext:
     # ctx.scope removed — use ctx.scope
 
     @property
-    def draft(self) -> Any:
+    def shared(self) -> Any:
         return self.state
 
     def key(self, name: str, default: Any = None) -> Any:

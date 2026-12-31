@@ -93,7 +93,7 @@ class HeldNonces(Held, Nonces):
 
 @pytest.fixture(params=["require", "off"])
 def ch(request):
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.development(
             "off-loop-secret-32-bytes-long!!!", cek=request.param, max_in_flight=8
         )
@@ -285,7 +285,7 @@ def test_a_state_store_of_the_app_is_asked_for_a_cap_off_the_loop():
         data = {}
 
     state = State("nothing")
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.development("off-loop-secret-32-bytes-long!!!"), state=state
     )
 

@@ -65,7 +65,7 @@ def test_policy_to_meta():
 
 
 def test_batch_records_exponential_delays():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )
@@ -95,7 +95,7 @@ def test_batch_records_exponential_delays():
 
 
 def test_batch_fixed_still_works():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )

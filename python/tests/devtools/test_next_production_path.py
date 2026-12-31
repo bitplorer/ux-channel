@@ -20,7 +20,7 @@ def test_http_origin_deny_emits_event():
         enforce_same_origin=True,
         allowed_origins=("https://good.example",),
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
 
     @ch.on(name="P.hi")
     def hi():
@@ -52,7 +52,7 @@ def test_http_csrf_header_deny_emits_event():
         require_channel_header=True,
         enforce_same_origin=False,
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
 
     @ch.on(name="P.hi2")
     def hi():

@@ -5,6 +5,8 @@ Every test builds two workers that share exactly what the setup shares.
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import fakeredis
 import pytest
 import redis
@@ -14,7 +16,6 @@ from starlette.applications import Starlette
 from ux_channel import Channel, ChannelConfig, Intent, Result
 from ux_channel.asgi import starlette as starlette_host
 from ux_channel.asgi.fastapi import mount_channel
-from ux_channel.host.factory import create_channel
 from ux_channel.host.idempotency import MemoryIdempotencyStore
 from ux_channel.host.nonce import MemoryNonceStore, StateNonceStore
 from ux_channel.host.registry import ActionRegistry
@@ -34,15 +35,11 @@ def _one_redis(monkeypatch):
 
     monkeypatch.setattr(redis.Redis, "from_url", from_url)
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
 
 
 def _boot(cfg, **kw):
-    return Channel.boot(config=cfg, **kw).registry
-
-
-def _create(cfg, **kw):
-    return create_channel(config=cfg, **kw)[0]
+    return Channel(config=cfg, **kw).registry
 
 
 def _from_config(cfg, **kw):
@@ -60,7 +57,7 @@ def _mount_only(cfg):
 def _assign_later(cfg):
     reg = ActionRegistry(SECRET)
     reg.nonce_store, reg.idempotency_store = RedisNonceStore(URL), RedisIdempotencyStore(URL)
-    return Channel(reg, config=cfg).registry
+    return Channel.from_registry(reg, config=cfg).registry
 
 
 def _nonce():
@@ -73,12 +70,7 @@ def _idem():
 
 SHARED = {
     "boot with_redis": lambda cfg: _boot(cfg.with_redis(URL)),
-    "boot redis_url=": lambda cfg: _boot(cfg, redis_url=URL),
-    "create_channel with_redis": lambda cfg: _create(cfg.with_redis(URL)),
-    "create_channel redis_url=": lambda cfg: _create(cfg, redis_url=URL),
-    "create_channel without config": lambda cfg: create_channel(
-        SECRET, environment="production", redis_url=URL, cek=cfg.cek
-    )[0],
+    "boot redis_url=": lambda cfg: _boot(replace(cfg, redis_url=URL)),
     "boot both stores": lambda cfg: _boot(cfg, **_nonce(), **_idem()),
     "boot URL and nonce_store": lambda cfg: _boot(cfg.with_redis(URL), **_nonce()),
     "boot URL and idempotency_store": lambda cfg: _boot(cfg.with_redis(URL), **_idem()),
@@ -102,11 +94,6 @@ REFUSED = {
     "boot URL and memory idempotency_store": (
         "idempotency_store",
         lambda cfg: _boot(cfg.with_redis(URL), idempotency_store=MemoryIdempotencyStore()),
-    ),
-    "create_channel nothing": (both, _create),
-    "create_channel without config": (
-        both,
-        lambda cfg: create_channel(SECRET, environment="production", cek=cfg.cek),
     ),
     "from_config": (both, _from_config),
 }
@@ -154,8 +141,8 @@ def test_mounting_a_registry_without_a_config_is_checked_too(cfg, mount, app):
 def test_a_channel_checks_a_registry_without_a_config(cfg):
     """``Channel`` gives a registry without stores memory ones, so it has to ask first."""
     with pytest.raises(ValueError, match=f"missing: {both}"):
-        Channel(ActionRegistry(SECRET), config=cfg)
-    Channel(ActionRegistry(SECRET, **_nonce(), **_idem()), config=cfg)
+        Channel.from_registry(ActionRegistry(SECRET), config=cfg)
+    Channel.from_registry(ActionRegistry(SECRET, **_nonce(), **_idem()), config=cfg)
 
 
 def test_the_message_names_the_store_that_a_shared_state_can_give(tmp_path):
@@ -170,17 +157,16 @@ def test_the_message_names_the_store_that_a_shared_state_can_give(tmp_path):
 
 
 @pytest.mark.parametrize("setup", [
-    lambda cfg: _boot(cfg, app=FastAPI()),
-    lambda cfg: _create(cfg, app=FastAPI()),
+    lambda cfg: Channel(FastAPI(), config=cfg),
     _from_config,
     lambda cfg: mount_channel(FastAPI(), ActionRegistry(SECRET), config=cfg),
     lambda cfg: mount_channel(
-        FastAPI(), Channel(ActionRegistry(SECRET), config=cfg).registry, config=cfg
+        FastAPI(), Channel.from_registry(ActionRegistry(SECRET), config=cfg).registry, config=cfg
     ),
     lambda cfg: mount_channel(
-        FastAPI(), Channel(ActionRegistry.from_config(cfg)).registry, config=cfg
+        FastAPI(), Channel.from_registry(ActionRegistry.from_config(cfg)).registry, config=cfg
     ),
-], ids=["boot", "create_channel", "from_config", "mount only", "Channel", "Channel without config"])
+], ids=["Channel", "from_config", "mount only", "from_registry", "from_registry without config"])
 def test_one_worker_may_opt_in_to_memory_and_the_log_says_so_once(cfg, setup, caplog):
     setup(ChannelConfig.production(SECRET, cek=cfg.cek, allow_memory_stores=True))
     (record,) = [r for r in caplog.records if "allow_memory_stores" in r.getMessage()]
@@ -208,7 +194,7 @@ def test_an_unreachable_nonce_store_refuses_the_cap():
         def use_once(self, key, *, ttl_s):
             raise ConnectionError("down")
 
-    reg = _create(ChannelConfig.production(SECRET), nonce_store=Down(), **_idem())
+    reg = _boot(ChannelConfig.production(SECRET), nonce_store=Down(), **_idem())
     reg.register("pay", Result.success)
     cap = reg.mint("pay", {}, once=True)
     assert reg.dispatch(Intent(action="pay", args={}, cap=cap)).error.code == "unauthorized"

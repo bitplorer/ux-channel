@@ -6,7 +6,7 @@ Region is ONE slot. RegionBook (in regions.py) is the registry of all slots — 
 First principles
 ----------------
 * A **Region** is a live DOM slot with a stable ``uid``.
-* An **action** is a method that mutates truth/draft and refreshes region(s).
+* An **action** is a method that mutates truth/state and refreshes region(s).
 * Mounting is what *registers* model + actions with the Channel.
 * The controlled region is always explicit: default = **this** instance's uid;
   override with ``@Region.action(refresh=[other])`` or ``refresh=False``.
@@ -15,12 +15,12 @@ Usage (preferred)::
 
     class CartBadge(Region):
         def render(self, ctx):
-            n = self.ch.draft.get("n", 0)
+            n = self.ch.shared.get("n", 0)
             return f"<strong>{n}</strong>"
 
         @Region.action                 # refreshes this region
         def add(self, product_id: str = "sku"):
-            self.ch.draft.incr("n")
+            self.ch.shared.incr("n")
 
     badge = CartBadge(ch).mount()
     return demo_page(ch, badge, demo_button(ch, "Add", badge.add, trust_product_id="sku"))  # or ux-dom
@@ -232,14 +232,14 @@ class Region:
 
     @property
     def state_key(self) -> str:
-        """Draft/state namespace for this region instance."""
+        """State namespace for this region instance."""
         return f"region:{self.uid}"
 
     def state_get(self, key: str = "value", default: Any = None) -> Any:
-        """Read namespaced draft value (``region:{uid}:{key}``), one for every visitor."""
+        """Read namespaced shared value (``region:{uid}:{key}``), one for every visitor."""
         if self.ch is None:
             return default
-        blob = self.ch.draft.get(self.state_key)
+        blob = self.ch.shared.get(self.state_key)
         if not isinstance(blob, dict):
             return default
         return blob.get(key, default)
@@ -252,7 +252,7 @@ class Region:
 
         Redis runs it again when another worker wrote first, and ``state_set`` or
         ``state_change`` inside it raises ``RuntimeError``. Do not write
-        ``ch.draft`` there either.
+        ``ch.shared`` there either.
         """
         if self.ch is None:
             raise RuntimeError("Region not bound to a Channel")
@@ -270,7 +270,7 @@ class Region:
             finally:
                 _mutating.on = False
 
-        return self.ch.draft.change(self.state_key, write)[key]
+        return self.ch.shared.change(self.state_key, write)[key]
 
     def broadcast_on(self, *topics: str) -> "Region":
         """After actions, publish these live topics (multi-tab fan-out)."""

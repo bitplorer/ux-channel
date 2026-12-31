@@ -8,7 +8,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 - `ux_channel.asgi.fastapi.FastAPIHostAdapter` / `mount_channel`
 - `ux_channel.asgi.starlette` — Starlette mount
 
-Registered via plugin hub when using `create_channel(..., host="fastapi")`.
+Registered on the plugin hub of the Channel, `ch.hub`.
 
 ## npm bridges
 

@@ -18,7 +18,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 def _boot(**kwargs):
     """Headless boot without Cap Host — these tests pin the store plane."""
     cfg = ChannelConfig.development(secret=SECRET, cek="off")
-    return Channel.boot(config=cfg, **kwargs)
+    return Channel(config=cfg, **kwargs)
 
 
 def _inc_in_child(path: str, n: int) -> None:
@@ -102,7 +102,7 @@ def test_failed_open_closes_its_connection(tmp_path, monkeypatch):
 
 
 def test_two_file_stores_share_json_values(tmp_path):
-    path = tmp_path / "draft.sqlite"
+    path = tmp_path / "state.sqlite"
     writer = FileStateStore(path)
     reader = FileStateStore(path)
     try:
@@ -114,7 +114,7 @@ def test_two_file_stores_share_json_values(tmp_path):
 
 
 def test_file_store_change_visible_to_peer(tmp_path):
-    path = tmp_path / "draft.sqlite"
+    path = tmp_path / "state.sqlite"
     a = FileStateStore(path)
     b = FileStateStore(path)
     try:
@@ -127,7 +127,7 @@ def test_file_store_change_visible_to_peer(tmp_path):
 
 
 def test_file_store_clear_empties_peer(tmp_path):
-    path = tmp_path / "draft.sqlite"
+    path = tmp_path / "state.sqlite"
     a = FileStateStore(path)
     b = FileStateStore(path)
     try:
@@ -266,7 +266,7 @@ def test_file_store_edit_retry(tmp_path):
 
 def test_boot_honors_uxcompose_state_store(tmp_path, monkeypatch):
     path = tmp_path / "boot.sqlite"
-    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(path))
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(path))
     monkeypatch.delenv("REDIS_URL", raising=False)
     ch = _boot()
     assert isinstance(ch.state, FileStateStore)
@@ -278,22 +278,22 @@ def test_boot_honors_uxcompose_state_store(tmp_path, monkeypatch):
 
 
 def test_boot_without_env_stays_memory(monkeypatch):
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
     monkeypatch.delenv("REDIS_URL", raising=False)
     ch = _boot()
     assert isinstance(ch.state, MemoryStateStore)
 
 
 def test_boot_explicit_state_wins_over_env(tmp_path, monkeypatch):
-    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "ignored.sqlite"))
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "ignored.sqlite"))
     monkeypatch.delenv("REDIS_URL", raising=False)
     mem = MemoryStateStore()
     ch = _boot(state=mem)
     assert ch.state is mem
 
 
-def test_boot_redis_url_env_skips_file_store(tmp_path, monkeypatch):
-    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "x.sqlite"))
+def test_two_variables_for_the_state_raise(tmp_path, monkeypatch):
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "x.sqlite"))
     monkeypatch.setenv("REDIS_URL", "redis://127.0.0.1:1/0")
-    ch = _boot()
-    assert not isinstance(ch.state, FileStateStore)
+    with pytest.raises(ValueError, match="REDIS_URL.*UX_CHANNEL_STATE_FILE.*both"):
+        _boot()

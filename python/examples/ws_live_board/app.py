@@ -58,7 +58,7 @@ _START: dict[str, Any] = {
 
 
 def _state() -> dict[str, Any]:
-    return ch.draft.get("ws_demo", _START)
+    return ch.shared.get("ws_demo", _START)
 
 
 def _change(edit: Any) -> dict[str, Any]:
@@ -68,7 +68,7 @@ def _change(edit: Any) -> dict[str, Any]:
         edit(s)
         return s
 
-    return ch.draft.change("ws_demo", run, default=_START)
+    return ch.shared.change("ws_demo", run, default=_START)
 
 
 def _inr(n: float) -> str:
@@ -349,7 +349,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="uxchannel WebSocket demo", lifespan=lifespan)
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret=SECRET,

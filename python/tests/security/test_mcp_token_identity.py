@@ -38,7 +38,7 @@ def boot(sessions=None, **changes):
         rate_limit_per_minute=0,
         **{**GRANT, **changes},
     )
-    ch = Channel.boot(app, config=config)
+    ch = Channel(app, config=config)
     if sessions is not None:
         ch.registry.mcp_sessions = sessions  # the shared store of a restarted app
     ch.app, ch.ran = app, []

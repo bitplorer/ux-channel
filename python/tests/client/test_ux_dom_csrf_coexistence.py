@@ -42,7 +42,7 @@ def test_meta_helper():
 
 def test_http_ok():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET,
@@ -75,7 +75,7 @@ def test_js_and_paint():
     from ux_channel_ux_dom import control_ux_dom
 
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=True

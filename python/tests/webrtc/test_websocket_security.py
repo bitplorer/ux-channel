@@ -216,7 +216,7 @@ def test_ws_bad_message():
 
 
 def test_channel_sign_ws_alias():
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.production(secret=PROD_SECRET, allow_memory_stores=True)
     )
     t = ch.sign_ws("shop.z", sub="u1")
@@ -226,7 +226,7 @@ def test_channel_sign_ws_alias():
 
 
 def test_body_attr_ws():
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.production(secret=PROD_SECRET, allow_memory_stores=True)
     )
     s = attr_string(ch.body_attrs(ws=True, push_topic="public.x"))

@@ -7,17 +7,17 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 
 def test_auto_uid_and_action_with_fn_button():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region
     def cart_badge(ctx):
-        return f"<b>{ch.draft.get('n', 0)}</b>"
+        return f"<b>{ch.shared.get('n', 0)}</b>"
 
     assert cart_badge.uid == "cart.badge"
 
     @ch.on(refresh=[cart_badge])
     def add(product_id: str = "sku"):
-        ch.draft.set("n", ch.draft.get("n", 0) + 1)
+        ch.shared.set("n", ch.shared.get("n", 0) + 1)
 
     assert add.action == "add"
     html = demo_button(ch, "Add", add, trust={"product_id": "sku"})
@@ -35,7 +35,7 @@ def test_auto_uid_and_action_with_fn_button():
 
 
 def test_explicit_still_works():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("x.root")
     def x(ctx):
@@ -50,7 +50,7 @@ def test_explicit_still_works():
 
 
 def test_split_mode():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region
     def item(ctx):
@@ -64,7 +64,7 @@ def test_split_mode():
 
 
 def test_ch_on_works():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region
     def r(ctx):

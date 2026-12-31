@@ -50,69 +50,16 @@
   "path": "python/src/ux_channel/host/outcomes.py",
   "public": [
    "CHANNEL_PUBLIC",
-   "DraftBag",
    "Fail",
    "Handler",
    "Outcomes",
+   "SharedState",
    "apply_surface",
    "attach_outcomes",
    "resolve_uid",
    "resolve_uids"
   ],
   "symbols": {
-   "DraftBag": {
-    "bases": [],
-    "doc": "Ephemeral UI drafts — not business truth.",
-    "kind": "class",
-    "methods": {
-     "__init__": {
-      "doc": "",
-      "kind": "function",
-      "signature": "(self, channel: Any)"
-     },
-     "change": {
-      "doc": "Atomic transform under the store lock.",
-      "kind": "function",
-      "signature": "(self, key: str, mutator: Any, *, default: Any=None) -> Any"
-     },
-     "clear": {
-      "doc": "",
-      "kind": "function",
-      "signature": "(self, key: str) -> None"
-     },
-     "edit": {
-      "doc": "Context manager: mutate ``slot.value``, atomic CAS commit on exit.",
-      "kind": "function",
-      "signature": "(self, key: str, *, default: Any=None) -> Any"
-     },
-     "edit_retry": {
-      "doc": "CAS apply with retries — safer under concurrent writers than bare edit.",
-      "kind": "function",
-      "signature": "(self, key: str, fn: Any, *, default: Any=None, retries: int=32) -> Any"
-     },
-     "get": {
-      "doc": "",
-      "kind": "function",
-      "signature": "(self, key: str, default: Any=None) -> Any"
-     },
-     "incr": {
-      "doc": "Counter sugar → ``change(key, lambda n: n + delta)``.",
-      "kind": "function",
-      "signature": "(self, key: str, delta: float=1, *, default: float=0) -> float"
-     },
-     "merge": {
-      "doc": "Atomic dict field merge.",
-      "kind": "function",
-      "signature": "(self, key: str, **fields: Any) -> Any"
-     },
-     "set": {
-      "doc": "",
-      "kind": "function",
-      "signature": "(self, key: str, value: Any) -> None"
-     }
-    },
-    "public": true
-   },
    "Fail": {
     "bases": [],
     "doc": "Structured failure builders attached as ``ch.fail``.",
@@ -193,6 +140,59 @@
       "doc": "Power: reload regions from loaders → morph ops.",
       "kind": "function",
       "signature": "(self, *uids: Any, notice: Optional[str]=None, notice_level: str='info', principal: Any=None, scope: Optional[Mapping[str, Any]]=None, etags: Optional[Mapping[str, str]]=None) -> Result"
+     }
+    },
+    "public": true
+   },
+   "SharedState": {
+    "bases": [],
+    "doc": "Ephemeral UI state — not business truth.",
+    "kind": "class",
+    "methods": {
+     "__init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, channel: Any)"
+     },
+     "change": {
+      "doc": "Atomic transform under the store lock.",
+      "kind": "function",
+      "signature": "(self, key: str, mutator: Any, *, default: Any=None) -> Any"
+     },
+     "clear": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str) -> None"
+     },
+     "edit": {
+      "doc": "Context manager: mutate ``slot.value``, atomic CAS commit on exit.",
+      "kind": "function",
+      "signature": "(self, key: str, *, default: Any=None) -> Any"
+     },
+     "edit_retry": {
+      "doc": "CAS apply with retries — safer under concurrent writers than bare edit.",
+      "kind": "function",
+      "signature": "(self, key: str, fn: Any, *, default: Any=None, retries: int=32) -> Any"
+     },
+     "get": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, default: Any=None) -> Any"
+     },
+     "incr": {
+      "doc": "Counter sugar → ``change(key, lambda n: n + delta)``.",
+      "kind": "function",
+      "signature": "(self, key: str, delta: float=1, *, default: float=0) -> float"
+     },
+     "merge": {
+      "doc": "Atomic dict field merge.",
+      "kind": "function",
+      "signature": "(self, key: str, **fields: Any) -> Any"
+     },
+     "set": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, key: str, value: Any) -> None"
      }
     },
     "public": true

@@ -1,12 +1,12 @@
 # Pulse Desk — uxchannel demo
 
-**Day-1 only:** `Channel.boot` → `@region` → `@on` → `control` → `scripts` → `ch.webrtc`.
+**Day-1 only:** `Channel(app)` → `@region` → `@on` → `control` → `scripts` → `ch.webrtc`.
 
 Shows two planes in one app:
 
 | Route | What |
 |-------|------|
-| `/` | Server-driven desk — region morph, signed actions, draft state |
+| `/` | Server-driven desk — region morph, signed actions, shared state |
 | `/call` | WebRTC mesh — data chat + optional camera/mic |
 
 ## Run
@@ -28,7 +28,7 @@ Open **two browser tabs** on `/call` for P2P. Use http://localhost (secure conte
 
 ```text
 print(Channel.describe())
-# Day-1: boot → @region → @on → control → scripts → draft/done → webrtc
+# Day-1: boot → @region → @on → control → scripts → shared/done → webrtc
 ```
 
 ## Bugs fixed (demo)

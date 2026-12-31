@@ -6,7 +6,7 @@ Additive envelopes and host runtime wiring. **Not** on root `ux_channel` exports
 
 ```python
 from ux_channel import Channel
-ch = Channel.boot(app, secret="…")  # attaches ch.enhance automatically
+ch = Channel(app, secret="…")  # attaches ch.enhance automatically
 
 # PeerHello (also available as POST /ux-channel/hello)
 ch.enhance.accept_hello(session_id, {"surfaces": ["dom.morph", "dom.toast"], "features": ["continuations"]})

@@ -19,7 +19,7 @@ def redis_server(monkeypatch):
         lambda url: fakeredis.FakeRedis(server=server, decode_responses=True),
     )
     monkeypatch.delenv("REDIS_URL", raising=False)
-    monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
+    monkeypatch.delenv("UX_CHANNEL_STATE_FILE", raising=False)
 
 
 def boot(secret, token, redis_url=None, path="/ux-channel"):
@@ -35,7 +35,7 @@ def boot(secret, token, redis_url=None, path="/ux-channel"):
         agent_rooms=("desk",),
         rate_limit_per_minute=0,
     )
-    Channel.boot(app, config=config)
+    Channel(app, config=config)
     return TestClient(app, base_url=f"http://testserver{path}")
 
 

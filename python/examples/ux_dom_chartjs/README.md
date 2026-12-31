@@ -9,7 +9,7 @@ ux-dom Document / buttons
         │  ch.control(...).as_ux_dom()
         ▼
 uxchannel ── regions (KPI morph)
-             ── draft state
+             ── shared state
              ── Result ops: bridge.update / bridge.call
         │
         ▼
@@ -53,7 +53,7 @@ mount_html("rev-chart", package="chart.js", props=_chart_props())
 
 @ch.on(name="Dash.randomize", refresh=[kpi, meta])
 def randomize():
-    …  # mutate draft
+    …  # mutate state
     return Result(ok=True, ops=list(ch.done().ops) + ch.bridge.update_ops("rev-chart", props))
 ```
 

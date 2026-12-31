@@ -15,7 +15,7 @@ from ux_channel_ux_dom import compile_capability_tree, nest_page
 
 @pytest.fixture
 def ch():
-    return Channel.boot(secret="only-what-was-granted-key-32-bytes!!")
+    return Channel(secret="only-what-was-granted-key-32-bytes!!")
 
 
 @pytest.mark.parametrize(

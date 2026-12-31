@@ -20,7 +20,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 @pytest.fixture
 def ch():
-    channel = Channel.boot(config=ChannelConfig.development(secret=SECRET))
+    channel = Channel(config=ChannelConfig.development(secret=SECRET))
     note = state(channel).session("note", "none")
 
     @channel.region("note")

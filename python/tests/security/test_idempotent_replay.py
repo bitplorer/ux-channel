@@ -47,7 +47,7 @@ def ch(request, stores):
         secret=SECRET, allow_memory_stores=True, cek=request.param, require_channel_header=False
     )
     app = FastAPI()
-    ch = Channel.boot(app, config=config, state=state)
+    ch = Channel(app, config=config, state=state)
     ch.registry.idempotency_store = idem
     ch.app, ch.ran = app, []
 

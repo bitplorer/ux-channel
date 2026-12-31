@@ -7,7 +7,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 Do not rename or dual-path these without a major version:
 
-* `Channel.boot` · `@ch.region` · `@ch.on` · `ch.control` · `ch.done` / `ch.fail`
+* `Channel(app)` · `@ch.region` · `@ch.on` · `ch.control` · `ch.done` / `ch.fail`
 * `agents(ch)` · `state(ch)` · `attach_audit`
 * Wire: Intent / Result / `v: "1"` · ops vocabulary
 * Caps, CSRF headers, production store requirements

@@ -6,7 +6,7 @@ Enable via ChannelConfig.regions / ch.regions_dir.load(...).
 
 ::
 
-    ch = Channel.boot(app, config=ChannelConfig.development(
+    ch = Channel(app, config=ChannelConfig.development(
         secret="...", regions="app.regions",
     ))
 """

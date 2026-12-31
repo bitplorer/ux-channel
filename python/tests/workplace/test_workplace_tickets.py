@@ -25,7 +25,7 @@ SECRET = "workplace-ticket-test-secret-key-32b!!"
 
 def _boot(**cfg_extra):
     app = FastAPI()
-    return Channel.boot(
+    return Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET,

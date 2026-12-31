@@ -20,7 +20,7 @@ def desk(request):
     config = ChannelConfig.development(
         secret=SECRET, allow_memory_stores=True, require_cap=True, cek=request.param
     )
-    ch = Channel.boot(app, config=config)
+    ch = Channel(app, config=config)
     ch.registry.auth_resolver = lambda _request: Principal.of("clerk")
 
     def handler():

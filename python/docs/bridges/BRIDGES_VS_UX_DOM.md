@@ -29,5 +29,5 @@ ux-dom host  ←  mount_spec().attrs
      ↑
 ChartBridge(ch)("id")  →  commit() → Result(ops=bridge.update…)
      ↑
-Channel.boot(app)
+Channel(app)
 ```

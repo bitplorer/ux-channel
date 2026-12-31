@@ -22,7 +22,7 @@ from ux_channel.render.kit import bridge_script_tags, widgets_script_tags
 
 
 def _ch():
-    return Channel.boot(
+    return Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="x" * 40, allow_memory_stores=True, require_cap=False

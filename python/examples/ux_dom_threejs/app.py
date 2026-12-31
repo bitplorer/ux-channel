@@ -39,7 +39,7 @@ STATIC = Path(__file__).resolve().parent / "static"
 app = FastAPI(title="ux_dom + uxchannel · three.js")
 app.mount("/demo-static", StaticFiles(directory=str(STATIC)), name="demo-static")
 
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",
@@ -82,7 +82,7 @@ _START: dict[str, Any] = {
 
 
 def _state() -> dict[str, Any]:
-    return ch.draft.get("scene3d", _START)
+    return ch.shared.get("scene3d", _START)
 
 
 def _change(edit: Any) -> dict[str, Any]:
@@ -92,7 +92,7 @@ def _change(edit: Any) -> dict[str, Any]:
         edit(s)
         return s
 
-    return ch.draft.change("scene3d", run, default=_START)
+    return ch.shared.change("scene3d", run, default=_START)
 
 
 def _props() -> dict[str, Any]:

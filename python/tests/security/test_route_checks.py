@@ -47,7 +47,7 @@ HOSTS = {"fastapi": FastAPI, "starlette": Starlette}
 
 def boot(host, **fields):
     app = HOSTS[host]()
-    return app, Channel.boot(app, host=host, config=ChannelConfig.development(SECRET, **fields))
+    return app, Channel(app, config=ChannelConfig.development(SECRET, **fields))
 
 
 def everything(host):

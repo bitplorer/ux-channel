@@ -89,7 +89,6 @@
    "attach_audit",
    "attach_state",
    "clear_errors",
-   "create_channel",
    "esc",
    "focus",
    "http_status_for",

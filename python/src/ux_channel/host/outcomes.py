@@ -140,9 +140,9 @@ class Fail:
         return Result.failure(code, message, **kwargs)
 
 
-class DraftBag:
+class SharedState:
     """
-    Ephemeral UI drafts — not business truth.
+    Ephemeral UI state — not business truth.
 
     One value for every visitor. What belongs to one visitor (a typed form, a
     message, a filter) goes into ``state(ch).session``.
@@ -152,18 +152,18 @@ class DraftBag:
     Preferred patterns::
 
         # feels like get/set — CAS commit on exit
-        with ch.draft.edit("n", default=0) as slot:
+        with ch.shared.edit("n", default=0) as slot:
             slot.value += 1
 
         # same inside async actions
-        async with ch.draft.edit("n", default=0) as slot:
+        async with ch.shared.edit("n", default=0) as slot:
             slot.value += 1
 
         # pure transform under the store lock
-        ch.draft.change("n", lambda n: n + 1, default=0)
+        ch.shared.change("n", lambda n: n + 1, default=0)
 
         # dict fields
-        ch.draft.merge("board", title=title, columns=4)
+        ch.shared.merge("board", title=title, columns=4)
     """
 
     def __init__(self, channel: Any):
@@ -228,7 +228,7 @@ class Outcomes:
     def __init__(self, channel: Any):
         self.ch = channel
         self.fail = Fail(channel)
-        self.draft = DraftBag(channel)
+        self.shared = SharedState(channel)
         self._auto: ContextVar[Any] = ContextVar("ux_channel_refresh", default=None)
 
     @contextmanager
@@ -464,7 +464,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
     channel.refresh = outcomes.refresh  # region reload (overrides morph helper name)
     channel.notice = outcomes.notice
     channel.filter = outcomes.filter
-    channel.draft = outcomes.draft
+    channel.shared = outcomes.shared
 
     # removed from product surface — keep only if tests still need via registry path
     # do NOT bind: ok, err, view, sync, notify, search
@@ -619,7 +619,6 @@ def attach_outcomes(channel: Any) -> Outcomes:
 CHANNEL_PUBLIC = frozenset(
     {
         # lifecycle
-        "boot",
         "from_registry",
         "diagnose",
         # regions + actions
@@ -635,7 +634,7 @@ CHANNEL_PUBLIC = frozenset(
         "patch",
         "notice",
         "filter",
-        "draft",
+        "shared",
         "snapshot",
         # UI protocol (minimal)
         "control",

@@ -16,7 +16,7 @@ from ux_channel import Channel, ChannelConfig
 from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI()
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",
@@ -26,12 +26,12 @@ ch = Channel.boot(
 
 @ch.region
 def badge(ctx):
-    n = ch.draft.get("n", 0) or 0  # one value for every visitor; st.session has one per visitor
+    n = ch.shared.get("n", 0) or 0  # one value for every visitor; st.session has one per visitor
     return f'<span data-channel-id="badge">Cart ({n})</span>'
 
 @ch.on(refresh=[badge], idempotent=False)
 def add(product_id: str = "sku"):
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
 
 @app.get("/", response_class=HTMLResponse)
 def index():

@@ -73,7 +73,7 @@ def _strings(value):
 
 @pytest.mark.parametrize("make", [ChannelConfig.development, ChannelConfig.production])
 def test_every_file_the_doctor_names_exists(make):
-    report = Channel.boot(config=make("test-only-0123456789-abcdefghijklm", allow_memory_stores=True)).doctor()
+    report = Channel(config=make("test-only-0123456789-abcdefghijklm", allow_memory_stores=True)).doctor()
     text = "\n".join(_strings(report))
     paths = re.findall(r"[\w@./-]+(?:\.md\b|/\*)", text)
     assert len(paths) >= 3

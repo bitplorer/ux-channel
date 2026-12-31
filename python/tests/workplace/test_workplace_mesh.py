@@ -22,7 +22,7 @@ SECRET = "workplace-mesh-test-secret-key-32bytes!"
 
 def _boot():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET,

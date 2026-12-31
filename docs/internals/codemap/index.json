@@ -37,16 +37,18 @@
    "port_candidates": []
   },
   "fastapi": {
-   "hard_coupling": [],
+   "hard_coupling": [
+    "isinstance ux_channel.host.channel(fastapi:FastAPI)"
+   ],
    "importing_modules": [
     "ux_channel.asgi.fastapi",
     "ux_channel.devtools.cli",
-    "ux_channel.devtools.dashboard"
+    "ux_channel.devtools.dashboard",
+    "ux_channel.host.channel"
    ],
    "port_candidates": [
     "fastapi.responses:JSONResponse",
     "fastapi:APIRouter",
-    "fastapi:FastAPI",
     "fastapi:Request",
     "fastapi:Response",
     "fastapi:WebSocket"
@@ -115,6 +117,7 @@
   },
   "starlette": {
    "hard_coupling": [
+    "isinstance ux_channel.host.channel(starlette.applications:Starlette)",
     "subclass ux_channel.render.response.HTMLResponse(starlette.responses:HTMLResponse)"
    ],
    "importing_modules": [
@@ -123,11 +126,11 @@
     "ux_channel.asgi.routes",
     "ux_channel.asgi.starlette",
     "ux_channel.asgi.upload",
+    "ux_channel.host.channel",
     "ux_channel.render.response",
     "ux_channel.transport.cors"
    ],
    "port_candidates": [
-    "starlette.applications:Starlette",
     "starlette.datastructures:FormData",
     "starlette.datastructures:UploadFile",
     "starlette.requests:HTTPConnection",
@@ -422,7 +425,7 @@
      "ux_channel.transport.stream"
     ]
    },
-   "Session and draft state": {
+   "Session and shared state": {
     "modules": [
      "ux_channel.host.ssr_state",
      "ux_channel.host.state_api",
@@ -528,10 +531,7 @@
     "POST {path}/upload"
    ],
    "ux_channel.host.channel": [
-    "MOUNT {mount_path}"
-   ],
-   "ux_channel.host.factory": [
-    "MOUNT {path}"
+    "MOUNT {config.path}"
    ]
   },
   "scripts": {
@@ -1119,7 +1119,6 @@
    "attach_audit": "ux_channel",
    "attach_state": "ux_channel",
    "clear_errors": "ux_channel.protocol.ops",
-   "create_channel": "ux_channel.host.factory",
    "esc": "ux_channel.render.html_safe",
    "focus": "ux_channel.protocol.ops",
    "http_status_for": "ux_channel.protocol.error_map",

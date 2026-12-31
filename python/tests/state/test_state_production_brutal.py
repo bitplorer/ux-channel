@@ -33,7 +33,7 @@ def _visitor():
 
 def _ch(**state_kw):
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret="y" * 40, allow_memory_stores=True, require_cap=False

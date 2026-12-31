@@ -27,7 +27,7 @@ def _clean_sealed():
 
 def test_bridge_call_sealed_firewall():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=False
@@ -42,7 +42,7 @@ def test_bridge_call_sealed_firewall():
 
 def test_intent_log_attach():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=False

@@ -5,7 +5,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 | Stack | Integration |
 |-------|-------------|
-| **FastAPI** | `Channel.boot(app, …)` — [FASTAPI.md](../asgi/FASTAPI.md) |
+| **FastAPI** | `Channel(app, …)` — [FASTAPI.md](../asgi/FASTAPI.md) |
 | **Starlette** | `mount_channel_starlette` |
 | **ux-dom** | optional **`ux_channel_ux_dom`** glue — never inside core `uxchannel` or `ux_dom` |
 | **ux-dom (manual)** | `raw(region())`, `ch.control(…).as_ux_dom()` |

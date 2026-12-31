@@ -24,7 +24,7 @@ class Site:
         cfg = ChannelConfig.development(
             "s" * 40, require_cap=False, address_limit_per_minute=per_minute, address_limit_burst=burst
         )
-        ch = Channel.boot(app, config=cfg, **boot)
+        ch = Channel(app, config=cfg, **boot)
         self.registry = ch.registry
         self.runs = 0
 

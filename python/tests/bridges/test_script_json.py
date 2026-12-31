@@ -20,7 +20,7 @@ def make_channel():
         secret="only-for-tests-0123456789-abcdefghijklmnop",
         sfu_provider="livekit", sfu_url="wss://sfu.example.test", sfu_api_key="key", sfu_api_secret="secret",
     )
-    return Channel.boot(FastAPI(), config=cfg)
+    return Channel(FastAPI(), config=cfg)
 
 
 def head_of(markup):

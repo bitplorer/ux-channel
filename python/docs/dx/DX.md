@@ -24,7 +24,7 @@ ch.doctor()                        # health + hints
 ## Application only (16 names)
 
 `boot` · `on` · `region` · `control` · `scripts` · `body_attr_string` ·  
-`draft` · `done` · `fail` · `refresh` · `sign` · `diagnose` ·  
+`shared` · `done` · `fail` · `refresh` · `sign` · `diagnose` ·  
 `webrtc` · `media` · `config` · `path`
 
 Everything else is a **layer** (import when needed).

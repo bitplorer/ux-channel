@@ -14,7 +14,7 @@ vary.
 | Caps, CSRF header, origin | production defaults |
 | Regions + `@ch.on` + `@Region.action` | refresh, multi-instance names |
 | `ch.control` + `trust_*` | sealed args |
-| Draft atomic `edit` / `change` / `merge` | façades over `ch.state` |
+| Shared atomic `edit` / `change` / `merge` | façades over `ch.state` |
 | SSE + WS auth (ticket / token / public.*) | same policy |
 | Ticket revoke (push, WS, RTC, workplace) | `ch.revoke_ticket`, or `ch.revoke_subject` for all of one `sub`; needs Redis or a shared state store to reach other workers and survive a restart |
 | Navigate host allowlist | `navigate_allowed_hosts` / `with_navigate_hosts` |
@@ -24,7 +24,7 @@ vary.
 | HTTP security events | `http_origin_deny`, `http_csrf_deny` |
 | Redis backends (tested) | fakeredis suite `test_redis_backends` |
 | `ch.live.bind` / `publish` | bind = in-process topic→regions map (**not** Redis sub); publish → PushBus |
-| Region `state_get/set/change` | namespaced draft keys |
+| Region `state_get/set/change` | namespaced shared keys |
 | Region `broadcast=` | fan-out after action |
 | Policy on **actions** | `PolicyEngine.allow_action` + before-hook; a rule gets the call's principal |
 | Policy on **topics** | `allow_topic` enforced in `authorize_push_subscribe`; a rule gets the `sub` of the verified ticket |
@@ -56,7 +56,7 @@ cfg = (
     .with_navigate_hosts("myapp.com")
     .with_redis(os.environ["REDIS_URL"])  # multi-worker
 )
-ch = Channel.boot(app, config=cfg)  # uses config.redis_url
+ch = Channel(app, config=cfg)  # uses config.redis_url
 
 ch.live.bind("public.rates", "ticker")
 # feeder:
