@@ -1,4 +1,4 @@
-"""A mounted widget survives a paint around it, with and without Idiomorph (#401). In a real browser, like test_dialog.py."""
+"""A mounted widget survives a paint around it (#401). In a real browser, like test_dialog.py."""
 
 from __future__ import annotations
 
@@ -67,7 +67,6 @@ def seen() -> dict:
     return run_cases("js_bridge_kept_cases.mjs")
 
 
-@pytest.mark.parametrize("morph", ["plain", "idiomorph"])
 @pytest.mark.parametrize("case", WANT)
-def test_widget(seen, case, morph):
-    assert seen[f"{case} {morph}"] == WANT[case]
+def test_widget(seen, case):
+    assert seen[case] == WANT[case]

@@ -36,7 +36,6 @@ async function openMenu(t, html) {
   await t.key("Enter"); await t.answer([paint(html)]);
 }
 
-// Without Idiomorph the field is a new one after the paint.
 const painted = (...keys) => ({ html: region(search(hits)), async run(t) {
   await t.ev("q.focus(); q.setSelectionRange(2, 2)");
   await t.key("ArrowDown");

@@ -143,7 +143,7 @@ h.send({ type: "intent", action: "X.y", args: {}, cap: "…" });
 ## Morph stability (client)
 
 Region refresh fragments may omit `data-channel-id` on the root. The client **copies**
-the existing element's `data-channel-id` before `replaceWith` so repeated push Results
+the existing element's `data-channel-id` and `id` so repeated push Results
 keep finding `[data-channel-id="…"]`. The server also wraps a region that renders without its id.
 
 If you open both SSE and WebSocket, only WebSocket auto-connects when `data-channel-ws`

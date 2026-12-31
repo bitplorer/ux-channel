@@ -603,8 +603,38 @@ selection, then restores after the patch so a live field keeps the caret.
 The field is found by its `id`. Without one it is the only field with that name and kind in
 the same component and form, if its controls have the same action and args, or, of several,
 the one at the same place among those whose form still shows the same thing (see "A text never moves to another record"). If that
-cannot be told, no field gets the focus.
+cannot be told, no field gets the focus, and the one that had it loses it.
 No body attribute. No `configure` knob. Not written to localStorage.
+
+### What a paint keeps
+
+A `morph`, and a `swap` with `outerHTML`, changes the elements that are there: they get the attributes and
+the text that the server painted, new ones are added, and those that it left out go. `ux-channel.js` has
+[Idiomorph](https://github.com/bigskysoftware/idiomorph) inside for that. An element is the same one if it has
+the same `id`, or, without an `id`, the same tag in the same place.
+
+- **Give each row of a list the `id` of its record**, not of its position. Without one a row that is taken
+  away can leave its state, such as an open `<details>`, at the next one. In development the console warns
+  once per target, and for 200 rows or more also if they hold no field: the time to paint them grows with the square
+  of their number. 1,000 rows took about 100 ms with ids and 250 ms without. Limit the length
+  of a list that visitors write themselves.
+- **A form, field, button or link that is another one, or stands for another record, is a new element**, so a chosen
+  file, an open picker, a press that has begun and typed text do not get to that record. The signs are another form, name, type,
+  address or button value, another action or other args, and, in a form whose controls
+  have no args, another painted value of a field (hidden ones too, not CSRF tokens) that the visitor did not send. Two records that are the
+  same in all that cannot be told apart: put the key of the record in the args, or in a hidden field.
+  A button or link whose args, address or value change keeps the focus only with an `id`.
+- **Scroll stays**, down and sideways, of the page and of every box in it. Media goes on playing and a CSS transition runs on.
+- **`<details>` stays as the visitor left it** until the server's own `open` changes. So does a `<dialog>` without `data-channel-modal`.
+- **A field shows what the server painted**, except for what the visitor changed after the request had left. That
+  is why a form is empty again after it was sent.
+- **`aria-live`** works on an element that is always painted, empty at first, and stays the same one: only its text changes.
+- **An entry animation does not run again** for an element that stays, and a script that waits for a new element
+  sees none. For something new give it another `id`.
+- **What a script added is gone**: classes, styles and attributes that the server does not paint.
+- **A form with a field named `id`**, or like a member of every element (`attributes`, `parentNode`), is a new form with each
+  paint. What was typed after the request left still stays.
+- **A script in painted HTML never runs**, and one that is in the page is left as it is. Only JSON in a `<script>` is updated.
 
 ### `data-ux-keep-value` — live value, this document only
 
@@ -652,8 +682,7 @@ error is reported the same way as any other failed morph, and kept values
 for the other fields are still restored. The partial morph is left in place.
 A throw while restoring kept values, including while listing the marked
 fields, only logs that warning. It does not replace a morph error, and it
-does not create an op error when the morph succeeded. The same holds when
-the page has no Idiomorph and the client uses `replaceWith`. If the saved
+does not create an op error when the morph succeeded. If the saved
 element throws while it is being matched, or a node's key
 cannot be decided, that field is not restored and the value is not written
 into a different field. A different field's throw does not clear the

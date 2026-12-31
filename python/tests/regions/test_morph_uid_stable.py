@@ -1,4 +1,4 @@
-"""Region morph fragments must keep data-channel-id for client replaceWith morphs."""
+"""Region morph fragments must keep data-channel-id for the client's morphs."""
 
 from fastapi import FastAPI
 
@@ -25,14 +25,3 @@ def test_refresh_morph_html_includes_data_channel_id():
     html = result.ops[0]["html"]
     assert 'data-channel-id="box"' in html, html
     assert "class=\"box\"" in html or "class='box'" in html or "box" in html
-
-
-def test_client_js_preserves_uid_on_morph():
-    from pathlib import Path
-
-    js = (Path(__file__).resolve().parents[2] / "src/ux_channel/static/ux-channel.js").read_text()
-    assert "data-channel-id" in js
-    assert "replaceWith" in js
-    # preservation logic present
-    assert "next.setAttribute(\"data-channel-id\"" in js or "next.setAttribute('data-channel-id'" in js
-    assert "onWsMessage" in js

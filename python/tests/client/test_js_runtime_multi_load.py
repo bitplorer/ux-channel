@@ -98,7 +98,7 @@ def test_client_runtime_doors():
     assert "data-channel-restore-focus" not in ch
     assert "hydrateStore" not in ch
     assert "hydrateSignals:" not in ch
-    assert "restoreFocus:" not in ch
+    assert "restoreFocus:" not in re.sub(r"  var Idiomorph=.*|Idiomorph.morph\(.*", "", ch)  # an option of Idiomorph
     assert 'case "morph":' in ch
     assert 'case "signal.set":' in ch
     assert "bridge.*" not in ch

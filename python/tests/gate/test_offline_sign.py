@@ -16,6 +16,5 @@ pytestmark = pytest.mark.browser
 def test_a_banner_shows_while_the_network_is_gone():
     want = ["hidden", "visible", "hidden", [False, True], []]
     assert run_cases("js_offline_cases.mjs") == {
-        "the network goes and comes plain": want,
-        "the network goes and comes idiomorph": want,
+        "the network goes and comes": want,
     }

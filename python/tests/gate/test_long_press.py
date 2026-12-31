@@ -32,7 +32,6 @@ def seen() -> dict:
     return run_cases("js_long_press_cases.mjs")
 
 
-@pytest.mark.parametrize("morph", ["plain", "idiomorph"])
 @pytest.mark.parametrize("case", WANT)
-def test_long_press(seen, case, morph):
-    assert seen[f"{case} {morph}"] == WANT[case]
+def test_long_press(seen, case):
+    assert seen[case] == WANT[case]

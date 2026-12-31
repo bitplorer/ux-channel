@@ -15,7 +15,6 @@ import { JSDOM } from "jsdom";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const channelPath = path.resolve(here, "../../../src/ux_channel/static/ux-channel.js");
-const idiomorphPath = path.join(here, "node_modules/idiomorph/dist/idiomorph.js");
 const casesPath = path.join(here, "keep_value_cases.js");
 
 function read(file) {
@@ -30,7 +29,6 @@ async function runJsdom() {
   });
   const win = dom.window;
   win.eval(read(channelPath));
-  win.eval(read(idiomorphPath));
   win.eval(read(casesPath));
   // jsdom throws on scrollTo. The product always restores scroll after morph.
   win.scrollTo = function () {};
@@ -139,7 +137,6 @@ function inlinePage() {
   return (
     "<!DOCTYPE html><html><head><meta charset=\"utf-8\"></head><body>" +
     "<script>" + escape(read(channelPath)) + "</script>" +
-    "<script>" + escape(read(idiomorphPath)) + "</script>" +
     "<script>" + escape(read(casesPath)) + "</script>" +
     "</body></html>"
   );

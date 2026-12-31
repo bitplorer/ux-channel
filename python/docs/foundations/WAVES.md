@@ -39,7 +39,7 @@ vary.
 | Feature | Reality |
 |---------|---------|
 | Progressive action SSE | Host returns **one** SSE chunk with final Result. `ResultStream` formats envelopes; multi-step generators are app-owned. |
-| Idiomorph | Optional global; **not bundled**. Default is `replaceWith` + preserve `data-channel-id`. |
+| Idiomorph | Inside `ux-channel.js` (0.7.3). Every `morph` keeps the elements that are there. |
 | `ch.action` vs `@ch.on` | Both exist; **prefer `@ch.on`**. `ch.action` is low-level registry. |
 | TS codegen | Action **names** only; not full arg types. |
 | Prometheus helper | Process-local counters unless you export them. |

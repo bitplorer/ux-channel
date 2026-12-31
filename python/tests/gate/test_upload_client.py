@@ -50,7 +50,6 @@ WANT = {
     "a field that sends on change": [[True, False], 0, True],
     "an action that takes none": [0, {}],
 }
-both = pytest.mark.parametrize("morph", ["plain", "idiomorph"])
 
 
 @pytest.fixture(scope="module")
@@ -59,16 +58,14 @@ def seen() -> dict:
 
 
 @pytest.mark.browser
-@both
 @pytest.mark.parametrize("case", WANT)
-def test_an_upload(seen, case, morph):
-    assert seen[f"{case} {morph}"] == WANT[case]
+def test_an_upload(seen, case):
+    assert seen[case] == WANT[case]
 
 
 @pytest.mark.browser
-@both
-def test_the_server_reads_what_the_browser_sends(seen, morph):
-    url, header, type_, body, calls = seen[f"the request {morph}"]
+def test_the_server_reads_what_the_browser_sends(seen):
+    url, header, type_, body, calls = seen["the request"]
     assert (url, header, type_, calls) == ("POST /ux-channel/upload", "1", UPLOAD_TYPE, 0)
     body = base64.b64decode(body)
     messages = [{"type": "http.request", "body": body}]

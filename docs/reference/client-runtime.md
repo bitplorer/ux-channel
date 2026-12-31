@@ -92,8 +92,7 @@ reported the same way as any other failed morph, and kept values for the
 other fields are still restored. The partial morph is left in place. A throw
 while restoring kept values, including while listing the marked fields, only
 logs that warning. It does not replace a morph error, and it does not create
-an op error when the morph succeeded. The same holds when the page has no
-Idiomorph and the client uses `replaceWith`. If the saved element throws
+an op error when the morph succeeded. If the saved element throws
 while it is being matched, or a node's key
 cannot be decided, that field is not restored and the value is not written
 into a different field. A different field's throw does not clear the

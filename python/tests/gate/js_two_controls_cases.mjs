@@ -179,10 +179,10 @@ export const cases = {
   "the next row came under the pointer": { html: rows([1, 2]), run: (t) => twice(t, rows([2])) },
   "the next row came under the pointer, with ids": { html: rows([1, 2], "row"), run: (t) => twice(t, rows([2], "row")) },
   "the next form came under the pointer": { html: submits(1, 2), run: (t) => twice(t, submits(2)) },
-  // Without Idiomorph the button and the focus are gone, and there is nothing to say.
+  // The button is a new one, so the focus is gone and there is nothing to say.
   "the next row came under the focus": { html: rows([1, 2]), async run(t) {
     await enter(t, 0); await t.answer([paint(rows([2]))]); await t.key("Enter");
-    return [await t.sent(), !!(await said(t)) || await t.ev("document.activeElement === document.body")];
+    return [await t.sent(), await t.focus()];
   } },
   "the next item got the focus": { html: group(1, 2, 3), async run(t) {
     await enter(t, 0); await t.answer([paint(group(2, 3))]); await t.key("Enter");
@@ -200,7 +200,6 @@ export const cases = {
   "held over the end: mouse": held("mouse", "during", 0, rows([1, 2]), rows([2])),
   "held over the end: touch": held("touch", "during", 0, rows([1, 2]), rows([2])),
   "held over the end: space": held("space", "during", 0, group(1, 2, 3), group(2, 3)),
-  // Without Idiomorph the pressed button is gone, and no click comes.
   "held from before the answer: space": { html: group(1, 2, 3), run: async (t) => (await held("space", "in the call", 0, "", group(2, 3)).run(t))[0] },
   "held over the end, on another option: mouse": held("mouse", "during", 1, options, options),
   "held over the end, on another option: touch": held("touch", "during", 1, options, options),
