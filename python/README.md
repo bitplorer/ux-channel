@@ -15,7 +15,7 @@ ch = Channel(secret="…")
 
 class Badge(Region):
     def render(self, ctx):
-        return f"<b>{self.ch.draft.get('n', 0)}</b>"
+        return f"<b>{self.ch.shared.get('n', 0)}</b>"
 ```
 
 ```python

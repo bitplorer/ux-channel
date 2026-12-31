@@ -1,5 +1,5 @@
 """
-Real-world shop flow + stress: regions, login, forms, drafts, concurrency.
+Real-world shop flow + stress: regions, login, forms, shared state, concurrency.
 """
 
 from __future__ import annotations
@@ -148,7 +148,7 @@ def build_shop(db: ShopDB | None = None) -> Channel:
 
     @ch.action("Draft.note")
     def draft_note(text: str = "", user_id: str = "guest"):
-        ch.draft.set(f"note:{user_id}", {"text": text})
+        ch.shared.set(f"note:{user_id}", {"text": text})
         return ch.notice("Draft saved", level="success")
 
     # stash db for tests
@@ -185,10 +185,10 @@ def test_shop_empty_checkout_validation():
         r.assert_fail("validation")
 
 
-def test_draft_pattern():
+def test_shared_pattern():
     ch = build_shop()
     ChannelTest(ch).call("Draft.note", text="hello", user_id="u1").assert_ok().assert_notice("Draft saved")
-    assert ch.draft.get("note:u1")["text"] == "hello"
+    assert ch.shared.get("note:u1")["text"] == "hello"
 
 
 def test_ssr_html_regions():

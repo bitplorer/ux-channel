@@ -46,45 +46,45 @@ def test_dispatch_async_accepts_principal():
 
 def test_edit_raises_on_contention_change_is_atomic():
     ch = _ch()
-    ch.draft.set("k", 0)
+    ch.shared.set("k", 0)
 
     # change is the concurrent-safe path
     def worker():
         for _ in range(50):
-            ch.draft.change("k", lambda x: int(x or 0) + 1, default=0)
+            ch.shared.change("k", lambda x: int(x or 0) + 1, default=0)
 
     th = [threading.Thread(target=worker) for _ in range(8)]
     for t in th:
         t.start()
     for t in th:
         t.join()
-    assert ch.draft.get("k") == 400
+    assert ch.shared.get("k") == 400
 
 
 def test_edit_retry_survives_contention():
     ch = _ch()
-    ch.draft.set("n", 0)
+    ch.shared.set("n", 0)
 
     def worker():
         for _ in range(40):
-            ch.draft.edit_retry("n", lambda x: int(x or 0) + 1, default=0)
+            ch.shared.edit_retry("n", lambda x: int(x or 0) + 1, default=0)
 
     th = [threading.Thread(target=worker) for _ in range(5)]
     for t in th:
         t.start()
     for t in th:
         t.join()
-    assert ch.draft.get("n") == 200
+    assert ch.shared.get("n") == 200
 
 
 def test_bare_edit_may_raise_state_conflict():
     ch = _ch()
-    ch.draft.set("k", 1)
+    ch.shared.set("k", 1)
     conflicts = []
 
     def worker():
         try:
-            with ch.draft.edit("k", default=0) as slot:
+            with ch.shared.edit("k", default=0) as slot:
                 cur = int(slot.value or 0)
                 time.sleep(0.03)
                 slot.value = cur + 1
@@ -97,7 +97,7 @@ def test_bare_edit_may_raise_state_conflict():
     for t in th:
         t.join()
     # at least some contention expected
-    assert ch.draft.get("k") >= 2
+    assert ch.shared.get("k") >= 2
     # and/or conflicts — either is fine; document behavior
     assert len(conflicts) >= 0
 

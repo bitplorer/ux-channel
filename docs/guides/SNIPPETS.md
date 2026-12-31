@@ -72,12 +72,12 @@ ch = Channel(
 
 @ch.region
 def badge(ctx):
-    n = ch.draft.get("n", 0) or 0  # one value for every visitor; st.session has one per visitor
+    n = ch.shared.get("n", 0) or 0  # one value for every visitor; st.session has one per visitor
     return f'<span data-channel-id="badge">Cart ({n})</span>'
 
 @ch.on(refresh=[badge], idempotent=False)
 def add(product_id: str = "sku"):
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
     return ch.done()
 
 @ch.on
@@ -109,7 +109,7 @@ ops = [
     toast("Added"),
     set_text("#count", "1"),
 ]
-# In a handler, prefer ch.done() after draft.change, or return Result(ops=...)
+# In a handler, prefer ch.done() after shared.change, or return Result(ops=...)
 ```
 
 ### Intent and Result (wire types)

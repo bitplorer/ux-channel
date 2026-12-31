@@ -114,7 +114,7 @@ CART: dict[str, int] = {}
     "dispatch.chart", "live.feed",
 ])
 def demo_ping(msg: str = "pong"):
-    ch.draft.set("flash", f"demo.ping → {msg}")
+    ch.shared.set("flash", f"demo.ping → {msg}")
     return ch.done(notice=f"ping → {msg}")
 
 @ch.on(name="demo.add_item", refresh=[
@@ -123,12 +123,12 @@ def demo_ping(msg: str = "pong"):
 ])
 def demo_add_item(sku: str = "sku-a", qty: int = 1):
     CART[sku] = CART.get(sku, 0) + int(qty)
-    ch.draft.set("flash", f"demo.add_item {sku}×{qty} (cart={CART[sku]})")
+    ch.shared.set("flash", f"demo.add_item {sku}×{qty} (cart={CART[sku]})")
     return ch.done(notice=f"cart {sku}={CART[sku]}")
 
 @ch.on(name="demo.fail", refresh=["flash.bar", "kpi.strip", "dispatch.chart", "live.feed"])
 def demo_fail():
-    ch.draft.set("flash", "demo.fail → validation error (see feed)")
+    ch.shared.set("flash", "demo.fail → validation error (see feed)")
     return ch.fail.valid({"x": ["intentional demo error"]}, message="demo fail")
 
 @ch.on(name="demo.slow", refresh=[
@@ -136,7 +136,7 @@ def demo_fail():
 ])
 def demo_slow():
     time.sleep(0.05)
-    ch.draft.set("flash", "demo.slow finished")
+    ch.shared.set("flash", "demo.slow finished")
     return ch.done(notice="slow ok")
 
 PALETTE = ["#14b8a6", "#38bdf8", "#a78bfa", "#f472b6", "#fbbf24", "#fb923c"]
@@ -203,7 +203,7 @@ document = Document(
 
 class FlashBar(Region):
     def render(self, ctx):
-        return div(ch.draft.get("flash") or "", className="flash")
+        return div(ch.shared.get("flash") or "", className="flash")
 
 class KpiStrip(Region):
     def render(self, ctx):
@@ -353,13 +353,13 @@ class ConsoleToolbar(Region):
 
     @Region.action
     def refresh_views(self):
-        ch.draft.set("flash", "Views refreshed")
+        ch.shared.set("flash", "Views refreshed")
         return ch.done(refresh=REFRESH_ALL)
 
     @Region.action
     def clear_feed(self):
         TEL.clear()
-        ch.draft.set("flash", "Telemetry cleared")
+        ch.shared.set("flash", "Telemetry cleared")
         return ch.done(refresh=REFRESH_ALL)
 
 

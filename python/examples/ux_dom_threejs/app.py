@@ -82,7 +82,7 @@ _START: dict[str, Any] = {
 
 
 def _state() -> dict[str, Any]:
-    return ch.draft.get("scene3d", _START)
+    return ch.shared.get("scene3d", _START)
 
 
 def _change(edit: Any) -> dict[str, Any]:
@@ -92,7 +92,7 @@ def _change(edit: Any) -> dict[str, Any]:
         edit(s)
         return s
 
-    return ch.draft.change("scene3d", run, default=_START)
+    return ch.shared.change("scene3d", run, default=_START)
 
 
 def _props() -> dict[str, Any]:

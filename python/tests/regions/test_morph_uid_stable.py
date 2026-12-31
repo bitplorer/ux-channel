@@ -15,10 +15,10 @@ def test_refresh_morph_html_includes_data_channel_id():
     class Box(Region):
         def render(self, ctx):
             # no data-channel-id on root (common pattern)
-            return f'<div class="box">{self.ch.draft.get("n", 0)}</div>'
+            return f'<div class="box">{self.ch.shared.get("n", 0)}</div>'
 
     Box(ch, uid="box").mount()
-    ch.draft.set("n", 1)
+    ch.shared.set("n", 1)
     result = ch.refresh("box")
     assert result.ok
     assert result.ops

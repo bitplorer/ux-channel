@@ -34,7 +34,7 @@ def test_channel_help_and_aliases():
     prefer = Channel.help("prefer")
     assert "done" in prefer and "media.plugin" in prefer
     assert "Channel(app)" in Channel.help("public_api")
-    assert "draft" in Channel.help("counter")
+    assert "shared" in Channel.help("counter")
     assert not hasattr(Channel, "aliases")
 
 

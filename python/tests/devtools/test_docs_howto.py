@@ -88,7 +88,7 @@ def test_howto_covers_core_topics():
         "ch = Channel(",
         "region",
         "control",
-        "draft",
+        "shared",
         "Intent",
         "Result",
         "FastAPI",

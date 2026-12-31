@@ -5,17 +5,17 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 ## Counter
 
-`ch.draft` holds one value for every visitor: they all count together.
+`ch.shared` holds one value for every visitor: they all count together.
 
 ```python
 @ch.region
 def counter(ctx):
-    n = ch.draft.get("n", 0)
+    n = ch.shared.get("n", 0)
     return f'<span data-channel-id="counter">{n}</span>'
 
 @ch.on(refresh=[counter])
 def inc():
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
     return ch.done()
 ```
 

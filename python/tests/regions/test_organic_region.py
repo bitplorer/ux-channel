@@ -11,13 +11,13 @@ def test_auto_uid_and_action_with_fn_button():
 
     @ch.region
     def cart_badge(ctx):
-        return f"<b>{ch.draft.get('n', 0)}</b>"
+        return f"<b>{ch.shared.get('n', 0)}</b>"
 
     assert cart_badge.uid == "cart.badge"
 
     @ch.on(refresh=[cart_badge])
     def add(product_id: str = "sku"):
-        ch.draft.set("n", ch.draft.get("n", 0) + 1)
+        ch.shared.set("n", ch.shared.get("n", 0) + 1)
 
     assert add.action == "add"
     html = demo_button(ch, "Add", add, trust={"product_id": "sku"})

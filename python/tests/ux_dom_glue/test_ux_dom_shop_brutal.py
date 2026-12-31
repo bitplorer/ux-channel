@@ -30,7 +30,7 @@ client = TestClient(shop_app)
 @pytest.fixture(autouse=True)
 def _clean():
     reset_db()
-    # wipe draft store
+    # wipe state store
     st = ch.state
     if hasattr(st, "_data"):
         st._data.clear()

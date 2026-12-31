@@ -69,7 +69,7 @@ Details: [FASTAPI.md](../asgi/FASTAPI.md).
 ```python
 @ch.region
 def cart_badge(ctx):
-    n = ch.draft.get("n", 0)
+    n = ch.shared.get("n", 0)
     return f'<span data-channel-id="cart_badge">Cart ({n})</span>'
 
 # paint
@@ -85,12 +85,12 @@ in it escaped. In a string of your own, write `{element}` or `str(element)`.
 ```python
 class CartBadge(Region):
     def render(self, ctx):
-        n = self.ch.draft.get("n", 0)
+        n = self.ch.shared.get("n", 0)
         return f'<span data-channel-id="{self.uid}">Cart ({n})</span>'
 
     @Region.action  # wire name defaults to "{uid}.{method}"
     def add(self, product_id: str = "sku"):
-        with self.ch.draft.edit("n", default=0) as slot:
+        with self.ch.shared.edit("n", default=0) as slot:
             slot.value += 1
 
 badge = ch.use(CartBadge)  # mounts region + actions
@@ -101,7 +101,7 @@ badge = ch.use(CartBadge)  # mounts region + actions
 ```python
 @ch.on(refresh=[cart_badge])
 def add(product_id: str = "sku"):
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
     return ch.done(notice=f"Added {product_id}")
 
 @ch.on(name="Orders.place", auth=True, once=True)
@@ -143,23 +143,23 @@ button("Add", type="button", **ch.control(add, trust_product_id="sku").as_ux_dom
 
 Client JS posts Intent to `/ux-channel/action` with the cap. Tampered sealed args → `unauthorized`.
 
-## 6. Draft state (atomic RMW)
+## 6. Shared state (atomic RMW)
 
-`ch.draft` holds **one value for every visitor**. What one visitor typed or chose goes
+`ch.shared` holds **one value for every visitor**. What one visitor typed or chose goes
 into `st.session`, see [STATE.md](../state/STATE.md).
 
 `get` + `set` are each atomic; **the pair is not**.
 
 ```python
 # preferred
-with ch.draft.edit("n", default=0) as slot:
+with ch.shared.edit("n", default=0) as slot:
     slot.value += 1
 
-async with ch.draft.edit("n", default=0) as slot:  # inside async actions
+async with ch.shared.edit("n", default=0) as slot:  # inside async actions
     slot.value += 1
 
-ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
-ch.draft.merge("board", title=title)
+ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+ch.shared.merge("board", title=title)
 ```
 
 ```python

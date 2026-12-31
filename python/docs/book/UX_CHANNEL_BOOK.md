@@ -3,7 +3,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 # The ux-channel Book (0.1)
 
-> Library version **0.1.2**. Canonical API: region · on · done · control · draft.edit.
+> Library version **0.1.2**. Canonical API: region · on · done · control · shared.edit.
 
 ## 1. What it is
 
@@ -37,7 +37,7 @@ def badge(ctx): ...
 
 @ch.on(refresh=[badge])
 def add(product_id: str = "sku"):
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
     return ch.done(notice="Added")
 ```
 
@@ -53,13 +53,13 @@ Full matrix: [../SECURITY_AUDIT.md](../security/SECURITY_AUDIT.md).
 
 ## 5. Concurrency
 
-Use `ch.draft.edit` / `change` / `merge`. Do not compose bare `get`+`set` under threads.
+Use `ch.shared.edit` / `change` / `merge`. Do not compose bare `get`+`set` under threads.
 
-`ch.draft` holds one value for every visitor. What belongs to one visitor goes into `st.session`.
+`ch.shared` holds one value for every visitor. What belongs to one visitor goes into `st.session`.
 
 ## 6. Async
 
-`async def` actions and hooks are supported. Prefer `async with ch.draft.edit(...)` inside async actions.
+`async def` actions and hooks are supported. Prefer `async with ch.shared.edit(...)` inside async actions.
 
 Another call can run while an action waits, also one of the same visitor. So a value read before an `await` may be old after it: in a `Region`, count with `state_change` after the `await`, not with `state_get` before it and `state_set` after.
 

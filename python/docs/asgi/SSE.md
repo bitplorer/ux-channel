@@ -82,7 +82,7 @@ import asyncio
 async def feeder():
     while True:
         await asyncio.sleep(1.5)
-        # update draft / DB …
+        # update state / DB …
         ch.live.publish("live.board", "live.ticker", "live.status")
 
 # FastAPI lifespan: asyncio.create_task(feeder())

@@ -64,10 +64,10 @@ SERIES = {
 }
 
 
-# This demo has no login, so ch.draft holds one period and one message for every visitor.
+# This demo has no login, so ch.shared holds one period and one message for every visitor.
 # With a login, state(ch).session has them per visitor.
 def _period() -> str:
-    p = ch.draft.get("period") or "7d"
+    p = ch.shared.get("period") or "7d"
     return p if p in SERIES else "7d"
 
 
@@ -429,7 +429,7 @@ document = Document(
 
 class FlashBar(Region):
     def render(self, ctx):
-        msg = ch.draft.get("flash") or ""
+        msg = ch.shared.get("flash") or ""
         return div(msg, className="flash")
 
 
@@ -452,8 +452,8 @@ class PeriodPicker(Region):
     def set_period(self, period: str = "7d"):
         if period not in SERIES:
             period = "7d"
-        ch.draft.set("period", period)
-        ch.draft.set("flash", f"Showing {PERIOD_LABELS[period]}")
+        ch.shared.set("period", period)
+        ch.shared.set("flash", f"Showing {PERIOD_LABELS[period]}")
         return None
 
 
@@ -575,12 +575,12 @@ class Toolbar(Region):
             "revenue": jitter(base["revenue"]),
             "visitors": [int(x) for x in jitter([float(v) for v in base["visitors"]])],
         }
-        ch.draft.set("flash", "Sample data refreshed")
+        ch.shared.set("flash", "Sample data refreshed")
         return None
 
     @Region.action(refresh=["flash.bar", "period.picker", "kpi.row", "chart.revenue", "chart.traffic", "chart.mix", "toolbar.main"])
     def reset(self):
-        ch.draft.set("period", "7d")
+        ch.shared.set("period", "7d")
         # restore original 7d
         SERIES["7d"] = {
             "labels": ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"],
@@ -588,7 +588,7 @@ class Toolbar(Region):
             "visitors": [820, 940, 880, 1100, 1320, 980, 1200],
             "mix": {"Organic": 42, "Paid": 28, "Referral": 18, "Direct": 12},
         }
-        ch.draft.set("flash", "Reset to 7 days")
+        ch.shared.set("flash", "Reset to 7 days")
         return None
 
 
