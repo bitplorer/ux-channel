@@ -31,7 +31,7 @@ class Shop:
             lambda r: Principal(id=r.headers["x-user"]) if r and "x-user" in r.headers else None
         )
         self.http = TestClient(app, follow_redirects=False, headers={"accept": "text/html", "referer": SHOP})
-        self.ran = []
+        self.ran, self.files = [], []
         self.inside, self.leave = threading.Event(), threading.Event()
 
         def order(sku: str = "", note: str = "", to: str = "", photo=None):
@@ -41,6 +41,7 @@ class Shop:
             if note == "bad":
                 return Result.failure("validation", "Please check", fields={"note": ["too short"]})
             self.ran.append((sku, note))
+            self.files += [file.file.read() for file in photo]
             return Result.success(*([navigate(to)] if to else []))
 
         self.ch.registry.register("order", order, uploads=Uploads("photo", max_bytes=100))
@@ -82,6 +83,22 @@ def test_a_second_click_with_a_file_runs_nothing(shop):
     for _ in range(2):
         shop.post(fields, files={"photo": ("p.png", b"x")})
     assert len(shop.ran) == 1
+
+
+@pytest.mark.parametrize("name, content", [("p.png", b"y" * 50), ("q.png", b"x" * 50)])
+def test_another_file_with_a_used_cap_hears_that_it_was_not_used(shop, name, content):
+    fields = shop.fields(once=True)
+    assert shop.post(fields, files={"photo": ("p.png", b"x" * 50)}).status_code == 303
+    r = shop.post(fields, files={"photo": (name, content)})
+    assert r.status_code == 422 and "the new values were not used" in r.text
+    assert shop.files == [b"x" * 50]
+
+
+def test_a_hook_that_has_read_the_file_does_not_hide_another_one(shop):
+    shop.ch.registry.before(lambda intent, args: args["photo"][0].file.read() and None)
+    fields = shop.fields(once=True)
+    first, second = (shop.post(fields, files={"photo": ("p.png", c * 50)}) for c in (b"x", b"y"))
+    assert (first.status_code, second.status_code, shop.files) == (303, 422, [b"x" * 50])
 
 
 def test_each_click_on_a_reusable_cap_runs(shop):

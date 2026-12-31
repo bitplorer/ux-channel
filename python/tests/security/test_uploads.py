@@ -295,7 +295,8 @@ def test_other_bytes_than_announced_are_refused_and_the_cap_still_works(body, st
     post = run(site.post([("a.pdf", b"abc")], body=body, cap=cap)())
     assert (post.status, post.result["error"]["code"], site.who) == (status, "bad_request", [])
     assert run(site.post([("a.pdf", b"abc")], cap=cap)()).status == 200
-    assert run(site.post([("a.pdf", b"abc")], cap=cap)()).status == 401
+    again = run(site.post([("a.pdf", b"xyz")], cap=cap)())  # not silently: this file was not used
+    assert (again.status, "already used" in again.result["error"]["message"]) == (401, True)
     assert len(site.who) == 1
 
 
