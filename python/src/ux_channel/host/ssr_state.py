@@ -206,7 +206,7 @@ class SessionVar:
         full = self._full_key()
         if full is None:
             return copy.deepcopy(d)
-        return self._ui.ch.shared.get(full, d)
+        return self._ui.ch.shared.get(full, d)  # per visitor: the key carries the subject
 
     def get(self, default: Any = None) -> Any:
         self._ui._track(self.key)

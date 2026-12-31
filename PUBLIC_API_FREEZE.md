@@ -15,6 +15,7 @@ from ux_channel import (
     Intent,
     Result,
     ErrorObject,
+    Uploads,
     state,
     agents,
     attach_audit,
@@ -31,7 +32,9 @@ from ux_channel.api import Channel, Region, CapService, state
 |-----|------|
 | `Channel(app)` | Attach channel to app |
 | `@ch.region` / `@ch.on` | Region paint + action (`def` or `async def`) |
+| `@ch.on(uploads=Uploads("files", max_bytes=...))` | An action that takes files; without it they are refused |
 | `ch.control(...)` | Control attrs (+ cap mint) |
+| `ch.session` / `ch.shared` | A value per visitor / one for every visitor |
 | `ch.done` / `ch.fail` | Result verbs |
 | `registry.dispatch` / `async_dispatch` | Sync / async Intent → Result (same law) |
 | `ch.runtime` | Placement data (not HTML ownership) |
