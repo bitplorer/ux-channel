@@ -500,7 +500,6 @@
     "GET /trace",
     "GET /trace/conversations",
     "GET /version",
-    "MOUNT {static_path}",
     "POST /action",
     "POST /batch",
     "POST /mcp/rpc",

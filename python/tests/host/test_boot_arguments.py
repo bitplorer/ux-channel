@@ -253,8 +253,18 @@ def test_a_start_with_the_wrong_host_can_be_tried_again():
     app = Starlette()
     with pytest.raises(AttributeError):
         Channel.boot(app, config=_cfg())
+    assert app.routes == []
     Channel.boot(app, host="starlette", config=_cfg())
     assert TestClient(app).get("/ux-channel/health").status_code == 200
+
+
+@pytest.mark.parametrize("option", [{"static_path": "files"}, {"path": "calls"}], ids=["static_path", "path"])
+def test_a_mount_with_a_wrong_path_adds_no_routes(option):
+    app = FastAPI()
+    before, lifespan = list(app.routes), app.router.lifespan_context
+    with pytest.raises((AssertionError, ValueError)):
+        Channel.boot(app, environment="development", **option)
+    assert (app.routes, app.router.lifespan_context) == (before, lifespan)
 
 
 @hosts
