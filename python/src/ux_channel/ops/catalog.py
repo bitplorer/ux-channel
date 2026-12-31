@@ -89,6 +89,12 @@ class Op:
     def reload() -> "Op":
         return Op("nav", "reload", {})
 
+    @staticmethod
+    def refresh(*targets: str) -> "Op":
+        for target in targets or ("",):
+            _ne(target, "refresh target")
+        return Op("nav", "refresh", {"targets": list(targets)})
+
     # ── signals / timers ──────────────────────────────────────────────────
 
     @staticmethod

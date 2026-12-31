@@ -1,0 +1,1 @@
+- **New:** the op `refresh`, `ux_channel.protocol.refresh("#cart", "#total")`. In the answer to an action it paints parts of the page that are no regions: the page fetches its own address once and morphs the named elements. Typed text and the focus stay ([how it works](python/docs/client/JS_RUNTIME.md#paint-a-part-of-the-page-again)).

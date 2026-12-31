@@ -47,7 +47,7 @@
   var opHandlers = Object.create(null);
   var CORE_OPS = {
     morph: 1, swap: 1, remove: 1, set_text: 1, set_attr: 1, clear_errors: 1,
-    toast: 1, navigate: 1, reload: 1, push_url: 1, focus: 1, scroll: 1,
+    toast: 1, navigate: 1, reload: 1, refresh: 1, push_url: 1, focus: 1, scroll: 1,
     dispatch: 1, "signal.set": 1, noop: 1,
     "bridge.mount": 1, "bridge.update": 1, "bridge.call": 1, "bridge.destroy": 1,
     seq: 1, "timer.set": 1, "timer.clear": 1, invoke: 1
@@ -1088,6 +1088,7 @@
   var edits = 0; // counts the changes, so that a request knows which ones came later
   var edited = new WeakMap(); // field -> { at, state, sent } of its last change
   var answerTo = null; // the request whose answer is applied now
+  var answering = false; // the same for a request of a script too, which has no answerTo
 
   function fieldState(el) {
     if (el.type === "checkbox" || el.type === "radio") return el.checked;
@@ -1190,13 +1191,20 @@
       && ((was.actions.length && was.actions.every(hasArgs)) || sameRecord(was, now, sent));
   }
 
-  // For ops that no field was sent for: they overwrite no typed text, however old.
-  function unasked(ops) {
+  // For ops that no field was sent for: they overwrite no typed text, however old. Except in the forms that the
+  // calls in `asked` sent: they are empty again.
+  function unasked(ops, asked) {
     var live = {};
+    function wasSent(f) {
+      return asked.some(function (sent) {
+        var form = formThatSent(sent);
+        return !!form && !editedAfter(f, sent.taken) && formFields(form).indexOf(f) !== -1;
+      });
+    }
     ops.forEach(function (op) {
       var root = op && op.op === "morph" && qs(op.target);
       if (root) qsa("input, textarea, select", root).forEach(function (f) {
-        if (String(fieldState(f)) === String(paintedState(f))) edited.delete(f); // nothing to keep
+        if (String(fieldState(f)) === String(paintedState(f)) || wasSent(f)) edited.delete(f); // nothing to keep
         var key = fieldKey(f), value = String(fieldState(f)).trim();
         live[key] = key in live && live[key] !== value ? null : value; // two records on the page: it tells neither
       });
@@ -2282,6 +2290,11 @@
         if (op.replace) location.replace(nh); else location.href = nh;
         break;
       case "reload": location.reload(); break;
+      case "refresh":
+        // A push or a timer that asks for the page could go on for ever.
+        if (!answering) { console.warn("[ux-channel] refresh works only in the answer to an action"); break; }
+        [].concat(op.targets || []).forEach(function (target) { stale.push({ target: String(target), sent: answerTo, tries: 0 }); });
+        break;
       case "push_url":
         var ph = safeHref(op.href);
         if (!ph) { console.warn("[ux-channel] blocked unsafe push_url", op.href); break; }
@@ -2482,7 +2495,7 @@
     if (result.ok && optimisticStack.length) optimisticStack.pop();
 
     var ops = result.ops || [];
-    var sent = applyOpts.keepTyped ? unasked(ops) : applyOpts.sent || null;
+    var sent = applyOpts.keepTyped ? unasked(ops, applyOpts.asked || []) : applyOpts.sent || null;
     var kept = [];
     if (sent && sent.choices && result.ok === true) acceptChoices(sent);
     if (sent && sent.choices && result.ok === false) kept = refuseChoices(sent, result);
@@ -2491,12 +2504,13 @@
       (function (op, idx) {
         chain = chain.then(function () {
           try {
-            if (result.ok === false && (op.op === "navigate" || op.op === "reload")) {
+            if (result.ok === false && /^(navigate|reload|refresh)$/.test(op.op)) {
               if (isDev()) console.warn("[ux-channel] skip navigate on failed result");
               return;
             }
             emitChannel("channel:beforeOp", { op: op, index: idx, result: result, source: applyOpts.source || null });
             answerTo = sent;
+            answering = /^(http|sse-response)$/.test(applyOpts.source);
             var r;
             var event = answerTo && answerTo.event;
             painting++;
@@ -2504,6 +2518,7 @@
             var was = focusedItem();
             try { r = applyOp(op); afterPaint(was); } finally {
               answerTo = null;
+              answering = false;
               painting--;
               if (event) event.applying = false;
             }
@@ -2551,6 +2566,7 @@
         global.uxBridge.scan(document);
       }
       reaperBridges();
+      refresh();
       return result;
     });
   }
@@ -2759,14 +2775,14 @@
       .then(function (claims) { return JSON.stringify([claims.sub]); });
   }
 
-  // Resolves to the parsed page, or to null when it is painted for another sign-in.
+  // Resolves to the parsed page, or to false when it is painted for another sign-in.
   function takePage(html) {
     var page = new DOMParser().parseFromString(html, "text/html");
     var old = pageBody().getAttribute(PUSH_TICKET_ATTR);
     var next = pageBody(page).getAttribute(PUSH_TICKET_ATTR);
-    if (!old !== !next) return null;
+    if (!old !== !next) return false;
     return Promise.all(old ? [ticketSubject(old), ticketSubject(next)] : []).then(function (subs) {
-      if (subs[0] !== subs[1]) return null;
+      if (subs[0] !== subs[1]) return false;
       if (next) pageBody().setAttribute(PUSH_TICKET_ATTR, next);
       takeCaps(page);
       return page;
@@ -2774,7 +2790,7 @@
   }
 
   // Resolves to the page as the server paints it now, to null if this visitor does not
-  // get it any more, and to undefined if the server gave no answer: try again later.
+  // get it any more, to false if it is for another sign-in, and to undefined if the server gave no answer: try again later.
   function renewPage() {
     if (renewal) return renewal;
     var ctrl = typeof AbortController !== "undefined" ? new AbortController() : null;
@@ -2806,6 +2822,43 @@
         return page;
       });
     return renewal;
+  }
+
+  // --- The op `refresh` --------------------------------------------------
+  // Paints elements again as the page shows them now. All that wait share one request.
+  var stale = []; // { target, sent, tries }. `sent`: the call whose answer asked for it, null for a script
+  var refreshing = false;
+  var REFRESH_TRIES = 3; // a part that pushes paint all the time is newer than every page
+
+  function pageMayBeOld() {
+    reportError("refresh", { message: "This page may show old data. Reload it to go on.", code: "refresh_failed",
+      source: "page", level: "warning" });
+  }
+
+  // From the next page. False if there were enough.
+  function askAgain(item) {
+    return ++item.tries < REFRESH_TRIES && !!stale.push(item);
+  }
+
+  function refresh() {
+    if (refreshing || !stale.length) return;
+    refreshing = true;
+    // A page that is on its way already may be older than the action.
+    Promise.resolve(renewal).then(function () {
+      var asked = stale.splice(0), at = location.href;
+      return renewPage().then(function (page) {
+        if (page === false) return location.reload(); // no page has parts of two visitors
+        // A script has changed the address meanwhile: that was the page of the old one.
+        if (page && location.href !== at) page = asked.map(askAgain).every(Boolean);
+        else if (page) return takeRegions(page, asked);
+        if (!page) pageMayBeOld();
+      });
+    }).catch(function (err) {
+      console.warn("[ux-channel] page not refreshed", err);
+    }).then(function () {
+      refreshing = false;
+      refresh(); // asked for since then
+    });
   }
 
   // Resolves to true once `intent` has a new Cap. `sentBefore`: an earlier call had the
@@ -4256,12 +4309,12 @@
     if (linesBusy || document.hidden || !downLines.length) return;
     linesBusy = true;
     renewPage().then(function (page) {
-      if (page === null) {
+      if (page === null || page === false) {
         endLines(Object.keys(pushSubs).map(function (key) { return pushSubs[key]; }).concat(wsLine));
       }
       if (page === undefined && downLines.length) setOffline(true); // the app may have closed them meanwhile
       if (!page) return;
-      return Promise.resolve(page).then(takeRegions).catch(function (err) {
+      return Promise.resolve(page).then(takePushed).catch(function (err) {
         console.warn("[ux-channel] live regions not painted again", err); // the line opens all the same
       }).then(function () {
         downLines.splice(0).forEach(function (line) {
@@ -4278,22 +4331,35 @@
   }
 
   // The regions that pushes paint, from a page loaded just now.
-  function takeRegions(page) {
+  function takePushed(page) {
     var targets = parseJSON(pageBody().getAttribute(PUSH_REGIONS_ATTR), [])
       .map(function (uid) { return having("data-channel-id", uid); });
-    var ops = [];
-    targets.concat(Object.keys(pushed)).forEach(function (target, i, all) {
-      var now = qs(target), fresh = qs(target, page);
-      if (all.indexOf(target) !== i || !now || !fresh || now.contains(pageBody())) return;
+    return takeRegions(page, targets.concat(Object.keys(pushed)).map(function (target) { return { target: target }; }));
+  }
+
+  function takeRegions(page, items) {
+    var ops = [], old = false;
+    items.forEach(function (item) {
+      var target = item.target, now = qs(target), fresh = qs(target, page);
+      var refreshed = "tries" in item; // of a push there is only the target
+      if (refreshed && isDev() && !(now && fresh)) console.warn("[ux-channel] refresh target not found:", target);
+      if (ops.some(function (op) { return op.target === target; }) || !now) return;
+      if (!fresh || now.contains(pageBody())) { old = old || refreshed; return; }
       var newer = touched.some(function (t) {
-        t = qs(t);
-        return t && (t.contains(now) || now.contains(t));
+        var here = qs(t), there = qs(t, page); // not here any more: removed, and the page still has it
+        return here ? here.contains(now) || now.contains(here) : there && (there.contains(fresh) || fresh.contains(there));
       });
-      if (newer) return;
+      if (newer) {
+        // By another answer or a push.
+        if (refreshed && !askAgain(item)) old = true;
+        return;
+      }
       ops.push({ op: "morph", target: target, html: fresh.outerHTML });
     });
+    if (old) pageMayBeOld();
     if (!ops.length) return Promise.resolve();
-    return applyResult({ ok: true, ops: ops }, { source: "page", keepTyped: true });
+    var asked = items.map(function (item) { return item.sent; }).filter(Boolean);
+    return applyResult({ ok: true, ops: ops }, { source: "page", keepTyped: true, asked: asked });
   }
 
   function channelBasePath() {

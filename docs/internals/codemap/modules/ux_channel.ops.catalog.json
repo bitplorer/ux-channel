@@ -119,6 +119,14 @@
       "kind": "function",
       "signature": "(href: str, *, replace: bool=False) -> 'Op'"
      },
+     "refresh": {
+      "decorators": [
+       "staticmethod"
+      ],
+      "doc": "",
+      "kind": "function",
+      "signature": "(*targets: str) -> 'Op'"
+     },
      "reload": {
       "decorators": [
        "staticmethod"

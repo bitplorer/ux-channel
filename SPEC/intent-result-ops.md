@@ -97,6 +97,7 @@ Common core ops (must be understood by any DOM surface):
 | `navigate` | Hard navigation | `href` (unsafe schemes stripped) |
 | `push_url` | History push | `href` |
 | `reload` | Full reload | |
+| `refresh` | Fetch the page's own address once, after the answer, and `morph` these elements from it. Only in the answer to an Intent | `targets` (CSS selectors) |
 | `focus` / `scroll` | Focus / scroll control | `target` |
 | `signal.set` | Client signal / store update; `null` clears it | `path`, `value` |
 | `clear_errors` | Clear field errors | |
