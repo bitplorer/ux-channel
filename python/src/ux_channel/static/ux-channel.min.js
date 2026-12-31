@@ -1208,8 +1208,9 @@
     var fields = qsa("input, textarea, select", root);
     // What waits for its delay is not sent yet, so nobody but the visitor has it.
     var waits = Object.keys(signalPending).map(function (key) { return signalPending[key].ctrl; });
+    function waiting(el) { return waits.some(function (ctrl) { return Node.prototype.contains.call(ctrl, el); }); }
     return fields.filter(function (el) {
-      if (!answerTo) return edited.has(el) && waits.indexOf(el) !== -1;
+      if (!answerTo) return edited.has(el) && waiting(el);
       var last = edited.get(el);
       // The event of a widget did not send the text next to it.
       return editedAfter(el, answerTo.taken)
@@ -1217,7 +1218,7 @@
     }).map(function (el) {
       var key = fieldKey(el), thing = belongsTo(el);
       return {
-        el: el, key: key, thing: thing, last: Object.assign(edited.get(el), { state: fieldState(el) }),
+        el: el, key: key, thing: thing, waits: waiting(el), last: Object.assign(edited.get(el), { state: fieldState(el) }),
         alone: fields.filter(function (other) {
           return fieldKey(other) === key && sameThing(thing, belongsTo(other));
         }).length === 1,
@@ -1239,7 +1240,7 @@
       }
       // The name only: the key of a checkbox holds its value.
       console.warn("[ux-channel] changed field not kept: it is gone or may belong to something else", item.el.getAttribute("name"));
-      if (named.length) tellVisitor("Your last change was not kept. The page shows something else now.");
+      if (named.length && !(item.waits && !item.el.isConnected)) tellVisitor("Your last change was not kept. The page shows something else now.");
     });
   }
 
@@ -1555,21 +1556,20 @@
   }
 
   // What a form, or a control without one, stands for, as in belongsTo. By name: `next` is not in the page yet.
-  function recordOf(el) {
-    var nth = {}, form = isForm(el);
+  function recordOf(el, whole) {
+    var nth = {};
     return {
-      actions: (form ? [el].concat(qsa("[data-channel-action]", el)) : [el])
+      actions: (whole ? [el].concat(qsa("[data-channel-action]", el)) : [el])
         .filter(function (c) { return c.hasAttribute("data-channel-action"); }).map(capKey),
-      fields: (form ? qsa("input, textarea, select", el) : [el]).filter(isRecordField).map(function (f) {
+      fields: (whole ? qsa("input, textarea, select", el) : [el]).filter(isRecordField).map(function (f) {
         nth[f.name] = (nth[f.name] || 0) + 1;
         return { el: f, name: f.name + " " + nth[f.name], painted: String(paintedState(f)).trim() };
       }),
     };
   }
 
-  function sameRecordIn(el, next) {
-    if (capKey(el) !== capKey(next)) return false;
-    var was = recordOf(el), now = recordOf(next);
+  function sameRecordIn(el, next, whole) {
+    var was = recordOf(el, whole), now = recordOf(next, whole);
     if (!sameControls(was, now)) return false;
     if (was.actions.length && was.actions.every(hasArgs)) return true;
     return was.fields.every(function (f) {
@@ -1579,35 +1579,85 @@
     });
   }
 
-  // A form or a control that stands for another record is a new element: a press that began on the old one, its
-  // open picker, a chosen file and a text that waits for its delay all go with that. In doubt it is a new one.
-  // The old one goes at the end, as Idiomorph goes on from its place.
-  function replaceOther(el, next, replaced) {
-    if (el.nodeType !== 1 || next.nodeType !== 1) return false;
-    if (!isForm(el) && !el.hasAttribute("data-channel-action") && !next.hasAttribute("data-channel-action")) return false;
-    if (sameRecordIn(el, next)) return false;
-    var fresh = document.importNode(next, true);
-    Element.prototype.before.call(el, fresh);
-    replaced.push({ el: el, fresh: fresh });
-    return true;
+  var BEGINS = "form, input, textarea, select, button, a[href], [data-channel-action]"; // what a visitor can begin something with
+  function formAround(el) {
+    return (!isForm(el) && el.form) || Element.prototype.closest.call(el, "form");
   }
 
-  // Out of the page, with empty copies of its parents: a call that waits reads its component and its target there.
-  function takeOut(el, target) {
-    var parent = el;
-    while (parent !== target && (parent = nativeRead(global.Node, "parentNode", parent))) {
-      var shell = Node.prototype.cloneNode.call(parent, false);
-      shell.append(el);
-      el = shell;
+  // Which field, button or link it is, and where it goes. Text types are one: a shown password is type=text.
+  function sortOf(el) {
+    var all = attributesOf(el);
+    function at(name) { var a = all.getNamedItem(name); return a && a.value; }
+    var type = String(at("type")).toLowerCase().replace(/^(null|password|email|search|tel|url)$/, "text");
+    var says = el.localName === "button" || /^(checkbox|radio|button|submit|image|reset)$/.test(type) ? at("value") : null;
+    return JSON.stringify([type, says, at("name"), at("form"), at("action"), at("formaction"), at("href")]);
+  }
+
+  // What a visitor can begin something with is a new element if it is another one, or stands for another record: a
+  // press that began on the old one, its open picker, a chosen file and a text that waits for its delay all go
+  // with that. In doubt it is a new one. Returns what Idiomorph asks before it changes `el` to be like `next`.
+  function replacer(target, replaced) {
+    var forms = new Map(); // element -> its form before the paint
+    var stays = new Map(); // form -> what is painted for it
+    var around = isForm(target) ? null : formAround(target);
+    if (around) stays.set(around, null); // the painted part has no form of its own
+    [target].concat(qsa(BEGINS, target)).forEach(function (el) { if (el.matches(BEGINS)) forms.set(el, formAround(el)); });
+    function same(el, next) {
+      if (el === target && around && !sameRecordIn(el, next, true)) return false;
+      if (el.nodeType !== 1 || next.nodeType !== 1 || !(el.matches(BEGINS) || next.matches(BEGINS))) return true;
+      if (sortOf(el) !== sortOf(next)) return false;
+      if (el.hasAttribute("data-channel-action") || next.hasAttribute("data-channel-action")) {
+        if (capKey(el) !== capKey(next) || !sameRecordIn(el, next, isForm(el))) return false;
+      } else if (isForm(el) && !sameRecordIn(el, next, true)) return false;
+      if (isForm(el)) { stays.set(el, next); return true; }
+      var form = forms.has(el) ? forms.get(el) : formAround(el);
+      return el.hasAttribute("form") || (form ? stays.has(form) && stays.get(form) === formAround(next) : !formAround(next));
     }
-    Element.prototype.remove.call(el);
+    return function (el, next) {
+      if (same(el, next)) return beforeMorph(el, next);
+      var fresh = document.importNode(next, true);
+      Element.prototype.before.call(el, fresh); // the old one goes at the end, as Idiomorph goes on from its place
+      replaced.push({ el: el, fresh: fresh });
+      return false;
+    };
+  }
+
+  // A call that still waits reads its component and its target from the parents of its control. If the paint takes
+  // that out of the page, it gets empty copies of them. Returns what to do after the paint.
+  function keepPlaces(target) {
+    var held = Object.keys(signalPending).map(function (key) { return signalPending[key].ctrl; });
+    Object.keys(signalInFlight).forEach(function (key) {
+      var h = signalInFlight[key];
+      held.push(h.ctrl, h.next && h.next.ctrl);
+      h.waiting.forEach(function (item) { held.push(item.ctrl); });
+    });
+    if (signalState) held.push(signalState.longEl);
+    function parent(el) { return nativeRead(global.Node, "parentNode", el); }
+    var places = held.filter(function (el) { return el && Node.prototype.contains.call(target, el); }).map(function (el) {
+      for (var up = [el]; el !== target; up.push(el)) el = parent(el);
+      return up;
+    });
+    return function () {
+      places.forEach(function (up) {
+        if (up[0].isConnected) return;
+        for (var top = up.shift(); up.length && parent(top) === up[0];) top = up.shift();
+        up.forEach(function (el) {
+          var shell = Node.prototype.cloneNode.call(el, false);
+          shell.append(top);
+          top = shell;
+        });
+      });
+    };
   }
 
   // A press on a label, or on a button outside of its form, reaches the new one too. So these are new as well.
   function replaceAround(replaced) {
     if (!replaced.length) return;
     var fresh = new Set(replaced.map(function (r) { return r.fresh; }));
-    var around = qsa("label").filter(function (label) { return fresh.has(label.control); });
+    var around = qsa("label").filter(function (label) {
+      for (var at = label.control; at; at = nativeRead(global.Node, "parentNode", at)) if (fresh.has(at)) return true;
+      return false;
+    });
     fresh.forEach(function (form) {
       if (isForm(form)) around = around.concat(formFields(form).filter(function (f) { return !Node.prototype.contains.call(form, f); }));
     });
@@ -1620,6 +1670,7 @@
 
   function morph(target, next) {
     if (hidesMembers(target) || hidesMembers(next)) { Element.prototype.replaceWith.call(target, next); return; }
+    var putBack = keepPlaces(target);
     var mark = "data-ux-" + Math.random().toString(36).slice(2); // nobody else can have painted it
     // A form that hides members is a new one with each paint: it is not there while Idiomorph works.
     qsa("form", target).filter(hidesMembers).forEach(function (form) { Element.prototype.remove.call(form); });
@@ -1639,11 +1690,10 @@
     var replaced = [];
     try {
       // The focus is given back here, for all fields.
-      Idiomorph.morph(target, next, { restoreFocus: false, callbacks: { beforeNodeMorphed: function (el, to) {
-        return replaceOther(el, to, replaced) ? false : beforeMorph(el, to);
-      } } });
+      Idiomorph.morph(target, next, { restoreFocus: false, callbacks: { beforeNodeMorphed: replacer(target, replaced) } });
     } finally {
-      replaced.forEach(function (r) { takeOut(r.el, target); });
+      replaced.forEach(function (r) { Element.prototype.remove.call(r.el); });
+      putBack();
       replaceAround(replaced);
       qsa("[" + mark + "]").forEach(function (el) {
         var i = el.getAttribute(mark);

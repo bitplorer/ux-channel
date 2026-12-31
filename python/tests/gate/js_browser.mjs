@@ -40,7 +40,7 @@ const STUB = `
   window.calls = [];
   window.fetch = (url, init) => new Promise((resolve, reject) => {
     const body = JSON.parse(init.body);
-    calls.push({ text: body.action + " " + JSON.stringify(body.args), form: body.form, cap: body.cap, open: true,
+    calls.push({ text: body.action + " " + JSON.stringify(body.args), form: body.form, cap: body.cap, target: body.target, open: true,
       fail() { this.open = false; reject(new Error("down")); },
       answer(ops, result) { this.open = false; resolve({ ok: true, status: 200, headers: { get: () => "application/json" },
         json: async () => ({ v: "1", ok: true, ops: ops || [], ...result }) }); } });

@@ -52,8 +52,8 @@ WANT = {
     },
     # The call is for the row that the visitor typed in.
     **{
-        f"a typed text waits, {what}, {row}": ['note {"id":2} {"note":"abc"}']
-        for what in ("its row stays", "another row went", "its row went")
+        f"a typed text waits, {what}, {row}": ['note {"id":2} {"note":"abc"} #r']
+        for what in ("its row stays", "another row went", "its row went", "the last row went")
         for row in ("with an id", "without")
     },
     "a typed text waits for the new Cap": [["C1", "a"], ["C2", "ab"]],
@@ -67,6 +67,26 @@ WANT = {
         )
         for row in ("with an id", "without")
     },
+    # Calls, changed fields, address: the visitor began it for what is gone.
+    **{
+        f"begun: {what}": [[], 0, ""]
+        for what in (
+            "a file with an id in the form of another record",
+            "a file with an id, args at the button",
+            "a file of another name",
+            "a file, the painted part is in the form",
+            "a select with an id in the form of another record",
+            "a press on a button with an id in the form of another record",
+            "a press on a box of another name",
+            "a press on a box of another value",
+            "a press on a button of another value",
+            "a press, the form has another address",
+            "a press, the button has another address",
+            "a press on a link with another address",
+            "a press on the label of a box outside",
+        )
+    },
+    "a field of the same record gets another value": [True, "two"],
     "the arrow keys after a paint, of the same record": ["b", "c", ["kind {}", "kind {}"]],
     "the arrow keys after a paint, of another record": ["b", "c", ["kind {}", "kind {}"]],
     "a held space bar while the page changes": [],

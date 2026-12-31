@@ -42,6 +42,7 @@ const PRESSED = {
 };
 const noteRows = (ids, ...ns) => ns.map((n) => `<p ${ids ? `id="row-${n}"` : ""}><input name="note" data-channel-on="input" ${act("note", { id: n })}></p>`).join("");
 const kindForm = (n) => `<form><input type="hidden" name="record" value="${n}"><select name="kind" data-channel-on="change delay:0" ${act("kind")}><option>a<option>b<option>c</select></form>`;
+const noteRegion = (...rows) => region(noteRows(...rows)).replace("<div", `<div data-channel-target="#r"`);
 const capped = (cap) => `<input id="note" name="note" data-channel-on="input" data-channel-cap="${cap}" ${act("note")}>`;
 const PICKERS = {
   file: (n) => `<input type="file" name="doc" data-channel-on="change delay:0" ${act("up", { id: n })}>`,
@@ -138,12 +139,12 @@ export const cases = {
       return [at, await t.sent(), await t.ev(`document.querySelectorAll(":checked").length`)];
     } }]))),
   // Typed, and a push before the delay is over.
-  ...Object.fromEntries([["its row went", [1, 3]], ["its row stays", [1, 2]], ["another row went", [2]]].flatMap(([what, n]) => [["with an id", true], ["without", false]].map(([row, ids]) =>
-    [`a typed text waits, ${what}, ${row}`, { html: region(noteRows(ids, 1, 2)), async run(t) {
+  ...Object.fromEntries([["its row went", [1, 3]], ["its row stays", [1, 2]], ["another row went", [2]], ["the last row went", [1]]].flatMap(([what, n]) => [["with an id", true], ["without", false]].map(([row, ids]) =>
+    [`a typed text waits, ${what}, ${row}`, { html: noteRegion(ids, 1, 2), async run(t) {
       await t.ev(`{ const f = document.querySelectorAll("input")[1]; f.focus(); f.value = "abc"; f.dispatchEvent(new Event("input", { bubbles: true })); } 0`);
-      await push(t, noteRows(ids, ...n));
+      await t.push({ op: "morph", target: "#r", html: noteRegion(ids, ...n) });
       await t.until("calls.length || uxChannel.lastErrors(9).some((e) => /not sent/.test(e.message))");
-      return t.ev("calls.map((c) => `${c.text} ${JSON.stringify(c.form)}`)");
+      return t.ev("[...calls.map((c) => `${c.text} ${JSON.stringify(c.form)} ${c.target}`), ...uxChannel.lastErrors(9).map((e) => e.message)]");
     } }]))),
   // Typed while a call runs. Its answer brings the Cap for the next one.
   "a typed text waits for the new Cap": { html: region(capped("C1")), async run(t) {
@@ -163,6 +164,39 @@ export const cases = {
       await t.painted();
       return t.ev(`[calls.map((c) => c.text), fields().map((f) => f.type === "file" ? f.files.length : f.value)]`);
     } }]))),
+  // The visitor has begun something at `at`: chosen a file, opened a list, or pressed. Then the paint.
+  ...Object.fromEntries(Object.entries({
+    "a file with an id in the form of another record": [(n) => `<form id="edit-${n}"><input type="hidden" name="record" value="${n}"><input type="file" id="doc" name="doc"><button ${act("up")}>x</button></form>`, "file"],
+    "a file with an id, args at the button": [(n) => `<form id="edit-${n}"><input type="file" id="doc" name="doc"><button ${act("up", { id: n })}>x</button></form>`, "file"],
+    "a file of another name": [(n) => `<form>${n === 1 ? `<input type="file" name="passport">` : ""}<input type="file" name="photo"></form>`, "file"],
+    "a file, the painted part is in the form": [(n) => `<input type="hidden" name="record" value="${n}"><input type="file" name="doc"><button ${act("up")}>x</button>`, "file", "form"],
+    "a select with an id in the form of another record": [(n) => `<form id="edit-${n}"><input type="hidden" name="record" value="${n}"><select id="kind" name="kind" data-channel-on="change delay:0" ${act("kind")}><option>a<option>b</select></form>`, "select"],
+    "a press on a button with an id in the form of another record": [(n) => `<form id="edit-${n}"><input type="hidden" name="record" value="${n}"><button id="del" ${act("del")}>x</button></form>`, "button"],
+    "a press on a box of another name": [(n) => `<form>${n === 1 ? `<input type="checkbox" name="news">` : ""}<input type="checkbox" name="terms"></form>`, "[type=checkbox]"],
+    "a press on a box of another value": [(n) => `<input type="checkbox" name="pick" value="${n}" data-channel-on="change delay:0" ${act("toggle")}>`, "[type=checkbox]"],
+    "a press on a button of another value": [(n) => `<form method="post"><button name="record" value="${n}">x</button></form>`, "button"],
+    "a press, the form has another address": [(n) => `<form method="post" action="/items/${n}/delete"><button>x</button></form>`, "button"],
+    "a press, the button has another address": [(n) => `<form method="post"><button formaction="/items/${n}/delete">x</button></form>`, "button"],
+    "a press on a link with another address": [(n) => `<a href="#/items/${n}/delete">x</a>`, "a"],
+    "a press on the label of a box outside": [(n) => `<label for="box">x</label><form><input type="hidden" name="record" value="${n}"><input type="checkbox" id="box" name="terms"></form>`, "label"],
+  }).map(([name, [make, at, tag = "div"]]) => [`begun: ${name}`, {
+    html: `<${tag}><div data-channel-id="r" id="r">${make(1)}</div></${tag}>`, async run(t) {
+      await t.ev(`window.f = r.querySelector("${at}"); document.addEventListener("submit", (e) => { if (!e.defaultPrevented) calls.push({ text: "page" }); e.preventDefault(); }); 0`);
+      const press = !/^(file|select)$/.test(at), [x, y] = press ? await t.ev(`(() => { const b = f.getBoundingClientRect(); return [b.x + 4, b.y + 4]; })()`) : [];
+      if (press) await t.input("Mouse", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+      if (at === "file") await t.ev(`{ f = r.querySelector("[type=file]"); const all = new DataTransfer(); all.items.add(new File(["x"], "x.txt")); f.files = all.files; } 0`);
+      await push(t, make(2));
+      if (at === "select") await t.ev(`f.value = "b"; f.dispatchEvent(new Event("change", { bubbles: true })); 0`);
+      if (press) await t.input("Mouse", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+      await t.painted();
+      return t.ev(`[calls.map((c) => c.text), [...r.querySelectorAll("input, select")].filter((el) => el.checked || el.files?.length || el.value === "b").length, location.hash]`);
+    } }])),
+  // Its form has args and is the same one: the field stays, with a new value.
+  "a field of the same record gets another value": { html: region(upload(1, "", "one")), async run(t) {
+    await t.ev(`window.f = document.querySelector("[name=title]"); 0`);
+    await push(t, upload(1, "", "two"));
+    return t.ev(`[f.isConnected, f.value]`);
+  } },
   // A push while a select has the focus, then the arrow keys.
   ...Object.fromEntries([["of the same record", 1], ["of another record", 2]].map(([what, n]) =>
     [`the arrow keys after a paint, ${what}`, { html: region(kindForm(1)), async run(t) {
