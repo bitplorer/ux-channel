@@ -1,0 +1,1 @@
+- A menu that the visitor closes with Escape or a click outside opens again when its button is pressed at once. Before, that press was lost until the server had answered.

@@ -289,6 +289,8 @@ call fails, the panel is there again.
   visitor could name one.
 - **A click outside still does its own thing.** If it runs an action, that one waits for the
   answer of the closing call.
+- **The opener opens it again right away.** A press on it before the answer of the closing call is made
+  after that answer, once. Another key or a press elsewhere takes it back.
 - **Focus** goes back to the opener after Escape. After a click outside it stays there.
 - **An open dialog under it stays open** at the first Escape.
 - **`role="tooltip"`** closes with Escape only.
