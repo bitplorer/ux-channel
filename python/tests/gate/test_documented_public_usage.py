@@ -345,7 +345,7 @@ def test_production_config_keeps_cap_and_channel_header():
 
     ch = Channel(config=cfg)
     assert ch.config.require_cap is True
-    assert "boot" in Channel.public_api_names()
+    assert "from_registry" in Channel.public_api_names()
     described = Channel.describe()
     assert "Public API" in described
-    assert "boot" in described
+    assert "Channel(app)" in described

@@ -36,7 +36,6 @@
      "dataclasses",
      "functools",
      "logging",
-     "os",
      "typing"
     ]
    },

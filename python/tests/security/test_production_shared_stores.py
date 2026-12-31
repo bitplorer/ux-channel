@@ -194,7 +194,7 @@ def test_an_unreachable_nonce_store_refuses_the_cap():
         def use_once(self, key, *, ttl_s):
             raise ConnectionError("down")
 
-    reg = _create(ChannelConfig.production(SECRET), nonce_store=Down(), **_idem())
+    reg = _boot(ChannelConfig.production(SECRET), nonce_store=Down(), **_idem())
     reg.register("pay", Result.success)
     cap = reg.mint("pay", {}, once=True)
     assert reg.dispatch(Intent(action="pay", args={}, cap=cap)).error.code == "unauthorized"

@@ -152,7 +152,7 @@ def test_compose_frozen_import_paths():
     assert Channel is not None and ChannelConfig is not None
     assert callable(apply_host_adapter)
     assert Intent is not None
-    assert hasattr(Channel, "boot")
+    assert hasattr(Channel, "from_registry")
     cfg = ChannelConfig.development(secret="dev-" + "x" * 32)
     ch = Channel(config=cfg)
     assert hasattr(ch, "mint") and hasattr(ch, "done") and hasattr(ch, "registry")

@@ -10,7 +10,6 @@ See ``Channel.describe()`` and python/docs/start/API_SURFACE.md."""
 from __future__ import annotations
 
 import logging
-import os
 
 from dataclasses import asdict, dataclass, field, replace
 from functools import cached_property
@@ -196,6 +195,7 @@ class UiBuilder:
 # Demo HTML — ux_channel.render.kit only (not on Channel)
 # Layers: webrtc / scaffold / sfu / otel — never grow root exports
 CHANNEL_PUBLIC_API = (
+    "from_registry",
     "on",
     "region",
     "control",

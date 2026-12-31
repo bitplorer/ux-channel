@@ -50,7 +50,7 @@ def redis(monkeypatch):
 
 @pytest.fixture(params=["memory", "redis"])
 def store(request, clock):
-    """Boot arguments for each store."""
+    """Config of each store."""
     if request.param == "memory":
         return {}
     request.getfixturevalue("redis")
@@ -112,7 +112,7 @@ def call(request):
 
 def test_a_busy_visitor_does_not_use_up_the_limit_of_another(call, store):
     """ux-behavior has one action name for the whole app, so all visitors shared one budget."""
-    _, app = _boot(**store)
+    _, app = _boot(config=_config(**store))
     assert [call(app, ANN)["ok"] for _ in range(3)] == [True, True, False]
     assert call(app, BOB)["ok"]
 
@@ -132,7 +132,7 @@ def test_the_production_settings_count_per_visitor(clock):
 
 
 def test_the_routes_of_a_visitor_share_the_budget(store):
-    _, app = _boot(**store)
+    _, app = _boot(config=_config(**store))
     assert [route(app, ANN)["ok"] for route in ROUTES.values()] == [True, True, False]
 
 
@@ -225,7 +225,7 @@ def test_an_agent_counts_as_its_principal(clock):
 
 
 def test_the_apps_own_calls_have_no_limit(store):
-    ch, app = _boot(auth_resolver=lambda r: Principal(id="cy"), **store)
+    ch, app = _boot(auth_resolver=lambda r: Principal(id="cy"), config=_config(**store))
     inner = []
 
     async def save_five_times():
@@ -282,7 +282,7 @@ def test_no_route_passes_for_a_call_of_the_app(route, host, clock):
 
 
 def test_the_wait_is_the_one_of_the_limiter_and_a_refused_call_costs_nothing(store, clock):
-    _, app = _boot(**store)
+    _, app = _boot(config=_config(**store))
     for _ in range(2):
         _by_action(app, ANN)
     client = TestClient(app, client=(ANN, 1))
@@ -297,7 +297,7 @@ def test_the_wait_is_the_one_of_the_limiter_and_a_refused_call_costs_nothing(sto
 @pytest.mark.parametrize("own", [{}, {"nonce_store": MemoryNonceStore()}], ids=["", "own once store"])
 def test_workers_share_the_budget_in_redis_and_another_channel_does_not(redis, clock, own):
     def worker(path="/ux-channel"):
-        ch, _ = _boot(config=_config(path=path), redis_url="redis://cache", **own)
+        ch, _ = _boot(config=_config(path=path, redis_url="redis://cache"), **own)
         return ch.registry.dispatch({"action": "save"}, client=ANN).ok
 
     assert [worker(), worker(), worker()] == [True, True, False]
@@ -306,7 +306,7 @@ def test_workers_share_the_budget_in_redis_and_another_channel_does_not(redis, c
 
 
 def test_zero_turns_each_limit_off(call, store):
-    ch, app = _boot(config=_config(rate_limit_per_minute=0, address_limit_per_minute=0), **store)
+    ch, app = _boot(config=_config(rate_limit_per_minute=0, address_limit_per_minute=0, **store))
     assert ch.registry.action_limiter is None
     assert all(call(app, ANN)["ok"] for _ in range(20))
 

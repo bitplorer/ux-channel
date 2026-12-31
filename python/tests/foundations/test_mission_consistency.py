@@ -80,7 +80,7 @@ def test_core_and_webrtc_capabilities_together():
     assert "credential" not in ba
 
     for name in CHANNEL_PUBLIC_API:
-        assert hasattr(ch, name) or name in ("boot",), name
+        assert hasattr(ch, name), name
     for name in WEBRTC_PUBLIC_API:
         assert hasattr(ch.webrtc, name), name
 
