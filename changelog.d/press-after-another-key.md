@@ -1,0 +1,1 @@
+- A press right after another key is no longer dropped as a double one. An arrow key right after Escape opens the menu again; before, it did nothing for 280 ms after the answer.
