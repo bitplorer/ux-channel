@@ -666,6 +666,8 @@ the same `id`, or, without an `id`, the same tag in the same place.
   same in all that cannot be told apart: put the key of the record in the args, or in a hidden field.
   A button or link whose args, address or value change keeps the focus only with an `id`.
 - **Scroll stays**, down and sideways, of the page and of every box in it. Media goes on playing and a CSS transition runs on.
+  Not in a button whose args change with each press, such as a toggle: it is a new element each time (see above), so it
+  shows its new look at once. `move` of ux-motion goes by the `id`, so it still glides.
 - **`<details>` stays as the visitor left it** until the server's own `open` changes. So does a `<dialog>` without `data-channel-modal`.
 - **A field shows what the server painted**, except for what the visitor changed after the request had left. That
   is why a form is empty again after it was sent.

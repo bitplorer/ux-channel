@@ -201,9 +201,9 @@ def add(sku: str = "tee"):
     return ch.done()
 
 attrs = ch.control(add, trust_sku="tee")
-print(attrs.as_dict())       # {"data-channel-action": "...", "data-channel-cap": "...", ...}
-# button("Add", **attrs.as_dict())
-# button("Add", **attrs.as_ux_dom())   # underscore keys some Python DSLs prefer
+print(f"<button {attrs}>Add</button>")
+# button("Add", **attrs)                # ux-dom
+# attrs.as_dict() is a plain dict, attrs.as_ux_dom() one with underscore keys
 ```
 
 ### Result ops catalog
