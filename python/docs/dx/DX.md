@@ -24,7 +24,7 @@ ch.doctor()                        # health + hints
 ## Application only (16 names)
 
 `boot` · `on` · `region` · `control` · `scripts` · `body_attr_string` ·  
-`draft` · `done` · `fail` · `refresh` · `sign` · `diagnose` ·  
+`shared` · `done` · `fail` · `refresh` · `sign` · `diagnose` ·  
 `webrtc` · `media` · `config` · `path`
 
 Everything else is a **layer** (import when needed).
@@ -100,9 +100,10 @@ Flags: ``ch.button``, ``ch.page``, ``ch.webrtc.plugin``, raw ``ChannelConfig(``,
 
 ```python
 attrs = ch.control(add, trust_sku=sku)
-attrs.as_dict()      # **kwargs
+button("Add", **attrs)           # any HTML DSL
+f"<button {attrs}>Add</button>"  # a string template
+attrs.as_dict()      # a plain dict
 attrs.as_ux_dom()     # underscore keys
-attrs.attr_string    # str form
 attrs.cap            # token | None
 attrs.action         # action name
 ```

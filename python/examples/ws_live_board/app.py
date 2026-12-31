@@ -58,7 +58,7 @@ _START: dict[str, Any] = {
 
 
 def _state() -> dict[str, Any]:
-    return ch.draft.get("ws_demo", _START)
+    return ch.shared.get("ws_demo", _START)
 
 
 def _change(edit: Any) -> dict[str, Any]:
@@ -68,7 +68,7 @@ def _change(edit: Any) -> dict[str, Any]:
         edit(s)
         return s
 
-    return ch.draft.change("ws_demo", run, default=_START)
+    return ch.shared.change("ws_demo", run, default=_START)
 
 
 def _inr(n: float) -> str:
@@ -217,25 +217,25 @@ class Controls(Region):
                     "Pause feeder" if run else "Resume feeder",
                     type="button",
                     className="btn",
-                    **ch.control(self.toggle).as_ux_dom(),
+                    **ch.control(self.toggle),
                 ),
                 button(
                     "Bump gold +10",
                     type="button",
                     className="btn primary",
-                    **ch.control(self.bump).as_ux_dom(),
+                    **ch.control(self.bump),
                 ),
                 button(
                     'Shout "filled"',
                     type="button",
                     className="btn",
-                    **ch.control(self.shout, trust_msg="order filled").as_ux_dom(),
+                    **ch.control(self.shout, trust_msg="order filled"),
                 ),
                 button(
                     "Private +1",
                     type="button",
                     className="btn accent",
-                    **ch.control(self.pulse_private).as_ux_dom(),
+                    **ch.control(self.pulse_private),
                 ),
                 className="btns",
             ),
@@ -463,7 +463,7 @@ header .lead { color: var(--muted); margin: 0; max-width: 52rem; }
 
 
 def _page() -> str:
-    ticket = ch.sign_ws(TOPIC_PRIVATE, sub="demo-user")
+    ticket = ch.sign_push(TOPIC_PRIVATE, sub="demo-user")
     topics = ",".join(
         [TOPIC_TICKER, TOPIC_TAPE, TOPIC_STATUS, TOPIC_CONTROLS, TOPIC_PRIVATE]
     )

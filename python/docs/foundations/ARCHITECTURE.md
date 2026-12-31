@@ -18,7 +18,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
    | Plane | Owns | Does not own |
    |-------|------|--------------|
-   | Actions / regions | caps, morph, draft | video UI chrome |
+   | Actions / regions | caps, morph, shared | video UI chrome |
    | `ch.media` | mesh tickets / SFU tokens | LiveKit media bytes |
    | `ch.bridge` | widget host + string ops | media SFU |
    | `ux-bridge.js` | adapter lifecycle | raw npm reflection |
@@ -33,7 +33,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 ## Application surface (`CHANNEL_PUBLIC_API`)
 
 ```
-boot · on · region · control · runtime · draft · done · fail · refresh
+boot · on · region · control · runtime · shared · done · fail · refresh
 sign · diagnose · media · bridge · config · path
 ```
 

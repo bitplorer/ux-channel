@@ -1,0 +1,1 @@
+- **Breaking:** `ch.draft` is now `ch.shared`, and `ctx.draft` is `ctx.shared`: one value for every visitor, as in `state(ch).shared`. The old name said nothing about who sees it. The methods and the stored keys are the same.

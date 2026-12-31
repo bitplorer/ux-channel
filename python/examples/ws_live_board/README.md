@@ -8,7 +8,7 @@ Demo of **duplex WebSocket** usability:
 | Multi-topic live morphs | ticker / tape / status / private over **one** socket |
 | Feeder | `PushBus.publish` → WS `type:result` → `applyResult` |
 | Actions | Region buttons with caps (Intent; client may use POST or WS) |
-| Private topic | `ch.sign_ws("shop.ws.pulse")` on the page |
+| Private topic | `ch.sign_push("shop.ws.pulse")` on the page |
 | DX log | on-page hello / subscribed / result lines |
 
 ## Run

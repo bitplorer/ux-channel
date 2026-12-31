@@ -9,7 +9,7 @@ Product UI is rendered by ux-dom (or templates). This module provides:
 - ``form_open`` — form tag for ux-channel.js, with cap
 - ``button`` — **demo** raw HTML only (prefer ux-dom + control attrs)
 
-``ch.control(...).as_dict()`` / ``.as_ux_dom()`` is the product API.
+``ch.control(...)`` is the product API.
 
 See: python/docs/start/HOW_TO.md, python/docs/start/DESIGN.md.
 """
@@ -57,17 +57,27 @@ def attrs_html(*given: Mapping[str, Any]) -> str:
     return _written(attr_values(*given))
 
 
+class Attrs(dict):
+    """Attributes as a dict. In a string template they are their HTML: ``<body {ch.body_attrs()}>``."""
+
+    def __str__(self) -> str:
+        return attrs_html(self)
+
+    __html__ = __str__
+
+
 class ControlAttrs:
     """
     Ingestible control binding for any UI library.
 
     * ``str(attrs)`` / ``__html__`` → ``data-channel-action="…" data-channel-cap="…"``
-    * ``attrs.as_dict()`` → ``{"data-channel-action": "...", ...}`` for kwargs/spread
+    * ``**attrs`` → the same as ``**attrs.as_dict()``
+    * ``attrs.as_dict()`` → ``{"data-channel-action": "...", ...}``
     * ``attrs.as_ux_dom()`` → underscore keys some Python HTML DSLs prefer
 
     ux-dom example::
 
-        button("Add", **ch.control(badge.add, trust_sku=sku).as_dict())
+        button("Add", **ch.control(badge.add, trust_sku=sku))
         # or:
         raw(f'<button type="button" {ch.control(badge.add)}>Add</button>')
     """
@@ -104,6 +114,13 @@ class ControlAttrs:
 
     def __render__(self, *a: Any, **k: Any) -> str:
         return self._parts
+
+    def keys(self) -> Any:
+        """With ``__getitem__`` what ``**attrs`` needs."""
+        return self._map.keys()
+
+    def __getitem__(self, name: str) -> str | bool:
+        return self._map[name]
 
     def as_dict(self) -> dict[str, str | bool]:
         """Raw attribute map for **kwargs** (ux-dom / builders that HTML-escape).

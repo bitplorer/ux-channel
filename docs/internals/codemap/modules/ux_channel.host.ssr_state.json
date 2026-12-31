@@ -1,7 +1,7 @@
 {
  "ux_channel.host.ssr_state": {
   "consumers": [],
-  "doc": "``ssr_state`` — session values (server draft) that drive region re-paint.",
+  "doc": "``ssr_state`` — session values (server state) that drive region re-paint.",
   "exported_as": [],
   "features": [],
   "imported_by": {

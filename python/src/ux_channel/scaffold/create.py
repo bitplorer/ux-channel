@@ -548,21 +548,21 @@ ch = Channel(app, config=get_channel_config())
 @ch.region
 def counter(ctx):
     """Live counter badge. ``ctx`` is reserved for future request scope."""
-    n = ch.draft.get("n", 0)  # one value for every visitor; state(ch).session has one per visitor
+    n = ch.shared.get("n", 0)  # one value for every visitor; ch.session has one per visitor
     return f'<strong>{{n}}</strong>'
 
 
 # Actions — Intent → mutate → Result(ops) including region refresh
 
-@ch.on(refresh=[counter], idempotent=False)
+@ch.on(refresh=[counter])
 def inc():
     """Increment. Non-idempotent so clients do not auto-retry blindly."""
-    ch.draft.incr("n")
+    ch.shared.incr("n")
 
 
-@ch.on(refresh=[counter], idempotent=False)
+@ch.on(refresh=[counter])
 def reset():
-    ch.draft.set("n", 0)
+    ch.shared.set("n", 0)
 
 
 # HTTP routes — your app surface (channel is under /ux-channel/*)
@@ -581,8 +581,8 @@ def index():
     For ux-dom apps, replace this with Document(...) and::
 
         head=[raw(str(demo_scripts(ch, )))]
-        body attrs: attr_string(ch.body_attrs())
-        buttons: **ch.control(inc).as_ux_dom()
+        body attrs: **ch.body_attrs()
+        buttons: **ch.control(inc)
     """
     return demo_page(ch, 
         counter,
@@ -624,24 +624,24 @@ ch = Channel(app, config=get_channel_config())
 
 @ch.region
 def stats(ctx):
-    # ch.draft holds one value for every visitor; state(ch).session has one per visitor.
-    clicks = int(ch.draft.get("clicks", 0) or 0)
+    # ch.shared holds one value for every visitor; ch.session has one per visitor.
+    clicks = int(ch.shared.get("clicks", 0) or 0)
     return f'Clicks: <b>{{clicks}}</b>'
 
 
 @ch.region
 def feed(ctx):
-    items = ch.draft.get("feed") or []
+    items = ch.shared.get("feed") or []
     # A region returns raw HTML: escape every value that a client can choose.
     lis = "".join(f"<li>{{esc(x)}}</li>" for x in items[:8])
     return f'<ul>{{lis or "<li>empty</li>"}}</ul>'
 
 
-@ch.on(refresh=[stats, feed], idempotent=False)
+@ch.on(refresh=[stats, feed])
 def ping(msg: str = "ping"):
-    clicks = ch.draft.incr("clicks")
+    clicks = ch.shared.incr("clicks")
     line = f"{{clicks}}: {{msg}}"
-    ch.draft.change("feed", lambda items: [line, *items][:20], default=[])
+    ch.shared.change("feed", lambda items: [line, *items][:20], default=[])
 
 
 @app.get("/health")
@@ -701,7 +701,7 @@ def _regions_py() -> str:
 Optional home for region renderers when main.py grows.
 
 Import and register from main after Channel(app), or pass ``ch`` in.
-Keeping regions pure (HTML in, draft reads) lowers cognitive load.
+Keeping regions pure (HTML in, state reads) lowers cognitive load.
 """
 '''
 
@@ -752,7 +752,7 @@ Browser
 Server (this app)
   ├─ FastAPI routes                 → your pages / APIs
   └─ Channel(app)                   → protocol runtime
-        regions · caps · draft · static · rtc
+        regions · caps · shared · static · rtc
 ```
 
 ## Rules of thumb

@@ -149,7 +149,7 @@
       "signature": "(self, key: str, mutator: Any, *, default: Any=None) -> Any"
      },
      "state_get": {
-      "doc": "Read namespaced draft value (``region:{uid}:{key}``), one for every visitor.",
+      "doc": "Read namespaced shared value (``region:{uid}:{key}``), one for every visitor.",
       "kind": "function",
       "signature": "(self, key: str='value', default: Any=None) -> Any"
      },
@@ -157,7 +157,7 @@
       "decorators": [
        "property"
       ],
-      "doc": "Draft/state namespace for this region instance.",
+      "doc": "State namespace for this region instance.",
       "kind": "function",
       "signature": "(self) -> str"
      },

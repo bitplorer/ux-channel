@@ -15,7 +15,7 @@ Every interactive feature follows this **order**. Skipping a step is how apps be
 3. mint control  ch.control(action, trust_…) → attrs / cap for the button
 4. browser       user activates control → POST Intent (+ cap)
 5. verify        registry checks cap (args must match hash), principal, hooks
-6. run           handler body (may use state(), draft, external DB)
+6. run           handler body (may use state(), shared, external DB)
 7. result        return Result / morph / toast / raise ActionError
 8. after hooks   audit, limits finalize, …
 9. client        apply ops[] to DOM

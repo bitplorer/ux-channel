@@ -47,7 +47,7 @@ def state_file(config: Any, state: Any = None) -> str | None:
     if os.environ.get("UXCOMPOSE_STATE_STORE"):
         raise ValueError("UXCOMPOSE_STATE_STORE has a new name: set UX_CHANNEL_STATE_FILE instead")
     if state is not None and config.state_file:
-        raise ValueError("state= and state_file on the ChannelConfig both say where ch.state is kept: give one")
+        raise ValueError("state= and state_file on the ChannelConfig (UX_CHANNEL_STATE_FILE in from_env) both say where ch.state is kept: give one")
     if state is not None or config.state_file is not None or config.redis_url:
         return config.state_file or None
     path = os.environ.get("UX_CHANNEL_STATE_FILE") or None

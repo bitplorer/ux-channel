@@ -28,6 +28,7 @@
    ],
    "module_level": [
     "ux_channel.protocol.serde",
+    "ux_channel.render.html",
     "ux_channel.render.html_safe"
    ],
    "type_checking": []

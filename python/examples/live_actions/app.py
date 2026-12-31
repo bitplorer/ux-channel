@@ -21,7 +21,6 @@ from ux_dom.dom import button, div, h1, h2, p, raw
 
 from ux_channel import Channel, ChannelConfig, Region
 from ux_channel.render.kit import (
-    attr_string,
     demo_button,
     demo_page,
     demo_scripts,
@@ -106,7 +105,7 @@ def _tel_after(intent: Any, result: Any) -> Any:
 
 
 # One cart and one message for every visitor: this demo has no login.
-# With a login, state(ch).session has them per visitor.
+# With a login, ch.session has them per visitor.
 CART: dict[str, int] = {}
 
 @ch.on(name="demo.ping", refresh=[
@@ -114,7 +113,7 @@ CART: dict[str, int] = {}
     "dispatch.chart", "live.feed",
 ])
 def demo_ping(msg: str = "pong"):
-    ch.draft.set("flash", f"demo.ping → {msg}")
+    ch.shared.set("flash", f"demo.ping → {msg}")
     return ch.done(notice=f"ping → {msg}")
 
 @ch.on(name="demo.add_item", refresh=[
@@ -123,12 +122,12 @@ def demo_ping(msg: str = "pong"):
 ])
 def demo_add_item(sku: str = "sku-a", qty: int = 1):
     CART[sku] = CART.get(sku, 0) + int(qty)
-    ch.draft.set("flash", f"demo.add_item {sku}×{qty} (cart={CART[sku]})")
+    ch.shared.set("flash", f"demo.add_item {sku}×{qty} (cart={CART[sku]})")
     return ch.done(notice=f"cart {sku}={CART[sku]}")
 
 @ch.on(name="demo.fail", refresh=["flash.bar", "kpi.strip", "dispatch.chart", "live.feed"])
 def demo_fail():
-    ch.draft.set("flash", "demo.fail → validation error (see feed)")
+    ch.shared.set("flash", "demo.fail → validation error (see feed)")
     return ch.fail.valid({"x": ["intentional demo error"]}, message="demo fail")
 
 @ch.on(name="demo.slow", refresh=[
@@ -136,7 +135,7 @@ def demo_fail():
 ])
 def demo_slow():
     time.sleep(0.05)
-    ch.draft.set("flash", "demo.slow finished")
+    ch.shared.set("flash", "demo.slow finished")
     return ch.done(notice="slow ok")
 
 PALETTE = ["#14b8a6", "#38bdf8", "#a78bfa", "#f472b6", "#fbbf24", "#fb923c"]
@@ -203,7 +202,7 @@ document = Document(
 
 class FlashBar(Region):
     def render(self, ctx):
-        return div(ch.draft.get("flash") or "", className="flash")
+        return div(ch.shared.get("flash") or "", className="flash")
 
 class KpiStrip(Region):
     def render(self, ctx):
@@ -316,50 +315,50 @@ class ConsoleToolbar(Region):
                 "Ping",
                 type="button",
                 className="btn btn-primary",
-                **ch.control("demo.ping", trust_msg="from-console").as_ux_dom(),
+                **ch.control("demo.ping", trust_msg="from-console"),
             ),
             button(
                 "Add item",
                 type="button",
                 className="btn",
-                **ch.control("demo.add_item", trust_sku="sku-a").as_ux_dom(),
+                **ch.control("demo.add_item", trust_sku="sku-a"),
             ),
             button(
                 "Demo fail",
                 type="button",
                 className="btn btn-danger",
-                **ch.control("demo.fail").as_ux_dom(),
+                **ch.control("demo.fail"),
             ),
             button(
                 "Slow",
                 type="button",
                 className="btn",
-                **ch.control("demo.slow").as_ux_dom(),
+                **ch.control("demo.slow"),
             ),
             button(
                 "Refresh views",
                 type="button",
                 className="btn",
-                **ch.control(self.refresh_views).as_ux_dom(),
+                **ch.control(self.refresh_views),
             ),
             button(
                 "Clear feed",
                 type="button",
                 className="btn",
-                **ch.control(self.clear_feed).as_ux_dom(),
+                **ch.control(self.clear_feed),
             ),
             className="actions",
         )
 
     @Region.action
     def refresh_views(self):
-        ch.draft.set("flash", "Views refreshed")
+        ch.shared.set("flash", "Views refreshed")
         return ch.done(refresh=REFRESH_ALL)
 
     @Region.action
     def clear_feed(self):
         TEL.clear()
-        ch.draft.set("flash", "Telemetry cleared")
+        ch.shared.set("flash", "Telemetry cleared")
         return ch.done(refresh=REFRESH_ALL)
 
 

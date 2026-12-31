@@ -25,7 +25,7 @@ concept = "Regions"
 modules = ["ux_channel.host.regions", "ux_channel.host.region_component", "ux_channel.host.region_directory", "ux_channel.host.live"]
 
 [[owns]]
-concept = "Session and draft state"
+concept = "Session and shared state"
 modules = ["ux_channel.host.stores", "ux_channel.host.ssr_state", "ux_channel.host.state_api", "ux_channel.host.state_planes", "ux_channel.redis_extra"]
 
 [[owns]]

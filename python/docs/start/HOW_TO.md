@@ -40,26 +40,16 @@ Error patterns: [ERROR_HANDLING.md](./ERROR_HANDLING.md)
 ```python
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
-from ux_channel import Channel, ChannelConfig, Region
+from ux_channel import Channel, Region
 
 app = FastAPI()
-ch = Channel(
-    app,
-    config=ChannelConfig.development(
-        secret="dev-secret-key-32chars-minimum!!!!",
-        allow_memory_stores=True,
-    ),
-)
+ch = Channel(app, secret="dev-secret-key-32chars-minimum!!!!")
 ```
 
-Production:
+Production: leave out `secret=` and set `UX_CHANNEL_ENV=production`, `UX_CHANNEL_SECRET` and `REDIS_URL`.
 
 ```python
-import os
-ch = Channel(
-    app,
-    config=ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]),
-)
+ch = Channel(app)
 ```
 
 Details: [FASTAPI.md](../asgi/FASTAPI.md).
@@ -69,8 +59,8 @@ Details: [FASTAPI.md](../asgi/FASTAPI.md).
 ```python
 @ch.region
 def cart_badge(ctx):
-    n = ch.draft.get("n", 0)
-    return f'<span data-channel-id="cart_badge">Cart ({n})</span>'
+    n = ch.shared.get("n", 0)
+    return f'<span>Cart ({n})</span>'
 
 # paint
 ch.html(cart_badge)           # wrapped fragment
@@ -85,12 +75,12 @@ in it escaped. In a string of your own, write `{element}` or `str(element)`.
 ```python
 class CartBadge(Region):
     def render(self, ctx):
-        n = self.ch.draft.get("n", 0)
-        return f'<span data-channel-id="{self.uid}">Cart ({n})</span>'
+        n = self.ch.shared.get("n", 0)
+        return f'<span>Cart ({n})</span>'
 
     @Region.action  # wire name defaults to "{uid}.{method}"
     def add(self, product_id: str = "sku"):
-        with self.ch.draft.edit("n", default=0) as slot:
+        with self.ch.shared.edit("n", default=0) as slot:
             slot.value += 1
 
 badge = ch.use(CartBadge)  # mounts region + actions
@@ -101,7 +91,7 @@ badge = ch.use(CartBadge)  # mounts region + actions
 ```python
 @ch.on(refresh=[cart_badge])
 def add(product_id: str = "sku"):
-    ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
     return ch.done(notice=f"Added {product_id}")
 
 @ch.on(name="Orders.place", auth=True, once=True)
@@ -134,39 +124,38 @@ control, so the visitor can correct the field and send again. No other failure d
 
 ```python
 # signed trust args (server-sealed)
-attrs = ch.control(add, trust_product_id="sku").as_dict()
+attrs = ch.control(add, trust_product_id="sku")
 # → data-channel-action, data-channel-args, data-channel-cap
 
 # ux-dom
-button("Add", type="button", **ch.control(add, trust_product_id="sku").as_ux_dom())
+button("Add", type="button", **ch.control(add, trust_product_id="sku"))
 ```
 
 Client JS posts Intent to `/ux-channel/action` with the cap. Tampered sealed args → `unauthorized`.
 
-## 6. Draft state (atomic RMW)
+## 6. Shared state (atomic RMW)
 
-`ch.draft` holds **one value for every visitor**. What one visitor typed or chose goes
-into `st.session`, see [STATE.md](../state/STATE.md).
+`ch.shared` holds **one value for every visitor**. What one visitor typed or chose goes
+into `ch.session`, see [STATE.md](../state/STATE.md).
 
 `get` + `set` are each atomic; **the pair is not**.
 
 ```python
 # preferred
-with ch.draft.edit("n", default=0) as slot:
+ch.shared.incr("n")
+
+with ch.shared.edit("n", default=0) as slot:
     slot.value += 1
 
-async with ch.draft.edit("n", default=0) as slot:  # inside async actions
+async with ch.shared.edit("n", default=0) as slot:  # inside async actions
     slot.value += 1
 
-ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
-ch.draft.merge("board", title=title)
+ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+ch.shared.merge("board", title=title)
 ```
 
 ```python
-from ux_channel import state
-
-st = state(ch)
-form = st.session("form", {})  # one per visitor: mint the Cap with sub=
+form = ch.session("form", {})  # one per visitor: mint the Cap with sub=
 
 @ch.on
 def keep(email: str = ""):
@@ -176,14 +165,14 @@ def keep(email: str = ""):
 ## 7. Page shell
 
 ```python
-from ux_channel.render.kit import attr_string, demo_scripts
+from ux_channel.render.kit import demo_scripts
 
 @app.get("/", response_class=HTMLResponse)
 def index():
     return f"""<!doctype html>
 <html>
 <head>{demo_scripts(ch)}</head>
-<body {attr_string(ch.body_attrs())}>
+<body {ch.body_attrs()}>
   {ch.html(cart_badge)}
   <button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>
 </body>
@@ -289,18 +278,13 @@ Async hooks work on sync dispatch when no event loop is running.
 ## 11. Testing
 
 ```python
-from fastapi.testclient import TestClient
-from ux_channel import Intent
+from ux_channel.host.testing import ChannelTest
 
-client = TestClient(app)
-cap = ch.mint("add", {"product_id": "sku"})
-r = client.post(
-    "/ux-channel/action",
-    json={"action": "add", "args": {"product_id": "sku"}, "cap": cap},
-    headers={"X-Channel": "1"},
-)
-assert r.json()["ok"]
+ChannelTest(ch).click("add", product_id="sku").assert_ok().assert_notice("Added sku")
 ```
+
+It signs the Cap and runs the action, without HTTP. For origin, headers and rate limits post to
+`/ux-channel/action` with FastAPI's `TestClient`.
 
 ## 12. Diagnostics
 
@@ -318,7 +302,7 @@ ch.diagnose()
 Server publishes Results; browser EventSource applies them automatically.
 
 ```python
-# body: attr_string(ch.body_attrs(push_topic="live.board"))
+# body: ch.body_attrs(push_topic="live.board")
 ch.live.publish("live.board", ticker_region)
 ```
 
