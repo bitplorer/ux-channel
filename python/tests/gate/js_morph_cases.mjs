@@ -130,7 +130,7 @@ export const cases = {
       await t.ev(`{ const f = document.querySelector("input"); f.focus(); f.value = "abc"; f.dispatchEvent(new Event("input", { bubbles: true })); } 0`);
       await push(t, noteRow(ids, n));
       await t.until("calls.length");
-      return t.sent();
+      return t.ev("calls.map((c) => `${c.text} ${JSON.stringify(c.form)}`)");
     } }]))),
   "a held space bar while the page changes": { html: region(list(without, 1, 2, 3)), async run(t) {
     await t.ev(`document.querySelectorAll("li button")[1].focus(); 0`);

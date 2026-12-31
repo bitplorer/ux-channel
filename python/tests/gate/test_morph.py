@@ -45,13 +45,13 @@ WANT = {
     "a chosen file, another record by a hidden field": [0, 1],
     # Whether a row is there, calls, messages, checked boxes.
     **{
-        f"a press while the page changes, {kind}, {row}": [1, ['go {"id":2}'] if row != "without" else [], int(row == "without"), 0]
+        f"a press while the page changes, {kind}, {row}": [1, [], 1, 0] if row == "without" else [1, ['go {"id":2}'], 0, int(kind in ("checkbox", "label"))]
         for kind in ("button", "checkbox", "label", "submit")
         for row in ("with an id", "without")
     },
     # The call is for the row that the visitor typed in.
     **{
-        f"a typed text waits, its row {what}, {row}": ['note {"id":2}abc']
+        f"a typed text waits, its row {what}, {row}": ['note {"id":2} {"note":"abc"}']
         for what in ("went", "stays")
         for row in ("with an id", "without")
     },

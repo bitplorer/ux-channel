@@ -1557,17 +1557,18 @@
   // that is new and has an id in it that the page has already comes from createElement: that makes no svg, and
   // refuses some names that the parser takes. So the way to an id in an svg has to be the old one.
   function unusable(el, target) {
-    if (/["\\\n\r\f]/.test(el.getAttribute("id"))) return true;
+    if (/["\\\n\r\f]/.test(el.id)) return true;
     function way(from) {
       for (var names = [], at = from; at && at.closest("svg, math"); at = nativeRead(global.Node, "parentElement", at)) names.push(at.localName);
       return names.join();
     }
-    return !!el.closest("svg, math") && way(el) !== way(qs('[id="' + el.getAttribute("id") + '"]', target));
+    return !!el.closest("svg, math") && way(el) !== way(qs('[id="' + el.id + '"]', target));
   }
 
   function morph(target, next) {
     if (hidesMembers(target) || hidesMembers(next)) { Element.prototype.replaceWith.call(target, next); return; }
-    sendBefore(target, next);
+    // A text that waits for its delay goes now: after the paint its field may be empty, or that of another record.
+    sendPending(null, target);
     var mark = "data-ux-" + Math.random().toString(36).slice(2); // nobody else can have painted it
     // A form that hides members is a new one with each paint: it is not there while Idiomorph works.
     qsa("form", target).filter(hidesMembers).forEach(function (form) { Element.prototype.remove.call(form); });
@@ -1582,10 +1583,10 @@
     var hidden = [next].concat(qsa("[id]", next)).filter(function (el) {
       return el.hasAttribute("id") && (unusable(el, target) || odd.some(function (o) { return o.contains(el); }));
     });
-    var ids = hidden.map(function (el) { return el.getAttribute("id"); });
+    var ids = hidden.map(function (el) { return el.id; });
     hidden.forEach(function (el, i) { el.removeAttribute("id"); el.setAttribute(mark, i); });
     try {
-      // restoreFocus: that is done here, for all fields.
+      // The focus is given back here, for all fields.
       Idiomorph.morph(target, next, { restoreFocus: false, callbacks: { beforeNodeMorphed: beforeMorph } });
     } finally {
       qsa("[" + mark + "]").forEach(function (el) {
@@ -3613,23 +3614,11 @@
   }
 
   // Text that still waits for its delay goes out now. A "blur delay:" keeps its delay on blur.
-  // The text of a field without an id waits for its delay, and the paint may make that field one of another
-  // record. So it goes now. With an id the field stays the same one, if its call does.
-  function sendBefore(target, next) {
-    Object.keys(signalPending).forEach(function (key) {
-      var ctrl = (signalPending[key] || {}).ctrl;
-      if (!ctrl || !target.contains(ctrl)) return;
-      var id = ctrl.getAttribute("id");
-      var same = id && [next].concat(qsa("[id]", next)).filter(function (el) { return el.getAttribute("id") === id; })[0];
-      if (!same || capKey(same) !== capKey(ctrl)) sendPending(null, key);
-    });
-  }
-
-  function sendPending(ev, only) {
+  // `inside`: only the calls of this element.
+  function sendPending(ev, inside) {
     Object.keys(signalPending).forEach(function (key) {
       var pending = signalPending[key];
-      if (only && key !== only) return;
-      if (!pending || (ev && ev.type === pending.signal)) return; // gone: an earlier one sent it
+      if (!pending || (inside && !inside.contains(pending.ctrl)) || (ev && ev.type === pending.signal)) return; // gone: an earlier one sent it
       clearTimeout(pending.timer);
       delete signalPending[key];
       fireControl(pending.ctrl, pending.signal, null, null, null, pending.press);
