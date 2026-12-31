@@ -7,6 +7,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping, MutableMapping, Optional, Sequence
 
+from ux_channel.protocol.types import no_function
 from ux_channel.security.security import _sanitize_attr_map, safe_href
 
 Op = dict[str, Any]
@@ -18,13 +19,13 @@ def _op(op_type: str, **fields: Any) -> Op:
     body: MutableMapping[str, Any] = {"op": op_type}
     for key, value in fields.items():
         if value is not None:
-            body[key] = value
+            body[key] = no_function(value, f"{key} of {op_type}")
     return dict(body)
 
 
 def _href(href: str) -> str | None:
     """Return safe href or None (caller should drop to noop — do not raise)."""
-    return safe_href(href)
+    return safe_href(no_function(href, "an address"))
 
 
 def morph(
@@ -80,7 +81,7 @@ def set_attr(
     the value is Markup or any other ``__html__`` object. Relative, http(s),
     mailto, and tel values are kept. Non-URL attributes are copied through.
     """
-    raw = dict(attrs)
+    raw = {name: no_function(value, f"{name} of set_attr") for name, value in dict(attrs).items()}
     cleaned, reason = _sanitize_attr_map(raw)
     if cleaned is None:
         dropped: dict[str, Any] = {

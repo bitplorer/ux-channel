@@ -63,7 +63,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union
 from ux_channel.render.html_safe import SafeHtml
 from ux_channel.host.off_loop import Later
 from ux_channel.protocol.errors import ActionError
-from ux_channel.protocol.types import Result
+from ux_channel.protocol.types import Result, no_function
 from ux_channel.security.limits import log_text
 from ux_channel.host.context import (
     IDENTITY_KEYS,
@@ -97,7 +97,7 @@ def _id_str(uid: Any) -> str:
     u = getattr(uid, "uid", None)
     if u is not None:
         return str(u)
-    return str(uid)
+    return str(no_function(uid, "the id of a region"))
 
 
 Loader = Callable[["RegionContext"], Any]

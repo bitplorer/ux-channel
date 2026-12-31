@@ -15,7 +15,8 @@
     "ux_channel.mcp.adapter"
    ],
    "module_level": [
-    "ux_channel.host"
+    "ux_channel.host",
+    "ux_channel.host.channel"
    ],
    "type_checking": []
   },

@@ -53,6 +53,7 @@
   "imports_internal": {
    "function_level": [],
    "module_level": [
+    "ux_channel.protocol.types",
     "ux_channel.security.security"
    ],
    "type_checking": []

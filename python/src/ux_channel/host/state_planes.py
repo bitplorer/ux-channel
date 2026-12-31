@@ -228,7 +228,7 @@ class ClientPlane:
     def flush(self, *, notice: Optional[str] = None) -> Result:
         ops = self.take()
         if notice:
-            ops = list(ops) + [toast(str(notice))]
+            ops = list(ops) + [toast(notice)]
         return Result.success(*ops) if ops else Result.success()
 
     def __call__(
