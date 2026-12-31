@@ -20,6 +20,21 @@ def pick(name: str) -> str:
 
 
 WANT = {
+    "again: click": [2, 3, "Copy", True],
+    "again: enter": [2, 3, "Copy", True],
+    "again: down": [2, 3, "Copy", True],
+    "again: up": [2, 3, "Delete", True],
+    "again: up, then enter": [2, 3, "Copy", True],
+    "again: several": [2, 3, "Copy", True],
+    "again: closed by a click outside": [2, 3, "Copy", True],
+    "again: the button closed it": [2, 2, "o", False],
+    "again: escape takes it back": [2, 2, "o", False],
+    "again: went on by key": [2, 2, "after", False],
+    "again: went on by click": [2, 2, "before", False],
+    "again: refused": [2, 2, "o", True],
+    "again: no answer": [2, 2, "o", True],
+    "again: disabled now": [2, 2, "BODY", False],
+    "again: another button now": [2, 2, "BODY", False],
     "menu": ["Copy", ["Cut", "Delete", "Copy", "Delete", "Copy", "Delete", "Delete", "Copy", "Cut", "Cut"], [TOGGLE]],
     "menu: Enter chooses once": [[TOGGLE], "o", [TOGGLE, pick("Cut")]],
     "menu: escape": ["o", [TOGGLE, TOGGLE]],
