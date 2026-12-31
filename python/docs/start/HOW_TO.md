@@ -43,7 +43,7 @@ from fastapi.responses import HTMLResponse
 from ux_channel import Channel, ChannelConfig, Region
 
 app = FastAPI()
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",
@@ -56,7 +56,7 @@ Production:
 
 ```python
 import os
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]),
 )

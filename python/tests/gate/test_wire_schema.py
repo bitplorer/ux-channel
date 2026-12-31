@@ -76,7 +76,7 @@ def valid(name, body):
 
 @pytest.fixture
 def ch():
-    ch = Channel.boot(config=ChannelConfig.development("s" * 40, require_cap=False))
+    ch = Channel(config=ChannelConfig.development("s" * 40, require_cap=False))
 
     @ch.on("ok")
     def ok():
@@ -288,7 +288,7 @@ def intents():
     node = shutil.which("node")
     if node is None:
         pytest.skip("node is not installed")
-    ch = Channel.boot(config=ChannelConfig.development("s" * 40))
+    ch = Channel(config=ChannelConfig.development("s" * 40))
     page = (
         f"<!doctype html><body {attr_string(ch.body_attrs())}>"
         "<button id='button' data-channel-action='ok' data-channel-target='#a' data-channel-args='{\"a\": 1}'>x</button>"

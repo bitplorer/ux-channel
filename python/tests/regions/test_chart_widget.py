@@ -8,7 +8,7 @@ from ux_channel.render.placement import Placement
 
 
 def _ch():
-    return Channel.boot(
+    return Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

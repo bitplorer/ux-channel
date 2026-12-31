@@ -24,7 +24,7 @@ SECRET = "workplace-test-secret-key-32bytes-min!!"
 
 def _boot():
     app = FastAPI()
-    return Channel.boot(
+    return Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=False

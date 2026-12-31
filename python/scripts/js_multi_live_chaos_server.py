@@ -10,7 +10,7 @@ from ux_channel.bridges import ConfettiBridge, CountUpBridge
 from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI(title="js-multi-live-chaos")
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="js-multi-live-chaos-secret-key-32b!",

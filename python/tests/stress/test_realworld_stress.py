@@ -65,7 +65,7 @@ class ShopDB:
 
 def build_shop(db: ShopDB | None = None) -> Channel:
     db = db or ShopDB()
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("Cart:badge")
     def badge(ctx):
@@ -243,7 +243,7 @@ def test_bulkhead_under_burst():
 
 
 def test_patterns_form_ok_fail():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("Form:root")
     def form(ctx):

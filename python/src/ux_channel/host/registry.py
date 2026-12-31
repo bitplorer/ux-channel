@@ -529,7 +529,7 @@ class ActionRegistry:
         from ux_channel.devtools.ticket_revoke import TicketRevocationList
 
         # Revoked tickets, in this process until connect_stores (Redis) or
-        # Channel.boot (shared state store) gives the list a shared store.
+        # Channel (shared state store) gives the list a shared store.
         self.revocations = TicketRevocationList()
         # A call waits this long for its turn, then SyncLockTimeout: in general, and for a component's action.
         self.sync_lock_timeout_s = SYNC_LOCK_TIMEOUT_S
@@ -573,7 +573,7 @@ class ActionRegistry:
             mine = values(self._config)
             other = [n for n in {**mine, **theirs} if mine.get(n) != theirs.get(n) and n != "redis_url"]
             url = theirs.get("redis_url")
-            if url and url != self.redis_url:  # no URL in a config: none is named
+            if url is not None and (url or None) != self.redis_url:  # None names nothing, "" says no Redis
                 other.append("redis_url")
             if other:
                 raise ValueError(

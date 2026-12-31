@@ -30,7 +30,7 @@ SECRET = "csrf-chaos-test-secret-key-32bytes!!!"
 
 def _boot(*, require_channel_header: bool = True, require_cap: bool = True):
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET,
@@ -204,7 +204,7 @@ def test_chaos_mixed_traffic_header_is_hard_gate():
 
 def test_production_asks_for_the_header_by_itself():
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.production(SECRET, allow_memory_stores=True))
+    ch = Channel(app, config=ChannelConfig.production(SECRET, allow_memory_stores=True))
     hits: list[str] = []
     ch.registry.register("add_item", lambda sku: hits.append(sku))
     body = {"v": "1", "action": "add_item", "args": {"sku": "a"}, "cap": ch.mint("add_item", {"sku": "a"})}

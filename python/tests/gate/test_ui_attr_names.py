@@ -72,7 +72,7 @@ def test_the_value_is_checked_under_the_real_name(name):
 
 @pytest.fixture(scope="module")
 def ch():
-    channel = Channel.boot(secret="attr-names-secret-32-characters-x")
+    channel = Channel(secret="attr-names-secret-32-characters-x")
     channel.action("Go")(lambda: None)
     return channel
 

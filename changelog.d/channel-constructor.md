@@ -1,0 +1,7 @@
+- **Breaking:** a Channel starts with `Channel(app)`. `Channel.boot` and `create_channel` are gone.
+  - `Channel.boot(app, …)` → `Channel(app, …)`. `host=` is gone: the kind of app says it. An object that is no FastAPI or Starlette app raises `TypeError`; `Channel(registry)` is `Channel.from_registry(registry)`.
+  - Settings are only on `ChannelConfig`: `Channel(app, path="/x")` → `Channel(app, config=ChannelConfig.development(secret, path="/x"))`, and the same for `environment`, `require_cap`, `redis_url`, `max_in_flight`, `mount_agent_mcp` and all others. `secret=` next to `config=` raises.
+  - Without `config=`, all `UX_CHANNEL_*` variables count, not only `UX_CHANNEL_ENV`. **Check what is set where your app runs.**
+  - `create_channel(config=cfg, app=app)` → `ch = Channel(app, config=cfg)`, then `ch.registry` and `ch.hub`.
+- **Breaking:** the variable `UXCOMPOSE_STATE_STORE` is now `UX_CHANNEL_STATE_FILE`, or `ChannelConfig(state_file=…)`. A start with the old name set raises and names the new one.
+- **Breaking:** a store named in the code wins over the environment, and two in the same place raise. `state_file` on the config was ignored when `REDIS_URL` was set, and so was the variable for the file. `redis_url=""` now means no Redis. `state=` next to a `state_file` on the config raises too; the file was ignored. `Channel.from_registry` raises for a config with `state_file`, which it does not open.

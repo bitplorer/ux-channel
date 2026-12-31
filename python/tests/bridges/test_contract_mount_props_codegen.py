@@ -56,7 +56,7 @@ def test_named_methods_from_contract_args():
         mod = importlib.util.module_from_spec(spec)
         assert spec.loader
         spec.loader.exec_module(mod)
-        ch = Channel.boot(
+        ch = Channel(
             FastAPI(),
             config=ChannelConfig.development(
                 secret="dev-secret-key-32chars-minimum!!!!",

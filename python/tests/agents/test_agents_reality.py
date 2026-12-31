@@ -16,7 +16,7 @@ def _boot(**kw):
     cfg = ChannelConfig.development(
         secret=SECRET, allow_memory_stores=True, require_cap=False, **kw
     )
-    return Channel.boot(app, config=cfg)
+    return Channel(app, config=cfg)
 
 
 def test_human_and_agent_same_handler():
@@ -110,7 +110,7 @@ def test_production_config_defaults_audit():
 
 def test_boot_wires_agents_and_optional_audit():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=False, audit=True

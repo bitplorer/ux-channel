@@ -13,7 +13,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 
 def test_auth_true_accepts_dispatch_principal():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on(name="Sec.x", auth=True)
     async def sec():
@@ -35,7 +35,7 @@ def test_auth_true_accepts_dispatch_principal():
 
 
 def test_async_before_hook_on_async_dispatch():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.before
     async def deny(intent, args):
@@ -55,7 +55,7 @@ def test_async_before_hook_on_async_dispatch():
 
 
 def test_async_after_hook_on_async_dispatch():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     seen = []
 
     @ch.after
@@ -75,7 +75,7 @@ def test_async_after_hook_on_async_dispatch():
 
 
 def test_sync_dispatch_refuses_async_after_hook():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     seen = []
 
     @ch.after
@@ -93,7 +93,7 @@ def test_sync_dispatch_refuses_async_after_hook():
 
 
 def test_async_after_hook_result_still_limited():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     ch.registry.max_ops = 1
 
     @ch.after

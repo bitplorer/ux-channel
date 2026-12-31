@@ -24,7 +24,7 @@ def _channel(cek: str, bind: bool) -> Channel:
     cfg = ChannelConfig.development(
         secret=SECRET, cek=cek, bind_cap_to_principal=bind
     )
-    ch = Channel.boot(config=cfg)
+    ch = Channel(config=cfg)
     assert ch.registry.uses_cap_host() == (cek == "require")
     ch.seen = []
 

@@ -94,7 +94,7 @@ class Post:
 class Site:
     def __init__(self, host="fastapi", uploads=Uploads("files", max_bytes=2_000_000, max_files=2, types=(".PDF",)), **config):
         self.app = HOSTS[host]()
-        self.ch = Channel.boot(self.app, host=host, config=ChannelConfig.development("s" * 40, **config))
+        self.ch = Channel(self.app, config=ChannelConfig.development("s" * 40, **config))
         self.reg = self.ch.registry
         self.seen, self.who, self.fail = [], [], None
 
@@ -167,7 +167,7 @@ def test_no_file_is_an_empty_list():
 
 def test_a_region_takes_files_too():
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.development("s" * 40))
+    ch = Channel(app, config=ChannelConfig.development("s" * 40))
     seen = []
 
     class Docs(Region):

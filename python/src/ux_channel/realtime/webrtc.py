@@ -778,7 +778,7 @@ class IceAccess:
 @dataclass
 class WebRTCPlane:
     """
-    P2P plane attached as ``ch.webrtc`` after ``Channel.boot``.
+    P2P plane attached as ``ch.webrtc`` after ``Channel(app)``.
 
     Application (only these)
     ------------------

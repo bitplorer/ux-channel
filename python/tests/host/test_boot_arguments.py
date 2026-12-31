@@ -1,4 +1,4 @@
-"""Every argument of Channel.boot / create_channel works or raises; none is dropped."""
+"""Every argument of Channel works or raises; none is dropped."""
 
 from __future__ import annotations
 
@@ -12,25 +12,23 @@ from starlette.applications import Starlette
 from ux_channel import Channel, ChannelConfig
 from ux_channel.asgi import fastapi as fastapi_host
 from ux_channel.asgi import starlette as starlette_host
-from ux_channel.host.factory import create_channel
+from ux_channel.host.registry import ActionRegistry
+from ux_channel.host.stores import FileStateStore, MemoryStateStore
+from ux_channel.redis_extra import RedisStateStore
 
 SECRET = "test-secret-key-32chars-minimum!!"
+apps = pytest.mark.parametrize("app_type", [FastAPI, Starlette])
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch):
+    for name in ("REDIS_URL", "UX_CHANNEL_SECRET", "UX_CHANNEL_STATE_FILE", "UXCOMPOSE_STATE_STORE"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _cfg(**kw) -> ChannelConfig:
     kw = {"address_limit_per_minute": 1, "address_limit_burst": 1, **kw}
     return ChannelConfig.development(secret=SECRET, enforce_same_origin=False, **kw)
-
-
-def _boot(app, **kw):
-    return Channel.boot(app, **kw).registry
-
-
-def _create(app, **kw):
-    return create_channel(app=app, **kw)[0]
-
-
-both = pytest.mark.parametrize("boot", [_boot, _create], ids=["boot", "create_channel"])
 
 
 def _second_client_status(app) -> int:
@@ -44,149 +42,174 @@ def _second_client_status(app) -> int:
     return statuses[2]
 
 
-@both
-@pytest.mark.parametrize("host, app_type", [("fastapi", FastAPI), ("starlette", Starlette)])
-def test_trusted_proxy_reaches_the_mount(boot, host, app_type):
+@apps
+def test_trusted_proxy_reaches_the_mount(app_type):
     app = app_type()
-    boot(app, config=_cfg(), host=host, trusted_proxy=True)
+    with pytest.warns(UserWarning, match="X-Forwarded-For"):
+        Channel(app, config=_cfg(), trusted_proxy=True)
     assert _second_client_status(app) != 429
 
 
-def test_forwarded_client_is_ignored_by_default():
-    app = FastAPI()
-    _boot(app, config=_cfg())
+@apps
+def test_forwarded_client_is_ignored_by_default(app_type):
+    app = app_type()
+    Channel(app, config=_cfg())
     assert _second_client_status(app) == 429
 
 
-@both
-@pytest.mark.parametrize("host, app_type", [("fastapi", FastAPI), ("starlette", Starlette)])
-def test_trusted_proxy_warns_at_boot(boot, host, app_type):
-    with pytest.warns(UserWarning, match="X-Forwarded-For"):
-        boot(app_type(), config=_cfg(), host=host, trusted_proxy=True)
-
-
-@both
-@pytest.mark.parametrize("given, configured, mounted", [
-    (None, True, True), (False, True, False), (True, False, True), (None, False, False),
-])
-def test_mount_agent_mcp_wins_over_the_config_when_given(boot, given, configured, mounted):
+@pytest.mark.parametrize("mcp", [True, False])
+def test_the_config_and_static_path_reach_the_mount(mcp):
     app = FastAPI()
-    boot(app, config=_cfg(mount_agent_mcp=configured), mount_agent_mcp=given)
-    assert (TestClient(app).get("/ux-channel/mcp/tools").status_code != 404) is mounted
-
-
-@both
-def test_other_mount_options_reach_the_mount(boot):
-    app = FastAPI()
-    boot(app, config=_cfg(), mount_agent_mcp=True, static_path="/files")
+    Channel(app, config=_cfg(mount_agent_mcp=mcp), static_path="/files")
     client = TestClient(app)
-    assert client.get("/ux-channel/mcp/tools").status_code == 401  # mounted, needs a token
+    assert client.get("/ux-channel/mcp/tools").status_code == (401 if mcp else 404)  # 401: needs a token
     assert client.get("/files/ux-channel.js").status_code == 200
 
 
-@both
-@pytest.mark.parametrize("option", ["trusted_proxy", "static_path", "mount_agent_mcp"])
-def test_mount_option_without_an_app_raises(boot, option):
-    with pytest.raises(TypeError, match=option):
-        boot(None, config=_cfg(), **{option: True})
+@pytest.mark.parametrize("option", ["trusted_proxy", "static_path"])
+def test_mount_option_without_an_app_raises(option):
+    with pytest.raises(TypeError, match=f"{option}: needs an app"):
+        Channel(config=_cfg(), **{option: True})
 
 
-@both
-def test_option_the_host_does_not_take_raises(boot):
+def test_option_the_host_does_not_take_raises():
     with pytest.raises(TypeError, match="static_path"):
-        boot(Starlette(), config=_cfg(), host="starlette", static_path="/files")
+        Channel(Starlette(), config=_cfg(), static_path="/files")
 
 
-@both
-@pytest.mark.parametrize("option", ["require_principal", "max_ops", "no_such_option"])
-def test_config_field_next_to_a_config_raises(boot, option):
+@pytest.mark.parametrize("option", ["path", "environment", "require_cap", "redis_url", "max_ops", "host", "no_such_option"])
+def test_what_belongs_on_the_config_raises(option):
     with pytest.raises(TypeError, match=option):
-        boot(None, config=_cfg(), **{option: 7})
+        Channel(secret=SECRET, **{option: 7})
 
 
-@both
-def test_production_without_config_uses_config_fields(boot):
-    base = {"secret": SECRET, "environment": "production", "allow_memory_stores": True}
-    reg = boot(None, **base, max_ops=7, require_principal=True)
-    assert (reg.max_ops, reg.require_principal) == (7, True)
-    with pytest.raises(TypeError, match="no_such_option"):
-        boot(None, **base, no_such_option=1)
+@pytest.mark.parametrize("wrong", [ActionRegistry(SECRET), SECRET, object()], ids=["registry", "secret", "object"])
+def test_something_else_than_an_app_raises(wrong):
+    with pytest.raises(TypeError, match=r"FastAPI or Starlette app, not \w+\..*from_registry") as err:
+        Channel(wrong)
+    assert SECRET not in str(err.value)
 
 
-@both
-@pytest.mark.parametrize(
-    "option, value",
-    [
-        ("path", "/other"),
-        ("environment", "production"),
-        ("require_cap", False),
-        ("secret", "another-secret-key-32chars-minimum!!"),
-    ],
-)
-def test_argument_that_contradicts_config_raises(boot, option, value):
-    with pytest.raises(ValueError, match=option) as err:
-        boot(None, config=_cfg(), **{option: value})
-    assert SECRET not in str(err.value) and str(value) not in str(err.value).split()
+def test_secret_next_to_a_config_raises():
+    with pytest.raises(ValueError, match="secret=: config= has one") as err:
+        Channel(config=_cfg(), secret=SECRET)
+    assert SECRET not in str(err.value)
 
 
-@both
-def test_argument_that_repeats_config_is_fine(boot):
-    reg = boot(None, config=_cfg(path="/x"), secret=SECRET, path="/x/", require_cap=True)
-    assert reg.config.path == "/x"
+@pytest.mark.parametrize("more", [{}, {"config": _cfg()}])
+def test_an_empty_secret_raises(more):
+    with pytest.raises(ValueError, match="secret is empty"):
+        Channel(secret="", **more)
 
 
-@both
-def test_auth_resolver_works_in_production_without_config(boot):
+def test_the_stores_and_the_resolver_are_used():
     def resolver(_request):
         return None
 
-    reg = boot(
-        None,
-        secret=SECRET,
-        environment="production",
-        allow_memory_stores=True,
-        auth_resolver=resolver,
-    )
-    assert reg.auth_resolver is resolver
+    nonces, keys, state = object(), object(), {}
+    ch = Channel(config=_cfg(cek="off"), nonce_store=nonces, idempotency_store=keys, state=state, auth_resolver=resolver)
+    reg = ch.registry
+    assert (reg.nonce_store, reg.idempotency_store, reg.auth_resolver) == (nonces, keys, resolver)
+    assert ch.state is state
 
 
-@both
-@pytest.mark.parametrize("value", [True, False])
-@pytest.mark.parametrize("more", [{}, {"environment": "production", "allow_memory_stores": True}, {"config": _cfg()}])
-def test_the_removed_expose_internal_errors_raises(boot, more, value):
-    with pytest.raises(TypeError, match="expose_internal_errors"):
-        boot(None, secret=SECRET, expose_internal_errors=value, **more)
+@pytest.mark.parametrize("environment", ["development", "production"])
+def test_without_a_config_the_variables_count(monkeypatch, environment):
+    given = {"ENV": environment, "PATH": "/x", "MAX_OPS": "7", "REQUIRE_CAP": "0", "ALLOW_MEMORY_STORES": "1"}
+    for name, value in given.items():
+        monkeypatch.setenv(f"UX_CHANNEL_{name}", value)
+    ch = Channel(secret=SECRET)
+    cfg = ch.config
+    assert (cfg.environment, cfg.path, cfg.max_ops, cfg.require_cap) == (environment, "/x", 7, False)
+    assert (cfg.secret, ch.path) == (SECRET, "/x")
+    monkeypatch.setenv("UX_CHANNEL_SECRET", "another-secret-key-32chars-minimum!!")
+    assert Channel().config.secret == "another-secret-key-32chars-minimum!!"
+    assert Channel(config=_cfg()).config.path == "/ux-channel"  # a config wins over them
 
 
-def test_boot_without_secret_uses_path_and_require_cap():
-    ch = Channel.boot(path="/x", require_cap=False)
-    assert ch.path == "/x"
-    assert ch.config.require_cap is False
+def test_production_without_a_secret_raises(monkeypatch):
+    monkeypatch.setenv("UX_CHANNEL_ENV", "production")
+    with pytest.raises(ValueError, match="UX_CHANNEL_SECRET"):
+        Channel()
 
 
-def test_boot_without_a_config_takes_config_fields():
-    ch = Channel.boot(secret=SECRET, action_timeout_s=5.0, max_ops=5)
-    assert (ch.registry.action_timeout_s, ch.registry.max_ops) == (5.0, 5)
-    with pytest.raises(TypeError, match="no_such_option: unknown option"):
-        Channel.boot(secret=SECRET, no_such_option=1)
+@pytest.mark.parametrize("where", ["variable", "config", "config wins"])
+def test_the_state_file(monkeypatch, tmp_path, where):
+    file, other = tmp_path / "state.sqlite", tmp_path / "other.sqlite"
+    if where != "config":
+        monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(file if where == "variable" else other))
+    ch = Channel(config=_cfg(state_file=None if where == "variable" else str(file)))
+    try:
+        assert isinstance(ch.state, FileStateStore)
+        assert file.exists() and not other.exists()
+    finally:
+        ch.state.close()
 
 
-@both
-@pytest.mark.parametrize("more", [{}, {"environment": "production"}, {"config": True}])
-def test_an_empty_secret_raises(boot, more):
-    more = {**more, "config": _cfg()} if "config" in more else more
-    with pytest.raises(ValueError, match="secret is empty"):
-        boot(None, secret="", **more)
+REDIS = "redis://127.0.0.1:6390/3"  # never connected
+
+
+def _both_variables(monkeypatch, tmp_path):
+    monkeypatch.setenv("REDIS_URL", REDIS)
+    monkeypatch.setenv("UX_CHANNEL_STATE_FILE", str(tmp_path / "variable.sqlite"))
+
+
+def test_the_store_named_in_the_code_wins_over_the_environment(monkeypatch, tmp_path):
+    _both_variables(monkeypatch, tmp_path)
+    ch = Channel(config=_cfg(state_file=str(tmp_path / "state.sqlite")))
+    try:
+        assert isinstance(ch.state, FileStateStore) and (tmp_path / "state.sqlite").exists()
+        assert ch.registry.redis_url == REDIS  # used Caps and all the rest: the code names nothing else for them
+    finally:
+        ch.state.close()
+    ch = Channel(config=_cfg(redis_url="redis://127.0.0.1:6391/0"))
+    assert isinstance(ch.state, RedisStateStore) and ch.registry.redis_url.endswith(":6391/0")
+    ch = Channel(config=_cfg(redis_url="", state_file=""))
+    assert isinstance(ch.state, MemoryStateStore) and ch.registry.redis_url is None
+    assert not (tmp_path / "variable.sqlite").exists()
+
+
+@pytest.mark.parametrize("start", ["config", "variables"])
+def test_state_wins_over_both_variables(monkeypatch, tmp_path, start):
+    _both_variables(monkeypatch, tmp_path)
+    monkeypatch.setenv("UX_CHANNEL_ENV", "development")
+    mine = MemoryStateStore()
+    ch = Channel(config=_cfg() if start == "config" else None, state=mine)
+    assert ch.state is mine and ch.registry.redis_url == REDIS
+
+
+def test_state_and_a_state_file_in_the_code_raise(tmp_path):
+    with pytest.raises(ValueError, match="state= and state_file.*both"):
+        Channel(config=_cfg(state_file=str(tmp_path / "state.sqlite")), state=MemoryStateStore())
+    Channel(config=_cfg(redis_url=REDIS), state=MemoryStateStore())
+
+
+@pytest.mark.parametrize("start", ["config", "variables", "variables next to a config"])
+def test_two_stores_named_in_one_place_raise(monkeypatch, tmp_path, start):
+    if start == "config":
+        with pytest.raises(ValueError, match="redis_url.*state_file.*both"):
+            _cfg(redis_url=REDIS, state_file=str(tmp_path / "state.sqlite"))
+        return
+    _both_variables(monkeypatch, tmp_path)
+    monkeypatch.setenv("UX_CHANNEL_ENV", "development")
+    with pytest.raises(ValueError, match="REDIS_URL.*UX_CHANNEL_STATE_FILE.*both"):
+        Channel(config=_cfg() if start.endswith("config") else None)
+
+
+def test_from_registry_takes_no_state_file(tmp_path):
+    config = _cfg(state_file=str(tmp_path / "state.sqlite"))
+    for state in (None, MemoryStateStore()):
+        with pytest.raises(ValueError, match="from_registry does not open it"):
+            Channel.from_registry(ActionRegistry.from_config(config), state=state)
+
+
+def test_the_old_name_of_the_state_file_raises(monkeypatch):
+    monkeypatch.setenv("UXCOMPOSE_STATE_STORE", "state.sqlite")
+    with pytest.raises(ValueError, match="UX_CHANNEL_STATE_FILE"):
+        Channel(config=_cfg())
 
 
 BAD_ENVIRONMENTS = ["Production", "prod", "staging", ""]
-
-
-@both
-@pytest.mark.parametrize("name", BAD_ENVIRONMENTS)
-def test_an_unknown_environment_raises(boot, name):
-    with pytest.raises(ValueError, match="environment must be"):
-        boot(None, secret=SECRET, environment=name)
 
 
 @pytest.mark.parametrize("name", BAD_ENVIRONMENTS)
@@ -197,10 +220,9 @@ def test_no_config_has_an_unknown_environment(name):
         dataclasses.replace(_cfg(), environment=name)
 
 
-@both
-def test_starlette_refuses_a_config_with_mcp_routes(boot):
+def test_starlette_refuses_a_config_with_mcp_routes():
     with pytest.raises(TypeError, match="mount_agent_mcp"):
-        boot(Starlette(), config=_cfg(mount_agent_mcp=True), host="starlette")
+        Channel(Starlette(), config=_cfg(mount_agent_mcp=True))
 
 
 @pytest.mark.parametrize("name", ["prod", "staging", "dev"])
@@ -226,7 +248,7 @@ def test_the_environment_variable_defaults_to_strict_production(monkeypatch, nam
 ])
 def test_mount_channel_path_and_config_must_agree(mount, app_type):
     cfg = _cfg(path="/x")
-    reg = create_channel(config=cfg)[0]
+    reg = Channel(config=cfg).registry
     with pytest.raises(ValueError, match="path"):
         mount(app_type(), reg, path="/other", config=cfg)
     for given in ({}, {"path": "/x/"}):
@@ -235,50 +257,32 @@ def test_mount_channel_path_and_config_must_agree(mount, app_type):
         assert TestClient(app).get("/x/health").status_code == 200
 
 
-hosts = pytest.mark.parametrize("host, app_type", [("fastapi", FastAPI), ("starlette", Starlette)])
-
-
-@hosts
-def test_a_start_that_fails_adds_no_routes(host, app_type):
+@apps
+def test_a_start_that_fails_adds_no_routes(app_type):
     app = app_type()
     before, lifespan = list(app.routes), app.router.lifespan_context
     with pytest.raises(ModuleNotFoundError):
-        Channel.boot(app, host=host, config=_cfg(regions="no_such_package"))
+        Channel(app, config=_cfg(regions="no_such_package"))
     assert (app.routes, app.router.lifespan_context) == (before, lifespan)
-    ch = Channel.boot(app, host=host, config=_cfg())
+    ch = Channel(app, config=_cfg())
     assert app.state.ux_channel_registry is ch.registry
 
 
-def test_a_start_with_the_wrong_host_can_be_tried_again():
-    app = Starlette()
-    with pytest.raises(AttributeError):
-        Channel.boot(app, config=_cfg())
-    assert app.routes == []
-    Channel.boot(app, host="starlette", config=_cfg())
-    assert TestClient(app).get("/ux-channel/health").status_code == 200
-
-
-@pytest.mark.parametrize("option", [{"static_path": "files"}, {"path": "calls"}], ids=["static_path", "path"])
-def test_a_mount_with_a_wrong_path_adds_no_routes(option):
+def test_a_mount_with_a_wrong_path_adds_no_routes():
     app = FastAPI()
     before, lifespan = list(app.routes), app.router.lifespan_context
-    with pytest.raises((AssertionError, ValueError)):
-        Channel.boot(app, environment="development", **option)
+    with pytest.raises(AssertionError):
+        Channel(app, config=_cfg(), static_path="files")
     assert (app.routes, app.router.lifespan_context) == (before, lifespan)
 
 
-@hosts
-def test_two_channels_of_one_app_need_two_paths(host, app_type):
+@apps
+def test_two_channels_of_one_app_need_two_paths(app_type):
     app = app_type()
-    Channel.boot(app, host=host, config=_cfg())
+    Channel(app, config=_cfg())
     before = list(app.routes)
     with pytest.raises(ValueError, match="another Channel answers at /ux-channel"):
-        Channel.boot(app, host=host, config=_cfg())
+        Channel(app, config=_cfg())
     assert app.routes == before
-    Channel.boot(app, host=host, config=_cfg(path="/second"))
+    Channel(app, config=_cfg(path="/second"))
     assert TestClient(app).get("/second/health").status_code == 200
-
-
-def test_production_boot_without_secret_raises():
-    with pytest.raises(ValueError, match="secret"):
-        Channel.boot(environment="production")

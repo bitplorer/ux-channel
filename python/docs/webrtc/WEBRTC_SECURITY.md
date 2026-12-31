@@ -23,7 +23,7 @@ Practical checklist + answers to **DTLS certificate pinning**, **simulcast**, an
 
 ```python
 cfg = ChannelConfig.production(os.environ["UX_CHANNEL_SECRET"])
-ch = Channel.boot(app, config=cfg)
+ch = Channel(app, config=cfg)
 ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 # body: ch.body_attrs(webrtc="lobby", webrtc_ticket=ticket)
 ```

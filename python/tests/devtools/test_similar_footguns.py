@@ -7,7 +7,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 
 def test_revalidate_skips_unknown_region_partial_ok():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("ok.r")
     def ok_r(ctx):
@@ -27,7 +27,7 @@ def test_revalidate_skips_unknown_region_partial_ok():
 
 def test_an_action_whose_regions_are_all_unknown_says_that_the_page_is_old():
     """The action has run, so it is no failure. Its own notice is a warning, next to the one about the page."""
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on(name="A.ghost")
     def ghost():
@@ -41,7 +41,7 @@ def test_an_action_whose_regions_are_all_unknown_says_that_the_page_is_old():
 
 
 def test_region_uid_overwrite_last_wins():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.region("same")
     def a(ctx):
@@ -67,7 +67,7 @@ def test_encode_result_shaped_dict():
 
 
 def test_sign_unknown_action_still_mints_but_validates_name():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     # does not raise — boot order may mint before register
     cap = ch.mint("Future.action", {"a": 1})
     assert isinstance(cap, str) and len(cap) > 10

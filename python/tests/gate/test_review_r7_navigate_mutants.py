@@ -57,7 +57,7 @@ def _boot(hosts: tuple[str, ...], *, redis: bool = False):
         agent_principal=Principal(id="agent", scopes=()),
         agent_rooms=("board",),
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     holder: dict[str, dict] = {"op": {"op": "navigate", "href": "/"}}
 
     @ch.on("Go")

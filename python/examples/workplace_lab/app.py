@@ -32,7 +32,7 @@ ENV = os.environ.get("UX_CHANNEL_ENV", "development").lower()
 if ENV == "production":
     SECRET = os.environ["UX_CHANNEL_SECRET"]  # the one above is public
 app = FastAPI(title="Workplace Lab")
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret=SECRET,

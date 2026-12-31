@@ -54,7 +54,7 @@ def test_preflight_rejects_cxb_content_type():
 
 def test_safe_html_and_mark_safe():
     assert isinstance(mark_safe("<b>x</b>"), SafeHtml)
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     r = ch.patch("X:root", mark_safe("<em>ok</em>"))
     assert r.ok and "<em>ok</em>" in r.ops[0]["html"]
 
@@ -62,7 +62,7 @@ def test_safe_html_and_mark_safe():
 def test_link_and_submit():
     from ux_channel.render.kit import demo_link, demo_submit
 
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     ch.register("X.do", lambda: Result.success())
     a = demo_link(ch, "Go", "X.do", args={"a": 1}, target="X:root")
     assert "data-channel-action=" in a and "Go" in a and a.startswith("<a ")
@@ -70,7 +70,7 @@ def test_link_and_submit():
 
 
 def test_page_auto_dev_inspector():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     html = demo_page(ch, "<p>x</p>")
     assert "data-channel-dev" in html
     assert "ux-inspector.js" in html

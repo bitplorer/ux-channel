@@ -8,17 +8,19 @@ from fastapi import FastAPI
 
 from ux_channel import Channel, ChannelConfig
 from ux_channel.devtools.cli import main
-from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import ActionRegistry
 
 SECRET = "Zr8-kQ2vX_1mB7tLw5cN9pYd3hJf6gSA"
-MEMORY = {"allow_memory_stores": True}
 WAYS = {
-    "boot": lambda **kw: Channel.boot(FastAPI(), secret=SECRET, **MEMORY, **kw).registry.config,
-    "boot without an app": lambda **kw: Channel.boot(secret=SECRET, **MEMORY, **kw).registry.config,
-    "create_channel": lambda **kw: create_channel(app=FastAPI(), secret=SECRET, **MEMORY, **kw)[0].config,
+    "with an app": lambda: Channel(FastAPI(), secret=SECRET).config,
+    "without an app": lambda: Channel(secret=SECRET).config,
 }
 every_way = pytest.mark.parametrize("build", WAYS.values(), ids=WAYS)
+
+
+@pytest.fixture(autouse=True)
+def _memory(monkeypatch):
+    monkeypatch.setenv("UX_CHANNEL_ALLOW_MEMORY_STORES", "1")
 
 
 @every_way
@@ -30,26 +32,15 @@ def test_the_variable_starts_production(monkeypatch, build):
 
 
 @every_way
-def test_an_argument_wins_over_the_variable(monkeypatch, build):
-    monkeypatch.setenv("UX_CHANNEL_ENV", "development")
-    assert build(environment="production").environment == "production"
-
-
-@pytest.mark.parametrize("build", [Channel.boot, create_channel])
 def test_the_log_says_so_when_nobody_chose_development(monkeypatch, caplog, build):
     monkeypatch.delenv("UX_CHANNEL_ENV", raising=False)
-    build(secret=SECRET, environment="development")
-    assert "UX_CHANNEL_ENV" not in caplog.text
-    build(secret=SECRET)
-    assert caplog.text.count("environment is development: set UX_CHANNEL_ENV=production on a public server") == 1
+    build()
+    assert caplog.records[0].getMessage() == "environment is development: set UX_CHANNEL_ENV=production on a public server"
+    assert caplog.text.count("UX_CHANNEL_ENV") == 1
     caplog.clear()
     monkeypatch.setenv("UX_CHANNEL_ENV", "development")
-    build(secret=SECRET)
+    build()
     assert "UX_CHANNEL_ENV" not in caplog.text
-
-def test_boot_with_development_wins_over_the_variable(monkeypatch):
-    monkeypatch.setenv("UX_CHANNEL_ENV", "production")
-    assert WAYS["boot"](environment="development").environment == "development"
 
 
 @every_way
@@ -63,8 +54,7 @@ def test_a_config_wins_over_the_variable(monkeypatch):
     monkeypatch.setenv("UX_CHANNEL_ENV", "production")
     config = ChannelConfig.development(SECRET)
     for reg in (
-        Channel.boot(config=config).registry,
-        create_channel(config=config)[0],
+        Channel(config=config).registry,
         ActionRegistry.from_config(config),
     ):
         assert reg.config.environment == "development"

@@ -81,7 +81,7 @@ def test_edit_concurrent_increments_usually_win_or_conflict():
 
 
 def test_draft_edit_and_merge():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     with ch.draft.edit("n", default=0) as slot:
         slot.value += 10
     assert ch.draft.get("n") == 10
@@ -123,7 +123,7 @@ def test_async_with_edit():
 def test_draft_async_with_edit_in_action():
     from ux_channel import Intent
 
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on(name="A.bump")
     async def bump():

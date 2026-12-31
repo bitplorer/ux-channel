@@ -22,5 +22,5 @@ def test_the_app_of_a_finished_test_is_freed(nth):
     gc.collect()
     assert [app for app in _past if app() is not None] == []
     app = FastAPI()
-    Channel.boot(app, config=ChannelConfig.development("dev-secret-key-32chars-minimum!!!!"))
+    Channel(app, config=ChannelConfig.development("dev-secret-key-32chars-minimum!!!!"))
     _past.append(weakref.ref(app))

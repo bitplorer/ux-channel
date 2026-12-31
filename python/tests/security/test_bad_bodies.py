@@ -32,13 +32,13 @@ class Site:
         cfg = ChannelConfig.development(SECRET, require_cap=False, **fields)
         self.ran = []
         if host == "asgi":
-            ch = Channel.boot(config=cfg)
+            ch = Channel(config=cfg)
 
             async def app(scope, receive, send):
                 await handle_action_asgi(scope, receive, send, ch.registry)
         else:
             app = {"fastapi": FastAPI, "starlette": Starlette}[host]()
-            ch = Channel.boot(app, host=host, config=cfg)
+            ch = Channel(app, config=cfg)
             # No budget: these tests make more calls than one allows.
             app.state.uid_agent_policy = AgentPolicy(
                 allow_all=True, max_calls_per_session=10**6, max_calls_per_minute=10**6

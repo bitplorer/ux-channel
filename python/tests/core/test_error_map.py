@@ -53,7 +53,7 @@ def test_render_error_is_500():
 
 def test_fastapi_action_status_uses_map():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )

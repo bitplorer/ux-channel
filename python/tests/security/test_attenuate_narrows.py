@@ -109,7 +109,7 @@ def test_empty_parent_is_refused(caps):
 
 def test_empty_parent_cap_never_becomes_a_root_control():
     config = ChannelConfig.development(secret=SECRET, allow_memory_stores=True)
-    ch = Channel.boot(FastAPI(), config=config)
+    ch = Channel(FastAPI(), config=config)
     with pytest.raises(CapError):
         attenuate_control(ch, "pay", parent_cap="", trust_order_id="1")
 

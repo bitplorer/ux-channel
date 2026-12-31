@@ -23,7 +23,7 @@ class BridgeFactoryMixin:
 
     def __init__(self, ch: Any, id: str | None = None, **kwargs: Any) -> None:
         if ch is None:
-            raise ValueError(f"{type(self).__name__} requires a Channel (Channel.boot)")
+            raise ValueError(f"{type(self).__name__} requires a Channel")
         self.ch = ch
         auto_register = kwargs.pop("auto_register", True)
         self._defaults = {k: v for k, v in kwargs.items() if v is not None}

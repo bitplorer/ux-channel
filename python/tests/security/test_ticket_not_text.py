@@ -15,7 +15,7 @@ BAD = "abc\ud800.def.ghi"
 
 @pytest.fixture
 def ch():
-    return Channel.boot(config=ChannelConfig.production(
+    return Channel(config=ChannelConfig.production(
         secret="prod-secret-key-at-least-32-chars!!", allow_memory_stores=True,
     ))
 

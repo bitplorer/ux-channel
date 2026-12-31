@@ -35,7 +35,7 @@ def _boot(cek: str) -> tuple[Channel, FastAPI, list[dict]]:
         ws_require_origin=False,
         push_require_auth=False,
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     seen: list[dict] = []
 
     def _record(ctx, principal, **extra):

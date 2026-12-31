@@ -45,7 +45,7 @@ def _boot(mode: str, **cfg_kw):
         cek=mode,
         **cfg_kw,
     )
-    return Channel.boot(FastAPI(), config=cfg)
+    return Channel(FastAPI(), config=cfg)
 
 
 def test_arch_package_is_gone():
@@ -73,7 +73,7 @@ def test_require_cap_machine_is_cek_runtime_host():
 
 
 def test_default_boot_cap_authority_is_cek_runtime_host():
-    """Channel.boot default decide is the cek-runtime Host façade (ADR 0010/0011)."""
+    """Channel(app) default decide is the cek-runtime Host façade (ADR 0010/0011)."""
     from fastapi import FastAPI
 
     from ux_channel import Channel, ChannelConfig
@@ -84,7 +84,7 @@ def test_default_boot_cap_authority_is_cek_runtime_host():
         require_cap=True,
     )
     assert cfg.cek == "require"
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
     caps = ch.registry._caps
     assert type(caps).__name__ == "CekHostCapService"
     assert caps.kernel_ssot == "cek-runtime"
@@ -93,15 +93,11 @@ def test_default_boot_cap_authority_is_cek_runtime_host():
     assert caps.runtime_kernel is None
 
 
-def test_factory_fallback_default_require():
-    from ux_channel.host.factory import create_channel
+def test_factory_fallback_default_require(monkeypatch):
+    from ux_channel import Channel
 
-    reg, _hub = create_channel(
-        secret=SECRET,
-        environment="development",
-        app=None,
-        host=None,
-    )
+    monkeypatch.delenv("UX_CHANNEL_CEK", raising=False)
+    reg = Channel(secret=SECRET).registry
     assert type(reg._caps).__name__ == "CekHostCapService"
     assert reg._caps.kernel_ssot == "cek-runtime"
     assert reg._caps.runtime_kernel is None
@@ -194,7 +190,7 @@ def test_effect_graph_refused_without_cap_on_require():
         require_cap=False,
         cek="require",
     )
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
 
     @ch.registry.action("paint")
     def paint():
@@ -219,7 +215,7 @@ def test_effect_graph_projects_after_cap_on_require():
         require_cap=True,
         cek="require",
     )
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
 
     @ch.registry.action("paint")
     def paint():
@@ -306,7 +302,6 @@ def test_require_previous_secrets_refuses_loudly():
         bind_runtime_host,
     )
     from ux_channel.host.config import ChannelConfig
-    from ux_channel.host.factory import create_channel
 
     with pytest.raises((ValueError, RuntimeError), match="previous_secrets"):
         ChannelConfig.development(
@@ -322,15 +317,6 @@ def test_require_previous_secrets_refuses_loudly():
 
     with pytest.raises(RuntimeError, match="previous_secrets"):
         CekHostCapService(ROTATION_NEW, previous_secrets=[PREVIOUS])
-
-    with pytest.raises((ValueError, RuntimeError), match="previous_secrets"):
-        create_channel(
-            secret=ROTATION_NEW,
-            environment="development",
-            app=None,
-            host=None,
-            previous_secrets=[PREVIOUS],
-        )
 
     assert "HMAC previous_secrets" in PREVIOUS_SECRETS_REQUIRE_MSG
 
@@ -362,7 +348,7 @@ def test_classic_off_previous_secrets_still_rotates():
         require_cap=True,
         cek="off",
     )
-    old = Channel.boot(FastAPI(), config=old_cfg)
+    old = Channel(FastAPI(), config=old_cfg)
 
     @old.on
     def hi():
@@ -377,7 +363,7 @@ def test_classic_off_previous_secrets_still_rotates():
         cek="off",
         previous_secrets=(PREVIOUS,),
     )
-    ch = Channel.boot(FastAPI(), config=new_cfg)
+    ch = Channel(FastAPI(), config=new_cfg)
     assert type(ch.registry._caps) is CapService
     ch.registry.replace("hi", hi)
     r = ch.registry.dispatch(Intent(action="hi", args={}, cap=cap))

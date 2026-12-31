@@ -16,7 +16,7 @@ from fastapi import FastAPI
 
 def _ch():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )

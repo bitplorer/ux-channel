@@ -80,7 +80,7 @@ def _boot(policy: str):
         agent_rooms=(_MCP_TOPIC.removeprefix("mcp.resource."),),
         ws_require_origin=False,
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     holder = {"html": ""}
 
     @ch.on("Show.html")

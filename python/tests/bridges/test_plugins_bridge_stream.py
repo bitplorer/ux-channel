@@ -1,6 +1,6 @@
 """Advanced stage tests: plugins, bridge helpers, SSE formatting."""
 
-from ux_channel import Result, create_channel
+from ux_channel import Result
 from ux_channel.bridge.bridge_api import (
     mount_html,
     mount_ops,

@@ -16,7 +16,7 @@ def _colors(result) -> list:
 
 
 def _boot(*, take: bool):
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET))
+    ch = Channel(config=ChannelConfig.development(secret=SECRET))
     st = state(ch)
     gate = asyncio.Event()
 
@@ -72,7 +72,7 @@ def test_queued_client_ops_reach_own_result_and_do_not_pile_up():
 
 
 def test_sync_dispatch_drains_into_its_result():
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET))
+    ch = Channel(config=ChannelConfig.development(secret=SECRET))
     st = state(ch)
 
     @ch.on
@@ -89,7 +89,7 @@ def test_sync_dispatch_drains_into_its_result():
 
 
 def test_failed_action_drops_its_client_ops():
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET))
+    ch = Channel(config=ChannelConfig.development(secret=SECRET))
     st = state(ch)
 
     @ch.on
@@ -107,7 +107,7 @@ def test_failed_action_drops_its_client_ops():
 
 
 def _fresh():
-    return state(Channel.boot(config=ChannelConfig.development(secret=SECRET)))
+    return state(Channel(config=ChannelConfig.development(secret=SECRET)))
 
 
 def test_ops_queued_outside_a_dispatch_reach_no_request():
@@ -143,7 +143,7 @@ def test_background_worker_outside_a_dispatch_does_not_grow():
 
 
 def test_ops_set_after_the_dispatch_returned_are_dropped():
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET))
+    ch = Channel(config=ChannelConfig.development(secret=SECRET))
     st = state(ch)
     seen = {}
 
@@ -174,7 +174,7 @@ def test_ops_set_after_the_dispatch_returned_are_dropped():
 def test_returned_failure_drops_its_client_ops():
     from ux_channel.protocol.types import Result
 
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET))
+    ch = Channel(config=ChannelConfig.development(secret=SECRET))
     st = state(ch)
 
     @ch.on

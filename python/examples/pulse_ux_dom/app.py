@@ -31,7 +31,7 @@ from ux_channel.render.kit import (
 from ux_channel.render.response import HTMLResponse
 
 app = FastAPI(title="Pulse × ux-dom", version="0.1.0")
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="pulse-ux_dom-demo-secret-key-32ch!",

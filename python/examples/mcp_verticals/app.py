@@ -31,7 +31,7 @@ SECRET = os.environ.get("UX_CHANNEL_SECRET", "mcp-verticals-secret-key-32bytes!!
 AGENT_TOKEN = os.environ.get("UX_CHANNEL_AGENT_TOKEN", "dev-token")
 
 app = FastAPI(title="MCP Verticals")
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret=SECRET,

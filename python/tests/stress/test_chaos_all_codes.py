@@ -24,7 +24,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 def _boot():
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.development(secret=SECRET))
+    ch = Channel(app, config=ChannelConfig.development(secret=SECRET))
     for code in ERROR_HTTP_STATUS:
 
         def make(c=code):

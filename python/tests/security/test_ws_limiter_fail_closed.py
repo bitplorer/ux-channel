@@ -17,7 +17,6 @@ from starlette.websockets import WebSocketDisconnect
 from ux_channel import Channel, ChannelConfig
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.host.context import Principal
-from ux_channel.host.factory import create_channel
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.protocol.capability import CapError
 from ux_channel.transport.ws_limits import WsRateLimiter, ws_limiter_from_config
@@ -155,7 +154,7 @@ def test_a_failed_sfu_token_is_logged(monkeypatch, caplog, error):
 @pytest.mark.parametrize("error", [PermissionError, ValueError])
 def test_mcp_session_store_error_text_never_reaches_the_client(monkeypatch, error):
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.development(
+    ch = Channel(app, config=ChannelConfig.development(
         secret=SECRET, allow_memory_stores=True, mount_agent_mcp=True, agent_token="tok",
         agent_principal=Principal(id="bot"),
     ))
@@ -239,7 +238,7 @@ def test_rtc_room_full_still_tells_the_peer():
 def _boot(**limits):
     app = FastAPI()
     cfg = ChannelConfig.development(secret=SECRET, enforce_same_origin=False, **limits)
-    Channel.boot(app, config=cfg)
+    Channel(app, config=cfg)
     return TestClient(app)
 
 
@@ -255,14 +254,12 @@ def test_a_later_boot_keeps_this_channels_connect_limit():
 
 
 def _create_then_mount(app, cfg):
-    registry, _ = create_channel(config=cfg, app=None)
-    mount_channel(app, registry)
+    mount_channel(app, Channel(config=cfg).registry)
 
 
 STARTS = {
-    "boot": lambda app, cfg: Channel.boot(app, config=cfg),
-    "create_channel": lambda app, cfg: create_channel(config=cfg, app=app),
-    "create_channel, mounted later": _create_then_mount,
+    "Channel": lambda app, cfg: Channel(app, config=cfg),
+    "Channel, mounted later": _create_then_mount,
     "from_config": lambda app, cfg: mount_channel(
         app, ActionRegistry.from_config(cfg), config=cfg
     ),
@@ -314,7 +311,7 @@ def test_visitors_behind_a_proxy_count_apart_only_when_it_is_trusted(trusted_pro
     cfg = ChannelConfig.development(
         secret=SECRET, enforce_same_origin=False, ws_connect_per_minute=2, ws_messages_per_minute=1
     )
-    Channel.boot(app, config=cfg, trusted_proxy=trusted_proxy)
+    Channel(app, config=cfg, trusted_proxy=trusted_proxy)
     client = TestClient(app)
 
     def visit(address):
@@ -334,9 +331,7 @@ def test_visitors_behind_a_proxy_count_apart_only_when_it_is_trusted(trusted_pro
 def test_without_a_config_the_default_limits_hold():
     bare = ActionRegistry(SECRET)
     mount_channel(FastAPI(), bare)
-    created, _ = create_channel(SECRET, app=FastAPI())
-    for limiter in (bare.ws_limiter, created.ws_limiter):
-        assert (limiter.max_connect, limiter.max_messages) == (60, 600)
+    assert (bare.ws_limiter.max_connect, bare.ws_limiter.max_messages) == (60, 600)
 
 
 def test_a_bare_mount_shares_the_limits_through_the_redis_of_the_config(monkeypatch):

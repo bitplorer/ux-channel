@@ -1,4 +1,4 @@
-"""create_channel must not swallow production wire/concurrency failures."""
+"""Channel must not swallow production wire/concurrency failures."""
 
 from __future__ import annotations
 
@@ -6,8 +6,8 @@ import logging
 
 import pytest
 
+from ux_channel import Channel
 from ux_channel.host.config import ChannelConfig
-from ux_channel.host.factory import create_channel
 
 
 SECRET = "factory-configure-secret-32chars!!"
@@ -33,7 +33,7 @@ def test_production_invalid_wire_engine_raises(monkeypatch):
         cek="off",
     )
     with pytest.raises(ValueError, match="bad engine"):
-        create_channel(config=cfg, app=None, host=None)
+        Channel(config=cfg)
 
 
 def test_development_invalid_wire_engine_logs(monkeypatch, caplog):
@@ -50,6 +50,5 @@ def test_development_invalid_wire_engine_logs(monkeypatch, caplog):
         cek="off",
     )
     with caplog.at_level(logging.ERROR, logger="ux_channel.host.factory"):
-        reg, _hub = create_channel(config=cfg, app=None, host=None)
-    assert reg is not None
+        Channel(config=cfg)
     assert any("concurrency/wire configure failed" in r.message for r in caplog.records)

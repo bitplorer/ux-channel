@@ -26,7 +26,7 @@ def _ch(**kw):
         allow_memory_stores=True,
         **kw,
     )
-    return Channel.boot(app, config=cfg), app
+    return Channel(app, config=cfg), app
 
 
 def test_navigate_host_allowlist():

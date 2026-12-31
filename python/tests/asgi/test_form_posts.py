@@ -23,7 +23,7 @@ LIMIT = 4096
 class Site:
     def __init__(self, app_class, host):
         app = app_class()
-        self.ch = Channel.boot(app, host=host, config=ChannelConfig.development(
+        self.ch = Channel(app, config=ChannelConfig.development(
             secret="s" * 40, require_channel_header=True, max_request_bytes=LIMIT, rate_limit_per_minute=0,
         ))
         self.client = TestClient(app, follow_redirects=False, headers={
@@ -159,7 +159,7 @@ def test_a_file_that_the_cap_would_have_to_cover(site):
 @pytest.mark.parametrize("cek", ["require", "off"])
 @pytest.mark.parametrize("many", [False, True])
 def test_a_refused_file_does_not_use_up_a_once_cap(cek, many):
-    ch = Channel.boot(FastAPI(), config=ChannelConfig.development(secret="s" * 40, cek=cek))
+    ch = Channel(FastAPI(), config=ChannelConfig.development(secret="s" * 40, cek=cek))
     ch.registry.verify_form_in_cap = True
     ran = []
     ch.registry.register("Photo.save", lambda photo=None: ran.append(photo) or Result.success())

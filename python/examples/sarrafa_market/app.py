@@ -36,7 +36,7 @@ from ux_channel.render.kit import (
 # ---------------------------------------------------------------------------
 
 app = FastAPI(title="Sarrafa Market · ux-channel")
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",

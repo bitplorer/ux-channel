@@ -23,7 +23,7 @@ def build_soak_app(
     whip_enabled: bool = False,
 ) -> tuple[FastAPI, Channel]:
     """
-    Build Channel.boot app with soak-friendly defaults.
+    Build Channel(app) app with soak-friendly defaults.
 
     * Tickets on by default (production door)
     * Same-origin relaxed for scripted clients
@@ -54,7 +54,7 @@ def build_soak_app(
     object.__setattr__(cfg, "webrtc_require_ticket", webrtc_require_ticket)
 
     app = FastAPI(title="ux-channel-soak", version="0.1.0")
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
 
     @ch.region
     def soak_badge(ctx):  # type: ignore[no-untyped-def]

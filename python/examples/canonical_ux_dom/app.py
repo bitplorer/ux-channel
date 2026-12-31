@@ -31,7 +31,7 @@ if os.environ.get("REDIS_URL"):
     cfg = ChannelConfig.production(_secret).with_redis(os.environ["REDIS_URL"])
 else:
     cfg = ChannelConfig.development(secret=_secret)
-ch = Channel.boot(app, config=cfg)
+ch = Channel(app, config=cfg)
 
 
 class Ticker(Region):

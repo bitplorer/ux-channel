@@ -56,7 +56,7 @@ def app(request):
     config = ChannelConfig.production("test-only-0123456789-abcdefghijklm", allow_memory_stores=True, allowed_origins=[SPA])
     if request.param == "fastapi":
         app = FastAPI()
-        Channel.boot(app, config=config)
+        Channel(app, config=config)
     else:
         app = Starlette()
         mount_channel_starlette(app, ActionRegistry("test-only-0123456789-abcdefghijklm", config=config), config=config)

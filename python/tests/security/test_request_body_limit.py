@@ -27,7 +27,7 @@ def config(**fields):
 
 def fastapi_app():
     app = FastAPI()
-    ch = Channel.boot(app, config=config(
+    ch = Channel(app, config=config(
         whip_enabled=True, mount_agent_mcp=True, agent_token="tok", agent_principal=Principal(id="bot"),
         trace_enabled=True, trace_http=True,
     ))
@@ -37,12 +37,12 @@ def fastapi_app():
 
 def starlette_app():
     app = Starlette()
-    Channel.boot(app, host="starlette", config=config())
+    Channel(app, config=config())
     return app
 
 
 def asgi_app():
-    registry = Channel.boot(config=config()).registry
+    registry = Channel(config=config()).registry
 
     async def app(scope, receive, send):
         await handle_action_asgi(scope, receive, send, registry)
@@ -109,7 +109,7 @@ def test_an_endless_body_is_a_413_at_the_limit(app, path, content_type, headers)
 @pytest.mark.parametrize("app_class, host", [(FastAPI, "fastapi"), (Starlette, "starlette")])
 def test_an_action_can_still_read_the_body_of_its_request(app_class, host):
     app = app_class()
-    ch = Channel.boot(app, host=host, config=config())
+    ch = Channel(app, config=config())
     seen = []
 
     async def echo(**_):
@@ -132,7 +132,7 @@ def test_a_body_that_the_app_has_already_read_is_measured_too(size, status):
         await request.body()
 
     app = FastAPI(dependencies=[Depends(signature_check)])
-    Channel.boot(app, config=config())
+    Channel(app, config=config())
     response = TestClient(app).post(
         "/ux-channel/action", content=iter([b"a" * size]),
         headers={"content-type": "application/json", "x-channel": "1"},
@@ -165,7 +165,7 @@ def test_the_app_may_read_the_body_first(reader, read, kind, answered):
             await first(request)
             return await call_next(request)
 
-    ch = Channel.boot(app, config=config())
+    ch = Channel(app, config=config())
     ch.registry.register("echo", lambda **_: Result.success())
     cap = ch.registry.mint("echo", {})
     if kind == "json":
@@ -195,7 +195,7 @@ def test_half_a_body_is_not_used():
 
 def test_a_room_socket_refuses_a_message_over_its_limit():
     app = FastAPI()
-    Channel.boot(app, config=config(ws_max_message_bytes=LIMIT))
+    Channel(app, config=config(ws_max_message_bytes=LIMIT))
     url = "/ux-channel/rtc/ws?room=lobby&peer=p1"
     with TestClient(app).websocket_connect(url) as ws:
         ws.receive_json()  # hello

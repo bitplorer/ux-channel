@@ -18,7 +18,7 @@ from __future__ import annotations
 from typing import Any
 
 from ux_channel._version import __version__, __version_info__
-from ux_channel.host import Channel, ChannelConfig, Region, RegionBook, create_channel
+from ux_channel.host import Channel, ChannelConfig, Region, RegionBook
 from ux_channel.host.context import ActionContext, Principal, VerifiedContext
 from ux_channel.host.uploads import Uploads
 from ux_channel.protocol import (
@@ -38,7 +38,6 @@ __all__ = [
     "ChannelConfig",
     "Region",
     "RegionBook",
-    "create_channel",
     "CapService",
     "CapError",
     "Intent",

@@ -115,10 +115,10 @@ def check_start(registry: Any) -> None:
     """When an app starts, else at its first action: refuse regions that no Channel loaded, log what is not as safe as it looks."""
     config = registry.config
     if getattr(config, "regions", None) and registry.channel is None:
-        raise ValueError("regions: only a Channel loads them; use Channel.boot or Channel(registry)")
+        raise ValueError("regions: only a Channel loads them; use Channel(app) or Channel.from_registry(registry)")
     logger = logging.getLogger("ux_channel.boot")
     if getattr(config, "audit", False) and registry.channel is None:
-        logger.warning("audit: nothing is recorded; use Channel.boot or Channel(registry)")
+        logger.warning("audit: nothing is recorded; use Channel(app) or Channel.from_registry(registry)")
     kept = _kept(registry, registry.channel)
     if getattr(config, "environment", None) == "production" and "revoked tickets" in kept:
         logger.warning(_one_process(kept))
@@ -132,7 +132,7 @@ def check_start(registry: Any) -> None:
 def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
     """Return ``{ok, go, no_go, checks, hints}`` for a ChannelConfig.
 
-    With a started ``channel`` the Redis rows look at the stores it has, else at the Redis URL that ``Channel.boot`` would use.
+    With a started ``channel`` the Redis rows look at the stores it has, else at the Redis URL that ``Channel(app)`` would use.
     """
     from ux_channel.host.config import weak_secret
     from ux_channel.host.factory import redis_prefix, resolve_redis_url
@@ -189,7 +189,7 @@ def production_go_nogo(config: Any, channel: Any = None) -> dict[str, Any]:
             "require_channel_header is on",
             "require_channel_header=False weakens CSRF (X-Channel)",
         )
-        url = resolve_redis_url(None, config) if registry is None else registry.redis_url
+        url = resolve_redis_url(config) if registry is None else registry.redis_url
         if registry is None:
             durable = bool(url)
         else:

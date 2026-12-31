@@ -34,7 +34,7 @@ def _channel(policy: str | None = "off", hosts: tuple[str, ...] = ()) -> Channel
     if policy is not None:
         kwargs["morph_html_policy"] = policy
     cfg = ChannelConfig.development(**kwargs)  # type: ignore[arg-type]
-    return Channel.boot(app, config=cfg)
+    return Channel(app, config=cfg)
 
 
 def _boot(policy: str, hosts: tuple[str, ...] = ()) -> PushBus:

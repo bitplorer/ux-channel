@@ -184,7 +184,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="SSE auto-tick · ux-channel", lifespan=lifespan)
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret=SECRET,

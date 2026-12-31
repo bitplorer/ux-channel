@@ -25,7 +25,7 @@ def app():
 
 @pytest.fixture
 def ch(app):
-    return Channel.boot(app, config=ChannelConfig.development("s" * 40, require_cap=False))
+    return Channel(app, config=ChannelConfig.development("s" * 40, require_cap=False))
 
 
 class Held:
@@ -158,7 +158,7 @@ def test_the_shutdown_waits_for_it_before_the_app_closes_and_says_what_it_leaves
         order.append("app closed")
 
     app = FastAPI(lifespan=lifespan)
-    ch = Channel.boot(app, config=ChannelConfig.development("s" * 40, require_cap=False))
+    ch = Channel(app, config=ChannelConfig.development("s" * 40, require_cap=False))
     held = Held(ch, then=lambda: order.append("action ended"))
     waits, join = [], ch.registry.join_actions
 

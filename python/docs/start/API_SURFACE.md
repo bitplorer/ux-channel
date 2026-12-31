@@ -60,7 +60,7 @@ from ux_channel import Channel, ChannelConfig, Region, agents, state, attach_aud
 
 | API | Role |
 |-----|------|
-| `Channel.boot` | One call → registry + HTTP mount + façade |
+| `Channel(app)` | One call → registry + HTTP mount + façade |
 | `@ch.region` | Morph region |
 | `@ch.on` | Action (+ optional refresh) |
 | `ch.control(...)` | Signed attrs for your button/form |

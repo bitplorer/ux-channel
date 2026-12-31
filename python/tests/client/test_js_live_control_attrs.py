@@ -17,7 +17,7 @@ SECRET = "js-live-control-attrs-secret-key-32!"
 
 def test_str_control_preserves_args_through_html_parse():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET,
@@ -56,7 +56,7 @@ def test_str_control_preserves_args_through_html_parse():
 def test_unsafe_as_dict_join_breaks_args_attr():
     # Footgun: joining as_dict() into HTML truncates JSON args at first quote.
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=True

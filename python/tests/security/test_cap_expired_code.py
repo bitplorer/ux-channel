@@ -17,7 +17,7 @@ SECRET = "kkkk-only-0123456789-abcdefghijklm"
 
 @pytest.fixture(params=["require", "off"])
 def desk(request):
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.production(SECRET, allow_memory_stores=True, cek=request.param)
     )
     ch.ran = []
@@ -62,7 +62,7 @@ def test_an_expired_cap_of_the_right_subject(desk):
     "refused",
     [
         lambda ch: _send(ch, _expired(ch)[:-10] + "0" * 10),
-        lambda ch: _send(ch, _expired(Channel.boot(
+        lambda ch: _send(ch, _expired(Channel(
             config=ChannelConfig.production("zzzz-only-0123456789-abcdefghijklm", allow_memory_stores=True, cek=ch.config.cek)
         ))),
         lambda ch: _send(ch, _expired(ch), n=2),
@@ -85,7 +85,7 @@ def test_any_other_fault_is_answered_as_before(desk, refused):
 def test_a_page_from_before_the_sign_in_says_so(cek, bind, minted, sent_by, old, caplog):
     """The visitor signed in or out in another tab, maybe long ago. The reason stays in the log."""
     config = ChannelConfig.production(SECRET, allow_memory_stores=True, cek=cek, bind_cap_to_principal=bind)
-    ch = Channel.boot(config=config)
+    ch = Channel(config=config)
     ch.registry.action("pay")(lambda n=0: pytest.fail("ran"))
     cap = ch.mint("pay", {"n": 1}, sub=minted, **({"not_after": time.time() - 5} if old else {}))
     with caplog.at_level("INFO"):
@@ -96,7 +96,7 @@ def test_a_page_from_before_the_sign_in_says_so(cek, bind, minted, sent_by, old,
 
 
 def test_a_used_once_cap_is_used_not_expired():
-    ch = Channel.boot(config=ChannelConfig.production(SECRET, allow_memory_stores=True))
+    ch = Channel(config=ChannelConfig.production(SECRET, allow_memory_stores=True))
     ch.registry.action("pay")(lambda n=0: [])
     cap = ch.mint("pay", {"n": 1}, once=True)
     assert _send(ch, cap).ok
@@ -106,7 +106,7 @@ def test_a_used_once_cap_is_used_not_expired():
 
 
 def test_a_cap_that_ends_while_the_call_waits():
-    ch = Channel.boot(config=ChannelConfig.production(SECRET, allow_memory_stores=True))
+    ch = Channel(config=ChannelConfig.production(SECRET, allow_memory_stores=True))
     ran = []
     ch.registry.action("pay")(lambda n=0: ran.append(n))
 

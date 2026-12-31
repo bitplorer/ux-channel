@@ -83,7 +83,7 @@ def test_strict_dispatch_uses_the_request_host() -> None:
         observe="off",
         allow_memory_stores=True,
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
 
     @ch.on("Go.there")
     def _go() -> Result:

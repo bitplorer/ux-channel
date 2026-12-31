@@ -29,7 +29,7 @@ from ux_channel.api import Channel, Region, CapService, state
 
 | API | Role |
 |-----|------|
-| `Channel.boot` | Attach channel to app |
+| `Channel(app)` | Attach channel to app |
 | `@ch.region` / `@ch.on` | Region paint + action (`def` or `async def`) |
 | `ch.control(...)` | Control attrs (+ cap mint) |
 | `ch.done` / `ch.fail` | Result verbs |
@@ -62,7 +62,7 @@ Rust peer: same cap algorithm + CXB decode vs `conformance/`.
 
 ## Host construction (frozen)
 
-- `Channel.boot(app, config=...)`
+- `Channel(app, config=...)`
 - `ChannelConfig.development` / `.production` / `.from_env`
 - Env prefix **`UX_CHANNEL_`**
 - Stores: `from ux_channel.host.stores import MemoryStateStore` (power)

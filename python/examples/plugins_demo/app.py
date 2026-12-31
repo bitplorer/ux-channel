@@ -2,7 +2,7 @@
 Multi-library plug-and-play demo.
 
 Shows:
-  - create_channel factory
+  - a renderer and a bridge manifest on the plugin hub
   - PluginHub bridge manifest
   - mount_html + bridge ops
   - custom HtmlRenderer for a toy \"dataframe\" object
@@ -19,8 +19,8 @@ from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 
 from ux_channel import (
+    Channel,
     Result,
-    create_channel,
     morph,
     toast,
 )
@@ -65,15 +65,12 @@ class TinyTableRenderer:
 
 
 # ---------------------------------------------------------------------------
-# App bootstrap via factory (host + registry)
+# App bootstrap
 # ---------------------------------------------------------------------------
 
 app = FastAPI(title="uxchannel plugins demo")
-reg, hub = create_channel(
-    secret="dev-only-change-me",
-    app=app,
-    host="fastapi",
-)
+ch = Channel(app, secret="dev-only-change-me")
+reg, hub = ch.registry, ch.hub
 
 # Stack custom renderer in front of defaults from hub
 reg._renderer = ChainRenderer(TinyTableRenderer(), StringRenderer())  # noqa: SLF001

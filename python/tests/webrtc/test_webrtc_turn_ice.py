@@ -64,7 +64,7 @@ def test_http_ice_route_and_plugin_ice_url(monkeypatch):
     monkeypatch.setenv("UX_CHANNEL_TURN_URLS", "turn:t.example:3478")
     monkeypatch.setenv("UX_CHANNEL_TURN_SECRET", "sec")
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
@@ -100,7 +100,7 @@ def test_plane_ice_servers_include_turn(monkeypatch):
     monkeypatch.setenv("UX_CHANNEL_TURN_URLS", "turns:t.example:5349")
     monkeypatch.setenv("UX_CHANNEL_TURN_SECRET", "x")
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

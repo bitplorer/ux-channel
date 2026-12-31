@@ -57,7 +57,7 @@ def post(request):
     def send(config, headers, type=None, **body):
         ran.clear()
         headers = {**headers, "content-type": type} if type else headers
-        ch = Channel(ActionRegistry(SECRET), config=config)
+        ch = Channel.from_registry(ActionRegistry(SECRET), config=config)
         answer = TestClient(request.param(ch)).post("/save", headers=headers, **body)
         assert ran == (["save"] if answer.status_code == 200 else [])
         return answer.status_code, answer.text
@@ -128,7 +128,7 @@ def test_a_client_that_is_no_browser_needs_only_the_header(post):
 
 
 def test_it_is_one_object_so_a_test_can_override_it():
-    ch = Channel(ActionRegistry(SECRET), config=_dev())
+    ch = Channel.from_registry(ActionRegistry(SECRET), config=_dev())
     app = _fastapi_route(ch)
     app.dependency_overrides[ch.csrf_guard] = lambda: None
     assert TestClient(app).post("/save").status_code == 200
@@ -158,7 +158,7 @@ JSON, FORM, MULTIPART = (
 ], ids=["fastapi action", "starlette action", "fastapi guard", "starlette guard"])
 def test_every_host_gives_the_same_answers(make, path):
     config = _dev(require_channel_header=True, require_cap=False)
-    http = TestClient(make(Channel(ActionRegistry(SECRET, config=config), config=config)))
+    http = TestClient(make(Channel.from_registry(ActionRegistry(SECRET, config=config), config=config)))
     wrong = []
     for origin, body, header in product(
         (None, OURS, FOREIGN, "null"), (JSON, FORM, MULTIPART), (None, "1", " 1 ", "0", "true", "yes", "1, 1"),
@@ -174,7 +174,7 @@ def test_every_host_gives_the_same_answers(make, path):
 
 def test_action_has_the_same_rule_for_forms():
     app = FastAPI()
-    ch = Channel.boot(app, config=_dev(require_channel_header=True, require_cap=False))
+    ch = Channel(app, config=_dev(require_channel_header=True, require_cap=False))
     ch.registry.register("Ping", lambda: None)
     http = TestClient(app)
     form = {"_ux_action": "Ping"}

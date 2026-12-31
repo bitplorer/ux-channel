@@ -13,19 +13,15 @@ class TestPublicApi(unittest.TestCase):
     def test_describe_string(self):
         text = Channel.describe()
         self.assertIn("Public API", text)
-        self.assertIn("boot", text)
+        self.assertIn("Channel(app)", text)
         self.assertIn("Placement", text)
         self.assertIn("truth", text.lower())
 
     def test_public_api_names_stable(self):
         self.assertEqual(Channel.public_api_names(), CHANNEL_PUBLIC_API)
-        for name in CHANNEL_PUBLIC_API:
-            if name == "boot":
-                self.assertTrue(callable(Channel.boot))
-            # others need instance
 
     def test_public_api_on_instance(self):
-        ch = Channel.boot(
+        ch = Channel(
             FastAPI(),
             config=ChannelConfig.development(
                 secret="dev-secret-key-32chars-minimum!!!!",
@@ -33,8 +29,6 @@ class TestPublicApi(unittest.TestCase):
             ),
         )
         for name in CHANNEL_PUBLIC_API:
-            if name == "boot":
-                continue
             self.assertTrue(
                 hasattr(ch, name),
                 msg=f"public API name missing on Channel: {name}",

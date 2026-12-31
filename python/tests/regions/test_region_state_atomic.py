@@ -27,7 +27,7 @@ def box(request, tmp_path):
         store = FileStateStore(tmp_path / "s.db")
     else:
         store = RedisStateStore(fakeredis.FakeRedis(decode_responses=True))
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET), state=store)
+    ch = Channel(config=ChannelConfig.development(secret=SECRET), state=store)
     return ch.use(Box)
 
 

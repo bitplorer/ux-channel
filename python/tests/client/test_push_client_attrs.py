@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[2]
 
 
 def test_body_attr_push_topic():
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",
             allow_memory_stores=True,

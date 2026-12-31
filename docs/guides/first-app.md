@@ -17,7 +17,7 @@ from ux_channel import Channel, ChannelConfig
 from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI()
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",  # ≥32 chars in real apps

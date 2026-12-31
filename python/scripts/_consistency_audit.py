@@ -33,7 +33,7 @@ def main() -> int:
     cfg = ChannelConfig.development(
         secret="x" * 40, allow_memory_stores=True, require_cap=False
     )
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
 
     for name in CHANNEL_PUBLIC_API:
         if not hasattr(ch, name):

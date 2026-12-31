@@ -33,7 +33,7 @@ def test_channel_help_and_aliases():
     assert "ch.control" in Channel.help()
     prefer = Channel.help("prefer")
     assert "done" in prefer and "media.plugin" in prefer
-    assert "boot" in Channel.help("public_api")
+    assert "Channel(app)" in Channel.help("public_api")
     assert "draft" in Channel.help("counter")
     assert not hasattr(Channel, "aliases")
 
@@ -47,7 +47,7 @@ def test_cli_recipe_and_help():
 
 def test_demo_button_is_supported_path():
     """demo_button is the official string-HTML path — no deprecation noise."""
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

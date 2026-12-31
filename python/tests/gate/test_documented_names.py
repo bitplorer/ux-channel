@@ -41,7 +41,7 @@ def _sources():
 
 @pytest.fixture(scope="module")
 def names():
-    ch = Channel.boot(config=ChannelConfig.development(secret="n" * 40, audit=True))
+    ch = Channel(config=ChannelConfig.development(secret="n" * 40, audit=True))
     public = {n: getattr(ux_channel, n) for n in ux_channel.__all__}
     return {**public, "ch": ch, "st": state(ch), "ag": agents(ch)}
 

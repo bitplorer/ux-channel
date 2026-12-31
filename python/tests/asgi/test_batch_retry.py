@@ -26,7 +26,7 @@ def test_item_is_retryable_matrix():
 
 
 def test_retry_recovers_flaky_action():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )
@@ -56,7 +56,7 @@ def test_retry_recovers_flaky_action():
 
 
 def test_retry_disabled_by_default():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )
@@ -79,7 +79,7 @@ def test_retry_disabled_by_default():
 
 
 def test_non_retryable_not_retried():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )
@@ -104,7 +104,7 @@ def test_non_retryable_not_retried():
 
 
 def test_retry_exhausted():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )
@@ -130,7 +130,7 @@ def test_retry_exhausted():
 
 
 def test_mixed_batch_retry_only_retryable():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )
@@ -178,7 +178,7 @@ def test_mixed_batch_retry_only_retryable():
 
 def test_fastapi_batch_retry_body_flags():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )

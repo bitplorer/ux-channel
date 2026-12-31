@@ -34,19 +34,18 @@ def one_redis(monkeypatch):
     monkeypatch.setattr("ux_channel.host.channel._ping_redis", lambda url: None)
 
 
-@pytest.mark.parametrize("where", ["env", "argument", "config", "env, secret only"])
+@pytest.mark.parametrize("where", ["env", "config", "env, secret only"])
 def test_every_backend_and_the_doctor_see_the_redis_of_the_channel(where, one_redis, monkeypatch):
     url = "redis://cache:6379/0"
     start = {"config": ChannelConfig.production("test-only-0123456789-abcdefghijklm")}
     if where.startswith("env"):
         monkeypatch.setenv("REDIS_URL", url)
     if where == "env, secret only":
-        start = {"secret": "test-only-0123456789-abcdefghijklm", "environment": "production"}
-    elif where == "argument":
-        start["redis_url"] = url
+        monkeypatch.setenv("UX_CHANNEL_ENV", "production")
+        start = {"secret": "test-only-0123456789-abcdefghijklm"}
     elif where == "config":
         start["config"] = ChannelConfig.production("test-only-0123456789-abcdefghijklm", redis_url=url)
-    ch = Channel.boot(**start)
+    ch = Channel(**start)
     used = [ch.registry.nonce_store, ch.state, ch.webrtc.store(), attach_outbox(ch)]
     assert [type(x).__name__ for x in used] == [
         "RedisNonceStore", "RedisStateStore", "RedisRtcStore", "RedisIntentOutbox"
@@ -60,7 +59,7 @@ def test_doctor_goes_with_own_shared_stores(one_redis, monkeypatch):
         "nonce_store": RedisNonceStore("redis://cache"),
         "idempotency_store": RedisIdempotencyStore("redis://cache"),
     }
-    assert Channel.boot(config=ChannelConfig.production("test-only-0123456789-abcdefghijklm"), **stores).doctor()["go"]
+    assert Channel(config=ChannelConfig.production("test-only-0123456789-abcdefghijklm"), **stores).doctor()["go"]
 
 
 def test_doctor_go_with_redis_url():
@@ -71,18 +70,14 @@ def test_doctor_go_with_redis_url():
 
 
 def test_boot_still_refuses_prod_without_durable_or_opt_in():
-    from ux_channel.host.factory import create_channel
-
     cfg = ChannelConfig.production("test-only-0123456789-abcdefghijklm")
     with pytest.raises(ValueError, match="durable stores"):
-        create_channel(config=cfg, app=None, host=None)
+        Channel(config=cfg)
 
 
 @pytest.mark.parametrize("environment", ["production", "development"])
 @pytest.mark.parametrize("stores", [{}, {"nonce_store": object(), "idempotency_store": object()}])
 def test_a_redis_url_without_the_redis_extra_is_refused(environment, stores, monkeypatch):
-    from ux_channel.host.factory import create_channel
-
     monkeypatch.setitem(sys.modules, "redis", None)  # import redis -> ImportError
     with pytest.raises(ImportError, match=r"ux-channel\[redis\]"):
-        create_channel("test-only-0123456789-abcdefghijklm", environment=environment, redis_url="redis://cache:6379/0", **stores)
+        Channel(config=getattr(ChannelConfig, environment)("test-only-0123456789-abcdefghijklm", redis_url="redis://cache:6379/0"), **stores)

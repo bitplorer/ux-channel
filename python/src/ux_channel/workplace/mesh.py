@@ -1,7 +1,7 @@
 """Mesh membership — WebRTC door + Workplace policy as one issuance.
 
 * Core WebRTC stays a media/signaling door; **scopes always from server policy**
-* Does not alter ``Channel.boot`` — opt-in upgrade only
+* Does not alter ``Channel(app)`` — opt-in upgrade only
 
 Flow::
 
