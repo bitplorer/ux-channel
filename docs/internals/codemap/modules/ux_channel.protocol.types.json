@@ -75,9 +75,11 @@
      "__future__",
      "dataclasses",
      "enum",
+     "functools",
      "inspect",
      "logging",
      "re",
+     "types",
      "typing"
     ]
    },

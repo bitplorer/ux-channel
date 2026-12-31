@@ -48,6 +48,7 @@ def sel(uid_id: str) -> str:
     What starts with ``[``, ``#`` or ``.`` is a selector already and stays as it is, so begin an
     id made from data with a word of your own: ``f"Row:{name}"``.
     """
+    uid_id = resolve_uid(uid_id)
     if uid_id.startswith("[") or uid_id.startswith("#") or uid_id.startswith("."):
         return uid_id
     return having("data-channel-id", uid_id)
@@ -1069,7 +1070,7 @@ class Channel:
             return b.ok()
         if html is None:
             raise TypeError("ch.patch(uid, html) requires html")
-        b = self.ui.region(resolve_uid(uid_id), html)
+        b = self.ui.region(uid_id, html)
         for op in extra_ops:
             b.op(op)
         if notice:
@@ -1083,6 +1084,7 @@ class Channel:
 
     def wrap(self, uid_id: str, inner: str, *, tag: str = "div", **attrs: Any) -> str:
         """Wrap content in a stable ``data-channel-id`` root. ``class_=`` and the like as in ux-dom."""
+        no_function(inner, "content of ch.wrap")
         return f"<{tag} {attrs_html({'data-channel-id': uid_id}, attrs)}>{inner}</{tag}>"
 
 

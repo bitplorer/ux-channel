@@ -8,9 +8,11 @@ dependency-free…"""
 
 from __future__ import annotations
 
+import functools
 import inspect
 import logging
 import re
+import types
 from dataclasses import dataclass, field
 from enum import Enum
 from typing import Any, Callable, Mapping, MutableMapping, Optional, Sequence
@@ -22,14 +24,20 @@ PROTOCOL_VERSION = "1"
 logger = logging.getLogger(__name__)
 
 
+_FUNCTIONS = (
+    types.FunctionType, types.MethodType, types.BuiltinFunctionType, types.MethodDescriptorType,
+    functools.partial, type(functools.cache(len)),
+)
+
+
 def no_function(value: Any, what: str) -> Any:
     """*value*, or TypeError if it is a function or a class: its text would go to the visitor.
 
     Anything else that has a text of its own stays allowed, such as a number, a tag or a translation.
     """
-    if inspect.isroutine(value) or inspect.isclass(value):
+    if isinstance(value, _FUNCTIONS) or inspect.isclass(value):
         kind = "class" if inspect.isclass(value) else "function"
-        raise TypeError(f"{what} cannot be a {kind}, got {value.__name__}")
+        raise TypeError(f"{what} cannot be a {kind}, got {getattr(value, '__name__', type(value).__name__)}")
     return value
 
 

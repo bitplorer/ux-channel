@@ -48,7 +48,7 @@ def resolve_uid(uid: Any) -> str:
     u = getattr(uid, "uid", None)
     if u is not None:
         return str(u)
-    raise TypeError(f"a region is given by its id or as the @ch.region function, got {no_function(uid, 'a region')!r}")
+    raise TypeError(f"a region is given by its id or as the @ch.region function, got {type(no_function(uid, 'a region')).__name__}")
 
 
 def resolve_uids(uids: Sequence[Any]) -> list[str]:
