@@ -55,6 +55,7 @@ def problems(rule, value, at="$"):
         "enum": lambda want: [] if value in want else [f"{at}: not in {want}"],
         "minimum": lambda low: [] if value >= low else [f"{at}: below {low}"],
         "minLength": lambda n: [] if len(value) >= n else [f"{at}: too short"],
+        "minItems": lambda n: [] if len(value) >= n else [f"{at}: too few"],
         "pattern": lambda p: [] if re.search(p, value) else [f"{at}: not like {p}"],
         "items": lambda r: [p for i, v in enumerate(value) for p in problems(r, v, f"{at}[{i}]")],
         "required": lambda names: [f"{at}: no {n}" for n in names if n not in value],
