@@ -487,6 +487,33 @@ target is not there changes nothing; `morph` and `focus` say so in the console.
 An element whose id is exactly that wins, wherever it stands on the page. So HTML written by
 visitors must not carry ids, nor `data-channel-id`.
 
+### Paint a part of the page again
+
+The op `refresh` names elements that an action has made old, without their HTML. It is for a part of the page that is no
+region. A region paints from the server with `ch.done(...)` or `ch.refresh(...)`, in the answer itself.
+
+```python
+from ux_channel import Result, toast
+from ux_channel.protocol import refresh
+
+@ch.on
+def add(sku: str = "tee"):
+    save(sku)
+    return Result.success(refresh("#cart", "#total"), toast("Added"))
+```
+
+- The page fetches the address it is at, with the visitor's own cookies, and morphs the named elements to what that page
+  has. The op carries no address, and a redirect or a page for another sign-in is not used.
+- So the route of the page must show the new state. What the address does not say, such as an open tab, is painted as on
+  a fresh load.
+- All that wait share one request. What is asked for during it comes from one more, as that page may be older.
+- A part that another answer or a push has painted meanwhile is newer. It is taken from the next page, at most three in all.
+- Typed text and the focus stay as with [every paint](#what-a-paint-keeps). The form that was sent is empty again.
+- It works only in the answer to an action that succeeded. In a push or a timer it does nothing: each open page would
+  load itself, and could go on for ever.
+- If the page cannot be fetched, the visitor reads "This page may show old data. Reload it to go on." and
+  `channel:error` has the code `refresh_failed`.
+
 ### Expired Caps
 
 A Cap ends after `max_cap_age`, 15 minutes in production. A page that is open for

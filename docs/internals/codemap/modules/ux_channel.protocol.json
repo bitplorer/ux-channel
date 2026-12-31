@@ -54,6 +54,7 @@
    "navigate",
    "noop",
    "push_url",
+   "refresh",
    "reload",
    "remove",
    "scroll",

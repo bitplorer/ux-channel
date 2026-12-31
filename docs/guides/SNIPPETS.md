@@ -237,6 +237,9 @@ ops = [
 print([op["op"] if isinstance(op, dict) else op for op in ops][:4])
 ```
 
+For a part of the page that is no region: `ux_channel.protocol.refresh("#cart")`. The page fetches itself and paints
+that part ([how](../../python/docs/client/JS_RUNTIME.md#paint-a-part-of-the-page-again)).
+
 ### sel() / uid_attr() region helpers
 
 <a id="ch-sel"></a>

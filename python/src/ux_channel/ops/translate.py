@@ -19,6 +19,7 @@ _TO_CLASSIC: dict[tuple[str, str], str] = {
     ("nav", "navigate"): "navigate",
     ("nav", "push_url"): "push_url",
     ("nav", "reload"): "reload",
+    ("nav", "refresh"): "refresh",
     ("signal", "set"): "signal.set",
     ("timer", "set"): "timer.set",
     ("timer", "clear"): "timer.clear",

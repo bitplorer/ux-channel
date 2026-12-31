@@ -36,6 +36,7 @@ Wire protocol version field: **`"v": "1"`**.
 | `morph` | Patch DOM at `target` with `html` |
 | `toast` | User message |
 | `navigate` / `push_url` | Navigation (unsafe schemes stripped) |
+| `refresh` | Paint the elements in `targets` as the page shows them now ([the page fetches itself](../client/JS_RUNTIME.md#paint-a-part-of-the-page-again)) |
 | `swap` | Paint the element anew (morph) |
 | `bridge.*` | npm bridge lifecycle |
 | `signal.set` | Set `path` to `value`; `null` clears it |

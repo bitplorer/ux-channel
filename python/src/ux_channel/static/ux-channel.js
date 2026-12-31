@@ -47,7 +47,7 @@
   var opHandlers = Object.create(null);
   var CORE_OPS = {
     morph: 1, swap: 1, remove: 1, set_text: 1, set_attr: 1, clear_errors: 1,
-    toast: 1, navigate: 1, reload: 1, push_url: 1, focus: 1, scroll: 1,
+    toast: 1, navigate: 1, reload: 1, refresh: 1, push_url: 1, focus: 1, scroll: 1,
     dispatch: 1, "signal.set": 1, noop: 1,
     "bridge.mount": 1, "bridge.update": 1, "bridge.call": 1, "bridge.destroy": 1,
     seq: 1, "timer.set": 1, "timer.clear": 1, invoke: 1
@@ -1190,13 +1190,20 @@
       && ((was.actions.length && was.actions.every(hasArgs)) || sameRecord(was, now, sent));
   }
 
-  // For ops that no field was sent for: they overwrite no typed text, however old.
-  function unasked(ops) {
+  // For ops that no field was sent for: they overwrite no typed text, however old. Except in the forms that the
+  // calls in `asked` sent: they are empty again.
+  function unasked(ops, asked) {
     var live = {};
+    function wasSent(f) {
+      return asked.some(function (sent) {
+        var form = formThatSent(sent);
+        return !!form && !editedAfter(f, sent.taken) && formFields(form).indexOf(f) !== -1;
+      });
+    }
     ops.forEach(function (op) {
       var root = op && op.op === "morph" && qs(op.target);
       if (root) qsa("input, textarea, select", root).forEach(function (f) {
-        if (String(fieldState(f)) === String(paintedState(f))) edited.delete(f); // nothing to keep
+        if (String(fieldState(f)) === String(paintedState(f)) || wasSent(f)) edited.delete(f); // nothing to keep
         var key = fieldKey(f), value = String(fieldState(f)).trim();
         live[key] = key in live && live[key] !== value ? null : value; // two records on the page: it tells neither
       });
@@ -2282,6 +2289,11 @@
         if (op.replace) location.replace(nh); else location.href = nh;
         break;
       case "reload": location.reload(); break;
+      case "refresh":
+        // Only an answer has `answerTo`. A push or a timer that asks for the page could go on for ever.
+        if (!answerTo) { console.warn("[ux-channel] refresh works only in the answer to an action"); break; }
+        [].concat(op.targets || []).forEach(function (target) { stale.push({ target: String(target), sent: answerTo }); });
+        break;
       case "push_url":
         var ph = safeHref(op.href);
         if (!ph) { console.warn("[ux-channel] blocked unsafe push_url", op.href); break; }
@@ -2482,7 +2494,7 @@
     if (result.ok && optimisticStack.length) optimisticStack.pop();
 
     var ops = result.ops || [];
-    var sent = applyOpts.keepTyped ? unasked(ops) : applyOpts.sent || null;
+    var sent = applyOpts.keepTyped ? unasked(ops, applyOpts.asked || []) : applyOpts.sent || null;
     var kept = [];
     if (sent && sent.choices && result.ok === true) acceptChoices(sent);
     if (sent && sent.choices && result.ok === false) kept = refuseChoices(sent, result);
@@ -2491,7 +2503,7 @@
       (function (op, idx) {
         chain = chain.then(function () {
           try {
-            if (result.ok === false && (op.op === "navigate" || op.op === "reload")) {
+            if (result.ok === false && /^(navigate|reload|refresh)$/.test(op.op)) {
               if (isDev()) console.warn("[ux-channel] skip navigate on failed result");
               return;
             }
@@ -2551,6 +2563,7 @@
         global.uxBridge.scan(document);
       }
       reaperBridges();
+      refresh();
       return result;
     });
   }
@@ -2806,6 +2819,35 @@
         return page;
       });
     return renewal;
+  }
+
+  // --- The op `refresh` --------------------------------------------------
+  // Paints elements again as the page shows them now. All that wait share one request.
+  var stale = []; // { target, sent, tries }. `sent`: the call whose answer asked for it
+  var refreshing = false;
+  var REFRESH_TRIES = 3; // a part that pushes paint all the time is newer than every page
+
+  function pageMayBeOld() {
+    reportError("refresh", { message: "This page may show old data. Reload it to go on.", code: "refresh_failed",
+      source: "page", level: "warning" });
+  }
+
+  function refresh() {
+    if (refreshing || !stale.length) return;
+    refreshing = true;
+    // A page that is on its way already may be older than the action.
+    Promise.resolve(renewal).then(function () {
+      var asked = stale.splice(0);
+      return renewPage().then(function (page) {
+        if (page) return takeRegions(page, asked);
+        pageMayBeOld();
+      });
+    }).catch(function (err) {
+      console.warn("[ux-channel] page not refreshed", err);
+    }).then(function () {
+      refreshing = false;
+      refresh(); // asked for since then
+    });
   }
 
   // Resolves to true once `intent` has a new Cap. `sentBefore`: an earlier call had the
@@ -4261,7 +4303,7 @@
       }
       if (page === undefined && downLines.length) setOffline(true); // the app may have closed them meanwhile
       if (!page) return;
-      return Promise.resolve(page).then(takeRegions).catch(function (err) {
+      return Promise.resolve(page).then(takePushed).catch(function (err) {
         console.warn("[ux-channel] live regions not painted again", err); // the line opens all the same
       }).then(function () {
         downLines.splice(0).forEach(function (line) {
@@ -4278,22 +4320,34 @@
   }
 
   // The regions that pushes paint, from a page loaded just now.
-  function takeRegions(page) {
+  function takePushed(page) {
     var targets = parseJSON(pageBody().getAttribute(PUSH_REGIONS_ATTR), [])
       .map(function (uid) { return having("data-channel-id", uid); });
+    return takeRegions(page, targets.concat(Object.keys(pushed)).map(function (target) { return { target: target }; }));
+  }
+
+  function takeRegions(page, items) {
     var ops = [];
-    targets.concat(Object.keys(pushed)).forEach(function (target, i, all) {
-      var now = qs(target), fresh = qs(target, page);
-      if (all.indexOf(target) !== i || !now || !fresh || now.contains(pageBody())) return;
+    items.forEach(function (item) {
+      var target = item.target, now = qs(target), fresh = qs(target, page);
+      if (item.sent && isDev() && !(now && fresh)) console.warn("[ux-channel] refresh target not found:", target);
+      if (ops.some(function (op) { return op.target === target; }) || !now || !fresh || now.contains(pageBody())) return;
       var newer = touched.some(function (t) {
         t = qs(t);
         return t && (t.contains(now) || now.contains(t));
       });
-      if (newer) return;
+      if (newer) {
+        // Another answer or a push has painted a part of it: from the next page.
+        item.tries = (item.tries || 0) + 1;
+        if (item.sent && item.tries < REFRESH_TRIES) stale.push(item);
+        else if (item.sent) pageMayBeOld();
+        return;
+      }
       ops.push({ op: "morph", target: target, html: fresh.outerHTML });
     });
     if (!ops.length) return Promise.resolve();
-    return applyResult({ ok: true, ops: ops }, { source: "page", keepTyped: true });
+    var asked = items.map(function (item) { return item.sent; }).filter(Boolean);
+    return applyResult({ ok: true, ops: ops }, { source: "page", keepTyped: true, asked: asked });
   }
 
   function channelBasePath() {
