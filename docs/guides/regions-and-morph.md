@@ -15,7 +15,7 @@ A **region** is a server function that returns HTML (or a value the renderer tur
 @ch.region
 def badge(ctx):
     ...
-    return '<span data-channel-id="…">…</span>'
+    return '<span>…</span>'
 ```
 
 ### Why not return a whole new page every time?

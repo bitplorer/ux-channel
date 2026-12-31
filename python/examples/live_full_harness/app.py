@@ -41,7 +41,7 @@ def counter(ctx):
     return counter_html(n)
 
 
-@ch.on("Counter.inc", refresh=[counter], idempotent=False)
+@ch.on("Counter.inc", refresh=[counter])
 def counter_inc():
     ch.shared.incr("n")
 

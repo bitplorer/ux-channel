@@ -548,19 +548,19 @@ ch = Channel(app, config=get_channel_config())
 @ch.region
 def counter(ctx):
     """Live counter badge. ``ctx`` is reserved for future request scope."""
-    n = ch.shared.get("n", 0)  # one value for every visitor; state(ch).session has one per visitor
+    n = ch.shared.get("n", 0)  # one value for every visitor; ch.session has one per visitor
     return f'<strong>{{n}}</strong>'
 
 
 # Actions — Intent → mutate → Result(ops) including region refresh
 
-@ch.on(refresh=[counter], idempotent=False)
+@ch.on(refresh=[counter])
 def inc():
     """Increment. Non-idempotent so clients do not auto-retry blindly."""
     ch.shared.incr("n")
 
 
-@ch.on(refresh=[counter], idempotent=False)
+@ch.on(refresh=[counter])
 def reset():
     ch.shared.set("n", 0)
 
@@ -581,8 +581,8 @@ def index():
     For ux-dom apps, replace this with Document(...) and::
 
         head=[raw(str(demo_scripts(ch, )))]
-        body attrs: attr_string(ch.body_attrs())
-        buttons: **ch.control(inc).as_ux_dom()
+        body attrs: **ch.body_attrs()
+        buttons: **ch.control(inc)
     """
     return demo_page(ch, 
         counter,
@@ -624,7 +624,7 @@ ch = Channel(app, config=get_channel_config())
 
 @ch.region
 def stats(ctx):
-    # ch.shared holds one value for every visitor; state(ch).session has one per visitor.
+    # ch.shared holds one value for every visitor; ch.session has one per visitor.
     clicks = int(ch.shared.get("clicks", 0) or 0)
     return f'Clicks: <b>{{clicks}}</b>'
 
@@ -637,7 +637,7 @@ def feed(ctx):
     return f'<ul>{{lis or "<li>empty</li>"}}</ul>'
 
 
-@ch.on(refresh=[stats, feed], idempotent=False)
+@ch.on(refresh=[stats, feed])
 def ping(msg: str = "ping"):
     clicks = ch.shared.incr("clicks")
     line = f"{{clicks}}: {{msg}}"

@@ -37,7 +37,7 @@ def badge(ctx): ...
 
 @ch.on(refresh=[badge])
 def add(product_id: str = "sku"):
-    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
     return ch.done(notice="Added")
 ```
 
@@ -55,7 +55,7 @@ Full matrix: [../SECURITY_AUDIT.md](../security/SECURITY_AUDIT.md).
 
 Use `ch.shared.edit` / `change` / `merge`. Do not compose bare `get`+`set` under threads.
 
-`ch.shared` holds one value for every visitor. What belongs to one visitor goes into `st.session`.
+`ch.shared` holds one value for every visitor. What belongs to one visitor goes into `ch.session`.
 
 ## 6. Async
 

@@ -58,7 +58,7 @@ q = Quantity.from_store(10.5, "USD", source="db.order.9.amount", revision=3)
 
 | API | Kind |
 |-----|------|
-| `st.session` | Server state, per visitor (Cap subject) |
+| `ch.session` | Server state, per visitor (Cap subject) |
 | `st.shared` | Server state, one value for every visitor |
 | `st.client` | Browser bag |
 | `st.db` | Guards only — you own durable store |

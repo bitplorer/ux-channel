@@ -145,7 +145,7 @@ class SharedState:
     Ephemeral UI state — not business truth.
 
     One value for every visitor. What belongs to one visitor (a typed form, a
-    message, a filter) goes into ``state(ch).session``.
+    message, a filter) goes into ``ch.session``.
 
     ``get`` / ``set`` are each atomic; the **pair** is not (see ``state`` module).
 
@@ -485,10 +485,6 @@ def attach_outcomes(channel: Any) -> Outcomes:
         roles: Sequence[str] = (),
         audit: bool = False,
         uploads: Optional[Uploads] = None,
-        after: Sequence[Any] = (),
-        toast: Optional[str] = None,
-        login: bool = False,
-        toast_level: str = "info",
         replace: bool = False,
     ):
         """
@@ -525,12 +521,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 replace=replace,
             )(fn)
 
-        rev = resolve_uids(refresh) if refresh else resolve_uids(after)
-        if toast is not None and notice is None:
-            notice = toast
-        if toast_level and notice_level == "info":
-            notice_level = toast_level
-        need_auth = auth or login
+        rev = resolve_uids(refresh)
         explicit_name = name if isinstance(name, str) else None
 
         def decorator(fn: Handler):
@@ -584,7 +575,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
             user_fn.__wrapped__ = fn  # type: ignore[attr-defined]  # keeps @agent_tool readable
             user_fn.__name__ = getattr(fn, "__name__", action_name)
             user_fn.__doc__ = fn.__doc__
-            if need_auth:
+            if auth:
                 user_fn = _auth_wrap(channel, user_fn)
 
             registered = book.command(
@@ -592,7 +583,7 @@ def attach_outcomes(channel: Any) -> Outcomes:
                 revalidate=rev,
                 toast=notice,
                 toast_level=notice_level,
-                policy=ActionPolicy(once=once, roles=roles or (), audit=audit, login=need_auth),
+                policy=ActionPolicy(once=once, roles=roles or (), audit=audit, login=auth),
                 idempotent=idempotent,
                 uploads=uploads,
                 replace=replace,
@@ -634,6 +625,7 @@ CHANNEL_PUBLIC = frozenset(
         "patch",
         "notice",
         "filter",
+        "session",
         "shared",
         "snapshot",
         # UI protocol (minimal)

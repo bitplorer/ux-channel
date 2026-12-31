@@ -77,7 +77,7 @@ def _esc(s: object) -> str:
     return H.escape(str(s), quote=True)
 
 
-@ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
+@ch.on(refresh=[pulse_badge, activity_feed])
 def pulse(note: str = ""):
     n = ch.shared.incr("pulses")
     line = f"#{n} · {(note or 'Pulse').strip()[:80]}"
@@ -85,7 +85,7 @@ def pulse(note: str = ""):
     return ch.done(notice=f"Pulse #{n}")
 
 
-@ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
+@ch.on(refresh=[pulse_badge, activity_feed])
 def reset_desk():
     ch.shared.set("pulses", 0)
     ch.shared.set("feed", [])
@@ -127,7 +127,7 @@ class DeskPage(Component):
                                 "Reset",
                                 type="button",
                                 className="ghost",
-                                **ch.control(reset_desk).as_ux_dom(),
+                                **ch.control(reset_desk),
                             ),
                             className="row",
                         ),

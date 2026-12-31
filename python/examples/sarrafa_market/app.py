@@ -24,7 +24,6 @@ from fastapi.responses import HTMLResponse
 
 from ux_channel import Channel, ChannelConfig, Region, Result
 from ux_channel.render.kit import (
-    attr_string,
     demo_button,
     demo_page,
     demo_scripts,
@@ -615,16 +614,16 @@ def index():
         )
         html = str(doc(page))
         if "<body" in html:
-            html = html.replace("<body", f"<body {attr_string(ch.body_attrs())}", 1)
+            html = html.replace("<body", f"<body {ch.body_attrs()}", 1)
         else:
-            html = f"<!doctype html><html><body {attr_string(ch.body_attrs())}>{html}</body></html>"
+            html = f"<!doctype html><html><body {ch.body_attrs()}>{html}</body></html>"
         return HTMLResponse(html)
     except ImportError:
         return HTMLResponse(
             f"""<!doctype html><html><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sarrafa Market</title><style>{CSS}</style>{scripts}</head>
-<body {attr_string(ch.body_attrs())}>
+<body {ch.body_attrs()}>
 <div class="wrap">
   <div class="brand">
     <div>

@@ -4,7 +4,7 @@ State stores — ephemeral UI memory, not your database.
 First principles
 ----------------
 ``ch.shared`` holds UI values, **one for every visitor** (a counter, a board).
-Those of one visitor (a wizard step, a typed form) go into ``state(ch).session``.
+Those of one visitor (a wizard step, a typed form) go into ``ch.session``.
 Business truth lives in your DB; regions ``load`` it when painting.
 
 Under concurrency use atomic APIs::

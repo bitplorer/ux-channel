@@ -12,34 +12,28 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 ```python
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
-from ux_channel import Channel, ChannelConfig
-from ux_channel.render.kit import attr_string, demo_scripts
+from ux_channel import Channel
+from ux_channel.render.kit import demo_scripts
 
 app = FastAPI()
-ch = Channel(
-    app,
-    config=ChannelConfig.development(
-        secret="dev-secret-key-32chars-minimum!!!!",
-        allow_memory_stores=True,
-    ),
-)
+ch = Channel(app, secret="dev-secret-key-32chars-minimum!!!!")
 
 @ch.region
 def badge(ctx):
-    n = ch.shared.get("n", 0) or 0  # one value for every visitor; st.session has one per visitor
-    return f'<span data-channel-id="badge">Cart ({n})</span>'
+    n = ch.shared.get("n", 0) or 0  # one value for every visitor; ch.session has one per visitor
+    return f'<span>Cart ({n})</span>'
 
-@ch.on(refresh=[badge], idempotent=False)
+@ch.on(refresh=[badge])
 def add(product_id: str = "sku"):
-    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
 
 @app.get("/", response_class=HTMLResponse)
 def index():
-    # Production: ux-dom component + **ch.control(...).as_ux_dom()
+    # Production: ux-dom component + **ch.control(...)
     return f"""<!doctype html>
 <html>
 <head>{demo_scripts(ch)}</head>
-<body {attr_string(ch.body_attrs())}>
+<body {ch.body_attrs()}>
   {ch.html(badge)}
   <button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>
 </body>
@@ -52,7 +46,7 @@ def index():
 ticket = ch.webrtc.sign_ticket("lobby", sub=user_id)
 # in page:
 #   {demo_scripts(ch)}  # includes ux-webrtc.js when enabled
-#   <body {attr_string(ch.body_attrs(webrtc="lobby"))}>
+#   <body {ch.body_attrs(webrtc="lobby")}>
 # client: UxWebRTC.join({ room: "lobby", rtcPath: ch.webrtc.path, ticket })
 ```
 

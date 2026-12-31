@@ -21,7 +21,6 @@ from ux_dom.dom import button, div, h1, h2, p, raw
 
 from ux_channel import Channel, ChannelConfig, Region
 from ux_channel.render.kit import (
-    attr_string,
     demo_button,
     demo_page,
     demo_scripts,
@@ -106,7 +105,7 @@ def _tel_after(intent: Any, result: Any) -> Any:
 
 
 # One cart and one message for every visitor: this demo has no login.
-# With a login, state(ch).session has them per visitor.
+# With a login, ch.session has them per visitor.
 CART: dict[str, int] = {}
 
 @ch.on(name="demo.ping", refresh=[
@@ -316,37 +315,37 @@ class ConsoleToolbar(Region):
                 "Ping",
                 type="button",
                 className="btn btn-primary",
-                **ch.control("demo.ping", trust_msg="from-console").as_ux_dom(),
+                **ch.control("demo.ping", trust_msg="from-console"),
             ),
             button(
                 "Add item",
                 type="button",
                 className="btn",
-                **ch.control("demo.add_item", trust_sku="sku-a").as_ux_dom(),
+                **ch.control("demo.add_item", trust_sku="sku-a"),
             ),
             button(
                 "Demo fail",
                 type="button",
                 className="btn btn-danger",
-                **ch.control("demo.fail").as_ux_dom(),
+                **ch.control("demo.fail"),
             ),
             button(
                 "Slow",
                 type="button",
                 className="btn",
-                **ch.control("demo.slow").as_ux_dom(),
+                **ch.control("demo.slow"),
             ),
             button(
                 "Refresh views",
                 type="button",
                 className="btn",
-                **ch.control(self.refresh_views).as_ux_dom(),
+                **ch.control(self.refresh_views),
             ),
             button(
                 "Clear feed",
                 type="button",
                 className="btn",
-                **ch.control(self.clear_feed).as_ux_dom(),
+                **ch.control(self.clear_feed),
             ),
             className="actions",
         )

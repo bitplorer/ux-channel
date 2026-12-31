@@ -297,7 +297,7 @@ def _btn(label: str, action, *, primary: bool = False):
         label,
         type="button",
         className=cls,
-        **ch.control(action).as_ux_dom(),
+        **ch.control(action),
     )
 
 

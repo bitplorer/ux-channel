@@ -80,7 +80,7 @@ def activity_feed(ctx):
 # ── actions ────────────────────────────────────────────────────────────────
 
 
-@ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
+@ch.on(refresh=[pulse_badge, activity_feed])
 def pulse(note: str = ""):
     n = ch.shared.incr("pulses")
     msg = (note or "").strip() or "Pulse"
@@ -88,7 +88,7 @@ def pulse(note: str = ""):
     return ch.done(notice=f"Pulse #{n}")
 
 
-@ch.on(refresh=[pulse_badge, activity_feed], idempotent=False)
+@ch.on(refresh=[pulse_badge, activity_feed])
 def reset_desk():
     ch.shared.set("pulses", 0)
     ch.shared.set("feed", [])

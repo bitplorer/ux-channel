@@ -155,33 +155,30 @@ def refresh():
 """,
     "counter": '''\
 from fastapi import FastAPI
-from ux_channel import Channel, ChannelConfig
+from ux_channel import Channel
 
 app = FastAPI()
-ch = Channel(app, config=ChannelConfig.development(
-    secret="dev-secret-key-32chars-minimum!!!!",
-    allow_memory_stores=True,
-))
+ch = Channel(app, secret="dev-secret-key-32chars-minimum!!!!")
 
 @ch.region
 def badge(ctx):
-    return f"<b>{ch.shared.get("n", 0)}</b>"
+    return f"<b>{ch.shared.get('n', 0)}</b>"
 
-@ch.on(refresh=[badge], idempotent=False)
+@ch.on(refresh=[badge])
 def add():
-    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
 
 # Host UI (ux-dom / HTML): place ch.runtime().scripts + button with ch.control(add)
-# attrs = ch.control(add).as_dict()
+# <button {ch.control(add)}>Add</button>
 ''',
     "form": '''\
 @ch.on(idempotent=True)
 def save(ctx, title: str = ""):
-    ch.shared.set("title", title)  # one value for every visitor; state(ch).session has one per visitor
+    ch.shared.set("title", title)  # one value for every visitor; ch.session has one per visitor
     return ch.done(notice="saved")
 
 # open form:  ux_channel.render.kit.demo_form(ch, save)  → demo only
-# product:    <form {ch.control(save).attr_string}> … </form>
+# product:    <form {ch.control(save)}> … </form>
 ''',
     "media-mesh": '''\
 p = ch.media.plugin("lobby", sub=user_id, mode="mesh")
@@ -201,9 +198,7 @@ p = ch.media.plugin(room_id, sub=user_id, mode="sfu", cdn=False)
 # ux-dom (or any Python HTML DSL)
 from ux_dom import button  # illustrative
 
-button("Add", **ch.control(add, trust_sku=sku).as_dict())
-# or underscore style:
-button("Add", **ch.control(add, trust_sku=sku).as_ux_dom())
+button("Add", **ch.control(add, trust_sku=sku))
 ''',
     "production": '''\
 from ux_channel import ChannelConfig

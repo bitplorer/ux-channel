@@ -393,7 +393,7 @@ form(
     p(data_channel_error="files", role="alert", hidden=True),
     progress(data_channel_upload_progress=True, aria_label="Upload", hidden=True),
     button("Cancel", type="button", data_channel_upload_cancel=True, hidden=True),
-    button("Send", type="submit", **ch.control(add).as_ux_dom()),
+    button("Send", type="submit", **ch.control(add)),
 )
 ```
 
@@ -593,7 +593,7 @@ The bag survives reload. The HTML document does not come from the bag.
 Paint after GET is server HTML (session/db) or product JS that *reads*
 `uxChannel.signals`. Channel does not GET client values.
 
-`st.session("n", 0)` is the counter. That is server state + morph, one value
+`ch.session("n", 0)` is the counter. That is server state + morph, one value
 per visitor (the action's Cap subject). It does not use localStorage.
 
 ### Morph restore-focus — always on, not persist

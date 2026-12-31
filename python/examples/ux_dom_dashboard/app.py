@@ -17,7 +17,6 @@ from ux_dom.dom import button, div, h1, h2, p, raw, span
 
 from ux_channel import Channel, ChannelConfig, Region
 from ux_channel.render.kit import (
-    attr_string,
     demo_button,
     demo_page,
     demo_scripts,
@@ -65,7 +64,7 @@ SERIES = {
 
 
 # This demo has no login, so ch.shared holds one period and one message for every visitor.
-# With a login, state(ch).session has them per visitor.
+# With a login, ch.session has them per visitor.
 def _period() -> str:
     p = ch.shared.get("period") or "7d"
     return p if p in SERIES else "7d"
@@ -443,7 +442,7 @@ class PeriodPicker(Region):
                     PERIOD_LABELS[key],
                     type="button",
                     **{"aria-pressed": "true" if key == cur else "false"},
-                    **ch.control(self.set_period, trust_period=key).as_ux_dom(),
+                    **ch.control(self.set_period, trust_period=key),
                 )
             )
         return div(*btns, className="period")
@@ -552,13 +551,13 @@ class Toolbar(Region):
                 "Refresh sample",
                 type="button",
                 className="btn btn-primary",
-                **ch.control(self.reshuffle).as_ux_dom(),
+                **ch.control(self.reshuffle),
             ),
             button(
                 "Reset to 7d",
                 type="button",
                 className="btn",
-                **ch.control(self.reset).as_ux_dom(),
+                **ch.control(self.reset),
             ),
             className="actions",
             

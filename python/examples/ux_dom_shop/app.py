@@ -16,7 +16,6 @@ from ux_dom.dom import button, div, form, h1, h2, input_, label, p, raw, span
 
 from ux_channel import Channel, ChannelConfig, Region
 from ux_channel.render.kit import (
-    attr_string,
     demo_button,
     demo_page,
     demo_scripts,
@@ -77,7 +76,7 @@ class CartPanel(Region):
                 button(
                     "−",
                     type="button",
-                    **ch.control(remove_line, trust_sku=sku).as_ux_dom(),
+                    **ch.control(remove_line, trust_sku=sku),
                 ),
                 className="line",
             )
@@ -105,7 +104,7 @@ class Catalog(Region):
                     button(
                         "Add",
                         type="button",
-                        **ch.control(add_item, trust_sku=sku).as_ux_dom(),
+                        **ch.control(add_item, trust_sku=sku),
                     ),
                     className="item",
                 )
@@ -124,7 +123,7 @@ class CheckoutForm(Region):
             input_(name="email", value=email, id="email"),
             span(email_err, className="err") if email_err else "",
             button("Checkout", type="submit"),
-            **ch.control(checkout).as_ux_dom(),
+            **ch.control(checkout),
             data_channel_id=self.uid,
             className="checkout",
         )
@@ -139,7 +138,7 @@ class AdminRefunds(Region):
             button(
                 "Refund last",
                 type="button",
-                **ch.control(refund_last).as_ux_dom(),
+                **ch.control(refund_last),
             )
             if DB["orders"]
             else p("No orders"),
@@ -283,7 +282,7 @@ def index(request: Request):
     html = tree.__render__() if hasattr(tree, "__render__") else str(tree)
     # ensure body has channel endpoint (document may not merge our body attrs)
     if "data-channel-endpoint" not in html:
-        html = html.replace("<body", f"<body {attr_string(ch.body_attrs())}", 1)
+        html = html.replace("<body", f"<body {ch.body_attrs()}", 1)
     return HTMLResponse(html)
 
 

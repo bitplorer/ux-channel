@@ -34,7 +34,7 @@ st.db.require(amount=float(q.magnitude))
 
 ## Who a session value belongs to
 
-`st.session` is per visitor. Its key carries the subject of the verified
+`st.session`, also `ch.session`, is per visitor. Its key carries the subject of the verified
 Cap of the running action (`ctx.verified.subject`), so mint each visitor's
 Caps with `sub=` and resolve that visitor as the caller (`auth_resolver`).
 ux-compose does both with its visitor cookie. Mark a visitor who is not signed in

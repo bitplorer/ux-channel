@@ -13,7 +13,6 @@ from fastapi.responses import HTMLResponse
 from ux_channel import Channel, ChannelConfig
 from ux_channel.render.html import json_script
 from ux_channel.render.kit import (
-    attr_string,
     demo_button,
     demo_page,
     demo_scripts,
@@ -61,7 +60,7 @@ PAGE = f"""<!doctype html>
              background: #1a1a1e; color: inherit; }}
   </style>
 </head>
-<body {attr_string(ch.body_attrs(webrtc="demo"))}>
+<body {ch.body_attrs(webrtc="demo")}>
   <h1>WebRTC mesh</h1>
   <p class="meta">Signaling <code>{ch.webrtc.path}</code> · data channel <code>uid</code> · media tracks for A/V</p>
 

@@ -210,11 +210,11 @@ ch = Channel(app, config=ChannelConfig.development(secret="…"))
 @ch.region
 def cart_badge(ctx):
     n = ch.shared.get("n", 0)
-    return f'<span data-channel-id="cart_badge">Cart ({n})</span>'
+    return f'<span>Cart ({n})</span>'
 
 @ch.on(refresh=[cart_badge])
 def cart_add(product_id: str = "sku"):
-    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
     return ch.done(notice=f"Added {product_id}")
 ```
 

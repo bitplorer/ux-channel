@@ -61,7 +61,7 @@ def build_soak_app(
         n = int(ch.shared.get("n", 0) or 0)
         return f'<b data-channel-id="soak_badge">{n}</b>'
 
-    @ch.on(refresh=[soak_badge], idempotent=False)
+    @ch.on(refresh=[soak_badge])
     def soak_inc():  # type: ignore[no-untyped-def]
         ch.shared.incr("n")
 

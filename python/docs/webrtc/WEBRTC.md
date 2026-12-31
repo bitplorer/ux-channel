@@ -86,16 +86,16 @@ await room.startMedia({ audio: true, video: true });
 ## Python / HTML wiring
 
 ```python
-from ux_channel.render.kit import attr_string, demo_scripts
+from ux_channel.render.kit import demo_scripts
 
 demo_scripts(ch)  # includes ux-webrtc.js when enabled
 
 # body attrs
-attr_string(ch.body_attrs(
+ch.body_attrs(
     webrtc="call-room",
     webrtc_auto=True,
     webrtc_media="av",   # "audio" | "video" | "av"
-))
+)
 # → data-channel-webrtc-rtc data-channel-webrtc-room data-channel-webrtc-auto data-channel-webrtc-media
 
 ch.webrtc.body_attrs(room="lobby", auto=True, media="audio")

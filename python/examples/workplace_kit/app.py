@@ -28,7 +28,7 @@ from fastapi.responses import HTMLResponse, JSONResponse
 
 from ux_channel import Channel, ChannelConfig, Principal, attach_audit, state
 from ux_channel.agent_runtime import AgentPolicy, agent_tool
-from ux_channel.render.kit import attr_string, demo_scripts
+from ux_channel.render.kit import demo_scripts
 from ux_channel.io_adapters import ScannerAdapter
 from ux_channel.transport.outbox import (
     MemoryIntentOutbox,
@@ -310,7 +310,7 @@ def index() -> HTMLResponse:
         f"""<!doctype html><html><head><meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
 <title>Workplace Kit</title>{demo_scripts(ch)}<style>{css}</style>
-</head><body {attr_string(ch.body_attrs())}>
+</head><body {ch.body_attrs()}>
 <main>
 {desk_region(None)}
 {cart_region(None)}

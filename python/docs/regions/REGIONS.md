@@ -14,11 +14,11 @@ What it returns is raw HTML: escape every value that a client can choose, with `
 @ch.region
 def cart_badge(ctx):
     n = ch.shared.get("n", 0)
-    return f'<span data-channel-id="cart_badge">Cart ({n})</span>'
+    return f'<span>Cart ({n})</span>'
 
 @ch.on(refresh=[cart_badge])
 def add(product_id: str = "sku"):
-    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
     return ch.done(notice=f"Added {product_id}")
 ```
 
@@ -28,7 +28,7 @@ def add(product_id: str = "sku"):
 class CartBadge(Region):
     def render(self, ctx):
         n = self.ch.shared.get("n", 0)
-        return f'<span data-channel-id="{self.uid}">Cart ({n})</span>'
+        return f'<span>Cart ({n})</span>'
 
     @Region.action
     def add(self, product_id: str = "sku"):

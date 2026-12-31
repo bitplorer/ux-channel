@@ -9,7 +9,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from ux_channel import Channel, ChannelConfig
-from ux_channel.render.kit import attr_string, demo_scripts
+from ux_channel.render.kit import demo_scripts
 
 app = FastAPI()
 ch = Channel(
@@ -23,18 +23,18 @@ ch = Channel(
 @ch.region
 def badge(ctx):
     n = ch.shared.get("n", 0)
-    return f'<span data-channel-id="badge">Cart ({n})</span>'
+    return f'<span>Cart ({n})</span>'
 
 @ch.on(refresh=[badge])
 def add(product_id: str = "sku"):
-    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
     return ch.done(notice=f"Added {product_id}")
 
 @app.get("/", response_class=HTMLResponse)
 def index():
     return f"""<!doctype html>
 <html><head>{demo_scripts(ch)}</head>
-<body {attr_string(ch.body_attrs())}>
+<body {ch.body_attrs()}>
   {ch.html(badge)}
   <button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>
 </body></html>"""
@@ -51,7 +51,7 @@ from ux_channel.render.kit import demo_scripts
 class CartBadge(Region):
     def render(self, ctx):
         n = self.ch.shared.get("n", 0)
-        return f'<span data-channel-id="{self.uid}">Cart ({n})</span>'
+        return f'<span>Cart ({n})</span>'
 
     @Region.action
     def add(self, product_id: str = "sku"):
@@ -69,7 +69,7 @@ def index():
             button(
                 "Add",
                 type="button",
-                **ch.control(badge.add, trust_product_id="sku").as_ux_dom(),
+                **ch.control(badge.add, trust_product_id="sku"),
             ),
         )
     )
@@ -95,11 +95,11 @@ def save(email: str = ""):
 
 ## Shared state and concurrency
 
-`ch.shared` holds one value for every visitor; `st.session` has one per visitor.
+`ch.shared` holds one value for every visitor; `ch.session` has one per visitor.
 
 ```python
 # good
-ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+ch.shared.incr("n")
 with ch.shared.edit("board", default={}) as s:
     s.value["title"] = title
 
@@ -127,22 +127,22 @@ ch.shared.set("n", n + 1)
 
 
 ```python
-from ux_channel.render.kit import attr_string, demo_scripts
+from ux_channel.render.kit import demo_scripts
 
 @ch.region
 def ticker(ctx):
     n = ch.shared.get("n", 0)
-    return f'<div data-channel-id="ticker">ticks {n}</div>'
+    return f'<div>ticks {n}</div>'
 
 # feeder:
-# ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+# ch.shared.incr("n")
 # ch.live.publish("live.board", ticker)
 
 @app.get("/")
 def index():
     return f"""<!doctype html>
 <html><head>{demo_scripts(ch)}</head>
-<body {attr_string(ch.body_attrs(push_topic="live.board"))}>
+<body {ch.body_attrs(push_topic="live.board")}>
   {ch.html(ticker)}
 </body></html>"""
 ```

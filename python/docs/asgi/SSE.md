@@ -35,9 +35,7 @@ EventSource (ux-channel.js)
 ## Declarative client (preferred)
 
 ```python
-from ux_channel.render.kit import attr_string
-
-attr_string(ch.body_attrs(push_topic="live.board"))
+ch.body_attrs(push_topic="live.board")
 # optional: push_token="…", push="/ux-channel/push/live.board"
 ```
 
@@ -345,7 +343,7 @@ Use SSE for **live, preferably public or ticket-gated, read-only region morphs**
 ```python
 # intentional open public feed
 return HTMLResponse(
-    f"<body {attr_string(ch.body_attrs(push_topic='sarrafa.public'))}>..."
+    f"<body {ch.body_attrs(push_topic='sarrafa.public')}>..."
 )
 ```
 
@@ -353,10 +351,10 @@ return HTMLResponse(
 
 ```python
 # still not per-user — only "has shared secret"
-body = attr_string(ch.body_attrs(
+body = ch.body_attrs(
     push_topic="shop.lobby",
     push_token=os.environ["UX_CHANNEL_PUSH_TOKEN"],
-))
+)
 ```
 
 ### Example: publish safely
@@ -388,10 +386,10 @@ ch.live.publish("sarrafa.public", "board.ticker", "board.rates")
 cfg = ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"])
 # private board:
 ticket = ch.sign_push("shop.lobby", sub=user_id)
-html = f"<body {attr_string(ch.body_attrs(push_topic='shop.lobby', push_ticket=ticket))}>"
+html = f"<body {ch.body_attrs(push_topic='shop.lobby', push_ticket=ticket)}>"
 
 # public board:
-html = f"<body {attr_string(ch.body_attrs(push_topic='public.rates'))}>"
+html = f"<body {ch.body_attrs(push_topic='public.rates')}>"
 
 # shared service token:
 cfg = ChannelConfig.production(secret=…, push_token=os.environ["UX_CHANNEL_PUSH_TOKEN"])

@@ -18,7 +18,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 | **Action** | Named server handler (`@ch.on`) |
 | **Control** | DOM wiring + capability (`ch.control`) |
 | **Trust** | Server-sealed args (`trust_*`) |
-| **Shared** | Ephemeral UI state (`ch.shared`), one value for every visitor. Per visitor: `st.session` |
+| **Shared** | Ephemeral UI state (`ch.shared`), one value for every visitor. Per visitor: `ch.session` |
 | **Op** | Client apply instruction (morph, toast, …) |
 | **Bridge** | Optional npm widget host (not a region) |
 

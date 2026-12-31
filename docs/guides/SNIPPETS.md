@@ -62,7 +62,7 @@ Learn: boot, region, on, control, done/fail, morph/toast. Do not import ActionRe
 from fastapi import FastAPI
 from fastapi.responses import HTMLResponse
 from ux_channel import Channel, ChannelConfig, morph, toast
-from ux_channel.render.kit import attr_string, demo_scripts
+from ux_channel.render.kit import demo_scripts
 
 app = FastAPI()
 ch = Channel(
@@ -72,12 +72,12 @@ ch = Channel(
 
 @ch.region
 def badge(ctx):
-    n = ch.shared.get("n", 0) or 0  # one value for every visitor; st.session has one per visitor
-    return f'<span data-channel-id="badge">Cart ({n})</span>'
+    n = ch.shared.get("n", 0) or 0  # one value for every visitor; ch.session has one per visitor
+    return f'<span>Cart ({n})</span>'
 
-@ch.on(refresh=[badge], idempotent=False)
+@ch.on(refresh=[badge])
 def add(product_id: str = "sku"):
-    ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
+    ch.shared.incr("n")
     return ch.done()
 
 @ch.on
@@ -88,7 +88,7 @@ def ping():
 def index():
     return (
         "<!doctype html>"
-        + f"<html><head>{demo_scripts(ch)}</head><body {attr_string(ch.body_attrs())}>"
+        + f"<html><head>{demo_scripts(ch)}</head><body {ch.body_attrs()}>"
         + ch.html(badge)
         + f'<button type="button" {ch.control(add, trust_product_id="sku")}>Add</button>'
         + "</body></html>"

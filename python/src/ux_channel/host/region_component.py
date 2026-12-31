@@ -494,7 +494,7 @@ class Region:
         """
         Protocol attrs for one of this region's actions (no UI)::
 
-            ux_dom_button("Add", **badge.control("add", trust_product_id=...).as_dict())
+            ux_dom_button("Add", **badge.control("add", trust_product_id=...))
         """
         if isinstance(method, str):
             fn = getattr(self, method)

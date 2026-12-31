@@ -215,11 +215,11 @@ def test_ws_bad_message():
         assert err["code"] == "bad_message"
 
 
-def test_channel_sign_ws_alias():
+def test_a_ticket_of_the_channel_opens_the_websocket():
     ch = Channel(
         config=ChannelConfig.production(secret=PROD_SECRET, allow_memory_stores=True)
     )
-    t = ch.sign_ws("shop.z", sub="u1")
+    t = ch.sign_push("shop.z", sub="u1")
     assert authorize_ws_subscribe(
         ch.config, "shop.z", ticket=t, revocations=ch.registry.revocations
     )[0]

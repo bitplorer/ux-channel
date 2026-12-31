@@ -26,7 +26,7 @@ from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import HTMLResponse, JSONResponse
 
 from ux_channel import Channel, ChannelConfig, Principal, attach_audit, state
-from ux_channel.render.kit import attr_string, demo_scripts
+from ux_channel.render.kit import demo_scripts
 from ux_channel.io_adapters import ScannerAdapter
 from ux_channel.foundations.quantity import Quantity
 from ux_channel.workplace import (
@@ -290,7 +290,7 @@ def index() -> HTMLResponse:
 <script>
 window.__UX_CHANNEL_HEADERS = Object.assign(window.__UX_CHANNEL_HEADERS||{{}}, {{"X-Channel":"1"}});
 </script>
-</head><body {attr_string(ch.body_attrs())}>
+</head><body {ch.body_attrs()}>
 <main>
   {desk_region(None)}
   {cart_region(None)}
