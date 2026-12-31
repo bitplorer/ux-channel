@@ -1085,7 +1085,7 @@ class Channel:
     def wrap(self, uid_id: str, inner: str, *, tag: str = "div", **attrs: Any) -> str:
         """Wrap content in a stable ``data-channel-id`` root. ``class_=`` and the like as in ux-dom."""
         no_function(inner, "content of ch.wrap")
-        return f"<{tag} {attrs_html({'data-channel-id': uid_id}, attrs)}>{inner}</{tag}>"
+        return f"<{tag} {attrs_html({'data-channel-id': resolve_uid(uid_id)}, attrs)}>{inner}</{tag}>"
 
 
 # Short alias for fluent builder

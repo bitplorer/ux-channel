@@ -109,6 +109,7 @@ def test_a_region_that_returns_a_function_is_not_painted(caplog):
 
 
 def test_every_call_takes_the_region_itself():
+    assert ch.wrap(row, "a") == ch.wrap("row", "a")
     assert ch.ui.region(row, "<i>2</i>").ok().ops == ch.ui.region("row", "<i>2</i>").ok().ops
     assert ch.fail.valid({}, region=row, html="<i>2</i>").ops == ch.fail.valid({}, region="row", html="<i>2</i>").ops
 
