@@ -116,7 +116,7 @@ ch.shared.set("n", n + 1)
 | `ch.islands` | `ch.regions` |
 | `ch.sync` / revalidate | `ch.refresh` / `ch.done(refresh=)` |
 | `ch.bind` | `ch.control` |
-| `ch.shared` | `ch.shared` |
+| `ch.draft` | `ch.shared` |
 | `args=` sealed | `trust_*` / trust map |
 | `get`+`set` RMW | `edit` / `change` / `merge` |
 | `Class.method` action | `{uid}.{method}` |
