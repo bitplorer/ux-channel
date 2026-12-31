@@ -2989,7 +2989,7 @@
   // The mouse or finger of the click that runs now, and the box of what it hit. Null for a key.
   var clicked = null;
   var steps = 0; // counts what can bring the visitor to another control: a press of the pointer, or a key other than Enter and space
-  var turns = 0; // counts the changes between the pointer, Enter or space, and any other key: a double press has none
+  var turns = 0; // counts the changes between a press (pointer, Enter or space) and each other key: a double press has none
   var pressedWith = "";
   var keyed = false; // Enter or space is down: a click that comes now is from the key
   var choosing = false; // our own click() for Enter or space on an item that is no button
@@ -3479,7 +3479,7 @@
   function onPointerDown(ev) {
     if (ev.isPrimary === false) return;
     steps++;
-    noteTurn("pointer");
+    noteTurn("press");
     clicked = null;
     keyed = false;
     notePress(ev);
@@ -3611,7 +3611,8 @@
     clearTimeout(keyUp);
     keyed = ev.key === "Enter" || ev.key === " ";
     scripted = false;
-    noteTurn(keyed ? "Enter" : ev.key);
+    // Ctrl of a second Ctrl+K, or a Shift that is held, is no other key.
+    if (!ev.repeat && !/^(Control|Shift|Alt|AltGraph|Meta)$/.test(ev.key)) noteTurn(keyed ? "press" : ev.key);
     if (keyed && !ev.repeat) notePress(ev);
     if (!keyed) steps++;
     // A held key is one press. After a paint it would press what has the focus then.

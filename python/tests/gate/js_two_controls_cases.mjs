@@ -154,6 +154,22 @@ export const cases = {
     await enter(t, 0); await t.answer([paint(options)]); await enter(t, 0);
     return [await t.sent(), await said(t)];
   } },
+  "one page key twice": { html: region(`<button type="button" ${act("toggle", { key: "One" })} data-channel-shortcut aria-keyshortcuts="Control+K">One</button>`), async run(t) {
+    const both = async () => { await t.key("Control"); await t.key("k", { modifiers: 2 }); };
+    await both(); await t.answer(); await both();
+    return [await t.sent(), await said(t)];
+  } },
+  "one option twice, Shift is held": { html: options, async run(t) {
+    const shift = (more) => t.input("Key", { type: "keyDown", key: "Shift", code: "ShiftLeft", windowsVirtualKeyCode: 16, ...more });
+    await shift(); await press(t, 0); await t.answer([paint(options)]);
+    await shift({ autoRepeat: true }); await press(t, 0); await half(t, "keyUp", "Shift");
+    return [await t.sent(), await said(t)];
+  } },
+  "Enter in a field, then the button": { html: submits(1), async run(t) {
+    await t.ev(`document.querySelector("#r input").focus()`);
+    await t.key("Enter"); await t.answer([paint(submits(1))]); await press(t, 0);
+    return [await t.sent(), await said(t)];
+  } },
   "after Escape: up": escaped("ArrowUp"),
   "after Escape: Shift, then up": escaped("Shift", "ArrowUp"),
   "after Escape: Enter": escaped("Enter"),

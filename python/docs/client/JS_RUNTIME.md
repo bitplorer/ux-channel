@@ -177,9 +177,10 @@ For 280 ms after the answer (`SIGNAL_COOLDOWN_MS`) a second click is dropped too
 the visitor changed a field of the form after the request left, or the answer was a
 refusal and the form has other values now. A second click is one on the same control: the
 same `id`, or without one the same action and args in the same region. Another option or
-another row is another control and is sent, however fast it comes. And it comes the same way as the
-first one: twice by the pointer, twice by Enter or space, or twice by one other key. Escape that closes a
-menu and an arrow key that opens it again are two presses, both on the control of that menu.
+another row is another control and is sent, however fast it comes. And no other key came in
+between; the pointer, Enter and space count as one here, and Ctrl, Shift, Alt and Meta do not count.
+Escape that closes a menu and an arrow key that opens it again are two presses, both on the control of
+that menu.
 
 An answer can put another row under the pointer. If the pointer is still in the box of the first
 control, a second click of these 280 ms with the same action belongs to that control. It is
