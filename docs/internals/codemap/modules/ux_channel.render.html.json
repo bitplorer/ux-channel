@@ -74,7 +74,7 @@
      "__init__": {
       "doc": "",
       "kind": "function",
-      "signature": "(self, *, action: str, trust: Optional[Mapping[str, Any]]=None, cap: Optional[str]=None, target: Optional[str]=None, extra: Optional[Mapping[str, Any]]=None) -> None"
+      "signature": "(self, *, action: str, trust: Optional[Mapping[str, Any]]=None, cap: Optional[str]=None, target: Optional[str]=None, uploads: Optional[Mapping[str, Any]]=None, extra: Optional[Mapping[str, Any]]=None) -> None"
      },
      "__radd__": {
       "doc": "",

@@ -83,6 +83,9 @@ client dual-bind store and **no** per-gesture attribute family.
 Seal surface (not majors): `data-channel-args`, `data-channel-cap`,
 `data-channel-idempotency`.
 
+`ch.control` also writes `data-channel-uploads` when the action takes files, see
+[Files in a form](#files-in-a-form).
+
 ### `data-channel-on` grammar
 
 ```
@@ -375,6 +378,39 @@ names both. Then Escape and a click outside close it, and Escape goes back to th
   <button type="button" id="panel-close" data-channel-action="shop.close">Close</button>
 </div>
 ```
+
+### Files in a form
+
+```python
+form(
+    input_(type="file", name="files", multiple=True, accept=".pdf,.png"),
+    p(data_channel_error="files", role="alert", hidden=True),
+    progress(data_channel_upload_progress=True, aria_label="Upload", hidden=True),
+    button("Cancel", type="button", data_channel_upload_cancel=True, hidden=True),
+    button("Send", type="submit", **ch.control(add).as_ux_dom()),
+)
+```
+
+The action has to say which files it takes, with `uploads=` (["Files"](../asgi/FASTAPI.md#files)).
+`ch.control` then writes these rules on the control, and the client sends the files of the field with that
+name, together with the form. The progress bar and the button are optional.
+
+- **Checked before anything is sent:** the number, the sizes and the endings, with the texts of the server at the
+  field. This only saves the visitor the wait. The server checks them again.
+- **`data-channel-upload-progress`** on a `<progress>` of the form is shown while the upload runs, from 0 to 1.
+- **`data-channel-upload-cancel`** on a `<button type="button">` of the form is shown until the last byte is sent.
+  Then nothing is saved, and the chosen files stay. After the last byte the action may run already, so the
+  button is gone. A click in the very moment of the last byte can come too late: the action then runs, and the
+  page does not show its answer.
+- After a success the file field is empty, so the next submit does not send the files again. After a refusal they stay.
+- An upload ends when no byte moves for `data-channel-timeout` (30 seconds), however long it takes in all. If the
+  connection is lost before the last byte, the visitor reads that nothing was saved. Nothing is sent again by
+  itself, except after an expired Cap.
+- **Leaving the page ends the upload.** Nothing is saved then either.
+- A file field with an action of its own and `data-channel-on="change"` sends as soon as a file is chosen.
+  It is empty after every end, so that the same file can be chosen again. Without a form, give each such field a
+  component of its own (`data-channel-id`): the progress bar and the button belong to all uploads of one.
+- For an action without `uploads=`, or a control without `data-channel-uploads`, no file is sent.
 
 ### Show a typed password
 
