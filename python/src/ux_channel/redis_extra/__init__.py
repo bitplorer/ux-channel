@@ -15,6 +15,7 @@ from concurrent.futures import Future
 from typing import Any, Callable, Optional
 from urllib.parse import urlsplit
 
+from ux_channel._version import INSTALL
 from ux_channel.host.idempotency import IdempotencyCapacityError, caller_limit
 from ux_channel.host.stores import TtlFor, dump_value
 from ux_channel.protocol import serde as _serde
@@ -35,7 +36,7 @@ def _client(url: str | Any):
     except ImportError as exc:  # pragma: no cover
         raise ImportError(
             "redis_url= / ChannelConfig.redis_url / REDIS_URL is set, but the redis package "
-            "is missing: pip install 'ux-channel[redis]'"
+            f"is missing: {INSTALL.format('redis')}"
         ) from exc
     try:
         # A raw / ? or # ends the host part, and redis-py takes the password for the host or port.
@@ -1073,7 +1074,7 @@ class RedisRtcStore:
         uidch:rtc:publisher:{room}    → "peer ticket-id" of the WHIP publisher
         pubsub uidch:rtc:fan:{room}:{peer} → live WS fanout across workers
 
-    Install: ``pip install 'ux-channel[redis]'`` and set ``REDIS_URL`` /
+    Needs the extra ``redis``. Set ``REDIS_URL`` /
     ``ChannelConfig.redis_url``. Enable with ``webrtc_use_redis=True`` (default
     when redis_url is set).
     """

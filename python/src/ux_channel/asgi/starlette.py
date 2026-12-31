@@ -49,9 +49,10 @@ try:
     from starlette.routing import Mount, Route
     from starlette.staticfiles import StaticFiles
 except ImportError as exc:  # pragma: no cover
+    from ux_channel._version import INSTALL
+
     raise ImportError(
-        "ux_channel.asgi.starlette requires starlette. "
-        "Install with: pip install 'ux-channel[starlette]'"
+        f"ux_channel.asgi.starlette requires starlette. Install with: {INSTALL.format('starlette')}"
     ) from exc
 
 CHANNEL_JSON = MEDIA_TYPES["json"]

@@ -24,7 +24,9 @@
   },
   "imports_internal": {
    "function_level": [],
-   "module_level": [],
+   "module_level": [
+    "ux_channel._version"
+   ],
    "type_checking": []
   },
   "is_public": true,

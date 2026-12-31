@@ -659,6 +659,7 @@
    "protocol"
   ],
   "asgi": [
+   "_version",
    "agent_runtime",
    "devtools",
    "enhance",
@@ -764,6 +765,7 @@
    "workplace"
   ],
   "redis_extra": [
+   "_version",
    "devtools",
    "host",
    "protocol",
@@ -783,6 +785,7 @@
    "render"
   ],
   "scaffold": [
+   "_version",
    "bridge",
    "devtools"
   ],

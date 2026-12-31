@@ -22,10 +22,10 @@ const STUB = `
     setRequestHeader(name, value) { this.headers[name] = value; }
     getResponseHeader(name) { return name.toLowerCase() === "content-type" ? "application/ux-channel+json" : null; }
     send(body) { this.body = body; this.open_ = true; uploads.push(this); }
-    abort() { if (!this.open_) return; this.open_ = false; this.aborted = true; this.onabort(); }
-    sent(part) { this.upload.onprogress({ loaded: this.body.size * part, total: this.body.size }); if (part === 1) this.upload.onload(); }
-    fail() { this.open_ = false; this.onerror(); }
-    answer(result, status) { this.open_ = false; this.status = status || 200; this.responseText = JSON.stringify({ v: "1", ok: true, ops: [], ...result }); this.onload(); }
+    abort() { if (!this.open_) return; this.open_ = false; this.aborted = true; this.upload.onloadend?.(); this.onabort(); this.onloadend?.(); }
+    sent(part) { this.upload.onprogress({ loaded: this.body.size * part, total: this.body.size }); if (part === 1) { this.upload.onload(); this.upload.onloadend?.(); } }
+    fail() { this.open_ = false; this.upload.onloadend?.(); this.onerror(); this.onloadend?.(); }
+    answer(result, status) { this.open_ = false; this.status = status || 200; this.responseText = JSON.stringify({ v: "1", ok: true, ops: [], ...result }); this.onload(); this.onloadend?.(); }
   };
   // [name, size] or [name, size, a character for the content]
   window.pick = (...files) => {
@@ -43,6 +43,9 @@ const picked = (t) => t.ev("document.getElementById('files').files.length");
 const toasts = (t) => t.ev("[...document.querySelectorAll('#ux-channel-toasts > *')].map((n) => n.textContent)");
 // [progress shown and its value, cancel shown, busy]
 const shown = (t) => t.ev(`[bar.hidden ? null : Math.round(bar.value * 100), !document.getElementById("stop").hidden, go.getAttribute("aria-busy")]`);
+
+// Whether the browser would ask before it leaves the page.
+const asks = (t) => t.ev(`!dispatchEvent(new Event("beforeunload", { cancelable: true }))`);
 
 const PDF = ["a.pdf", 10], PNG = ["é.PNG", 5, "y"];
 const EXPIRED = { ok: false, error: { code: "cap_expired", message: "expired", details: { once: false } } };
@@ -163,6 +166,32 @@ export const cases = {
     await t.until("uploads.length === 2");
     return t.ev(`(async () => { const text = await uploads[1].body.slice(4).text();
       const end = text.lastIndexOf("}") + 1; return [JSON.parse(text.slice(0, end)).cap, text.slice(end)]; })()`);
+  } },
+  "leaving the page": { html: form(), async run(t) {
+    await ready(t, PDF);
+    const seen = [await asks(t)];
+    await t.click("go");
+    seen.push(await asks(t));
+    await upload(t, "sent(0.5)");
+    seen.push(await asks(t));
+    await upload(t, "sent(1)");
+    seen.push(await asks(t));
+    await upload(t, "answer()");
+    return [...seen, await asks(t)];
+  } },
+  "leaving after an end halfway": { html: ALONE, async run(t) {
+    await ready(t);
+    const seen = [];
+    for (const end of ["fail()", "cancel", "answer({ ok: false, error: { code: 'validation', message: 'no' } }, 422)"]) {
+      await t.ev(`pick(${JSON.stringify(PDF)})`);
+      await t.ev(change);
+      await t.until(`uploads.length === ${seen.length + 1}`);
+      await upload(t, "sent(0.5)");
+      const before = await asks(t);
+      await (end === "cancel" ? t.click("stop") : upload(t, end));
+      seen.push([before, await asks(t)]);
+    }
+    return seen;
   } },
   "a second click": { html: form(), async run(t) {
     await send(t, PDF);

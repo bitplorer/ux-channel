@@ -18,7 +18,6 @@ The two core packages are coupled only through *lazy, optional* imports
 
 New interop belongs here, not in either core package. Install both, then::
 
-    pip install ux-channel ux-dom
     from ux_channel_ux_dom import control_ux_dom, tree_to_dict, compile_ux_dom
 
 Layering

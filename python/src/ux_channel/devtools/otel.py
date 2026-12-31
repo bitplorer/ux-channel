@@ -10,9 +10,7 @@ Boundary (integrity)
 * Apps own TracerProvider / exporters (OTLP, Jaeger, cloud). We never force
   a vendor or ship secrets into attributes.
 
-Install::
-
-    pip install ux-channel[otel]
+Needs the extra ``otel``.
 
 Enable::
 
@@ -40,9 +38,12 @@ import time
 from contextvars import ContextVar
 from typing import Any, Optional
 
+from ux_channel._version import INSTALL
 from ux_channel.devtools.trace import ChannelTracer, TraceFrame, get_tracer
 
 logger = logging.getLogger("ux_channel.devtools.otel")
+
+_INSTALL = INSTALL.format("otel")
 
 __all__ = [
     "attach_otel",
@@ -81,7 +82,7 @@ def setup_otel(
         from opentelemetry.sdk.resources import Resource  # type: ignore[import-not-found]
         from opentelemetry.sdk.trace import TracerProvider  # type: ignore[import-not-found]
     except ImportError:
-        logger.info("opentelemetry not installed — pip install ux-channel[otel]")
+        logger.info("opentelemetry not installed — %s", _INSTALL)
         return False
 
     provider = otel_trace.get_tracer_provider()
@@ -185,8 +186,7 @@ def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
         from opentelemetry.trace import Status, StatusCode  # type: ignore[import-not-found]
     except ImportError:
         logger.warning(
-            "observe=otel but opentelemetry-api not installed "
-            "(pip install ux-channel[otel])"
+            "observe=otel but opentelemetry-api not installed (%s)", _INSTALL
         )
         try:
             from ux_channel.devtools.log import get_log
@@ -194,7 +194,7 @@ def attach_otel(tracer: Optional[ChannelTracer] = None) -> bool:
             get_log().warn(
                 "OpenTelemetry not installed",
                 event="otel_missing",
-                hint="pip install ux-channel[otel]",
+                hint=_INSTALL,
             )
         except Exception:
             pass
@@ -270,7 +270,7 @@ def status() -> dict[str, Any]:
         "provider": provider_name,
         "open_request_spans": len(_open),
         "observe_hint": 'ChannelConfig(..., observe="otel")',
-        "install": "pip install ux-channel[otel]",
+        "install": _INSTALL,
     }
 
 
@@ -323,7 +323,7 @@ def dashboard_snapshot(*, frame_limit: int = 12) -> dict[str, Any]:
 def _guidance(st: dict[str, Any], enabled: bool) -> list[str]:
     tips: list[str] = []
     if not st.get("available"):
-        tips.append('Install OTel: pip install "ux-channel[otel]"')
+        tips.append(f"Install OTel: {_INSTALL}")
     if st.get("available") and not st.get("attached"):
         tips.append('Set observe="otel" (or call attach_otel()) to export spans')
     if st.get("attached") and not enabled:

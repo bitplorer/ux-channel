@@ -50,6 +50,7 @@
     "ux_channel.wire.negotiate"
    ],
    "module_level": [
+    "ux_channel._version",
     "ux_channel.asgi.core",
     "ux_channel.asgi.pipeline",
     "ux_channel.asgi.upload",

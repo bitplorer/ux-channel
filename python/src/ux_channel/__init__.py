@@ -1,6 +1,6 @@
 """ux-channel — Intent → Action → Result(ops) for server-driven UI.
 
-**Install:** ``pip install ux-channel`` · **CLI:** ``uxchannel``
+**Install:** from GitHub, see the README · **CLI:** ``uxchannel``
 
 Application
 -----------

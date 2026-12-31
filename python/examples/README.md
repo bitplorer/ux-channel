@@ -3,7 +3,7 @@
 All demos assume:
 
 ```bash
-cd <repo-root>
+cd <repo-root>/python
 pip install -e ".[fastapi]"
 export PYTHONPATH=src
 # ux-dom demos also need ux_dom on PYTHONPATH

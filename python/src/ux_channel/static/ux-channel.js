@@ -2642,6 +2642,10 @@
       Object.keys(init.headers).forEach(function (name) { xhr.setRequestHeader(name, init.headers[name]); });
       xhr.upload.onprogress = function (ev) { onProgress(ev.total ? ev.loaded / ev.total : 0); };
       xhr.upload.onload = function () { onProgress(1); };
+      // Leaving the page ends the upload, so the browser asks first. Both ends: an early answer has no end of the upload.
+      function ask(ev) { ev.preventDefault(); }
+      window.addEventListener("beforeunload", ask);
+      xhr.upload.onloadend = xhr.onloadend = function () { window.removeEventListener("beforeunload", ask); };
       var received = { get: function (name) { return xhr.getResponseHeader(name); } };
       xhr.onload = function () {
         resolve({
@@ -3111,6 +3115,8 @@
   // The mouse or finger of the click that runs now, and the box of what it hit. Null for a key.
   var clicked = null;
   var steps = 0; // counts what can bring the visitor to another control: a press of the pointer, or a key other than Enter and space
+  var turns = 0; // counts the changes between a press (pointer, Enter or space) and each other key: a double press has none
+  var pressedWith = "";
   var keyed = false; // Enter or space is down: a click that comes now is from the key
   var choosing = false; // our own click() for Enter or space on an item that is no button
   var scripted = false; // the click that runs now is from a script of the page, also while a key is down
@@ -3120,6 +3126,11 @@
   var pressed = null;
 
   var answers = []; // the calls whose answer came in the last 280 ms, also while it is still applied
+
+  function noteTurn(by) {
+    if (by !== pressedWith) turns++;
+    pressedWith = by;
+  }
 
   function notePress(ev) {
     var waiting = Object.keys(signalInFlight).map(function (k) { return signalInFlight[k]; }).filter(function (h) { return !h.hasAnswer; });
@@ -3141,7 +3152,7 @@
 
   // What a call remembers of its press.
   function pressNow() {
-    return { steps: steps, keyed: byKey(), on: document.activeElement };
+    return { steps: steps, turns: turns, keyed: byKey(), on: document.activeElement };
   }
 
   function noteClick(ev) {
@@ -3171,6 +3182,7 @@
     Object.keys(calls).forEach(function (k) {
       var last = calls[k];
       if (!last.cooled) return; // no answer yet, or its next submit went out
+      if (last.press.turns !== turns) return; // such as Escape, then up: two presses that are both meant
       var same = k === key && (ctrl.getAttribute("id") || hasArgs(item.key) || sameThing(last.item.thing, item.thing, last.item));
       if (!same && !(last.action === action && last.signal === signal && samePlace(last))) return;
       if (formEditedAfter(ctrl, last.item.taken) || (last.refused && !sameSubmit(item, last.item))) return;
@@ -3612,6 +3624,7 @@
   function onPointerDown(ev) {
     if (ev.isPrimary === false) return;
     steps++;
+    noteTurn("press");
     clicked = null;
     keyed = false;
     notePress(ev);
@@ -3743,6 +3756,8 @@
     clearTimeout(keyUp);
     keyed = ev.key === "Enter" || ev.key === " ";
     scripted = false;
+    // Ctrl of a second Ctrl+K, or a Shift that is held, is no other key.
+    if (!ev.repeat && !/^(Control|Shift|Alt|AltGraph|Meta)$/.test(ev.key)) noteTurn(keyed ? "press" : ev.key);
     if (keyed && !ev.repeat) notePress(ev);
     if (!keyed) steps++;
     // A held key is one press. After a paint it would press what has the focus then.

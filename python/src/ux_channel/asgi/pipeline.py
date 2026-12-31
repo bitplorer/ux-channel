@@ -13,6 +13,7 @@ import sys
 from importlib.util import find_spec
 from typing import Any, Mapping, Optional, Tuple
 
+from ux_channel._version import INSTALL
 from ux_channel.transport.middleware import check_client_version
 from ux_channel.security.security import channel_header_ok, content_length_ok, origin_allowed
 from ux_channel.protocol.json_codec import check_json_limits
@@ -61,7 +62,8 @@ def warn_without_forms() -> None:
     if not forms_available():
         logger.warning(
             "form posts to /action answer 503: python-multipart is not installed "
-            "(pip install 'ux-channel[asgi]')"
+            "(%s)",
+            INSTALL.format("asgi"),
         )
 
 
