@@ -1592,9 +1592,25 @@
     return true;
   }
 
+  // Out of the page, with empty copies of its parents: a call that waits reads its component and its target there.
+  function takeOut(el, target) {
+    var parent = el;
+    while (parent !== target && (parent = nativeRead(global.Node, "parentNode", parent))) {
+      var shell = Node.prototype.cloneNode.call(parent, false);
+      shell.append(el);
+      el = shell;
+    }
+    Element.prototype.remove.call(el);
+  }
+
   // A press on a label, or on a button outside of its form, reaches the new one too. So these are new as well.
-  function replaceAround(fresh) {
-    var around = isForm(fresh) ? formFields(fresh).filter(function (f) { return !Node.prototype.contains.call(fresh, f); }) : Array.from(fresh.labels || []);
+  function replaceAround(replaced) {
+    if (!replaced.length) return;
+    var fresh = new Set(replaced.map(function (r) { return r.fresh; }));
+    var around = qsa("label").filter(function (label) { return fresh.has(label.control); });
+    fresh.forEach(function (form) {
+      if (isForm(form)) around = around.concat(formFields(form).filter(function (f) { return !Node.prototype.contains.call(form, f); }));
+    });
     around.forEach(function (el) {
       var copy = el.cloneNode(true);
       if (/^(INPUT|TEXTAREA|SELECT)$/.test(copy.tagName)) setFieldState(copy, copy.type === "file" ? "" : paintedState(copy)); // a copy has the typed text
@@ -1627,8 +1643,8 @@
         return replaceOther(el, to, replaced) ? false : beforeMorph(el, to);
       } } });
     } finally {
-      replaced.forEach(function (r) { Element.prototype.remove.call(r.el); });
-      replaced.forEach(function (r) { replaceAround(r.fresh); });
+      replaced.forEach(function (r) { takeOut(r.el, target); });
+      replaceAround(replaced);
       qsa("[" + mark + "]").forEach(function (el) {
         var i = el.getAttribute(mark);
         if (el.localName === "ux-form") { el.replaceWith(forms[i]); return; }

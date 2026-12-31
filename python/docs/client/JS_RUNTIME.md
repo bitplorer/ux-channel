@@ -616,7 +616,7 @@ the same `id`, or, without an `id`, the same tag in the same place.
 - **Give each row of a list the `id` of its record**, not of its position. Without one a row that is taken
   away can leave its state, such as an open `<details>`, at the next one. In development the console warns
   once per target, and for 200 rows or more also if they hold no field: the time to paint them grows with the square
-  of their number. 1,000 rows took about 130 ms with ids and 400 ms without. Limit the length
+  of their number. 1,000 rows took about 100 ms with ids and 250 ms without. Limit the length
   of a list that visitors write themselves.
 - **A form or a control that stands for another record is a new element**, so a chosen file, an open picker, a press
   that has begun and typed text do not get to that record. The signs are another action or other args, and, in a form whose controls

@@ -68,7 +68,7 @@ WANT = {
     "a text that is left while Enter is down": [["save {}", "note {}"], ""],
     "a call that waited": [["save {}", "save {}", "other {}"], ""],
     "two rows without args": [["save {}"] * 2, ""],
-    "the next row came under the focus": [['del {"i":1}'], True],
+    "the next row came under the focus": [['del {"i":1}'], "BODY"],
     "the next item got the focus": [['del {"i":1}'], MOVED, ['del {"i":1}', 'del {"i":3}']],
     "the next item got the focus, with space": [['del {"i":1}'], MOVED],
     "the next item got the focus, Enter comes up late": [['del {"i":1}'], MOVED],
