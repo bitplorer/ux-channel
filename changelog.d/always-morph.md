@@ -1,4 +1,4 @@
 - **Breaking:** a paint changes the elements that are there, on every page. `ux-channel.js` has Idiomorph 0.7.3 inside; do not load it yourself. Before, a page without it got new elements with each answer, so scroll, focus, media and `aria-live` started again. An entry animation no longer runs again for an element that stays. Give each row of a list the `id` of its record; in development the console warns about rows with a field or an action, and about 200 rows and more.
-- A chosen file is not sent for another record when the form around it changes, and a click does nothing if its control changed between press and release. The visitor gets a message.
+- A paint that makes a field or a button that of another record does not take the visitor's input along: a chosen file goes, a choice from a picker that was open and a click that began before do nothing, and typed text that still waited is sent for its own record. If something is lost, the visitor gets a message.
 - A `<details>` that the visitor opened or closed stays so until the server's own `open` changes.
 - Text typed in a row with an `id` stays in that row when another row goes.

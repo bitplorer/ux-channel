@@ -11,6 +11,7 @@ from gate.test_dialog import CLIENT, HERE, run_cases
 
 pytestmark = pytest.mark.browser
 
+SENT = {"hidden": "go {}", "page form": "page 2"}
 WANT = {
     "rows: with an id": [{"2": "two", "3": ""}, 2],
     # Which row it was cannot be told: the text goes, and the next letter goes nowhere.
@@ -45,16 +46,25 @@ WANT = {
     "a chosen file, another record by a hidden field": [0, 1],
     # Whether a row is there, calls, messages, checked boxes.
     **{
-        f"a press while the page changes, {kind}, {row}": [1, [], 1, 0] if row == "without" else [1, ['go {"id":2}'], 0, int(kind in ("checkbox", "label"))]
-        for kind in ("button", "checkbox", "label", "submit")
+        f"a press while the page changes, {kind}, {row}": [1, [], 1, 0] if row == "without" else [1, [SENT.get(kind, 'go {"id":2}')], 0, int(kind in ("checkbox", "label"))]
+        for kind in ("button", "checkbox", "label", "submit", "hidden", "page form")
         for row in ("with an id", "without")
     },
     # The call is for the row that the visitor typed in.
     **{
-        f"a typed text waits, its row {what}, {row}": ['note {"id":2} {"note":"abc"}']
-        for what in ("went", "stays")
+        f"a typed text waits, {what}, {row}": ['note {"id":2} {"note":"abc"}'] if (what, row) != ("its row went", "without") else []
+        for what in ("its row stays", "another row went", "its row went")
         for row in ("with an id", "without")
     },
+    "a typed text waits for the new Cap": [["C1", "a"], ["C2", "ab"]],
+    # Calls, what the field has, messages, what the field has after the next choice.
+    **{
+        f"a picker is open, {kind}, without": [[], none, 1, one]
+        for kind, none, one in (("file", 0, 1), ("select", "a", "b"), ("file in a form", 0, 1))
+    },
+    "a picker is open, file, with an id": [["up {\"id\":2}"], 1, 0, 1],
+    "a picker is open, select, with an id": [["kind {\"id\":2}"], "b", 0, "b"],
+    "a picker is open, file in a form, with an id": [[], 1, 0, 1],
     "a held space bar while the page changes": [],
     "odd names": ["333", "=x", "3", 'q"q', "n\\", False, 0],
     "an id cannot name another element": [True, "1", "x"],
