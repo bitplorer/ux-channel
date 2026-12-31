@@ -585,8 +585,10 @@ class ChannelConfig:
         return cls._from_env(environment_name(prefix=prefix) or "production", prefix)
 
     @classmethod
-    def _from_env(cls, env: str, prefix: str = "UX_CHANNEL_", secret: str | None = None) -> "ChannelConfig":
-        """``from_env`` for the environment that the caller settled; ``secret`` wins over the variable."""
+    def _from_env(
+        cls, env: str, prefix: str = "UX_CHANNEL_", secret: str | None = None, state: object = None
+    ) -> "ChannelConfig":
+        """``from_env`` for the environment that the caller settled; ``secret`` and ``state`` win over the variables."""
         secret = secret or os.environ.get(f"{prefix}SECRET", "")
         if not secret and env == "production":
             raise ValueError(f"{prefix}SECRET environment variable is required")
@@ -596,6 +598,8 @@ class ChannelConfig:
 
         given: dict[str, object] = {}
         for name, (variable, parse) in _VARIABLES.items():
+            if name == "state_file" and state is not None:
+                continue
             raw = os.environ.get(f"{prefix}{variable}")
             # An empty security policy is an error, not the default.
             if raw or (raw is not None and name in ("cek", "morph_html_policy")):

@@ -94,10 +94,10 @@
     "signature": "(config: Any=None) -> str | None"
    },
    "state_file": {
-    "doc": "The file of ``ch.state``, or ``None``: what the config names, Redis or a file, wins over the environment.",
+    "doc": "The file of ``ch.state``, or ``None``: what the code names wins over the environment.",
     "kind": "function",
     "public": true,
-    "signature": "(config: Any) -> str | None"
+    "signature": "(config: Any, state: Any=None) -> str | None"
    }
   }
  }

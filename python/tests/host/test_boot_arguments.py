@@ -169,6 +169,21 @@ def test_the_store_named_in_the_code_wins_over_the_environment(monkeypatch, tmp_
     assert not (tmp_path / "variable.sqlite").exists()
 
 
+@pytest.mark.parametrize("start", ["config", "variables"])
+def test_state_wins_over_both_variables(monkeypatch, tmp_path, start):
+    _both_variables(monkeypatch, tmp_path)
+    monkeypatch.setenv("UX_CHANNEL_ENV", "development")
+    mine = MemoryStateStore()
+    ch = Channel(config=_cfg() if start == "config" else None, state=mine)
+    assert ch.state is mine and ch.registry.redis_url == REDIS
+
+
+def test_state_and_a_state_file_in_the_code_raise(tmp_path):
+    with pytest.raises(ValueError, match="state= and state_file.*both"):
+        Channel(config=_cfg(state_file=str(tmp_path / "state.sqlite")), state=MemoryStateStore())
+    Channel(config=_cfg(redis_url=REDIS), state=MemoryStateStore())
+
+
 @pytest.mark.parametrize("start", ["config", "variables", "variables next to a config"])
 def test_two_stores_named_in_one_place_raise(monkeypatch, tmp_path, start):
     if start == "config":
@@ -183,10 +198,9 @@ def test_two_stores_named_in_one_place_raise(monkeypatch, tmp_path, start):
 
 def test_from_registry_takes_no_state_file(tmp_path):
     config = _cfg(state_file=str(tmp_path / "state.sqlite"))
-    with pytest.raises(ValueError, match="from_registry does not open it"):
-        Channel.from_registry(ActionRegistry.from_config(config))
-    mine = MemoryStateStore()
-    assert Channel.from_registry(ActionRegistry.from_config(config), state=mine).state is mine
+    for state in (None, MemoryStateStore()):
+        with pytest.raises(ValueError, match="from_registry does not open it"):
+            Channel.from_registry(ActionRegistry.from_config(config), state=state)
 
 
 def test_the_old_name_of_the_state_file_raises(monkeypatch):

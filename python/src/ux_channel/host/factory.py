@@ -38,14 +38,17 @@ def redis_prefix(config: Any) -> str:
     return prefix
 
 
-def state_file(config: Any) -> str | None:
-    """The file of ``ch.state``, or ``None``: what the config names, Redis or a file, wins over the environment.
+def state_file(config: Any, state: Any = None) -> str | None:
+    """The file of ``ch.state``, or ``None``: what the code names wins over the environment.
 
-    ``ValueError`` if the environment has to decide and names both.
+    The code names ``state=``, or Redis or a file on the config. ``ValueError`` if it names
+    ``state=`` and a file, or if the environment has to decide and names both.
     """
     if os.environ.get("UXCOMPOSE_STATE_STORE"):
         raise ValueError("UXCOMPOSE_STATE_STORE has a new name: set UX_CHANNEL_STATE_FILE instead")
-    if config.state_file is not None or config.redis_url:
+    if state is not None and config.state_file:
+        raise ValueError("state= and state_file on the ChannelConfig both say where ch.state is kept: give one")
+    if state is not None or config.state_file is not None or config.redis_url:
         return config.state_file or None
     path = os.environ.get("UX_CHANNEL_STATE_FILE") or None
     if path and resolve_redis_url(config):
