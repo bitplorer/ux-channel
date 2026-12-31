@@ -1493,7 +1493,7 @@
     qsa(OPENS).forEach(function (el) { if (!paintedOpen.has(el)) paintedOpen.set(el, el.hasAttribute("open")); });
   }
 
-  // What would be wrong for an element that stays. False: it is left as it is.
+  // What would be wrong for an element that stays. False: Idiomorph leaves it as it is.
   function beforeMorph(el, next) {
     if (el.nodeType !== 1) return true;
     var tag = nativeRead(global.Element, "localName", el);
@@ -1512,8 +1512,18 @@
       if (paintedOpen.get(el) === open) next.toggleAttribute("open", el.hasAttribute("open"));
       paintedOpen.set(el, open);
     }
+    // A form with a field named "attributes", which Idiomorph would take for the attributes of the form.
+    var had = nativeRead(global.Element, "attributes", el), gets = nativeRead(global.Element, "attributes", next);
+    if (had !== el.attributes || gets !== next.attributes) {
+      Array.from(had).forEach(function (a) { if (!next.hasAttribute(a.name)) el.removeAttribute(a.name); });
+      Array.from(gets).forEach(function (a) { el.setAttribute(a.name, a.value); });
+      Idiomorph.morph(el, next.childNodes, { morphStyle: "innerHTML", callbacks: MORPH_CALLBACKS });
+      return false;
+    }
     return true;
   }
+
+  var MORPH_CALLBACKS = { beforeNodeMorphed: beforeMorph };
 
   // Rows are matched by id, and without one by their place: then a row that goes takes its state from the next one.
   var warnedRows = {};
@@ -1558,7 +1568,7 @@
     // replace a morph error, and it does not create an op error when the
     // morph succeeded.
     try {
-      Idiomorph.morph(target, next, { callbacks: { beforeNodeMorphed: beforeMorph } });
+      Idiomorph.morph(target, next, { callbacks: MORPH_CALLBACKS });
     } finally {
       try {
         var root = target.parentNode ? target : qs(targetSel); // another tag is another element

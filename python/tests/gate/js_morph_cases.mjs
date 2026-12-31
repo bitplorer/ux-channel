@@ -88,6 +88,17 @@ export const cases = {
     await push(t, `<form><input name="id" value="2"><b>2</b></form>`);
     return t.ev(`[document.querySelector("form").textContent, document.querySelectorAll("form").length, document.querySelector("form input").value]`);
   } },
+  "a form with a field named attributes": { html: region(`<form class="a" title="t"><input name="attributes" value="1"><b>1</b></form>`), async run(t) {
+    await t.ev(`window.form = document.querySelector("form"); 0`);
+    await push(t, `<form class="b"><input name="attributes" value="2"><b>2</b></form><p>end</p>`);
+    return t.ev(`[form.isConnected, form.getAttributeNames().join(), form.className, form.textContent, form.elements[0].value, r.textContent]`);
+  } },
+  "a sent form is emptied": { html: region(`<form data-channel-action="add"><input name="text"><input type="checkbox" name="c"><button id="s">x</button></form>`), async run(t) {
+    await t.ev(`document.querySelector("form input").focus(); document.execCommand("insertText", false, "milk"); document.querySelector("[name=c]").click(); 0`);
+    await t.click("s");
+    await t.answer([paint(`<form data-channel-action="add"><input name="text"><input type="checkbox" name="c"><button id="s">x</button></form>`)]);
+    return t.ev(`[document.querySelector("form input").value, document.querySelector("[name=c]").checked]`);
+  } },
   "a script does not run": { html: region(`<script id="a" type="text/plain">window.ran = 1</script><script id="b"></script><script id="c" type="application/json">1</script>`), async run(t) {
     await push(t, `<script id="a">window.ran = 1</script><script id="b">window.ran = 2</script><script id="c" type="application/json">2</script>`);
     return t.ev(`[window.ran === undefined, c.textContent]`);

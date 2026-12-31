@@ -30,6 +30,8 @@ WANT = {
     "the target keeps its id": ["c", "r"],
     "another tag": ["section", "c", 1],
     "a form with a field named id": ["2", 1, "2"],
+    "a form with a field named attributes": [True, "class", "b", "2", "2", "2end"],
+    "a sent form is emptied": ["", False],
     "a script does not run": [True, "2"],
     "a frame loads with its new limits": ["sandbox", "src", "sandbox", "src"],
     "scroll: a box": [115, 60],

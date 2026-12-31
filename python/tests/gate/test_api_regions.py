@@ -1,8 +1,6 @@
 """Public API region stability — pure Channel plane (no FastAPI required)."""
 from __future__ import annotations
 
-from pathlib import Path
-
 from ux_channel import Channel, Intent, Region
 from ux_channel.api import Channel as ApiChannel
 from ux_channel.host.region_component import class_to_uid
@@ -98,14 +96,3 @@ def test_unknown_refresh_uid_does_not_crash():
     assert r.ok
     # at least the known region can morph; missing is skipped
     assert any(o.get("op") == "morph" for o in r.ops) or r.ok
-
-
-def test_client_js_preserves_uid_contract():
-    js_path = Path(__import__("ux_channel").__file__).resolve().parent / "static" / "ux-channel.js"
-    js = js_path.read_text(encoding="utf-8")
-    assert "data-channel-id" in js
-    assert "replaceWith" in js
-    assert (
-        'next.setAttribute("data-channel-id"' in js
-        or "next.setAttribute('data-channel-id'" in js
-    )

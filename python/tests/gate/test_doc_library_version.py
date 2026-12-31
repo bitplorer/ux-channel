@@ -35,8 +35,8 @@ VERSION_FILES: dict[str, frozenset[str]] = {
     "python/docs/FEATURES.md": frozenset(),
     # Shipped artifacts: drift here is visible to installers and on the wire
     # (the client sends X-Channel-Client-Version).
-    "python/src/ux_channel/static/ux-channel.js": frozenset(),
-    "python/src/ux_channel/static/ux-channel.min.js": frozenset(),
+    "python/src/ux_channel/static/ux-channel.js": frozenset({"0.7.3"}),  # Idiomorph
+    "python/src/ux_channel/static/ux-channel.min.js": frozenset({"0.7.3"}),  # Idiomorph
     "python/src/ux_channel/static/ux-bridge.js": frozenset(),
     "python/src/ux_channel/static/ux-inspector.js": frozenset(),
     "python/src/ux_channel/static/ux-webrtc.js": frozenset(),
