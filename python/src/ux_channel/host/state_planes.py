@@ -16,7 +16,7 @@ from typing import Any, Mapping, Optional, Sequence
 from ux_channel.host.context import _client_ops
 from ux_channel.protocol.ops import signal_set, toast
 from ux_channel.host.ssr_state import SsrState, ssr_state
-from ux_channel.protocol.types import Result
+from ux_channel.protocol.types import Result, no_function
 
 _log = logging.getLogger("ux_channel.state.client")
 
@@ -228,7 +228,7 @@ class ClientPlane:
     def flush(self, *, notice: Optional[str] = None) -> Result:
         ops = self.take()
         if notice:
-            ops = list(ops) + [toast(notice)]
+            ops = list(ops) + [toast(str(no_function(notice, "message of toast")))]
         return Result.success(*ops) if ops else Result.success()
 
     def __call__(

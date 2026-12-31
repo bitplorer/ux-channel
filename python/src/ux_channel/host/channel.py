@@ -16,7 +16,7 @@ from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
 from ux_channel.host.config import ChannelConfig, environment_or_development
-from ux_channel.host.regions import _id_str
+from ux_channel.host.outcomes import resolve_uid
 from ux_channel.protocol.navigate_markers import Go
 from ux_channel.host.factory import connect_stores, resolve_redis_url, state_file
 from ux_channel.render.html import ControlAttrs, attrs_html
@@ -1057,7 +1057,7 @@ class Channel:
             regions = uid_id
             b = self.ui
             for rid, h0 in regions.items():
-                rid = _id_str(rid)
+                rid = resolve_uid(rid)
                 h = str(no_function(h0, "html of ch.patch"))
                 if not any(attrs.get("data-channel-id") == rid for attrs in attributes_in(h)):
                     h = self.wrap(rid, h)
@@ -1069,7 +1069,7 @@ class Channel:
             return b.ok()
         if html is None:
             raise TypeError("ch.patch(uid, html) requires html")
-        b = self.ui.region(_id_str(uid_id), html)
+        b = self.ui.region(resolve_uid(uid_id), html)
         for op in extra_ops:
             b.op(op)
         if notice:

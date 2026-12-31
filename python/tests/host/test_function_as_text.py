@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 
 from ux_channel import ActionError, Channel, ChannelConfig, Intent, navigate, push_url, set_attr, set_text, swap, toast
+from ux_channel.host.state_planes import ClientPlane
 from ux_channel.protocol import Result
 
 ch = Channel(config=ChannelConfig.development(secret="x" * 40))
@@ -37,8 +38,9 @@ CALLS = {
     "patch, html": lambda: ch.patch(row, page),
     "patch, many": lambda: ch.patch({"row": page}),
     "patch, no region": lambda: ch.patch(page, "<i>2</i>"),
+    "done, no region": lambda: ch.done(refresh=[page]),
     "ui.toast": lambda: ch.ui.toast(len),
-    "client.flush": lambda: ch.st.client.flush(notice=page),
+    "client.flush": lambda: ClientPlane().flush(notice=page),
     "toast": lambda: toast(page),
     "navigate": lambda: navigate(page),
     "push_url": lambda: push_url(page),
@@ -79,6 +81,7 @@ def test_what_has_a_text_of_its_own_stays_allowed():
 def test_patch_takes_the_region_itself_as_refresh_does():
     want = ch.patch("row", "<i>2</i>").ops
     assert ch.patch(row, "<i>2</i>").ops == want
+    assert page not in ch.regions
     assert ch.patch({row: "<i>2</i>"}).ops[0]["target"] == want[0]["target"]
 
 
