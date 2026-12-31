@@ -46,7 +46,7 @@ as `action="unregistered"`, so there are never more labels than actions.
 **Optional.** Protocol forensics stay in `ChannelTracer`; OTel is a **subscriber**.
 
 ```bash
-pip install ux-channel[otel]
+pip install "ux-channel[otel] @ git+https://github.com/bitplorer/ux-channel.git#subdirectory=python"
 ```
 
 ```python

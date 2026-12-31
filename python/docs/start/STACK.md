@@ -52,7 +52,8 @@ Core packages never hard-import each other.
 ## Install
 
 ```bash
-pip install ux-dom ux-channel
+pip install "ux-dom @ git+https://github.com/bitplorer/ux-dom.git"
+pip install "ux-channel @ git+https://github.com/bitplorer/ux-channel.git#subdirectory=python"
 ```
 
 ## Testing
