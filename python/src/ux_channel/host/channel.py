@@ -265,12 +265,12 @@ def _host_of(app: Any) -> str:
     return "fastapi" if isinstance(app, FastAPI) else "starlette"
 
 
-def _settle_config(secret: str | None, config: ChannelConfig | None) -> ChannelConfig:
+def _settle_config(secret: str | None, config: ChannelConfig | None, state: Any) -> ChannelConfig:
     """The one config, also of a Channel that gets none."""
     if secret is not None and not secret:
         raise ValueError("secret is empty")
     if config is None:
-        return ChannelConfig._from_env(environment_or_development(), secret=secret)
+        return ChannelConfig._from_env(environment_or_development(), secret=secret, state=state)
     if secret is not None:
         raise ValueError("secret=: config= has one; set it on the ChannelConfig")
     return config
@@ -361,8 +361,8 @@ class Channel:
         mount_options = {k: v for k, v in given.items() if v}
         if mount_options and app is None:
             raise TypeError(f"{', '.join(mount_options)}: needs an app to mount on")
-        config = _settle_config(secret, config)
-        file = state_file(config)
+        config = _settle_config(secret, config, state)
+        file = state_file(config, state)
         if not file and config.redis_url is None and (url := resolve_redis_url(config)):
             config = replace(config, redis_url=url)  # ch.config says what is used
 
@@ -447,8 +447,8 @@ class Channel:
         ``ch.state`` is ``state=``, or in memory: no config and no variable chooses it.
         """
         config = connect_stores(registry, config)
-        if state is None and config is not None and config.state_file:
-            raise ValueError("state_file: from_registry does not open it. Pass state=FileStateStore(path)")
+        if config is not None and config.state_file:
+            raise ValueError("state_file: from_registry does not open it. Pass state=FileStateStore(path) instead")
         ch = cls.__new__(cls)
         ch._attach(registry, hub=hub, path=path, state=state)
         return ch

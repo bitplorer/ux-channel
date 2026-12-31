@@ -573,7 +573,7 @@ class ActionRegistry:
             mine = values(self._config)
             other = [n for n in {**mine, **theirs} if mine.get(n) != theirs.get(n) and n != "redis_url"]
             url = theirs.get("redis_url")
-            if url and url != self.redis_url:  # no URL in a config: none is named
+            if url is not None and (url or None) != self.redis_url:  # None names nothing, "" says no Redis
                 other.append("redis_url")
             if other:
                 raise ValueError(

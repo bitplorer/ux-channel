@@ -219,6 +219,8 @@ def test_a_second_url_for_one_registry_is_an_error_without_the_urls(again, monke
     with pytest.raises(ValueError, match=refused) as err:
         again(reg, other)
     assert "hunter2pw" not in str(err.value) and "swordfish" not in str(err.value)
+    with pytest.raises(ValueError, match="redis_url"):
+        again(reg, ChannelConfig.development(SECRET, redis_url=""))
     again(reg, ChannelConfig.development(SECRET, redis_url=URL))
     again(reg, ChannelConfig.development(SECRET))  # names none: no contradiction
 

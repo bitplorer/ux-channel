@@ -108,7 +108,8 @@ in the same place raise `ValueError`:
 An empty text in the code, `redis_url=""` or `state_file=""`, means none, also if the variable is set. Without
 any of them it is `MemoryStateStore`, one per process. `Channel.from_registry` takes only `state=`, else it is in memory.
 
-- With `state_file` in the code and `REDIS_URL` set, only `ch.state` is in the file. All the rest is on Redis.
+- With `state=` or `state_file` in the code, Redis still keeps all the rest, if there is a URL. So `state=` next to
+  `config.redis_url` does not raise.
 - The file is for the processes of one machine. A write waits up to 8 seconds while another one writes.
    After a power cut the last writes of the app's state (`ch.draft`, `st.shared`,
    `st.session`) can be missing. The records of used Caps, used nonces and revoked

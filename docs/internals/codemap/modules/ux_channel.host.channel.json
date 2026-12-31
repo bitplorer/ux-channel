@@ -464,7 +464,7 @@
     "doc": "The one config, also of a Channel that gets none.",
     "kind": "function",
     "public": false,
-    "signature": "(secret: str | None, config: ChannelConfig | None) -> ChannelConfig"
+    "signature": "(secret: str | None, config: ChannelConfig | None, state: Any) -> ChannelConfig"
    },
    "sel": {
     "doc": "CSS selector for a stable region: ``[data-channel-id=\"Counter:root\"]``.",

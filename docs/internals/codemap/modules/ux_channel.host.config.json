@@ -85,9 +85,9 @@
       "decorators": [
        "classmethod"
       ],
-      "doc": "``from_env`` for the environment that the caller settled; ``secret`` wins over the variable.",
+      "doc": "``from_env`` for the environment that the caller settled; ``secret`` and ``state`` win over the variables.",
       "kind": "function",
-      "signature": "(cls, env: str, prefix: str='UX_CHANNEL_', secret: str | None=None) -> 'ChannelConfig'"
+      "signature": "(cls, env: str, prefix: str='UX_CHANNEL_', secret: str | None=None, state: object=None) -> 'ChannelConfig'"
      },
      "development": {
       "decorators": [
