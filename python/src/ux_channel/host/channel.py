@@ -373,17 +373,14 @@ class Channel:
             _agents(self)
         except Exception:
             _blog.exception("agents façade attach failed (non-fatal)")
-        if getattr(cfg, "audit", False):
-            try:
-                if first is None:
-                    from ux_channel.devtools.audit import attach_audit
+        if getattr(cfg, "audit", False):  # a failure ends the start: nothing runs unrecorded
+            if first is None:
+                from ux_channel.devtools.audit import attach_audit
 
-                    attach_audit(self, redis_url=reg.redis_url)
-                else:
-                    self.audit, self.intent_log = first.audit, first.intent_log
-                    self.forensics = first.forensics
-            except Exception:
-                _blog.exception("audit attach failed — mutations may be unaudited")
+                attach_audit(self, redis_url=reg.redis_url)
+            else:
+                self.audit, self.intent_log = first.audit, first.intent_log
+                self.forensics = first.forensics
         from ux_channel.host.region_directory import attach_region_directory, boot_load_regions
 
         if first is not None:

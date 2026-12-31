@@ -329,6 +329,21 @@ def test_a_channel_records_the_audit_trail_once():
     assert second.audit is first.audit and second.intent_log is first.intent_log
 
 
+@pytest.mark.parametrize("cfg", [
+    ChannelConfig.production("Vt7#qLw2!xRz9mKe4sYb6nHd8uJc3pGf", allow_memory_stores=True),
+    ChannelConfig.development(SECRET, audit=True),
+], ids=["production", "development"])
+def test_no_channel_starts_without_the_audit_trail_it_was_asked_for(cfg, monkeypatch):
+    from ux_channel.devtools import audit
+
+    def broken(*args, **kwargs):
+        raise OSError("no audit log")
+
+    monkeypatch.setattr(audit, "attach_audit", broken)
+    with pytest.raises(OSError, match="no audit log"):
+        Channel.boot(config=cfg)
+
+
 REGION = """
 from ux_channel import Region
 
