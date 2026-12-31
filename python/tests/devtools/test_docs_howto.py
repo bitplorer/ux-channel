@@ -85,7 +85,7 @@ def test_howto_covers_core_topics():
     text = (DOCS / "start" / "HOW_TO.md").read_text()
     for needle in [
         "Install",
-        "Channel(app",
+        "ch = Channel(",
         "region",
         "control",
         "draft",

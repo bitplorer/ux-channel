@@ -57,7 +57,7 @@ def ping():
 ch.registry.dispatch(Intent(action="ping", args={}))
 ```
 
-HTTP later: `Channel(app, host="fastapi")` or `from ux_channel.asgi import mount_channel`.
+HTTP later: `Channel(app)` or `from ux_channel.asgi import mount_channel`.
 
 HTTP `/action` and `/batch` require a **declared** JSON or form
 `Content-Type`. Empty / missing is not a format (`health.formats` lists

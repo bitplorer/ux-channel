@@ -58,7 +58,6 @@
    "attach_agents",
    "attach_audit",
    "attach_state",
-   "create_channel",
    "morph",
    "navigate",
    "state",

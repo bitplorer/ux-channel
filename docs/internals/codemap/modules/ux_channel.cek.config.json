@@ -9,7 +9,6 @@
     "ux_channel.cek.runtime_host",
     "ux_channel.devtools.doctor",
     "ux_channel.host.config",
-    "ux_channel.host.factory",
     "ux_channel.host.registry"
    ],
    "module_level": [

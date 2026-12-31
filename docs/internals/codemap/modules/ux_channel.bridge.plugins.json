@@ -7,7 +7,7 @@
   "imported_by": {
    "function_level": [
     "ux_channel.bridge.bridge_plane",
-    "ux_channel.host.factory"
+    "ux_channel.host.channel"
    ],
    "module_level": [
     "ux_channel.bridge.bridge_api"

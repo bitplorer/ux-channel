@@ -288,7 +288,7 @@ def _meta_json(opts: ScaffoldOptions) -> str:
                 "with_ux_dom": bool(opts.with_ux_dom),
                 "port": opts.port,
                 "public_api": [
-                    "Channel(app",
+                    "Channel",
                     "@region",
                     "@on",
                     "control",
@@ -306,6 +306,7 @@ def _env_example(*, port: int) -> str:
     return f"""\
 # Copy to .env and adjust. Never commit real production secrets.
 UX_CHANNEL_SECRET=change-me-to-a-long-random-string-at-least-32-chars
+# On a public server: production
 UX_CHANNEL_ENV=development
 PORT={port}
 

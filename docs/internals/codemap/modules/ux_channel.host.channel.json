@@ -17,8 +17,14 @@
   },
   "imports_external": {
    "function_level": {
+    "fastapi": [
+     "fastapi"
+    ],
     "redis": [
      "redis"
+    ],
+    "starlette": [
+     "starlette.applications"
     ],
     "stdlib": [
      "importlib"
@@ -40,6 +46,7 @@
    "function_level": [
     "ux_channel.asgi.starlette",
     "ux_channel.bridge.bridge_scaffold",
+    "ux_channel.bridge.plugins",
     "ux_channel.cek.runtime_host",
     "ux_channel.devtools.agents_api",
     "ux_channel.devtools.audit",
@@ -102,14 +109,19 @@
       "signature": "(self, name: str) -> Any"
      },
      "__init__": {
-      "doc": "",
+      "doc": "Registry, stores and façade, mounted on ``app`` if there is one.",
       "kind": "function",
-      "signature": "(self, registry: ActionRegistry, *, config: Any=None, hub: Any=None, path: str='/ux-channel', state: Any=None)"
+      "signature": "(self, app: Any=None, *, secret: str | None=None, config: ChannelConfig | None=None, state: Any=None, nonce_store: Any=None, idempotency_store: Any=None, auth_resolver: Any=None, renderer: Any=None, hub: Any=None, trusted_proxy: bool=False, static_path: str | None=None)"
      },
      "_apply_config": {
       "doc": "Audit trail and region package: once per registry, on its first Channel.",
       "kind": "function",
       "signature": "(self) -> None"
+     },
+     "_attach": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self, registry: ActionRegistry, *, hub: Any, path: str, state: Any) -> None"
      },
      "_protocol_attrs": {
       "doc": "Low-level protocol attrs. Prefer :meth:`control`.",
@@ -120,6 +132,11 @@
       "doc": "",
       "kind": "function",
       "signature": "(self, action: Any, target: Optional[str]) -> tuple[str, Optional[str]]"
+     },
+     "_share_once_and_revokes": {
+      "doc": "Let a shared state store also keep used once-Caps and revoked tickets.",
+      "kind": "function",
+      "signature": "(self) -> None"
      },
      "_trusted_params": {
       "decorators": [
@@ -151,14 +168,6 @@
       "doc": "",
       "kind": "function",
       "signature": "(self, fn: Handler) -> Handler"
-     },
-     "boot": {
-      "decorators": [
-       "classmethod"
-      ],
-      "doc": "One-call bootstrap: registry + mount + Channel façade.",
-      "kind": "function",
-      "signature": "(cls, app: Any=None, *, secret: str | None=None, config: ChannelConfig | None=None, host: str='fastapi', path: str | None=None, environment: str | None=None, redis_url: str | None=None, require_cap: bool | None=None, state: Any=None, **kwargs: Any) -> 'Channel'"
      },
      "config": {
       "decorators": [
@@ -223,9 +232,9 @@
       "decorators": [
        "classmethod"
       ],
-      "doc": "",
+      "doc": "The façade of a registry that you made and mount yourself.",
       "kind": "function",
-      "signature": "(cls, registry: ActionRegistry, **kwargs: Any) -> 'Channel'"
+      "signature": "(cls, registry: ActionRegistry, *, config: Any=None, hub: Any=None, path: str='/ux-channel', state: Any=None) -> 'Channel'"
      },
      "help": {
       "decorators": [
@@ -254,7 +263,7 @@
       "decorators": [
        "classmethod"
       ],
-      "doc": "Application façade verbs (boot/on/region/control/…).",
+      "doc": "Application façade verbs (on/region/control/…).",
       "kind": "function",
       "signature": "(cls) -> tuple[str, ...]"
      },
@@ -434,6 +443,12 @@
     },
     "public": true
    },
+   "_host_of": {
+    "doc": "Which host adapter mounts on ``app``.",
+    "kind": "function",
+    "public": false,
+    "signature": "(app: Any) -> str"
+   },
    "_ping_redis": {
     "doc": "Production boot: Redis must answer now, not on the first request.",
     "kind": "function",
@@ -445,6 +460,12 @@
     "kind": "function",
     "public": false,
     "signature": "(redis_url: str, *, prefix: str, production: bool) -> Any"
+   },
+   "_settle_config": {
+    "doc": "The one config; its ``redis_url`` is the URL that is really used.",
+    "kind": "function",
+    "public": false,
+    "signature": "(secret: str | None, config: ChannelConfig | None) -> ChannelConfig"
    },
    "sel": {
     "doc": "CSS selector for a stable region: ``[data-channel-id=\"Counter:root\"]``.",

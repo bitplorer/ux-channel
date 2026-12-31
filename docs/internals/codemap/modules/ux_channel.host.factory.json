@@ -1,10 +1,8 @@
 {
  "ux_channel.host.factory": {
   "consumers": [],
-  "doc": "High-level factory — production and development bootstrap.",
-  "exported_as": [
-   "ux_channel:create_channel"
-  ],
+  "doc": "How a registry gets its config and stores, whichever way it is started.",
+  "exported_as": [],
   "features": [],
   "imported_by": {
    "function_level": [
@@ -18,21 +16,15 @@
    "module_level": [
     "ux_channel.asgi.fastapi",
     "ux_channel.asgi.starlette",
-    "ux_channel.host",
     "ux_channel.host.channel"
    ],
    "type_checking": []
   },
   "imports_external": {
-   "function_level": {
-    "stdlib": [
-     "types"
-    ]
-   },
+   "function_level": {},
    "module_level": {
     "stdlib": [
      "__future__",
-     "dataclasses",
      "logging",
      "os",
      "re",
@@ -43,20 +35,15 @@
   },
   "imports_internal": {
    "function_level": [
-    "ux_channel.bridge.plugins",
-    "ux_channel.cek.config",
-    "ux_channel.cek.host_adapter",
     "ux_channel.devtools.otel",
     "ux_channel.devtools.ticket_revoke",
     "ux_channel.devtools.trace",
-    "ux_channel.host.config",
     "ux_channel.host.idempotency",
     "ux_channel.host.nonce",
     "ux_channel.redis_extra",
     "ux_channel.security.bulkhead",
     "ux_channel.security.ratelimit",
     "ux_channel.transport.concurrency",
-    "ux_channel.transport.push",
     "ux_channel.wire"
    ],
    "module_level": [
@@ -71,9 +58,9 @@
   "path": "python/src/ux_channel/host/factory.py",
   "public": [
    "connect_stores",
-   "create_channel",
    "redis_prefix",
-   "resolve_redis_url"
+   "resolve_redis_url",
+   "state_file"
   ],
   "symbols": {
    "_configure_process": {
@@ -92,13 +79,7 @@
     "doc": "Settle the one config of ``registry``, apply it, connect the stores, and return that config.",
     "kind": "function",
     "public": true,
-    "signature": "(registry: ActionRegistry, config: Any, *, redis_url: str | None=None, max_in_flight: int | None=None) -> Any"
-   },
-   "create_channel": {
-    "doc": "Create ActionRegistry + PluginHub and optionally mount a host.",
-    "kind": "function",
-    "public": true,
-    "signature": "(secret: str | None=None, *, config: Any=None, app: Any=None, host: Optional[str]='fastapi', path: str | None=None, hub: Any=None, renderer: Any=None, require_cap: bool | None=None, load_entry_points: bool=False, environment: str | None=None, redis_url: str | None=None, max_in_flight: int | None=None, **options: Any) -> Tuple[ActionRegistry, Any]"
+    "signature": "(registry: ActionRegistry, config: Any) -> Any"
    },
    "redis_prefix": {
     "doc": "What every Redis key and pub/sub channel starts with: config > env ``UX_CHANNEL_REDIS_PREFIX`` > ``uidch``.",
@@ -107,10 +88,16 @@
     "signature": "(config: Any) -> str"
    },
    "resolve_redis_url": {
-    "doc": "The one Redis URL every backend uses: ``redis_url=`` > config > env ``REDIS_URL``.",
+    "doc": "The one Redis URL every backend uses: config > env ``REDIS_URL``.",
     "kind": "function",
     "public": true,
-    "signature": "(redis_url: str | None, config: Any=None) -> str | None"
+    "signature": "(config: Any=None) -> str | None"
+   },
+   "state_file": {
+    "doc": "Where ``ch.state`` is kept without Redis: config > env ``UX_CHANNEL_STATE_FILE`` > ``None``, in memory.",
+    "kind": "function",
+    "public": true,
+    "signature": "(config: Any) -> str | None"
    }
   }
  }

@@ -45,12 +45,14 @@ ch = Channel(
 Both examples need `REDIS_URL` in the environment: production refuses to start unless its
 workers share the used once-Caps and idempotency keys.
 
-Or environment-driven:
+Or from the environment, with `UX_CHANNEL_ENV=production` and `UX_CHANNEL_SECRET` set:
 
 ```python
-cfg = ChannelConfig.from_env()  # UX_CHANNEL_*
-ch = Channel(app, config=cfg)
+ch = Channel(app)  # UX_CHANNEL_*
 ```
+
+If `UX_CHANNEL_ENV` is missing, that is a development Channel, and the log says so. `Channel(app,
+config=ChannelConfig.from_env())` is production then, and does not start without a secret.
 
 ## Start uvicorn with `--reset-contextvars`
 
@@ -74,15 +76,16 @@ gives each HTTP request a fresh context. It needs uvicorn 0.45 or newer.
 
 ## Environment variables
 
-`from_env()` starts from the defaults of `ChannelConfig.production()` or `ChannelConfig.development()`
-and changes only what a variable sets; an empty one counts as not set. Switches take `1`/`true`/`yes`/`on` or
+`Channel(app)` without `config=` and `from_env()` start from the defaults of `ChannelConfig.production()` or `ChannelConfig.development()`
+and change only what a variable sets; an empty one counts as not set. Switches take `1`/`true`/`yes`/`on` or
 `0`/`false`/`no`/`off`. A value it cannot read stops the start and names the variable.
 
 | Variable | Meaning |
 |----------|---------|
 | `UX_CHANNEL_SECRET` | **Required** HMAC secret (≥32) |
 | `REDIS_URL` | **Required** unless you pass shared stores or set `allow_memory_stores=True` (one worker) |
-| `UX_CHANNEL_ENV` | `production` / `development`. Counts wherever the code names no environment. Not set: `from_env()` takes `production`, `Channel(secret=…)` takes `development` and logs a warning. Development is open, also with a secret: no `X-Channel` header needed, no limit per address. Not for a server that strangers can reach |
+| `UX_CHANNEL_ENV` | `production` / `development`. Counts wherever the code names no environment. Not set: `from_env()` takes `production`, `Channel(app)` without `config=` takes `development` and logs a warning. Development is open, also with a secret: no `X-Channel` header needed, no limit per address. Not for a server that strangers can reach |
+| `UX_CHANNEL_STATE_FILE` | A file for `ch.state` when there is no Redis: the processes of one machine share it. See [STATE.md](../state/STATE.md#which-store-holds-it) |
 | `UX_CHANNEL_PATH` | Control-plane mount (default **`/ux-channel`**; not `/_uid`) |
 | `UX_CHANNEL_MAX_REQUEST_BYTES` | Largest body of any POST route, forms and MCP calls included (default 256000); of `/upload` it limits the Intent, not the files. Counted while it arrives; more is a 413. It does not cover a form or stream that your own middleware or dependency reads first, nor how long a slow body may take: limit those in your proxy |
 | `UX_CHANNEL_MAX_UPLOADS`, `UX_CHANNEL_MAX_UPLOADS_PER_VISITOR`, `UX_CHANNEL_UPLOAD_MIN_BYTES_PER_S` | Uploads at once per worker (default 8) and of one visitor (2), and the lowest speed (32000). Leave room for them in the temporary folder. See [Files](../asgi/FASTAPI.md#files) |
