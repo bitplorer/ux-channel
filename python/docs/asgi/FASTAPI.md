@@ -182,7 +182,7 @@ def index():
 </html>"""
 ```
 
-Write more attributes next to `{ch.body_attrs()}`. `ch.body_attrs() | {"class": "shop"}` is a plain dict, and an f-string
+More attributes: `ch.body_attrs(extra={"class": "shop"})`. `ch.body_attrs() | {...}` is a plain dict, and an f-string
 prints it as one.
 
 `ch.body_attrs()` sets at least:
