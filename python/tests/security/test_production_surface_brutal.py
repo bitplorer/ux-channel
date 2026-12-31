@@ -35,7 +35,7 @@ def _boot(**kw: Any) -> tuple[FastAPI, Channel, TestClient]:
 
 
 def test_public_api_closed_and_no_alias_map():
-    assert len(CHANNEL_PUBLIC_API) == 13
+    assert len(CHANNEL_PUBLIC_API) == 14
     assert "refresh" not in CHANNEL_PUBLIC_API
     assert "diagnose" not in CHANNEL_PUBLIC_API
     assert not hasattr(Channel, "aliases")
