@@ -235,6 +235,50 @@ def test_mount_channel_path_and_config_must_agree(mount, app_type):
         assert TestClient(app).get("/x/health").status_code == 200
 
 
+hosts = pytest.mark.parametrize("host, app_type", [("fastapi", FastAPI), ("starlette", Starlette)])
+
+
+@hosts
+def test_a_start_that_fails_adds_no_routes(host, app_type):
+    app = app_type()
+    before, lifespan = list(app.routes), app.router.lifespan_context
+    with pytest.raises(ModuleNotFoundError):
+        Channel.boot(app, host=host, config=_cfg(regions="no_such_package"))
+    assert (app.routes, app.router.lifespan_context) == (before, lifespan)
+    ch = Channel.boot(app, host=host, config=_cfg())
+    assert app.state.ux_channel_registry is ch.registry
+
+
+def test_a_start_with_the_wrong_host_can_be_tried_again():
+    app = Starlette()
+    with pytest.raises(AttributeError):
+        Channel.boot(app, config=_cfg())
+    assert app.routes == []
+    Channel.boot(app, host="starlette", config=_cfg())
+    assert TestClient(app).get("/ux-channel/health").status_code == 200
+
+
+@pytest.mark.parametrize("option", [{"static_path": "files"}, {"path": "calls"}], ids=["static_path", "path"])
+def test_a_mount_with_a_wrong_path_adds_no_routes(option):
+    app = FastAPI()
+    before, lifespan = list(app.routes), app.router.lifespan_context
+    with pytest.raises((AssertionError, ValueError)):
+        Channel.boot(app, environment="development", **option)
+    assert (app.routes, app.router.lifespan_context) == (before, lifespan)
+
+
+@hosts
+def test_two_channels_of_one_app_need_two_paths(host, app_type):
+    app = app_type()
+    Channel.boot(app, host=host, config=_cfg())
+    before = list(app.routes)
+    with pytest.raises(ValueError, match="another Channel answers at /ux-channel"):
+        Channel.boot(app, host=host, config=_cfg())
+    assert app.routes == before
+    Channel.boot(app, host=host, config=_cfg(path="/second"))
+    assert TestClient(app).get("/second/health").status_code == 200
+
+
 def test_production_boot_without_secret_raises():
     with pytest.raises(ValueError, match="secret"):
         Channel.boot(environment="production")

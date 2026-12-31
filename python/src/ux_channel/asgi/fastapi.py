@@ -39,6 +39,7 @@ from ux_channel.asgi.starlette import (
     form_body,
     form_response,
     html_response,
+    paths_with,
     ready_response,
     refused_form,
     trace_authorized,
@@ -84,6 +85,7 @@ try:
     from fastapi import APIRouter, FastAPI, Request, Response, WebSocket
     from fastapi.responses import JSONResponse
     from fastapi.staticfiles import StaticFiles
+    from starlette.routing import Mount
 except ImportError as exc:  # pragma: no cover
     from ux_channel._version import INSTALL
 
@@ -139,10 +141,13 @@ def mount_channel(
         ``config.mount_agent_mcp``; True or False here wins over it.
     """
     path = mount_path(path, registry.config or config)
+    paths = paths_with(app, path)
     config = connect_stores(registry, config)
     if mount_agent_mcp is None:
         mount_agent_mcp = bool(getattr(config, "mount_agent_mcp", False))
-    static_path = static_path or f"{path}/static"
+    # Both raise here if they are wrong, before the app has any route of this mount.
+    include_router = app.include_router
+    static = Mount(static_path or f"{path}/static", StaticFiles(directory=str(static_dir())), name="ux_channel-static")
 
     max_request = int(getattr(config, "max_request_bytes", 256_000) or 256_000)
     health_list = bool(getattr(config, "health_list_actions", False))
@@ -164,7 +169,6 @@ def mount_channel(
         registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=registry.redis_url)
 
     registry_push_bus(registry)
-    close_channel_at_shutdown(app, registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
 
     async def is_revoked(ticket: str) -> bool:
@@ -1767,13 +1771,11 @@ def mount_channel(
 
     room_route("/sfu/token", uid_sfu_token, _early_ticket)
 
-    app.include_router(router)
-    app.mount(
-        static_path,
-        StaticFiles(directory=str(static_dir())),
-        name="ux_channel-static",
-    )
+    include_router(router)
+    close_channel_at_shutdown(app, registry)
+    app.router.routes.append(static)
     app.state.ux_channel_registry = registry  # type: ignore[attr-defined]
+    app.state.ux_channel_paths = paths
     app.state.ux_channel_trusted_proxy = trusted_proxy  # for add_route
     return router
 

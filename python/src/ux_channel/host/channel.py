@@ -463,11 +463,11 @@ class Channel:
             config = ChannelConfig.development(
                 **{k: v for k, v in given.items() if v is not None}
             )
+        mounts = app is not None and bool(host)
+        mount_options = {k: kwargs.pop(k) for k in _MOUNT_OPTIONS if mounts and k in kwargs}
         reg, hub = create_channel(
             secret=secret,
             config=config,
-            app=app,
-            host=host if app is not None else None,
             path=path,
             environment=environment,
             redis_url=redis_url,
@@ -544,6 +544,9 @@ class Channel:
             attach_enhance(ch)
         except Exception:
             _blog.exception("enhance plane attach failed (non-fatal)")
+        if mounts:  # last: a start that fails adds no routes
+            given = {k: v for k, v in mount_options.items() if v is not None}
+            hub.mount(host, app, reg, path=mount_path, **given)
         return ch
 
 

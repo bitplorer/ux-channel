@@ -85,6 +85,7 @@
    "html_response",
    "mount_channel",
    "mount_channel_starlette",
+   "paths_with",
    "ready_response",
    "refused_form",
    "static_dir",
@@ -164,6 +165,12 @@
     "kind": "function",
     "public": true,
     "signature": "(app: Starlette, registry: ActionRegistry, *, path: Optional[str]=None, config: Any=None, trusted_proxy: bool=False) -> None"
+   },
+   "paths_with": {
+    "doc": "The paths of this app's Channels, with ``path``. ``ValueError`` if one is there: it would get every call.",
+    "kind": "function",
+    "public": true,
+    "signature": "(app: Any, path: str) -> tuple[str, ...]"
    },
    "ready_response": {
     "doc": "Ready or not for everyone; the version and what is on only for the operator.",

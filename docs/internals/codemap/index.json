@@ -500,7 +500,6 @@
     "GET /trace",
     "GET /trace/conversations",
     "GET /version",
-    "MOUNT {static_path}",
     "POST /action",
     "POST /batch",
     "POST /mcp/rpc",
@@ -527,6 +526,9 @@
     "MOUNT {path}/static",
     "POST {path}/action",
     "POST {path}/upload"
+   ],
+   "ux_channel.host.channel": [
+    "MOUNT {mount_path}"
    ],
    "ux_channel.host.factory": [
     "MOUNT {path}"
