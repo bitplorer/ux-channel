@@ -33,7 +33,9 @@
     "ux_channel.bridge.bridge_preset_gen",
     "ux_channel.scaffold.templates_src"
    ],
-   "module_level": [],
+   "module_level": [
+    "ux_channel._version"
+   ],
    "type_checking": []
   },
   "is_public": true,

@@ -14,6 +14,8 @@ import secrets
 from dataclasses import dataclass
 from pathlib import Path
 
+from ux_channel._version import REQUIREMENT
+
 __all__ = [
     "ScaffoldOptions",
     "available_templates",
@@ -328,10 +330,10 @@ def _requirements(*, with_ux_dom: bool) -> str:
         "# Plug-and-play deps for the scaffolded app",
         "fastapi>=0.100",
         "uvicorn[standard]>=0.45",
-        "ux-channel[fastapi]>=0.1.0",
+        REQUIREMENT.format("fastapi"),
     ]
     if with_ux_dom:
-        lines.append("ux-dom>=0.1.0")
+        lines.append("ux-dom @ git+https://github.com/bitplorer/ux-dom.git")
     lines.append("")
     return "\n".join(lines)
 

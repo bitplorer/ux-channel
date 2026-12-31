@@ -41,6 +41,7 @@
     "ux_channel.security.security_events"
    ],
    "module_level": [
+    "ux_channel._version",
     "ux_channel.protocol.json_codec",
     "ux_channel.protocol.types",
     "ux_channel.security.security",

@@ -15,7 +15,15 @@
    "module_level": [
     "ux_channel",
     "ux_channel.api",
+    "ux_channel.asgi.fastapi",
+    "ux_channel.asgi.pipeline",
+    "ux_channel.asgi.starlette",
     "ux_channel.devtools.info",
+    "ux_channel.devtools.otel",
+    "ux_channel.devtools.schema_models",
+    "ux_channel.host.factory",
+    "ux_channel.redis_extra",
+    "ux_channel.scaffold.create",
     "ux_channel.transport.ws_protocol"
    ],
    "type_checking": []
@@ -33,7 +41,10 @@
   "is_public": false,
   "layer": "_version",
   "path": "python/src/ux_channel/_version.py",
-  "public": [],
+  "public": [
+   "INSTALL",
+   "REQUIREMENT"
+  ],
   "symbols": {}
  }
 }

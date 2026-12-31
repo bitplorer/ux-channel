@@ -8,6 +8,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import pytest
+
 import ux_channel
 from ux_channel.scaffold import (
     ScaffoldOptions,
@@ -137,3 +139,12 @@ def test_generated_files_have_unix_line_ends_on_windows(tmp_path, monkeypatch):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@pytest.mark.parametrize("with_ux_dom", [False, True])
+def test_the_requirements_take_our_packages_from_github(with_ux_dom, tmp_path):
+    root = create_app(ScaffoldOptions(app_name="demo", dest=tmp_path / "demo", with_ux_dom=with_ux_dom))
+    lines = (root / "requirements.txt").read_text(encoding="utf-8").splitlines()
+    ours = [line for line in lines if line.startswith("ux-")]
+    assert len(ours) == 1 + with_ux_dom
+    assert all(" @ git+https://github.com/bitplorer/ux-" in line for line in ours)

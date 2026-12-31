@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, Optional, Tuple
 if TYPE_CHECKING:
     pass
 
+from ux_channel._version import INSTALL
 from ux_channel.host.nonce import require_shared_stores
 from ux_channel.host.registry import ActionRegistry
 
@@ -75,8 +76,8 @@ def _export_to_otel() -> None:
         setup_otel(service_name="ux_channel")
         if not attach_otel(get_tracer()):
             logger.warning(
-                "observe=otel but OpenTelemetry attach failed "
-                "(install ux-channel[otel])"
+                "observe=otel but OpenTelemetry attach failed (%s)",
+                INSTALL.format("otel"),
             )
     except Exception as exc:
         logger.warning("observe=otel attach error: %s", exc)

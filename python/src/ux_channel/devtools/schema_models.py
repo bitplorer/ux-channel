@@ -12,8 +12,10 @@ from typing import Any, Optional
 try:
     from pydantic import BaseModel, ConfigDict, Field
 except ImportError as exc:  # pragma: no cover
+    from ux_channel._version import INSTALL
+
     raise ImportError(
-        "ux_channel.schema_models requires pydantic: pip install 'ux-channel[pydantic]'"
+        f"ux_channel.schema_models requires pydantic: {INSTALL.format('pydantic')}"
     ) from exc
 
 

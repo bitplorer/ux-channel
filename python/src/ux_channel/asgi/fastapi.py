@@ -85,9 +85,10 @@ try:
     from fastapi.responses import JSONResponse
     from fastapi.staticfiles import StaticFiles
 except ImportError as exc:  # pragma: no cover
+    from ux_channel._version import INSTALL
+
     raise ImportError(
-        "ux_channel.asgi.fastapi requires FastAPI. "
-        "Install with: pip install 'ux-channel[fastapi]'"
+        f"ux_channel.asgi.fastapi requires FastAPI. Install with: {INSTALL.format('fastapi')}"
     ) from exc
 
 CHANNEL_JSON = MEDIA_TYPES["json"]  # default; binary via Accept/Content-Type
