@@ -1,0 +1,1 @@
+- **Security:** a Channel with `audit=True`, which `ChannelConfig.production()` sets, refuses to start when its audit log cannot be attached. Before, it logged the error and ran without one.

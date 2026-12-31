@@ -32,7 +32,8 @@
      "fastapi.staticfiles"
     ],
     "starlette": [
-     "starlette.requests"
+     "starlette.requests",
+     "starlette.routing"
     ],
     "stdlib": [
      "__future__",

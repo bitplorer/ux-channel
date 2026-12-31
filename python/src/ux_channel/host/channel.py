@@ -373,17 +373,14 @@ class Channel:
             _agents(self)
         except Exception:
             _blog.exception("agents façade attach failed (non-fatal)")
-        if getattr(cfg, "audit", False):
-            try:
-                if first is None:
-                    from ux_channel.devtools.audit import attach_audit
+        if getattr(cfg, "audit", False):  # a failure ends the start: nothing runs unrecorded
+            if first is None:
+                from ux_channel.devtools.audit import attach_audit
 
-                    attach_audit(self, redis_url=reg.redis_url)
-                else:
-                    self.audit, self.intent_log = first.audit, first.intent_log
-                    self.forensics = first.forensics
-            except Exception:
-                _blog.exception("audit attach failed — mutations may be unaudited")
+                attach_audit(self, redis_url=reg.redis_url)
+            else:
+                self.audit, self.intent_log = first.audit, first.intent_log
+                self.forensics = first.forensics
         from ux_channel.host.region_directory import attach_region_directory, boot_load_regions
 
         if first is not None:
@@ -466,11 +463,11 @@ class Channel:
             config = ChannelConfig.development(
                 **{k: v for k, v in given.items() if v is not None}
             )
+        mounts = app is not None and bool(host)
+        mount_options = {k: kwargs.pop(k) for k in _MOUNT_OPTIONS if mounts and k in kwargs}
         reg, hub = create_channel(
             secret=secret,
             config=config,
-            app=app,
-            host=host if app is not None else None,
             path=path,
             environment=environment,
             redis_url=redis_url,
@@ -547,6 +544,9 @@ class Channel:
             attach_enhance(ch)
         except Exception:
             _blog.exception("enhance plane attach failed (non-fatal)")
+        if mounts:  # last: a start that fails adds no routes
+            given = {k: v for k, v in mount_options.items() if v is not None}
+            hub.mount(host, app, reg, path=mount_path, **given)
         return ch
 
 
