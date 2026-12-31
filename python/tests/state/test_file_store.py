@@ -102,7 +102,7 @@ def test_failed_open_closes_its_connection(tmp_path, monkeypatch):
 
 
 def test_two_file_stores_share_json_values(tmp_path):
-    path = tmp_path / "draft.sqlite"
+    path = tmp_path / "state.sqlite"
     writer = FileStateStore(path)
     reader = FileStateStore(path)
     try:
@@ -114,7 +114,7 @@ def test_two_file_stores_share_json_values(tmp_path):
 
 
 def test_file_store_change_visible_to_peer(tmp_path):
-    path = tmp_path / "draft.sqlite"
+    path = tmp_path / "state.sqlite"
     a = FileStateStore(path)
     b = FileStateStore(path)
     try:
@@ -127,7 +127,7 @@ def test_file_store_change_visible_to_peer(tmp_path):
 
 
 def test_file_store_clear_empties_peer(tmp_path):
-    path = tmp_path / "draft.sqlite"
+    path = tmp_path / "state.sqlite"
     a = FileStateStore(path)
     b = FileStateStore(path)
     try:

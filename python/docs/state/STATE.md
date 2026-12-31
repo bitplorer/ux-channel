@@ -91,7 +91,7 @@ visitor who acts. For many visitors use `contextvars.Context().run(ch.refresh, "
 Do not publish the Result of an action.
 
 `st.shared` is the explicit app-wide cell: every visitor reads and writes
-the same value. Use it only for state that really is global. `ch.draft`, `ch.state` and
+the same value. Use it only for state that really is global. `ch.shared`, `ch.state` and
 a Region's `state_get` / `state_set` are app-wide in the same way.
 
 ## Which store holds it
@@ -111,7 +111,7 @@ any of them it is `MemoryStateStore`, one per process. `Channel.from_registry` t
 - With `state=` or `state_file` in the code, Redis still keeps all the rest, if there is a URL. So `state=` next to
   `config.redis_url` does not raise.
 - The file is for the processes of one machine. A write waits up to 8 seconds while another one writes.
-   After a power cut the last writes of the app's state (`ch.draft`, `st.shared`,
+   After a power cut the last writes of the app's state (`ch.shared`, `st.shared`,
    `st.session`) can be missing. The records of used Caps, used nonces and revoked
    tickets (keys under `sec/`) are not: each is on the disk before the call returns.
    This is the rule for every library and app: a record whose loss would let something
@@ -178,8 +178,8 @@ form.set(model.model_dump(mode="json"))  # not the model
 ```
 
 The error names the type and the part of the store key after its last `/`, because the part
-before it names the visitor. In a draft key of your own, put the visitor before a `/` too:
-`draft.set(f"{user}/cart", ...)`. Two halves of one emoji (surrogates) next to each other
+before it names the visitor. In a shared key of your own, put the visitor before a `/` too:
+`shared.set(f"{user}/cart", ...)`. Two halves of one emoji (surrogates) next to each other
 come back as that emoji. A state store of your own keeps the same rule with
 `ux_channel.host.stores.dump_value(key, value)`: it returns the JSON text or raises.
 

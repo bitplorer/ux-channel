@@ -1,8 +1,8 @@
 """Channel — the app-facing façade for ux-channel.
 
-  ``draft`` / ``done`` / ``fail`` / ``webrtc`` / …
+  ``shared`` / ``done`` / ``fail`` / ``webrtc`` / …
 * Does **not** own HTML trees (ux-dom / templates do).
-* Owns registration, capabilities, ephemeral draft, Results, live plane.
+* Owns registration, capabilities, shared UI state, Results, live plane.
 
 See ``Channel.describe()`` and python/docs/start/API_SURFACE.md."""
 
@@ -190,7 +190,7 @@ class UiBuilder:
 
 
 # Public API architecture overview (keep small — decades of DX)
-# Public API: Channel(app) → region → on → control → runtime → draft/done → media → bridge
+# Public API: Channel(app) → region → on → control → runtime → shared/done → media → bridge
 # Power: webrtc, sign_*, live, outcomes, before/after, multi, diagnose, enterprise
 # Demo HTML — ux_channel.render.kit only (not on Channel)
 # Layers: webrtc / scaffold / sfu / otel — never grow root exports
@@ -200,7 +200,7 @@ CHANNEL_PUBLIC_API = (
     "region",
     "control",
     "runtime",  # Placement: script URLs + client (no HTML)
-    "draft",
+    "shared",
     "done",
     "fail",
     "mint",  # CapService.mint — Rust-parity (not sign)
@@ -288,11 +288,11 @@ class Channel:
 
         @ch.region
         def badge(ctx):
-            return f"<b>{ch.draft.get('n', 0)}</b>"
+            return f"<b>{ch.shared.get('n', 0)}</b>"
 
         @ch.on(refresh=[badge])
         def add():
-            ch.draft.change("n", lambda n: (n or 0) + 1, default=0)
+            ch.shared.change("n", lambda n: (n or 0) + 1, default=0)
 
         # markup: ch.control(add).as_dict() + ch.runtime().scripts (Placement)
         # media:  ch.media.plugin(room, sub=…)
@@ -304,7 +304,7 @@ class Channel:
     | ``region`` / ``on`` | morph slots + actions |
     | ``control`` | signed attrs for buttons/forms |
     | ``runtime`` | Placement — script URLs (no HTML) |
-    | ``draft`` / ``done`` / ``fail`` / ``refresh`` | state + Result verbs |
+    | ``shared`` / ``done`` / ``fail`` / ``refresh`` | state + Result verbs |
     | ``media`` | mesh/SFU placement bags |
     | ``bridge`` | npm widget mount_spec + ops |
 
@@ -572,7 +572,7 @@ class Channel:
             "You own: all HTML (ux-dom / templates / React)\n"
             "\n"
             "Public API\n"
-            "  Channel(app) → @region → @on → control → runtime → draft/done\n"
+            "  Channel(app) → @region → @on → control → runtime → shared/done\n"
             "  media.plugin → Placement (attrs, client, scripts[])\n"
             "  bridge.mount_spec → Placement + mount_ops (widgets only)\n"
             "\n"

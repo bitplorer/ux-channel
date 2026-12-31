@@ -1,18 +1,18 @@
 """
-State / draft stores — ephemeral UI memory, not your database.
+State stores — ephemeral UI memory, not your database.
 
 First principles
 ----------------
-``ch.draft`` holds UI values, **one for every visitor** (a counter, a board).
+``ch.shared`` holds UI values, **one for every visitor** (a counter, a board).
 Those of one visitor (a wizard step, a typed form) go into ``state(ch).session``.
 Business truth lives in your DB; regions ``load`` it when painting.
 
 Under concurrency use atomic APIs::
 
-    ch.draft.change(key, lambda v: (v or 0) + 1)
-    with ch.draft.edit(key) as slot: ...
+    ch.shared.change(key, lambda v: (v or 0) + 1)
+    with ch.shared.edit(key) as slot: ...
 
-Bare get+set races. See python/docs/start/COURSE.md and draft RMW notes in SECURITY_AUDIT.
+Bare get+set races. See python/docs/start/COURSE.md and RMW notes in SECURITY_AUDIT.
 
 Values: what comes back is equal to what went in, but a tuple comes back as a
 list. A write of anything else raises ``TypeError`` (``dump_value``).
@@ -85,7 +85,7 @@ class StateConflict(RuntimeError):
 
 @runtime_checkable
 class StateStore(Protocol):
-    """Minimal durable-enough state port for channel regions / drafts.
+    """Minimal durable-enough state port for channel regions.
 
     What ``get`` gives back is equal to what was written, but a tuple comes back as
     a list. A write that cannot keep this raises and writes nothing. A store of your
@@ -272,13 +272,13 @@ class MemoryStateStore:
         """
         Feels like get/set, but commits atomically::
 
-            with ch.draft.edit("n", default=0) as slot:
+            with ch.shared.edit("n", default=0) as slot:
                 slot.value += 1
 
-            async with ch.draft.edit("n", default=0) as slot:
+            async with ch.shared.edit("n", default=0) as slot:
                 slot.value += 1
 
-            with ch.draft.edit("board", default={}) as slot:
+            with ch.shared.edit("board", default={}) as slot:
                 slot.value["title"] = title
 
         Lock is **not** held during the block (safe for short pure logic).

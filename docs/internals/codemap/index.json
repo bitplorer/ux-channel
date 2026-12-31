@@ -425,7 +425,7 @@
      "ux_channel.transport.stream"
     ]
    },
-   "Session and draft state": {
+   "Session and shared state": {
     "modules": [
      "ux_channel.host.ssr_state",
      "ux_channel.host.state_api",
