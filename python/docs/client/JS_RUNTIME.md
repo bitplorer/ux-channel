@@ -616,9 +616,12 @@ the same `id`, or, without an `id`, the same tag in the same place.
 - **Give each row of a list the `id` of its record**, not of its position. Without one a row that is taken
   away can leave its state, such as an open `<details>`, at the next one. In development the console warns
   once per target, and for 200 rows or more also if they hold no field: the time to paint them grows with the square
-  of their number. 1,000 rows took about 130 ms with ids and 400 ms without. The client never moves typed text or a chosen
-  file to another record, and a click does nothing if a paint gave its control to another record since the press.
-  Limit the length of a list that visitors write themselves.
+  of their number. 1,000 rows took about 130 ms with ids and 400 ms without. Limit the length
+  of a list that visitors write themselves.
+- **A form or a control that stands for another record is a new element**, so a chosen file, an open picker, a press
+  that has begun and typed text do not get to that record. The signs are another action or other args, and, in a form whose controls
+  have no args, another painted value of a field (hidden ones too, not CSRF tokens) that the visitor did not send. Two records that are the
+  same in all that cannot be told apart: put the key of the record in the args, or in a hidden field.
 - **Scroll stays**, down and sideways, of the page and of every box in it. Media goes on playing and a CSS transition runs on.
 - **`<details>` stays as the visitor left it** until the server's own `open` changes. So does a `<dialog>` without `data-channel-modal`.
 - **A field shows what the server painted**, except for what the visitor changed after the request had left. That

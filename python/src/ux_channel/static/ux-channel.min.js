@@ -1145,7 +1145,12 @@
       keepKind(el) || el.type, group]);
   }
 
-  var TOKEN = /^_ux_|csrf|xsrf|authenticity/i; // new with every answer
+  function isRecordField(f) {
+    var name = f.getAttribute("name");
+    return !!name && /^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)
+      && !/^(file|submit|button|reset|image)$/.test(f.type)
+      && !/^_ux_|csrf|xsrf|authenticity/i.test(name); // new with every answer
+  }
 
   // What a field or a control belongs to: the actions of its form with their args, and
   // what the form shows. Position, id and names can be the same for another record.
@@ -1156,10 +1161,7 @@
       if (c.getAttribute("data-channel-action")) thing.actions.push(capKey(c));
     });
     (form ? qsa("input, textarea, select", form) : [el]).forEach(function (f) {
-      var name = f.getAttribute("name");
-      if (!name || !/^(INPUT|TEXTAREA|SELECT)$/.test(f.tagName)
-          || /^(file|submit|button|reset|image)$/.test(f.type)
-          || TOKEN.test(name)) return;
+      if (!isRecordField(f)) return;
       thing.painted[fieldKey(f)] = String(paintedState(f)).trim();
       thing.live[fieldKey(f)] = String(fieldState(f)).trim();
     });
@@ -1203,9 +1205,11 @@
   }
 
   function snapshotEdits(root) {
-    if (!answerTo) return [];
     var fields = qsa("input, textarea, select", root);
+    // What waits for its delay is not sent yet, so nobody but the visitor has it.
+    var waits = Object.keys(signalPending).map(function (key) { return signalPending[key].ctrl; });
     return fields.filter(function (el) {
+      if (!answerTo) return edited.has(el) && waits.indexOf(el) !== -1;
       var last = edited.get(el);
       // The event of a widget did not send the text next to it.
       return editedAfter(el, answerTo.taken)
@@ -1237,50 +1241,6 @@
       console.warn("[ux-channel] changed field not kept: it is gone or may belong to something else", item.el.getAttribute("name"));
       if (named.length) tellVisitor("Your last change was not kept. The page shows something else now.");
     });
-  }
-
-  // A chosen file stays with its field, and that may stand for another record after a paint.
-  function snapshotFiles(target) {
-    var root = Element.prototype.closest.call(target, "form") || target; // its record may be in the target
-    return qsa("input[type=file]", root).filter(function (el) { return el.files.length; }).map(function (el) {
-      return { el: el, key: fieldKey(el), thing: belongsTo(el) };
-    });
-  }
-
-  function dropFiles(saved) {
-    saved.forEach(function (item) {
-      var el = item.el;
-      if (!el.isConnected || (fieldKey(el) === item.key && sameThing(item.thing, belongsTo(el), answerTo))) return;
-      var sent = answerTo && answerTo.files && Array.from(el.files).every(function (f) { return answerTo.files.indexOf(f) !== -1; });
-      el.value = "";
-      if (!sent) tellVisitor("Your chosen file was not kept. The page shows something else now. Choose it again.");
-    });
-  }
-
-  // The visitor may have the picker of a field open, or drag it, while a paint makes it that of another record.
-  // What comes out of that is for the old one. The next press is for the new one.
-  var inHand = null; // the last field that was clicked or pressed
-  var strayed = []; // { el, told }
-  function snapshotInHand(target) {
-    var root = Element.prototype.closest.call(target, "form") || target;
-    return [inHand, document.activeElement].filter(function (el, i, all) {
-      return el && /^(INPUT|SELECT)$/.test(el.tagName) && !keepKind(el) && root.contains(el) && all.indexOf(el) === i;
-    }).map(function (el) { return { el: el, key: fieldKey(el), thing: belongsTo(el) }; });
-  }
-
-  function noteStrayed(saved) {
-    saved.forEach(function (item) {
-      if (item.el.isConnected && !(fieldKey(item.el) === item.key && sameThing(item.thing, belongsTo(item.el), answerTo))) strayed.push({ el: item.el });
-    });
-  }
-
-  function fromStrayed(ev) {
-    var found = strayed.filter(function (s) { return s.el === ev.target; })[0];
-    if (!found) return false;
-    ev.stopImmediatePropagation();
-    setFieldState(found.el, found.el.type === "file" ? "" : paintedState(found.el));
-    if (!found.told) tellVisitor(CHANGED_TEXT);
-    return found.told = true;
   }
 
   function tellVisitor(message) {
@@ -1594,6 +1554,54 @@
     return !!el.closest("svg, math") && way(el) !== way(qs('[id="' + el.id + '"]', target));
   }
 
+  // What a form, or a control without one, stands for, as in belongsTo. By name: `next` is not in the page yet.
+  function recordOf(el) {
+    var nth = {}, form = isForm(el);
+    return {
+      actions: (form ? [el].concat(qsa("[data-channel-action]", el)) : [el])
+        .filter(function (c) { return c.hasAttribute("data-channel-action"); }).map(capKey),
+      fields: (form ? qsa("input, textarea, select", el) : [el]).filter(isRecordField).map(function (f) {
+        nth[f.name] = (nth[f.name] || 0) + 1;
+        return { el: f, name: f.name + " " + nth[f.name], painted: String(paintedState(f)).trim() };
+      }),
+    };
+  }
+
+  function sameRecordIn(el, next) {
+    if (capKey(el) !== capKey(next)) return false;
+    var was = recordOf(el), now = recordOf(next);
+    if (!sameControls(was, now)) return false;
+    if (was.actions.length && was.actions.every(hasArgs)) return true;
+    return was.fields.every(function (f) {
+      return now.fields.some(function (g) {
+        return g.name === f.name && (g.painted === f.painted || (!!answerTo && g.painted === answerTo.live[fieldKey(f.el)]));
+      });
+    });
+  }
+
+  // A form or a control that stands for another record is a new element: a press that began on the old one, its
+  // open picker, a chosen file and a text that waits for its delay all go with that. In doubt it is a new one.
+  // The old one goes at the end, as Idiomorph goes on from its place.
+  function replaceOther(el, next, replaced) {
+    if (el.nodeType !== 1 || next.nodeType !== 1) return false;
+    if (!isForm(el) && !el.hasAttribute("data-channel-action") && !next.hasAttribute("data-channel-action")) return false;
+    if (sameRecordIn(el, next)) return false;
+    var fresh = document.importNode(next, true);
+    Element.prototype.before.call(el, fresh);
+    replaced.push({ el: el, fresh: fresh });
+    return true;
+  }
+
+  // A press on a label, or on a button outside of its form, reaches the new one too. So these are new as well.
+  function replaceAround(fresh) {
+    var around = isForm(fresh) ? formFields(fresh).filter(function (f) { return !Node.prototype.contains.call(fresh, f); }) : Array.from(fresh.labels || []);
+    around.forEach(function (el) {
+      var copy = el.cloneNode(true);
+      if (/^(INPUT|TEXTAREA|SELECT)$/.test(copy.tagName)) setFieldState(copy, copy.type === "file" ? "" : paintedState(copy)); // a copy has the typed text
+      el.replaceWith(copy);
+    });
+  }
+
   function morph(target, next) {
     if (hidesMembers(target) || hidesMembers(next)) { Element.prototype.replaceWith.call(target, next); return; }
     var mark = "data-ux-" + Math.random().toString(36).slice(2); // nobody else can have painted it
@@ -1612,10 +1620,15 @@
     });
     var ids = hidden.map(function (el) { return el.id; });
     hidden.forEach(function (el, i) { el.removeAttribute("id"); el.setAttribute(mark, i); });
+    var replaced = [];
     try {
       // The focus is given back here, for all fields.
-      Idiomorph.morph(target, next, { restoreFocus: false, callbacks: { beforeNodeMorphed: beforeMorph } });
+      Idiomorph.morph(target, next, { restoreFocus: false, callbacks: { beforeNodeMorphed: function (el, to) {
+        return replaceOther(el, to, replaced) ? false : beforeMorph(el, to);
+      } } });
     } finally {
+      replaced.forEach(function (r) { Element.prototype.remove.call(r.el); });
+      replaced.forEach(function (r) { replaceAround(r.fresh); });
       qsa("[" + mark + "]").forEach(function (el) {
         var i = el.getAttribute(mark);
         if (el.localName === "ux-form") { el.replaceWith(forms[i]); return; }
@@ -1658,10 +1671,6 @@
     var focusSnap = inWidget ? null : snapshotFocus();
     var keepSnap = snapshotKeepValues(target);
     var editSnap = snapshotEdits(target);
-    var fileSnap = snapshotFiles(target);
-    var handSnap = snapshotInHand(target);
-    takePending(target);
-    paints++;
     var tpl = document.createElement("template");
     tpl.innerHTML = String(html).trim();
     var next = tpl.content.firstElementChild;
@@ -1693,12 +1702,6 @@
           restoreKeepValues(root, keepSnap);
           restoreEdits(root, editSnap);
         }
-      } catch (re) {
-        keepFailure(re);
-      }
-      try {
-        dropFiles(fileSnap);
-        noteStrayed(handSnap);
       } catch (re) {
         keepFailure(re);
       }
@@ -3312,34 +3315,7 @@
     closing.forEach(function (entry) { entry.again = null; }); // the visitor went on
   }
 
-  // The control under the press, and what it was for then: a paint may make it that of another record.
-  var pressedOn = null;
-  function pressControl(target) {
-    if (!target.closest) return null;
-    var label = target.closest("label");
-    var at = target.closest("a, button, input, select, textarea") || (label && label.control) || target;
-    return at.closest("[data-channel-action]") || at.form;
-  }
-  // Not what the visitor sees: the answer for a text next to it may come during the press.
-  function pressKey(ctrl) {
-    var form = isForm(ctrl) ? ctrl : ctrl.form || ctrl.closest("form");
-    return capKey(ctrl) + JSON.stringify(form ? qsa("input[type=hidden]", form).filter(function (f) { return !TOKEN.test(f.name); })
-      .map(function (f) { return [f.name, f.value]; }) : []);
-  }
-  var paints = 0;
-  // Once: a later click from a script has no press.
-  function changedSincePress(ctrl) {
-    var on = pressedOn;
-    if (!on || on.ctrl !== ctrl) return false;
-    pressedOn = null;
-    return on.paints !== paints && on.key !== pressKey(ctrl);
-  }
-
   function notePress(ev) {
-    var ctrl = pressControl(ev.target);
-    pressedOn = ctrl && { ctrl: ctrl, key: pressKey(ctrl), paints: paints };
-    inHand = ev.target.closest && ev.target.closest("input, select");
-    strayed = [];
     var waiting = Object.keys(signalInFlight).map(function (k) { return signalInFlight[k]; }).filter(function (h) { return !h.hasAnswer; });
     pressed = { x: ev.clientX, y: ev.clientY, calls: Object.assign({}, signalCooling, signalInFlight), answers: answers.concat(waiting) };
   }
@@ -3363,7 +3339,6 @@
   }
 
   function noteClick(ev) {
-    inHand = ev.target.closest("input, select");
     var on = ev.detail && ev.target.closest("[data-channel-action], button, input");
     var at = pressed && pressed.x !== undefined ? pressed : ev; // a key has no place
     scripted = !ev.isTrusted && !choosing;
@@ -3379,7 +3354,6 @@
     return !!box && clicked.x >= box.left && clicked.x <= box.right && clicked.y >= box.top && clicked.y <= box.bottom;
   }
 
-  var CHANGED_TEXT = "Nothing was done. The page changed while you pressed. Please try again.";
   var MOVED_TEXT = "Only your first click counted. The page changed under the second one. Click again if you meant both.";
 
   // The call this one repeats, if its answer came a moment ago: the second half of a double click.
@@ -3451,9 +3425,8 @@
     // other values waits for the answer, which may bring its Cap; the same
     // values are a double click, and dropped.
     var replace = (signal === "input" || signal === "change");
-    var changed = !item && !replace && signal !== "blur" && changedSincePress(ctrl);
     var inflight = signalInFlight[key];
-    if (inflight && !changed && !replace && !item && !(inflight.live && inflight.over)) {
+    if (inflight && !replace && !item && !(inflight.live && inflight.over)) {
       // Its answer may set the field back, so the values are taken now.
       item = takeForm(ctrl, event);
       if (inflight.live) { // Newest wins.
@@ -3476,9 +3449,9 @@
     }
     // Not a blur: the text of a field and the event of a widget are never a second press.
     var given = !item && (signal === "click" || signal === "submit") && givenByAnswer(ctrl, key);
-    var again = replace || item ? null : repeated(ctrl, key, action, signal) || (given && { moved: true }) || (changed && { moved: true, text: CHANGED_TEXT });
+    var again = replace || item ? null : repeated(ctrl, key, action, signal) || (given && { moved: true });
     if (again) {
-      if (again.moved) tellVisitor(again.text || MOVED_TEXT);
+      if (again.moved) tellVisitor(MOVED_TEXT);
       else if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
       return Promise.resolve();
     }
@@ -3646,7 +3619,7 @@
   // `passed`: a later call of the field goes out now, so an older text must not follow it.
   function dropPending(ctrl, passed) {
     Object.keys(signalPending).forEach(function (key) {
-      if (signalPending[key].host !== hostKey(ctrl)) return;
+      if (hostKey(signalPending[key].ctrl) !== hostKey(ctrl)) return;
       clearTimeout(signalPending[key].timer);
       delete signalPending[key];
     });
@@ -3659,32 +3632,13 @@
   }
 
   // Text that still waits for its delay goes out now. A "blur delay:" keeps its delay on blur.
-  // A paint may empty the field, or make it that of another record. So what was typed is taken before.
-  function takePending(target) {
-    Object.keys(signalPending).forEach(function (key) {
-      var pending = signalPending[key], ctrl = pending.ctrl;
-      if (!pending.item && (target.contains(ctrl) || ctrl.contains(target) || target.contains(ctrl.form))) pending.item = takeForm(ctrl);
-    });
-  }
-
-  // After a paint: from the control with the same action and args, which has the fresh Cap.
-  function firePending(pending) {
-    var item = pending.item, ctrl = pending.ctrl;
-    function same(el) { return capKey(el) === item.key && hostKey(el) === pending.host; }
-    if (item && !(ctrl.isConnected && same(ctrl))) {
-      ctrl = qsa("[data-channel-action]").filter(same)[0] || (ctrl.isConnected ? null : ctrl);
-    }
-    if (ctrl) fireControl(ctrl, pending.signal, item, null, null, pending.press);
-    else tellVisitor("Your last change was not sent. The page shows something else now.");
-  }
-
   function sendPending(ev) {
     Object.keys(signalPending).forEach(function (key) {
       var pending = signalPending[key];
       if (!pending || (ev && ev.type === pending.signal)) return; // gone: an earlier one sent it
       clearTimeout(pending.timer);
       delete signalPending[key];
-      firePending(pending);
+      fireControl(pending.ctrl, pending.signal, null, null, null, pending.press);
     });
   }
 
@@ -3746,13 +3700,11 @@
     var press = pressNow();
     signalPending[key] = {
       ctrl: ctrl,
-      host: hostKey(ctrl),
       signal: signal,
       press: press,
       timer: setTimeout(function () {
-        var pending = signalPending[key];
         delete signalPending[key];
-        firePending(pending);
+        fireControl(ctrl, signal, null, null, null, press);
       }, delay),
     };
   }
@@ -3967,8 +3919,8 @@
     if (!acceptsSignal(ctrl, signal)) return;
     scheduleSignal(ctrl, signal);
   }
-  function onInput(ev) { if (fromStrayed(ev)) return; noteEdit(ev); onFieldSignal(ev, "input"); }
-  function onChange(ev) { if (fromStrayed(ev)) return; noteEdit(ev); onFieldSignal(ev, "change"); }
+  function onInput(ev) { noteEdit(ev); onFieldSignal(ev, "input"); }
+  function onChange(ev) { noteEdit(ev); onFieldSignal(ev, "change"); }
   function onBlur(ev) {
     if (!blurOfPaint(ev.target)) onFieldSignal(ev, "blur");
     sendPending(ev);
@@ -4055,13 +4007,6 @@
       return;
     }
     var el = ev.target.closest("[data-channel-action]");
-    // Before the box changes. A button is stopped in fireControl.
-    if (isChoice(ev.target) && el && changedSincePress(el)) {
-      ev.preventDefault();
-      tellVisitor(CHANGED_TEXT);
-      return;
-    }
-    if (ev.target.matches("input, select, textarea") && !/^(submit|image)$/.test(ev.target.type)) pressedOn = null; // this press is over
     var calls = !!el && !isForm(el) && acceptsSignal(el, "click");
     // A key on what calls nothing itself: a link, a checkbox, a button of the page.
     if (!calls && !submitsAction(ev.target) && givenByAnswer(ev.target, "", el && el.getAttribute("data-channel-action"))) {
@@ -4121,11 +4066,6 @@
     if (!form.getAttribute("data-channel-action") && !ev.submitter && givenByAnswer(form, "")) {
       ev.preventDefault();
       tellVisitor(MOVED_TEXT);
-      return;
-    }
-    if (!form.getAttribute("data-channel-action") && changedSincePress(form)) {
-      ev.preventDefault();
-      tellVisitor(CHANGED_TEXT);
       return;
     }
     if (!form.getAttribute("data-channel-action")) { sendPending(ev); onEnterInForm(ev, form); return; }

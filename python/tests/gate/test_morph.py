@@ -39,32 +39,36 @@ WANT = {
         for name in ("attributes", "childNodes", "hasAttribute", "nextSibling", "parentNode", "previousSibling", "matches", "tagName")
         for target in ("", ", the target")
     },
-    # Files left, messages about them.
-    "a chosen file, the same record by args": [1, 0],
-    "a chosen file, the same record by a hidden field": [1, 0],
-    "a chosen file, another record by args": [0, 1],
-    "a chosen file, another record by a hidden field": [0, 1],
-    # Whether a row is there, calls, messages, checked boxes.
     **{
-        f"a press while the page changes, {kind}, {row}": [1, [], 1, 0] if row == "without" else [1, [SENT.get(kind, 'go {"id":2}')], 0, int(kind in ("checkbox", "label"))]
-        for kind in ("button", "checkbox", "label", "submit", "hidden", "page form")
+        f"a chosen file, {what} by {by}": files
+        for what, files in (("the same record", 1), ("another record", 0))
+        for by in ("args", "a hidden field", "a text")
+    },
+    # Whether a row is there, calls, checked boxes.
+    **{
+        f"a press while the page changes, {kind}, {row}": [1, [], 0] if row == "without" else [1, [SENT.get(kind, 'go {"id":2}')], int(kind in ("checkbox", "label"))]
+        for kind in ("button", "checkbox", "label", "submit", "hidden", "page form", "input", "button outside")
         for row in ("with an id", "without")
     },
     # The call is for the row that the visitor typed in.
     **{
-        f"a typed text waits, {what}, {row}": ['note {"id":2} {"note":"abc"}'] if (what, row) != ("its row went", "without") else []
+        f"a typed text waits, {what}, {row}": ['note {"id":2} {"note":"abc"}']
         for what in ("its row stays", "another row went", "its row went")
         for row in ("with an id", "without")
     },
     "a typed text waits for the new Cap": [["C1", "a"], ["C2", "ab"]],
-    # Calls, what the field has, messages, what the field has after the next choice.
+    # Calls, what the two fields have.
     **{
-        f"a picker is open, {kind}, without": [[], none, 1, one]
-        for kind, none, one in (("file", 0, 1), ("select", "a", "b"), ("file in a form", 0, 1))
+        f"a picker is open, {kind}, {row}": [calls if row == "with an id" else [], [one if row == "with an id" else none, none]]
+        for kind, calls, none, one in (
+            ("file", ['up {"id":2}'], 0, 1),
+            ("select", ['kind {"id":2}'], "a", "b"),
+            ("file in a form", [], 0, 1),
+        )
+        for row in ("with an id", "without")
     },
-    "a picker is open, file, with an id": [["up {\"id\":2}"], 1, 0, 1],
-    "a picker is open, select, with an id": [["kind {\"id\":2}"], "b", 0, "b"],
-    "a picker is open, file in a form, with an id": [[], 1, 0, 1],
+    "the arrow keys after a paint, of the same record": ["b", "c", ["kind {}", "kind {}"]],
+    "the arrow keys after a paint, of another record": ["b", "c", ["kind {}", "kind {}"]],
     "a held space bar while the page changes": [],
     "odd names": ["333", "=x", "3", 'q"q', "n\\", False, 0],
     "an id cannot name another element": [True, "1", "x"],

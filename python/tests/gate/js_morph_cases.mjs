@@ -29,16 +29,19 @@ const opens = (first, click, ...paints) => ({ html: region(details(first)), asyn
   return seen;
 } });
 const form = (kind, name, n, id = "") => `<form class="${kind}" ${id && `id="${id}"`}><input name="${name}" value="${n}"><b>${n}</b></form>`;
-const upload = (arg, hidden) => `<form ${act("up", arg ? { id: arg } : {})}><input type="hidden" name="record" value="${hidden}"><input type="file" name="doc"><button>x</button></form>`;
+const upload = (arg, hidden, title = "") => `<form ${act("up", arg ? { id: arg } : {})}><input type="hidden" name="record" value="${hidden}"><input name="title" value="${title}"><input type="file" name="doc"><button>x</button></form>`;
 const PRESSED = {
   button: (n) => `<button type="button" ${act("go", { id: n })}>go</button>`,
   checkbox: (n) => `<input type="checkbox" name="done" data-channel-on="change delay:0" ${act("go", { id: n })}>`,
   label: (n) => `<label><b>row</b><input type="checkbox" name="done" data-channel-on="change delay:0" ${act("go", { id: n })}></label>`,
+  input: (n) => `<input type="button" value="go" ${act("go", { id: n })}>`,
+  "button outside": (n, i) => `<form id="f${i}" ${act("go", { id: n })} style="margin: 0"></form><button form="f${i}">go</button>`,
   hidden: (n) => `<form ${act("go")}><input type="hidden" name="record" value="${n}"><button>go</button></form>`,
   "page form": (n) => `<form method="post"><input type="hidden" name="record" value="${n}"><button>go</button></form>`,
   submit: (n) => `<form ${act("go", { id: n })}><button>go</button></form>`,
 };
 const noteRows = (ids, ...ns) => ns.map((n) => `<p ${ids ? `id="row-${n}"` : ""}><input name="note" data-channel-on="input" ${act("note", { id: n })}></p>`).join("");
+const kindForm = (n) => `<form><input type="hidden" name="record" value="${n}"><select name="kind" data-channel-on="change delay:0" ${act("kind")}><option>a<option>b<option>c</select></form>`;
 const capped = (cap) => `<input id="note" name="note" data-channel-on="input" data-channel-cap="${cap}" ${act("note")}>`;
 const PICKERS = {
   file: (n) => `<input type="file" name="doc" data-channel-on="change delay:0" ${act("up", { id: n })}>`,
@@ -46,7 +49,7 @@ const PICKERS = {
   "file in a form": (n) => `<form ${act("up")}><input type="hidden" name="record" value="${n}"><input type="file" name="doc"></form>`,
 };
 const pickers = (kind, ids, ...ns) => `<ul>${ns.map((n) => `<li ${ids ? `id="row-${n}"` : ""}>${PICKERS[kind](n)}</li>`).join("")}</ul>`;
-const pressList = (kind, ids, ...ns) => `<ul style="margin: 0">${ns.map((n) => `<li ${ids ? `id="row-${n}"` : ""} style="height: 40px">${PRESSED[kind](n)}</li>`).join("")}</ul>`;
+const pressList = (kind, ids, ...ns) => `<ul style="margin: 0">${ns.map((n, i) => `<li ${ids ? `id="row-${n}"` : ""} style="height: 40px">${PRESSED[kind](n, ids ? n : i)}</li>`).join("")}</ul>`;
 const wide = `<div style="width: 900px; height: 900px">x</div>`;
 const box = (attr, inner = wide) => `<div ${attr} style="overflow: auto; width: 200px; height: 200px; scroll-behavior: smooth">${inner}</div>`;
 const page = (inner) => `<div style="width: 3000px; height: 3000px">${inner}</div>`;
@@ -116,23 +119,23 @@ export const cases = {
       return t.ev(`[document.body.innerText.trim().split(/\\s+/).join(" "), document.forms.length, document.forms[0].className, document.forms[0].elements[0].value]`);
     } }]))),
   // A file, then a paint: the same form, or one of another record.
-  ...Object.fromEntries([["the same record", 1], ["another record", 2]].flatMap(([what, n]) => [["args", (n) => upload(n, "")], ["a hidden field", (n) => upload("", n)]].map(([by, make]) =>
+  ...Object.fromEntries([["the same record", 1], ["another record", 2]].flatMap(([what, n]) => [["args", (n) => upload(n, "")], ["a hidden field", (n) => upload("", n)], ["a text", (n) => upload("", "", n)]].map(([by, make]) =>
     [`a chosen file, ${what} by ${by}`, { html: region(make(1)), async run(t) {
       await t.ev(`{ const all = new DataTransfer(); all.items.add(new File(["x"], "x.txt")); document.querySelector("[type=file]").files = all.files; } 0`);
       await push(t, make(n));
-      return t.ev(`[document.querySelector("[type=file]").files.length, uxChannel.lastErrors(9).filter((e) => /chosen file/.test(e.message)).length]`);
+      return t.ev(`document.querySelector("[type=file]").files.length`);
     } }]))),
   // Down on the control of row 2, a push takes row 1 away, up.
-  ...Object.fromEntries(["button", "checkbox", "label", "submit", "hidden", "page form"].flatMap((kind) => [["with an id", true], ["without", false]].map(([what, ids]) =>
+  ...Object.fromEntries(["button", "checkbox", "label", "submit", "hidden", "page form", "input", "button outside"].flatMap((kind) => [["with an id", true], ["without", false]].map(([what, ids]) =>
     [`a press while the page changes, ${kind}, ${what}`, { html: region(pressList(kind, ids, 1, 2, 3)), async run(t) {
       await t.ev(`document.addEventListener("submit", (e) => { if (!e.defaultPrevented) calls.push({ text: "page " + e.target.elements.record.value }); e.preventDefault(); }); 0`);
-      const [x, y] = await t.ev(`(() => { const b = document.querySelectorAll("${kind === "label" ? "b" : "button, [type=checkbox]"}")[1].getBoundingClientRect(); return [b.x + 5, b.y + 5]; })()`);
+      const [x, y] = await t.ev(`(() => { const b = document.querySelectorAll("${kind === "label" ? "b" : "button, [type=checkbox], [type=button]"}")[1].getBoundingClientRect(); return [b.x + 5, b.y + 5]; })()`);
       await t.input("Mouse", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
       await push(t, `<p style="height: 0; margin: 0"></p>` + pressList(kind, ids, 2, 3).replace("<ul", `<ul style="padding-top: ${ids ? 40 : 0}px; margin: 0"`));
       const at = await t.ev(`(() => { const el = document.elementFromPoint(${x}, ${y}); return el.closest("li") ? 1 : 0; })()`);
       await t.input("Mouse", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
       await t.painted();
-      return [at, await t.sent(), await t.ev(`uxChannel.lastErrors(9).filter((e) => /while you pressed/.test(e.message)).length`), await t.ev(`document.querySelectorAll(":checked").length`)];
+      return [at, await t.sent(), await t.ev(`document.querySelectorAll(":checked").length`)];
     } }]))),
   // Typed, and a push before the delay is over.
   ...Object.fromEntries([["its row went", [1, 3]], ["its row stays", [1, 2]], ["another row went", [2]]].flatMap(([what, n]) => [["with an id", true], ["without", false]].map(([row, ids]) =>
@@ -154,17 +157,22 @@ export const cases = {
   // The picker is open, a push takes row 1 away, the visitor chooses.
   ...Object.fromEntries(["file", "select", "file in a form"].flatMap((kind) => [["with an id", true], ["without", false]].map(([what, ids]) =>
     [`a picker is open, ${kind}, ${what}`, { html: region(pickers(kind, ids, 1, 2, 3)), async run(t) {
-      await t.ev(`window.f = document.querySelectorAll("li select, li [type=file]")[1]; f.addEventListener("click", (e) => e.preventDefault()); f.click(); 0`);
+      await t.ev(`window.fields = () => [...document.querySelectorAll("li select, li [type=file]")]; window.f = fields()[1]; f.addEventListener("click", (e) => e.preventDefault()); f.click(); 0`);
       await push(t, pickers(kind, ids, 2, 3));
-      const choose = `if (f.type === "file") { const all = new DataTransfer(); all.items.add(new File(["x"], "x.txt")); f.files = all.files; } else f.value = "b"; f.dispatchEvent(new Event("change", { bubbles: true })); 0`;
-      await t.ev(choose);
+      await t.ev(`if (f.type === "file") { const all = new DataTransfer(); all.items.add(new File(["x"], "x.txt")); f.files = all.files; } else f.value = "b"; f.dispatchEvent(new Event("change", { bubbles: true })); 0`);
       await t.painted();
-      const seen = await t.ev(`[calls.map((c) => c.text || "upload"), f.type === "file" ? f.files.length : f.value, uxChannel.lastErrors(9).filter((e) => /while you pressed/.test(e.message)).length]`);
-      await t.input("Mouse", { type: "mousePressed", x: 700, y: 500, button: "left", clickCount: 1 });
-      await t.input("Mouse", { type: "mouseReleased", x: 700, y: 500, button: "left", clickCount: 1 });
-      await t.ev(choose); // the next one is for the row that is there now
-      return [...seen, await t.ev(`f.type === "file" ? f.files.length : f.value`)];
+      return t.ev(`[calls.map((c) => c.text), fields().map((f) => f.type === "file" ? f.files.length : f.value)]`);
     } }]))),
+  // A push while a select has the focus, then the arrow keys.
+  ...Object.fromEntries([["of the same record", 1], ["of another record", 2]].map(([what, n]) =>
+    [`the arrow keys after a paint, ${what}`, { html: region(kindForm(1)), async run(t) {
+      await t.ev(`document.querySelector("select").focus(); 0`);
+      await push(t, kindForm(n));
+      await t.ev(`document.querySelector("select").focus(); 0`);
+      const seen = [];
+      for (let i = 0; i < 2; i++) { await t.key("ArrowDown"); seen.push(await t.ev(`document.querySelector("select").value`)); }
+      return [...seen, await t.sent()];
+    } }])),
   "a held space bar while the page changes": { html: region(list(without, 1, 2, 3)), async run(t) {
     await t.ev(`document.querySelectorAll("li button")[1].focus(); 0`);
     await t.input("Key", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
