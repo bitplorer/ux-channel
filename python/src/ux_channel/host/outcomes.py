@@ -36,7 +36,7 @@ from typing import Any, Callable, Iterator, Mapping, Optional, Sequence
 from ux_channel.host.context import _client_ops, action_signature
 from ux_channel.host.off_loop import Later
 from ux_channel.host.uploads import Uploads
-from ux_channel.protocol.types import Result
+from ux_channel.protocol.types import Result, no_function
 
 Handler = Callable[..., Any]
 
@@ -48,7 +48,7 @@ def resolve_uid(uid: Any) -> str:
     u = getattr(uid, "uid", None)
     if u is not None:
         return str(u)
-    raise TypeError(f"refresh target must be str or region fn, got {type(uid)!r}")
+    raise TypeError(f"a region is given by its id or as the @ch.region function, got {type(no_function(uid, 'a region')).__name__}")
 
 
 def resolve_uids(uids: Sequence[Any]) -> list[str]:
@@ -115,7 +115,7 @@ class Fail:
             raise TypeError("ch.fail.valid: pass region= and html= together, or neither")
         b = self._ch.ui
         if region is not None:
-            b.region(region, html if isinstance(html, str) else str(html))
+            b.region(region, str(no_function(html, "html of ch.fail.valid")))
         if focus:
             b.focus(focus, select=True)
         if notice:
@@ -269,6 +269,10 @@ class Outcomes:
 
         Product kwargs only: notice / notice_level / refresh / scope / principal / go / etags / meta.
         """
+        given = notice if isinstance(notice, (list, tuple)) else (notice,)
+        regions = [getattr(region, "__name__", None) or repr(region.uid) for region in given if hasattr(region, "uid")]
+        if regions:
+            raise TypeError(f"the notice of ch.done is a text. To paint a region: ch.done(refresh=[{', '.join(regions)}])")
         auto = (self._auto.get() or {}).get("now")
         if auto is None or auto[0] is not _client_ops.get() or auto[1] is not _runner():
             auto = (None, None, (), None, {})

@@ -16,6 +16,7 @@ from functools import cached_property
 from typing import Any, Callable, Mapping, Optional, Sequence, Union  # noqa: F401
 
 from ux_channel.host.config import ChannelConfig, environment_or_development
+from ux_channel.host.outcomes import resolve_uid
 from ux_channel.protocol.navigate_markers import Go
 from ux_channel.host.factory import connect_stores, resolve_redis_url, state_file
 from ux_channel.render.html import ControlAttrs, attrs_html
@@ -36,7 +37,7 @@ from ux_channel.protocol.ops import (
 )
 from ux_channel.host.registry import ActionRegistry
 from ux_channel.protocol.targets import attributes_in, having
-from ux_channel.protocol.types import Result
+from ux_channel.protocol.types import Result, no_function
 
 Handler = Callable[..., Any]
 
@@ -47,6 +48,7 @@ def sel(uid_id: str) -> str:
     What starts with ``[``, ``#`` or ``.`` is a selector already and stays as it is, so begin an
     id made from data with a word of your own: ``f"Row:{name}"``.
     """
+    uid_id = resolve_uid(uid_id)
     if uid_id.startswith("[") or uid_id.startswith("#") or uid_id.startswith("."):
         return uid_id
     return having("data-channel-id", uid_id)
@@ -1056,9 +1058,10 @@ class Channel:
             regions = uid_id
             b = self.ui
             for rid, h0 in regions.items():
-                h = str(h0)
-                if not any(attrs.get("data-channel-id") == str(rid) for attrs in attributes_in(h)):
-                    h = self.wrap(str(rid), h)
+                rid = resolve_uid(rid)
+                h = str(no_function(h0, "html of ch.patch"))
+                if not any(attrs.get("data-channel-id") == rid for attrs in attributes_in(h)):
+                    h = self.wrap(rid, h)
                 b.region(rid, h)
             for op in extra_ops:
                 b.op(op)
@@ -1067,7 +1070,7 @@ class Channel:
             return b.ok()
         if html is None:
             raise TypeError("ch.patch(uid, html) requires html")
-        b = self.ui.region(str(uid_id), html)
+        b = self.ui.region(uid_id, html)
         for op in extra_ops:
             b.op(op)
         if notice:
@@ -1081,7 +1084,8 @@ class Channel:
 
     def wrap(self, uid_id: str, inner: str, *, tag: str = "div", **attrs: Any) -> str:
         """Wrap content in a stable ``data-channel-id`` root. ``class_=`` and the like as in ux-dom."""
-        return f"<{tag} {attrs_html({'data-channel-id': uid_id}, attrs)}>{inner}</{tag}>"
+        no_function(inner, "content of ch.wrap")
+        return f"<{tag} {attrs_html({'data-channel-id': resolve_uid(uid_id)}, attrs)}>{inner}</{tag}>"
 
 
 # Short alias for fluent builder

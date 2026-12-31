@@ -50,6 +50,9 @@
     "ux_channel.protocol",
     "ux_channel.protocol.encode",
     "ux_channel.protocol.error_map",
+    "ux_channel.protocol.errors",
+    "ux_channel.protocol.navigate_markers",
+    "ux_channel.protocol.ops",
     "ux_channel.realtime.sfu",
     "ux_channel.realtime.webrtc_http",
     "ux_channel.render.morph_policy",
@@ -72,8 +75,11 @@
      "__future__",
      "dataclasses",
      "enum",
+     "functools",
+     "inspect",
      "logging",
      "re",
+     "types",
      "typing"
     ]
    },
@@ -94,6 +100,7 @@
    "Result",
    "logger",
    "map_ops",
+   "no_function",
    "plain_id",
    "typed"
   ],
@@ -106,6 +113,11 @@
     "doc": "Structured action failure carried alongside optional UI ops.",
     "kind": "class",
     "methods": {
+     "__post_init__": {
+      "doc": "",
+      "kind": "function",
+      "signature": "(self) -> None"
+     },
      "from_dict": {
       "decorators": [
        "classmethod"
@@ -215,6 +227,12 @@
     "kind": "function",
     "public": true,
     "signature": "(ops: Any, each: Callable[[dict[str, Any]], Optional[dict[str, Any]]]=lambda op: op) -> list[dict[str, Any]]"
+   },
+   "no_function": {
+    "doc": "*value*, or TypeError if it is a function or a class: its text would go to the visitor.",
+    "kind": "function",
+    "public": true,
+    "signature": "(value: Any, what: str) -> Any"
    },
    "plain_id": {
     "doc": "A caller's ``request_id``, or None if it is anything but the plain characters of an id.",

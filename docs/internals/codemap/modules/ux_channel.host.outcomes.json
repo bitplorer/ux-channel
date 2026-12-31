@@ -9,7 +9,9 @@
     "ux_channel.host.channel",
     "ux_channel.host.ssr_state"
    ],
-   "module_level": [],
+   "module_level": [
+    "ux_channel.host.channel"
+   ],
    "type_checking": []
   },
   "imports_external": {

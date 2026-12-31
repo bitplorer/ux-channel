@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import Any, Mapping, Optional, Sequence
 
+from ux_channel.protocol.types import no_function
+
 __all__ = ["ChannelError", "ActionNotFound", "ActionError", "WebRTCError"]
 
 
@@ -43,8 +45,8 @@ class ActionError(ChannelError):
         retryable: bool = False,
         details: Any = None,
     ):
-        self.code = code
-        self.message = message
+        self.code = no_function(code, "the code of an error")
+        self.message = no_function(message, "the message of an error")
         self.fields = fields
         self.retryable = retryable
         self.details = details

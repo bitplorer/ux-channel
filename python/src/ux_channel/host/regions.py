@@ -63,7 +63,7 @@ from typing import Any, Callable, Mapping, Optional, Sequence, Union
 from ux_channel.render.html_safe import SafeHtml
 from ux_channel.host.off_loop import Later
 from ux_channel.protocol.errors import ActionError
-from ux_channel.protocol.types import Result
+from ux_channel.protocol.types import Result, no_function
 from ux_channel.security.limits import log_text
 from ux_channel.host.context import (
     IDENTITY_KEYS,
@@ -200,7 +200,7 @@ class RegionDef:
             return str(out)
         if out is None:
             return ""
-        return str(out)
+        return str(no_function(out, "what a region returns"))
 
     def fingerprint(self, ctx: RegionContext, *, data: Any = None) -> Optional[str]:
         if not self.etag:
