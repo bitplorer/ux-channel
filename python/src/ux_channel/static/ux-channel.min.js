@@ -461,7 +461,7 @@
   // server painted open. It stays where the page has it. Escape closes the top one, a click
   // outside each one that it is outside of.
   var POPOVER_ATTR = "data-channel-popover";
-  var closing = []; // hidden until the server has answered: { el, display, holder }
+  var closing = []; // hidden until the server has answered: { el, display, holder, again }
   var pressedOutside = [];
 
   function controls(ctrl, panel) {
@@ -503,6 +503,10 @@
     Promise.resolve(entry.holder && entry.holder.done).then(function () {
       closing.splice(closing.indexOf(entry), 1);
       if (entry.el.style.getPropertyPriority("display")) entry.el.style.display = entry.display;
+      var ctrl = entry.again && document.getElementById(entry.el.getAttribute(POPOVER_ATTR));
+      if (!ctrl || ctrl.getAttribute("aria-expanded") !== "false" || entry.holder.key.indexOf(hostKey(ctrl) + "|") !== 0) return;
+      var holder = clickOnce(ctrl);
+      if (holder) holder.item.atEnd = entry.again.atEnd;
     });
   }
 
@@ -778,7 +782,8 @@
     }
     if (!opener.matches("button[data-channel-action], [role=menuitem][data-channel-action]")
         || !/^(true|menu|listbox)$/.test(opener.getAttribute("aria-haspopup"))) return;
-    var expanded = opener.getAttribute("aria-expanded"), open = expanded === "true";
+    var shut = closing.filter(function (entry) { return entry.el.getAttribute(POPOVER_ATTR) === opener.getAttribute("id"); })[0];
+    var expanded = shut ? "false" : opener.getAttribute("aria-expanded"), open = expanded === "true";
     var panel = open && openPopovers().filter(function (el) { return controls(opener, el); })[0];
     var items = panel ? panelItems(panel) : [];
     if (open ? !items.length : expanded !== "false" || isControlDisabled(opener)) return;
@@ -787,7 +792,8 @@
     else if (!ev.repeat) {
       opener.click();
       var running = runningLike(opener);
-      if (running) running.item.atEnd = step < 0; // with its answer the last item gets the focus
+      if (shut && shut.again) shut.again.atEnd = step < 0;
+      else if (running) running.item.atEnd = step < 0; // with its answer the last item gets the focus
     }
   }
 
@@ -3130,6 +3136,7 @@
   function noteTurn(by) {
     if (by !== pressedWith) turns++;
     pressedWith = by;
+    closing.forEach(function (entry) { entry.again = null; }); // the visitor went on
   }
 
   function notePress(ev) {
@@ -3259,6 +3266,8 @@
           console.warn("[ux-channel] not sent, " + WAITING_MAX + " submits wait already:", action);
           tellVisitor("Not sent yet. Wait a moment, then try again.");
         }
+      } else if (signal === "click") { // no double click: the menu is hidden already, so this opens it again
+        closing.forEach(function (entry) { if (entry.holder === inflight) entry.again = {}; });
       }
       return Promise.resolve();
     }
@@ -3477,7 +3486,8 @@
   // once, so it waits for the answers of the live fields in its component. A field's
   // own blur call, which starts here too, has no `settled` yet.
   // `live`: a blur call waits for one answer of each only, so two never wait for each other.
-  // A click that closes a popover runs too, after it, or a late paint could open that again.
+  // A click that closes a popover runs too, after it, or a late paint could open that again. A closing
+  // dialog is the same: the client keeps it hidden until its answer, also from the click that opens it again.
   function afterLiveFields(el, run, live) {
     sendPending();
     var region = regionOf(el);
@@ -3486,7 +3496,8 @@
         return h.live && h.settled && (region.contains(h.ctrl) || regionOf(h.ctrl).contains(el));
       })
       .map(function (h) { return live ? h.first : (h.next && h.rest) || h.settled; })
-      .concat(live ? [] : closing.map(function (entry) { return entry.holder && entry.holder.done; }));
+      .concat(live ? [] : closing.concat(modals.filter(function (m) { return m.closing; }))
+        .map(function (entry) { return entry.holder && entry.holder.done; }));
     return running.length && !leaving ? Promise.all(running).then(run) : run();
   }
 

@@ -50,7 +50,33 @@ const closed = (more) => ({ html: combo(false), async run(t) {
   return [await at(t), await walk(t, "End", "ArrowUp", "ArrowUp")];
 } });
 
+// Escape, then `press` before its answer. How many calls then, where the focus is, and whether the menu shows.
+const again = (press, answer = (t) => t.answer([paint(menu(false))]), close = (t) => t.key("Escape")) => ({ html: menu(false), async run(t) {
+  await openMenu(t, menu(true));
+  await close(t);
+  await press(t);
+  const waiting = (await t.sent()).length;
+  await answer(t);
+  if (await t.ev("calls.some((c) => c.open)")) await t.answer([paint(menu(true))]);
+  return [waiting, (await t.sent()).length, await at(t), await t.ev("p.getClientRects().length > 0")];
+} });
+
 export const cases = {
+  "again: click": again((t) => t.click("o")),
+  "again: enter": again((t) => t.key("Enter")),
+  "again: down": again((t) => t.key("ArrowDown")),
+  "again: up": again((t) => t.key("ArrowUp")),
+  "again: up, then enter": again(async (t) => { await t.key("ArrowUp"); await t.key("Enter"); }),
+  "again: several": again(async (t) => { await t.click("o"); await t.click("o"); await t.key("Enter"); }),
+  "again: closed by a click outside": again((t) => t.click("o"), undefined, (t) => t.at(700, 500)),
+  "again: the button closed it": again((t) => t.click("o"), undefined, (t) => t.click("o")),
+  "again: escape takes it back": again(async (t) => { await t.click("o"); await t.key("Escape"); }),
+  "again: went on by key": again(async (t) => { await t.click("o"); await t.key("Tab"); }),
+  "again: went on by click": again(async (t) => { await t.click("o"); await t.click("before"); }),
+  "again: refused": again((t) => t.click("o"), (t) => t.answer([], { ok: false, error: { code: "forbidden", message: "no" } })),
+  "again: no answer": again((t) => t.click("o"), async (t) => { await t.ev("calls[1].fail()"); await t.painted(); }),
+  "again: disabled now": again((t) => t.click("o"), (t) => t.answer([paint(menu(false).replace(`id="o"`, `id="o" disabled`))])),
+  "again: another button now": again((t) => t.click("o"), (t) => t.answer([paint(menu(false).replace(`id="o"`, `id="o2"`))])),
   "menu": { html: menu(false), async run(t) {
     await openMenu(t, menu(true));
     return [await at(t), await walk(t, "ArrowDown", "ArrowDown", "ArrowDown", "ArrowUp", "Home", "End", "ArrowLeft", "c", "c", "x"), await t.sent()];

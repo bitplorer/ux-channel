@@ -314,6 +314,25 @@ export const cases = {
     await t.answer([paint(shut)]); // of "close"
     return [between, await t.open()];
   } },
+  "opened again while it closes": { html: region(), async run(t) {
+    await opened(t);
+    await t.key("Escape");
+    await t.click("open");
+    const waiting = (await t.sent()).slice(1);
+    // The fastest answer first: of "open", if that call is there already.
+    await t.ev(`calls.filter((c) => c.open).pop().answer(${JSON.stringify([paint(waiting.length > 1 ? dialog() : "")])}); 0`);
+    await t.painted();
+    await t.answer([paint(waiting.length > 1 ? "" : dialog())]);
+    return [waiting, await t.open(), (await t.sent()).slice(1)];
+  } },
+  "opened again, closing failed": { html: region(), async run(t) {
+    await opened(t);
+    await t.key("Escape");
+    await t.click("open");
+    await t.ev("calls[1].fail()");
+    await t.answer([paint(dialog())]);
+    return [await t.open(), (await t.sent()).slice(1)];
+  } },
   "a control outside is not clicked": { html: region() + `<button id="wipe" data-channel-action="wipe">wipe</button>`, async run(t) {
     await opened(t, `<dialog open id="d" data-channel-modal="wipe">hi</dialog>`);
     await t.key("Escape");

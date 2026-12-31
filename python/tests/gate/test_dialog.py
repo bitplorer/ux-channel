@@ -77,6 +77,8 @@ WANT = {
     "a push while it closes": [[], [[], "open", [ASK]]],
     "a push keeps text and focus of an open one": [["d"], "note"],
     "another answer while it closes": [[], []],
+    "opened again while it closes": [[ASK], ["d"], [ASK, 'ask {"n":1}']],
+    "opened again, closing failed": [["d"], [ASK, 'ask {"n":1}']],
     "a control outside is not clicked": [[], "open", []],
     "no control to tell the server": [[[], "open", []], ["d"]],
     "the same action runs in another component": [ASK, ASK],

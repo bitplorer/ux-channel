@@ -258,7 +258,8 @@ a plain dialog in the page that can be read.
   closes it with Escape, the backdrop or a `<form method="dialog">`, the client clicks that
   control once, so that the server knows. Name the harmless one, never the one that deletes.
 - **It is closed at once.** If the call fails or is refused, the dialog is open again with
-  the text that was in it.
+  the text that was in it. An action that the visitor starts meanwhile waits for that answer, so the
+  dialog can be opened again right away.
 - **Give the dialog an `id`.** A paint that replaces it then keeps it modal, in its place
   above or below the others.
 - **The backdrop closes it only with `closedby="any"`,** also in browsers that do not know
@@ -289,6 +290,8 @@ call fails, the panel is there again.
   visitor could name one.
 - **A click outside still does its own thing.** If it runs an action, that one waits for the
   answer of the closing call.
+- **The opener opens it again right away.** A press on it before the answer of the closing call is made
+  after that answer, once. Another key or a press elsewhere takes it back.
 - **Focus** goes back to the opener after Escape. After a click outside it stays there.
 - **An open dialog under it stays open** at the first Escape.
 - **`role="tooltip"`** closes with Escape only.

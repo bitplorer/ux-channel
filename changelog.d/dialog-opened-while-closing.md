@@ -1,0 +1,1 @@
+- A dialog that the visitor closes and opens again at once is open. Before, it could stay hidden if the server was slow.
