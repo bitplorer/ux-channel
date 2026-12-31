@@ -191,6 +191,17 @@ def test_file_store_change_atomic_across_processes(tmp_path):
         store.close()
 
 
+def test_a_write_inside_change_is_refused_and_named(tmp_path):
+    store = FileStateStore(tmp_path / "s.sqlite")
+    try:
+        with pytest.raises(RuntimeError, match="'inner' inside change"):
+            store.change("outer", lambda _: store.set("inner", 1))
+        store.set("outer", 2)
+        assert store.keys() == ["outer"]
+    finally:
+        store.close()
+
+
 def test_file_store_is_json_not_pickle(tmp_path):
     path = tmp_path / "json.sqlite"
     store = FileStateStore(path)

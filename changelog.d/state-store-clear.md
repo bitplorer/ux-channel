@@ -1,0 +1,2 @@
+- `clear()` of `FileStateStore` and `MemoryStateStore` deletes the app's state only. Used Caps, used nonces and revoked tickets (keys under `sec/`) stay; before, a cleared store accepted them again.
+- With `FileStateStore`, a write inside the function given to `change` raises a `RuntimeError` that says so. It failed before too, with a text of SQLite.
