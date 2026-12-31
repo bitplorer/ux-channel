@@ -67,6 +67,17 @@ jobs:
           PYTHONPATH: ${{ github.workspace }}/python/src
         run: make verify-sec
 
+      # The one test that wants the `cek` program of cek-runtime. That repo has no Cargo.lock, so not in a job that saves a cache.
+      - name: The Host with the cek program
+        working-directory: python
+        env:
+          PYTHONPATH: ${{ github.workspace }}/python/src
+        run: |
+          cargo install --quiet --git https://github.com/bitplorer/cek-runtime --rev 0414f982020450f6748c850a4fe2793f8dcc382a cek-cli
+          export CEK_BIN="$HOME/.cargo/bin/cek"
+          python3 -c "from ux_channel.cek.runtime_host import runtime_wrap_available as found; assert found()"  # without it the test skips
+          python3 -m pytest tests/gate/test_cek_runtime_host.py -q -rs --tb=short
+
   python-suite:
     name: python suite (all tests outside gate/core)
     runs-on: ubuntu-latest
@@ -101,7 +112,7 @@ jobs:
         # Without ux-dom these tests skip, so the import comes first.
         run: |
           python3 -c "import ux_dom"
-          python3 -m pytest tests/devtools/test_example_apps.py tests/ux_dom_glue tests/gate/test_ui_attr_names.py -q --tb=line -ra
+          python3 -m pytest tests/devtools/test_example_apps.py tests/ux_dom_glue tests/gate/test_ui_attr_names.py tests/host/test_names_for_a_framework.py -q --tb=line -ra
 
   browser:
     name: browser tests
