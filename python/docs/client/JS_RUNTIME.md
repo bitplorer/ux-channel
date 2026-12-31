@@ -614,9 +614,11 @@ the text that the server painted, new ones are added, and those that it left out
 the same `id`, or, without an `id`, the same tag in the same place.
 
 - **Give each row of a list the `id` of its record**, not of its position. Without one a row that is taken
-  away can leave its state, such as a class that a script set, at the next one. In development the console warns
+  away can leave its state, such as an open `<details>`, at the next one. In development the console warns
   once per target, and for 200 rows or more also if they hold no field: the time to paint them grows with the square
-  of their number. 1,000 rows took about 130 ms with ids and 400 ms without. The client never moves typed text to another record.
+  of their number. 1,000 rows took about 130 ms with ids and 400 ms without. The client never moves typed text or a chosen
+  file to another record, and a click does nothing if a paint gave its control to another record since the press.
+  Limit the length of a list that visitors write themselves.
 - **Scroll stays**, down and sideways, of the page and of every box in it. Media goes on playing and a CSS transition runs on.
 - **`<details>` stays as the visitor left it** until the server's own `open` changes. So does a `<dialog>` without `data-channel-modal`.
 - **A field shows what the server painted**, except for what the visitor changed after the request had left. That

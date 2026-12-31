@@ -15,8 +15,7 @@ const pressed = (html, ...keys) => ({ html, async run(t) {
   return [...await seen(t), await t.ev("warned")];
 } });
 const dialog = `<dialog open id="d" data-channel-modal="x"><input id="q" autofocus><button id="x" ${act("close")}>x</button></dialog>`;
-// `then`: what the visitor does before the answer. Only the box is painted, so that the text is the
-// same element without Idiomorph too.
+// `then`: what the visitor does before the answer. Only the box is painted.
 const opensList = (then) => {
   const box = (open, list = "") => `<div id="box">${button("o", "open", `aria-expanded="${open}" aria-controls="p"`)}${list}</div>`;
   const list = `<div id="p" role="listbox" data-channel-keys data-channel-popover="o"><button role="option" id="one" ${act("pick")}>One</button></div>`;

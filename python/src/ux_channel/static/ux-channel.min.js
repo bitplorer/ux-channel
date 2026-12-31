@@ -1237,6 +1237,23 @@
     });
   }
 
+  // A chosen file stays with its field, and that may stand for another record after a paint.
+  function snapshotFiles(root) {
+    return qsa("input[type=file]", root).filter(function (el) { return el.files.length; }).map(function (el) {
+      return { el: el, key: fieldKey(el), thing: belongsTo(el) };
+    });
+  }
+
+  function dropFiles(saved) {
+    saved.forEach(function (item) {
+      var el = item.el;
+      if (!el.isConnected || (fieldKey(el) === item.key && sameThing(item.thing, belongsTo(el), answerTo))) return;
+      var sent = answerTo && answerTo.files && Array.from(el.files).every(function (f) { return answerTo.files.indexOf(f) !== -1; });
+      el.value = "";
+      if (!sent) tellVisitor("Your chosen file was not kept. The page shows something else now. Choose it again.");
+    });
+  }
+
   function tellVisitor(message) {
     reportError("stale", { message: message, code: "stale", source: "client", level: "warning" });
   }
@@ -1493,20 +1510,32 @@
     qsa(OPENS).forEach(function (el) { if (!paintedOpen.has(el)) paintedOpen.set(el, el.hasAttribute("open")); });
   }
 
+  var NAME = /^[A-Za-z_][\w.:-]*$/; // the parser takes other names too, setAttribute and createElement do not
+  var FRAME_LIMITS = /^(sandbox|allow|allowfullscreen|referrerpolicy|credentialless|csp)$/;
+
+  // As nodes, for the names that setAttribute refuses. Returns the names of those that changed.
+  function copyAttributes(el, next, which) {
+    var gets = attributesOf(next), had = attributesOf(el);
+    var gone = Array.from(had).filter(function (a) { return which(a.name) && !gets.getNamedItem(a.name); });
+    var fresh = Array.from(gets).filter(function (a) { return which(a.name) && (!had.getNamedItem(a.name) || had.getNamedItem(a.name).value !== a.value); });
+    gone.forEach(function (a) { had.removeNamedItem(a.name); });
+    fresh.forEach(function (a) { had.setNamedItem(document.importNode(a)); });
+    return gone.concat(fresh).map(function (a) { return a.name; });
+  }
+
   // What would be wrong for an element that stays. False: Idiomorph leaves it as it is.
   function beforeMorph(el, next) {
     if (el.nodeType !== 1) return true;
     var tag = nativeRead(global.Element, "localName", el);
     // A script in painted HTML never runs, but one that is changed in the page could.
     if (tag === "script") return el.type === next.type && /json$/i.test(el.type);
-    if (tag === "iframe") {
-      var changed = ["sandbox", "allow", "referrerpolicy"].filter(function (name) { return el.getAttribute(name) !== next.getAttribute(name); });
-      changed.forEach(function (name) {
-        if (next.hasAttribute(name)) el.setAttribute(name, next.getAttribute(name)); else el.removeAttribute(name);
-      });
-      // They hold from the next load on, so that comes after them.
-      if (changed.length && next.hasAttribute("src")) el.setAttribute("src", next.getAttribute("src"));
+    if (tag === "iframe" || tag === "link") {
+      // The others hold from the next load on, so what loads comes after them.
+      var loads = tag === "link" ? "href" : "src";
+      var changed = copyAttributes(el, next, function (name) { return name !== loads; });
+      if (tag === "iframe" && next.hasAttribute(loads) && changed.some(function (name) { return FRAME_LIMITS.test(name); })) el.setAttribute(loads, next.getAttribute(loads));
     }
+    copyAttributes(el, next, function (name) { return !NAME.test(name); });
     if ((tag === "details" || tag === "dialog") && el.matches(OPENS)) {
       var open = next.hasAttribute("open");
       if (paintedOpen.get(el) === open) next.toggleAttribute("open", el.hasAttribute("open"));
@@ -1516,7 +1545,7 @@
   }
 
   // What Idiomorph reads of an element. In a form a field with such a name answers instead.
-  var MEMBERS = /^(attributes|childNodes|contains|firstChild|getAttribute|hasAttribute|insertBefore|moveBefore|nextSibling|nodeType|parentElement|parentNode|querySelectorAll|removeAttribute|removeChild|setAttribute|tagName)$/;
+  var MEMBERS = /^(attributes|childNodes|contains|firstChild|getAttribute|hasAttribute|insertBefore|matches|moveBefore|nextSibling|nodeType|parentElement|parentNode|previousSibling|querySelectorAll|removeAttribute|removeChild|setAttribute|tagName)$/;
   function hidesMembers(el) {
     if (!isForm(el)) return false;
     return Array.from(nativeRead(global.HTMLFormElement, "elements", el))
@@ -1524,22 +1553,46 @@
       .some(function (field) { return MEMBERS.test(field.getAttribute("name")) || MEMBERS.test(field.id); });
   }
 
-  // Such a form is a new one with each paint: it is not there while Idiomorph works.
+  // Ids that Idiomorph cannot use: with a quote or a backslash it finds no element, or another one. And an element
+  // that is new and has an id in it that the page has already comes from createElement: that makes no svg, and
+  // refuses some names that the parser takes. So the way to an id in an svg has to be the old one.
+  function unusable(el, target) {
+    if (/["\\\n\r\f]/.test(el.getAttribute("id"))) return true;
+    function way(from) {
+      for (var names = [], at = from; at && at.closest("svg, math"); at = nativeRead(global.Node, "parentElement", at)) names.push(at.localName);
+      return names.join();
+    }
+    return !!el.closest("svg, math") && way(el) !== way(qs('[id="' + el.getAttribute("id") + '"]', target));
+  }
+
   function morph(target, next) {
     if (hidesMembers(target) || hidesMembers(next)) { Element.prototype.replaceWith.call(target, next); return; }
+    sendBefore(target, next);
+    var mark = "data-ux-" + Math.random().toString(36).slice(2); // nobody else can have painted it
+    // A form that hides members is a new one with each paint: it is not there while Idiomorph works.
     qsa("form", target).filter(hidesMembers).forEach(function (form) { Element.prototype.remove.call(form); });
     var forms = qsa("form", next).filter(hidesMembers);
     forms.forEach(function (form, i) {
       var place = document.createElement("ux-form");
-      place.id = "ux-form-" + i;
+      place.setAttribute(mark, i);
       Element.prototype.replaceWith.call(form, place);
     });
+    // Without their id these are new too. They get it back below.
+    var odd = [next].concat(qsa("*", next)).filter(function (el) { return !NAME.test(el.localName); });
+    var hidden = [next].concat(qsa("[id]", next)).filter(function (el) {
+      return el.hasAttribute("id") && (unusable(el, target) || odd.some(function (o) { return o.contains(el); }));
+    });
+    var ids = hidden.map(function (el) { return el.getAttribute("id"); });
+    hidden.forEach(function (el, i) { el.removeAttribute("id"); el.setAttribute(mark, i); });
     try {
-      Idiomorph.morph(target, next, { callbacks: { beforeNodeMorphed: beforeMorph } });
+      // restoreFocus: that is done here, for all fields.
+      Idiomorph.morph(target, next, { restoreFocus: false, callbacks: { beforeNodeMorphed: beforeMorph } });
     } finally {
-      forms.forEach(function (form, i) {
-        var place = qs("#ux-form-" + i);
-        if (place) place.replaceWith(form);
+      qsa("[" + mark + "]").forEach(function (el) {
+        var i = el.getAttribute(mark);
+        if (el.localName === "ux-form") { el.replaceWith(forms[i]); return; }
+        el.removeAttribute(mark);
+        el.setAttribute("id", ids[i]);
       });
     }
   }
@@ -1577,6 +1630,7 @@
     var focusSnap = inWidget ? null : snapshotFocus();
     var keepSnap = snapshotKeepValues(target);
     var editSnap = snapshotEdits(target);
+    var fileSnap = snapshotFiles(target);
     var tpl = document.createElement("template");
     tpl.innerHTML = String(html).trim();
     var next = tpl.content.firstElementChild;
@@ -1608,6 +1662,7 @@
           restoreKeepValues(root, keepSnap);
           restoreEdits(root, editSnap);
         }
+        dropFiles(fileSnap);
       } catch (re) {
         keepFailure(re);
       }
@@ -3221,7 +3276,25 @@
     closing.forEach(function (entry) { entry.again = null; }); // the visitor went on
   }
 
+  // The control under the press, and what it was for then: a paint may make it that of another record.
+  var pressedOn = null;
+  function pressControl(target) {
+    if (!target.closest) return null;
+    var label = target.closest("label");
+    var at = target.closest("a, button, input, select, textarea") || (label && label.control) || target;
+    return at.closest("[data-channel-action]") || at.form;
+  }
+  // Once: a later click from a script has no press.
+  function changedSincePress(ctrl) {
+    var on = pressedOn;
+    if (!on || on.ctrl !== ctrl) return false;
+    pressedOn = null;
+    return on.key !== capKey(ctrl);
+  }
+
   function notePress(ev) {
+    var ctrl = pressControl(ev.target);
+    pressedOn = ctrl && { ctrl: ctrl, key: capKey(ctrl) };
     var waiting = Object.keys(signalInFlight).map(function (k) { return signalInFlight[k]; }).filter(function (h) { return !h.hasAnswer; });
     pressed = { x: ev.clientX, y: ev.clientY, calls: Object.assign({}, signalCooling, signalInFlight), answers: answers.concat(waiting) };
   }
@@ -3260,6 +3333,7 @@
     return !!box && clicked.x >= box.left && clicked.x <= box.right && clicked.y >= box.top && clicked.y <= box.bottom;
   }
 
+  var CHANGED_TEXT = "Nothing was done. The page changed while you pressed. Please try again.";
   var MOVED_TEXT = "Only your first click counted. The page changed under the second one. Click again if you meant both.";
 
   // The call this one repeats, if its answer came a moment ago: the second half of a double click.
@@ -3331,8 +3405,9 @@
     // other values waits for the answer, which may bring its Cap; the same
     // values are a double click, and dropped.
     var replace = (signal === "input" || signal === "change");
+    var changed = !item && !replace && signal !== "blur" && changedSincePress(ctrl);
     var inflight = signalInFlight[key];
-    if (inflight && !replace && !item && !(inflight.live && inflight.over)) {
+    if (inflight && !changed && !replace && !item && !(inflight.live && inflight.over)) {
       // Its answer may set the field back, so the values are taken now.
       item = takeForm(ctrl, event);
       if (inflight.live) { // Newest wins.
@@ -3355,9 +3430,9 @@
     }
     // Not a blur: the text of a field and the event of a widget are never a second press.
     var given = !item && (signal === "click" || signal === "submit") && givenByAnswer(ctrl, key);
-    var again = replace || item ? null : repeated(ctrl, key, action, signal) || (given && { moved: true });
+    var again = replace || item ? null : repeated(ctrl, key, action, signal) || (given && { moved: true }) || (changed && { moved: true, text: CHANGED_TEXT });
     if (again) {
-      if (again.moved) tellVisitor(MOVED_TEXT);
+      if (again.moved) tellVisitor(again.text || MOVED_TEXT);
       else if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
       return Promise.resolve();
     }
@@ -3538,9 +3613,22 @@
   }
 
   // Text that still waits for its delay goes out now. A "blur delay:" keeps its delay on blur.
-  function sendPending(ev) {
+  // The text of a field without an id waits for its delay, and the paint may make that field one of another
+  // record. So it goes now. With an id the field stays the same one, if its call does.
+  function sendBefore(target, next) {
+    Object.keys(signalPending).forEach(function (key) {
+      var ctrl = (signalPending[key] || {}).ctrl;
+      if (!ctrl || !target.contains(ctrl)) return;
+      var id = ctrl.getAttribute("id");
+      var same = id && [next].concat(qsa("[id]", next)).filter(function (el) { return el.getAttribute("id") === id; })[0];
+      if (!same || capKey(same) !== capKey(ctrl)) sendPending(null, key);
+    });
+  }
+
+  function sendPending(ev, only) {
     Object.keys(signalPending).forEach(function (key) {
       var pending = signalPending[key];
+      if (only && key !== only) return;
       if (!pending || (ev && ev.type === pending.signal)) return; // gone: an earlier one sent it
       clearTimeout(pending.timer);
       delete signalPending[key];
@@ -3913,6 +4001,12 @@
       return;
     }
     var el = ev.target.closest("[data-channel-action]");
+    // Before the box changes. A button is stopped in fireControl.
+    if (isChoice(ev.target) && el && changedSincePress(el)) {
+      ev.preventDefault();
+      tellVisitor(CHANGED_TEXT);
+      return;
+    }
     var calls = !!el && !isForm(el) && acceptsSignal(el, "click");
     // A key on what calls nothing itself: a link, a checkbox, a button of the page.
     if (!calls && !submitsAction(ev.target) && givenByAnswer(ev.target, "", el && el.getAttribute("data-channel-action"))) {

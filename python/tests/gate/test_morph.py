@@ -35,9 +35,30 @@ WANT = {
     # Idiomorph reads these of the form and would get the field.
     **{
         f"a form with a field named {name}{target}": ["2" if target else "top 2 end", 1, "b", "2"]
-        for name in ("attributes", "childNodes", "hasAttribute", "nextSibling", "parentNode", "tagName")
+        for name in ("attributes", "childNodes", "hasAttribute", "nextSibling", "parentNode", "previousSibling", "matches", "tagName")
         for target in ("", ", the target")
     },
+    # Files left, messages about them.
+    "a chosen file, the same record by args": [1, 0],
+    "a chosen file, the same record by a hidden field": [1, 0],
+    "a chosen file, another record by args": [0, 1],
+    "a chosen file, another record by a hidden field": [0, 1],
+    # Whether a row is there, calls, messages, checked boxes.
+    **{
+        f"a press while the page changes, {kind}, {row}": [1, ['go {"id":2}'] if row != "without" else [], int(row == "without"), 0]
+        for kind in ("button", "checkbox", "label", "submit")
+        for row in ("with an id", "without")
+    },
+    # The call is for the row that the visitor typed in.
+    **{
+        f"a typed text waits, its row {what}, {row}": ['note {"id":2}abc']
+        for what in ("went", "stays")
+        for row in ("with an id", "without")
+    },
+    "a held space bar while the page changes": [],
+    "odd names": ["333", "=x", "3", 'q"q', "n\\", False, 0],
+    "an id cannot name another element": [True, "1", "x"],
+    "a new svg with an id that was elsewhere": [True, [True, True, True, False]],
     "a sent form is emptied": ["", False],
     "a script does not run": [True, "2"],
     "a frame loads with its new limits": ["sandbox", "src", "sandbox", "src"],

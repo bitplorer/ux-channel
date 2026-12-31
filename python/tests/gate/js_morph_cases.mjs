@@ -29,6 +29,15 @@ const opens = (first, click, ...paints) => ({ html: region(details(first)), asyn
   return seen;
 } });
 const form = (kind, name, n, id = "") => `<form class="${kind}" ${id && `id="${id}"`}><input name="${name}" value="${n}"><b>${n}</b></form>`;
+const upload = (arg, hidden) => `<form ${act("up", arg ? { id: arg } : {})}><input type="hidden" name="record" value="${hidden}"><input type="file" name="doc"><button>x</button></form>`;
+const PRESSED = {
+  button: (n) => `<button type="button" ${act("go", { id: n })}>go</button>`,
+  checkbox: (n) => `<input type="checkbox" name="done" data-channel-on="change delay:0" ${act("go", { id: n })}>`,
+  label: (n) => `<label><b>row</b><input type="checkbox" name="done" data-channel-on="change delay:0" ${act("go", { id: n })}></label>`,
+  submit: (n) => `<form ${act("go", { id: n })}><button>go</button></form>`,
+};
+const noteRow = (ids, n) => `<input ${ids ? 'id="note"' : ""} name="note" data-channel-on="input" ${act("note", { id: n })}>`;
+const pressList = (kind, ids, ...ns) => `<ul style="margin: 0">${ns.map((n) => `<li ${ids ? `id="row-${n}"` : ""} style="height: 40px">${PRESSED[kind](n)}</li>`).join("")}</ul>`;
 const wide = `<div style="width: 900px; height: 900px">x</div>`;
 const box = (attr, inner = wide) => `<div ${attr} style="overflow: auto; width: 200px; height: 200px; scroll-behavior: smooth">${inner}</div>`;
 const page = (inner) => `<div style="width: 3000px; height: 3000px">${inner}</div>`;
@@ -92,11 +101,62 @@ export const cases = {
     return t.ev(`[document.querySelector("form").textContent, document.querySelectorAll("form").length, document.querySelector("form input").value]`);
   } },
   // Members of the form that Idiomorph reads. Once inside the target, once as the target.
-  ...Object.fromEntries(["attributes", "childNodes", "hasAttribute", "nextSibling", "parentNode", "tagName"].flatMap((name) => ["", "r"].map((id) => [`a form with a field named ${name}${id && ", the target"}`,
+  ...Object.fromEntries(["attributes", "childNodes", "hasAttribute", "nextSibling", "parentNode", "previousSibling", "matches", "tagName"].flatMap((name) => ["", "r"].map((id) => [`a form with a field named ${name}${id && ", the target"}`,
     { html: id ? form("a", name, 1, id) : region("<p>top</p>" + form("a", name, 1)), async run(t) {
       await t.push(id ? { op: "morph", target: "#r", html: form("b", name, 2) } : paint("<p>top</p>" + form("b", name, 2) + "<p>end</p>"));
       return t.ev(`[document.body.innerText.trim().split(/\\s+/).join(" "), document.forms.length, document.forms[0].className, document.forms[0].elements[0].value]`);
     } }]))),
+  // A file, then a paint: the same form, or one of another record.
+  ...Object.fromEntries([["the same record", 1], ["another record", 2]].flatMap(([what, n]) => [["args", (n) => upload(n, "")], ["a hidden field", (n) => upload("", n)]].map(([by, make]) =>
+    [`a chosen file, ${what} by ${by}`, { html: region(make(1)), async run(t) {
+      await t.ev(`{ const all = new DataTransfer(); all.items.add(new File(["x"], "x.txt")); document.querySelector("[type=file]").files = all.files; } 0`);
+      await push(t, make(n));
+      return t.ev(`[document.querySelector("[type=file]").files.length, uxChannel.lastErrors(9).filter((e) => /chosen file/.test(e.message)).length]`);
+    } }]))),
+  // Down on the control of row 2, a push takes row 1 away, up.
+  ...Object.fromEntries(["button", "checkbox", "label", "submit"].flatMap((kind) => [["with an id", true], ["without", false]].map(([what, ids]) =>
+    [`a press while the page changes, ${kind}, ${what}`, { html: region(pressList(kind, ids, 1, 2, 3)), async run(t) {
+      const [x, y] = await t.ev(`(() => { const b = document.querySelectorAll("${kind === "label" ? "b" : "input, button"}")[1].getBoundingClientRect(); return [b.x + 5, b.y + 5]; })()`);
+      await t.input("Mouse", { type: "mousePressed", x, y, button: "left", clickCount: 1 });
+      await push(t, `<p style="height: 0; margin: 0"></p>` + pressList(kind, ids, 2, 3).replace("<ul", `<ul style="padding-top: ${ids ? 40 : 0}px; margin: 0"`));
+      const at = await t.ev(`(() => { const el = document.elementFromPoint(${x}, ${y}); return el.closest("li") ? 1 : 0; })()`);
+      await t.input("Mouse", { type: "mouseReleased", x, y, button: "left", clickCount: 1 });
+      await t.painted();
+      return [at, await t.sent(), await t.ev(`uxChannel.lastErrors(9).filter((e) => /while you pressed/.test(e.message)).length`), await t.ev(`document.querySelectorAll(":checked").length`)];
+    } }]))),
+  // Typed, and a push before the delay is over.
+  ...Object.fromEntries([["its row went", 3], ["its row stays", 2]].flatMap(([what, n]) => [["with an id", true], ["without", false]].map(([row, ids]) =>
+    [`a typed text waits, ${what}, ${row}`, { html: region(noteRow(ids, 2)), async run(t) {
+      await t.ev(`{ const f = document.querySelector("input"); f.focus(); f.value = "abc"; f.dispatchEvent(new Event("input", { bubbles: true })); } 0`);
+      await push(t, noteRow(ids, n));
+      await t.until("calls.length");
+      return t.sent();
+    } }]))),
+  "a held space bar while the page changes": { html: region(list(without, 1, 2, 3)), async run(t) {
+    await t.ev(`document.querySelectorAll("li button")[1].focus(); 0`);
+    await t.input("Key", { type: "keyDown", key: " ", code: "Space", windowsVirtualKeyCode: 32, text: " " });
+    await push(t, list(without, 1, 3));
+    await t.input("Key", { type: "keyUp", key: " ", code: "Space", windowsVirtualKeyCode: 32 });
+    await t.painted();
+    return t.sent();
+  } },
+  // Names that the parser takes and setAttribute or a selector does not.
+  "odd names": { html: region(`<p =x="1" a"b="1">1</p><i id='q"q'>1</i>`), async run(t) {
+    await push(t, `<p =x="2" @click="2" a"b="2">2</p><section><i id='q"q'>2</i><u id='n\\'>2</u></section><b"d><i id='q"q2'></i></b"d>`);
+    await push(t, `<p =x="3">3</p><b id='q"q'>3</b><section><u id='n\\'>3</u></section>`);
+    return t.ev(`[r.textContent, r.children[0].getAttributeNames().join(), r.children[0].getAttribute("=x"), r.children[1].id, r.querySelector("u").id, r.innerHTML.includes("data-ux-"), uxChannel.lastErrors(9).length]`);
+  } },
+  "an id cannot name another element": { html: region(`<div><i id='x"],[id="one'>x</i></div><p id="one">1</p>`), async run(t) {
+    await push(t, `<section><i id='x"],[id="one'>x</i></section><p id="one">1</p>`);
+    return t.ev(`[one.parentNode === r, one.textContent, r.querySelector("section i").textContent]`);
+  } },
+  "a new svg with an id that was elsewhere": { html: region(`<svg><path id="a"></path></svg>`), async run(t) {
+    await t.ev(`window.path = a; 0`);
+    await push(t, `<svg class="b"><path id="a" d="M0 0"></path></svg>`);
+    const same = await t.ev(`path === a`);
+    await push(t, `<p></p><section><svg><g><path id="a"></path></g></svg></section>`);
+    return [same, await t.ev(`[r.querySelector("svg") instanceof SVGElement, r.querySelector("g") instanceof SVGElement, a instanceof SVGElement, r.innerHTML.includes("data-ux-")]`)];
+  } },
   "a sent form is emptied": { html: region(`<form data-channel-action="add"><input name="text"><input type="checkbox" name="c"><button id="s">x</button></form>`), async run(t) {
     await t.ev(`document.querySelector("form input").focus(); document.execCommand("insertText", false, "milk"); document.querySelector("[name=c]").click(); 0`);
     await t.click("s");

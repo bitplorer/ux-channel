@@ -36,7 +36,7 @@ Wire protocol version field: **`"v": "1"`**.
 | `morph` | Patch DOM at `target` with `html` |
 | `toast` | User message |
 | `navigate` / `push_url` | Navigation (unsafe schemes stripped) |
-| `swap` | outerHTML-style swap |
+| `swap` | Paint the element anew (morph) |
 | `bridge.*` | npm bridge lifecycle |
 | `signal.set` | Set `path` to `value`; `null` clears it |
 | `seq` / `timer.set` / `timer.clear` / `invoke` | Ops that carry or cancel other ops |
