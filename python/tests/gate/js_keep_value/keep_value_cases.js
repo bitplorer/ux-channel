@@ -4,24 +4,7 @@
  * The product file under test is ux-channel.js; this file only drives it.
  */
 async function runKeepValueCases(win) {
-  var saved = win.Idiomorph;
-  var failures = [];
-  var checks = 0;
-  win.Idiomorph = undefined;
-  var replacePart = await runKeepValuePath(win, "replaceWith");
-  failures = failures.concat(replacePart.failures);
-  checks += replacePart.checks;
-  if (saved && typeof saved.morph === "function") {
-    win.Idiomorph = saved;
-    var idioPart = await runKeepValuePath(win, "idiomorph");
-    failures = failures.concat(idioPart.failures);
-    checks += idioPart.checks;
-  } else {
-    checks += 1;
-    failures.push("idiomorph Idiomorph global missing");
-  }
-  win.Idiomorph = saved;
-  return { failures: failures, checks: checks };
+  return runKeepValuePath(win);
 }
 
 var KEEP_SECRET = "s3cret-from-visitor";
@@ -58,38 +41,25 @@ async function applyKeepMorph(win, html) {
   if (pending && typeof pending.then === "function") await pending;
 }
 
-async function runKeepValuePath(win, path) {
+async function runKeepValuePath(win) {
   var failures = [];
   var checks = 0;
   function check(cond, msg) {
     checks += 1;
-    if (!cond) failures.push(path + " " + msg);
+    if (!cond) failures.push(msg);
   }
   var doc = win.document;
-  var using = !!(win.Idiomorph && typeof win.Idiomorph.morph === "function");
-  check(path === "idiomorph" ? using : !using, "engine armed=" + using);
 
   var calls = 0;
   var restoreSpy = function () {};
-  if (path === "idiomorph") {
-    var origMorph = win.Idiomorph.morph;
-    win.Idiomorph.morph = function () {
-      calls += 1;
-      return origMorph.apply(this, arguments);
-    };
-    restoreSpy = function () {
-      win.Idiomorph.morph = origMorph;
-    };
-  } else {
-    var origReplace = win.Element.prototype.replaceWith;
-    win.Element.prototype.replaceWith = function () {
-      calls += 1;
-      return origReplace.apply(this, arguments);
-    };
-    restoreSpy = function () {
-      win.Element.prototype.replaceWith = origReplace;
-    };
-  }
+  var origMorph = win.Idiomorph.morph;
+  win.Idiomorph.morph = function () {
+    calls += 1;
+    return origMorph.apply(this, arguments);
+  };
+  restoreSpy = function () {
+    win.Idiomorph.morph = origMorph;
+  };
 
   var warns = [];
   var origWarn = win.console.warn;
@@ -263,7 +233,7 @@ async function runKeepValuePath(win, path) {
     await runLeakCases(win, doc, check);
     await runComponentCases(win, doc, check, warns);
     await runScopeCases(win, doc, check, warns);
-    await runIsolationCases(win, doc, check, warns, path);
+    await runIsolationCases(win, doc, check, warns);
 
     var callsBeforeEmpty = calls;
     var region = doc.getElementById("region");
@@ -1019,7 +989,7 @@ function isolationHtml(marker, tail, extra) {
   );
 }
 
-function checkIsolation(win, doc, check, warns, label, path, errorName) {
+function checkIsolation(win, doc, check, warns, label, errorName) {
   var applied = doc.getElementById("applied");
   var safe = doc.getElementById("safe");
   var tail = doc.getElementById("tail");
@@ -1033,35 +1003,24 @@ function checkIsolation(win, doc, check, warns, label, path, errorName) {
     label + " safe " + JSON.stringify(safe && safe.value)
   );
   check(keepWarnCount(warns) === 1, label + " warnings " + keepWarnCount(warns));
-  if (path === "idiomorph") {
-    check(
-      !!(tail && tail.textContent === "stale"),
-      label + " tail " + (tail && tail.textContent)
-    );
-    check(!added, label + " added " + (added && added.textContent));
-    check(warns.length === 1, label + " warn calls " + warns.length);
-    check(
-      warns.length === 1 && warnText(warns[0]).indexOf(errorName) !== -1,
-      label + " warn names " + JSON.stringify(warns)
-    );
-    var last = win.uxChannel.lastErrors(1);
-    check(
-      last.length === 1 && String(last[0].message).indexOf(errorName) !== -1,
-      label + " reported " + (last[0] && last[0].message)
-    );
-  } else {
-    check(
-      !!(tail && tail.textContent === "fresh"),
-      label + " tail " + (tail && tail.textContent)
-    );
-    check(
-      !!(added && added.textContent === "new"),
-      label + " added " + (added && added.textContent)
-    );
-  }
+  check(
+    !!(tail && tail.textContent === "stale"),
+    label + " tail " + (tail && tail.textContent)
+  );
+  check(!added, label + " added " + (added && added.textContent));
+  check(warns.length === 1, label + " warn calls " + warns.length);
+  check(
+    warns.length === 1 && warnText(warns[0]).indexOf(errorName) !== -1,
+    label + " warn names " + JSON.stringify(warns)
+  );
+  var last = win.uxChannel.lastErrors(1);
+  check(
+    last.length === 1 && String(last[0].message).indexOf(errorName) !== -1,
+    label + " reported " + (last[0] && last[0].message)
+  );
 }
 
-async function runIsolationCases(win, doc, check, warns, path) {
+async function runIsolationCases(win, doc, check, warns) {
   var proto = win.HTMLInputElement.prototype;
   var valueDesc = Object.getOwnPropertyDescriptor(proto, "value");
   var before = isolationHtml("no", "stale");
@@ -1090,7 +1049,7 @@ async function runIsolationCases(win, doc, check, warns, path) {
   };
   try {
     await applyKeepMorph(win, after);
-    checkIsolation(win, doc, check, warns, "getter", path, "value getter rejected");
+    checkIsolation(win, doc, check, warns, "getter", "value getter rejected");
     check(
       warnedAt.length === 1 && warnedAt[0] === "no",
       "getter warn before morph " + warnedAt.join(",")
@@ -1110,7 +1069,7 @@ async function runIsolationCases(win, doc, check, warns, path) {
   };
   try {
     await applyKeepMorph(win, after);
-    checkIsolation(win, doc, check, warns, "getAttribute", path, "getAttribute rejected");
+    checkIsolation(win, doc, check, warns, "getAttribute", "getAttribute rejected");
   } finally {
     delete attrBad.getAttribute;
   }
@@ -1133,7 +1092,7 @@ async function runIsolationCases(win, doc, check, warns, path) {
   });
   try {
     await applyKeepMorph(win, after);
-    checkIsolation(win, doc, check, warns, "setter", path, "value setter rejected");
+    checkIsolation(win, doc, check, warns, "setter", "value setter rejected");
   } finally {
     Object.defineProperty(proto, "value", valueDesc);
   }
@@ -1145,26 +1104,14 @@ async function runIsolationCases(win, doc, check, warns, path) {
   );
   doc.getElementById("safe").value = "kept-safe";
   var savedMorph = win.Idiomorph && win.Idiomorph.morph;
-  var savedReplace = win.Element.prototype.replaceWith;
-  if (path === "idiomorph" && savedMorph) {
-    win.Idiomorph.morph = function () {
-      var result = savedMorph.apply(this, arguments);
-      var bad = doc.getElementById("bad");
-      bad.getAttribute = function () {
-        throw new Error("keepKey rejected");
-      };
-      return result;
+  win.Idiomorph.morph = function () {
+    var result = savedMorph.apply(this, arguments);
+    var bad = doc.getElementById("bad");
+    bad.getAttribute = function () {
+      throw new Error("keepKey rejected");
     };
-  } else {
-    win.Element.prototype.replaceWith = function () {
-      var result = savedReplace.apply(this, arguments);
-      var bad = doc.getElementById("bad");
-      bad.getAttribute = function () {
-        throw new Error("keepKey rejected");
-      };
-      return result;
-    };
-  }
+    return result;
+  };
   try {
     await applyKeepMorph(
       win,
@@ -1182,8 +1129,7 @@ async function runIsolationCases(win, doc, check, warns, path) {
       "P10 keepKey safe " + JSON.stringify(doc.getElementById("safe") && doc.getElementById("safe").value)
     );
   } finally {
-    if (path === "idiomorph" && savedMorph) win.Idiomorph.morph = savedMorph;
-    else win.Element.prototype.replaceWith = savedReplace;
+    win.Idiomorph.morph = savedMorph;
   }
 
   await runSharedKeyCase(win, doc, check);
@@ -1191,40 +1137,28 @@ async function runIsolationCases(win, doc, check, warns, path) {
   await runSiblingTypeCase(win, doc, check, warns);
   await runTypeGuardCase(win, doc, check, warns);
   await runWarnNameCase(win, doc, check, warns);
-  await runSurvivorCases(win, doc, check, warns, path);
-  await runRestoreErrorCase(win, doc, check, warns, path);
+  await runSurvivorCases(win, doc, check, warns);
+  await runRestoreErrorCase(win, doc, check, warns);
   await runUnmarkedThrowCase(win, doc, check, warns);
   await runC1Case(win, doc, check);
   await runP11Case(win, doc, check);
   await runK5xCase(win, doc, check, warns);
   await runK11xCase(win, doc, check, warns);
   await runF6Case(win, doc, check, warns);
-  if (path === "idiomorph") {
-    await runPersistentBreakCase(win, doc, check, warns);
-    await runNestedKeepCase(win, doc, check, warns);
-    await runK3xCase(win, doc, check, warns);
-  }
+  await runPersistentBreakCase(win, doc, check, warns);
+  await runNestedKeepCase(win, doc, check, warns);
+  await runK3xCase(win, doc, check, warns);
 }
 
 function armAfterEngine(win, doc, poison) {
   var savedMorph = win.Idiomorph && win.Idiomorph.morph;
-  var savedReplace = win.Element.prototype.replaceWith;
-  if (savedMorph && win.Idiomorph) {
-    win.Idiomorph.morph = function () {
-      var result = savedMorph.apply(this, arguments);
-      poison();
-      return result;
-    };
-  } else {
-    win.Element.prototype.replaceWith = function () {
-      var result = savedReplace.apply(this, arguments);
-      poison();
-      return result;
-    };
-  }
+  win.Idiomorph.morph = function () {
+    var result = savedMorph.apply(this, arguments);
+    poison();
+    return result;
+  };
   return function disarm() {
-    if (savedMorph && win.Idiomorph) win.Idiomorph.morph = savedMorph;
-    win.Element.prototype.replaceWith = savedReplace;
+    win.Idiomorph.morph = savedMorph;
   };
 }
 
@@ -1492,7 +1426,7 @@ async function runNestedKeepCase(win, doc, check, warns) {
   }
 }
 
-async function runRestoreErrorCase(win, doc, check, warns, path) {
+async function runRestoreErrorCase(win, doc, check, warns) {
   var html = keepWrap(
     '<input id="keep-mail" name="email" type="email" data-ux-keep-value value="">'
   );
@@ -1573,19 +1507,13 @@ async function runRestoreErrorCase(win, doc, check, warns, path) {
   check(!caller, "restore-only optimistic " + (caller && caller.message));
   quiet("restore-only optimistic");
 
-  var boom = new win.Error(path === "idiomorph" ? "morph boom" : "replace boom");
+  var boom = new win.Error("morph boom");
   var savedMorph = win.Idiomorph && win.Idiomorph.morph;
-  var savedReplace = win.Element.prototype.replaceWith;
   function armBoom() {
-    if (path === "idiomorph" && savedMorph) {
-      win.Idiomorph.morph = function () { throw boom; };
-    } else {
-      win.Element.prototype.replaceWith = function () { throw boom; };
-    }
+    win.Idiomorph.morph = function () { throw boom; };
   }
   function disarmBoom() {
-    if (path === "idiomorph" && savedMorph) win.Idiomorph.morph = savedMorph;
-    else win.Element.prototype.replaceWith = savedReplace;
+    win.Idiomorph.morph = savedMorph;
   }
   win.uxChannel.clearErrorLog();
   warns.length = 0;
@@ -1689,7 +1617,6 @@ async function runOwnElementCase(win, doc, check, warns) {
   doc.body.innerHTML = before;
   doc.getElementById("own").value = "secret-own";
   var savedMorph = win.Idiomorph && win.Idiomorph.morph;
-  var savedReplace = win.Element.prototype.replaceWith;
   function poison() {
     var own = doc.getElementById("own");
     if (!own) return;
@@ -1697,19 +1624,11 @@ async function runOwnElementCase(win, doc, check, warns) {
       throw new Error("own getAttribute");
     };
   }
-  if (savedMorph && win.Idiomorph) {
-    win.Idiomorph.morph = function () {
-      var result = savedMorph.apply(this, arguments);
-      poison();
-      return result;
-    };
-  } else {
-    win.Element.prototype.replaceWith = function () {
-      var result = savedReplace.apply(this, arguments);
-      poison();
-      return result;
-    };
-  }
+  win.Idiomorph.morph = function () {
+    var result = savedMorph.apply(this, arguments);
+    poison();
+    return result;
+  };
   try {
     await applyKeepMorph(win, after);
     check(
@@ -1717,8 +1636,7 @@ async function runOwnElementCase(win, doc, check, warns) {
       "own other " + JSON.stringify(doc.getElementById("other").value)
     );
   } finally {
-    if (savedMorph && win.Idiomorph) win.Idiomorph.morph = savedMorph;
-    win.Element.prototype.replaceWith = savedReplace;
+    win.Idiomorph.morph = savedMorph;
     var own = doc.getElementById("own");
     if (own) delete own.getAttribute;
   }
@@ -1736,7 +1654,6 @@ async function runSiblingTypeCase(win, doc, check, warns) {
   doc.getElementById("mid").value = "kept-mid";
   doc.getElementById("right").value = "kept-right";
   var savedMorph = win.Idiomorph && win.Idiomorph.morph;
-  var savedReplace = win.Element.prototype.replaceWith;
   function poison() {
     var mid = doc.getElementById("mid");
     Object.defineProperty(mid, "type", {
@@ -1746,19 +1663,11 @@ async function runSiblingTypeCase(win, doc, check, warns) {
       },
     });
   }
-  if (savedMorph && win.Idiomorph) {
-    win.Idiomorph.morph = function () {
-      var result = savedMorph.apply(this, arguments);
-      poison();
-      return result;
-    };
-  } else {
-    win.Element.prototype.replaceWith = function () {
-      var result = savedReplace.apply(this, arguments);
-      poison();
-      return result;
-    };
-  }
+  win.Idiomorph.morph = function () {
+    var result = savedMorph.apply(this, arguments);
+    poison();
+    return result;
+  };
   try {
     await applyKeepMorph(win, html);
     check(
@@ -1770,8 +1679,7 @@ async function runSiblingTypeCase(win, doc, check, warns) {
       "sibling type right " + JSON.stringify(doc.getElementById("right").value)
     );
   } finally {
-    if (savedMorph && win.Idiomorph) win.Idiomorph.morph = savedMorph;
-    win.Element.prototype.replaceWith = savedReplace;
+    win.Idiomorph.morph = savedMorph;
     var mid = doc.getElementById("mid");
     if (mid) delete mid.type;
   }
@@ -1810,14 +1718,13 @@ async function runPersistentBreakCase(win, doc, check, warns) {
   }
 }
 
-async function runSurvivorCases(win, doc, check, warns, path) {
+async function runSurvivorCases(win, doc, check, warns) {
   var trio = keepWrap(
     '<input id="left" name="left" type="text" data-ux-keep-value value="">' +
       '<input id="mid" name="mid" type="text" data-ux-keep-value value="">' +
       '<input id="right" name="right" type="text" data-ux-keep-value value="">'
   );
   var savedMorph = win.Idiomorph && win.Idiomorph.morph;
-  var savedReplace = win.Element.prototype.replaceWith;
 
   warns.length = 0;
   doc.body.innerHTML = trio;
@@ -1827,18 +1734,10 @@ async function runSurvivorCases(win, doc, check, warns, path) {
     configurable: true,
     get: function () { throw new Error("collect rejected"); },
   });
-  if (savedMorph && win.Idiomorph) {
-    win.Idiomorph.morph = function () {
-      delete doc.getElementById("mid").value;
-      return savedMorph.apply(this, arguments);
-    };
-  } else {
-    win.Element.prototype.replaceWith = function () {
-      var mid = doc.getElementById("mid");
-      if (mid) delete mid.value;
-      return savedReplace.apply(this, arguments);
-    };
-  }
+  win.Idiomorph.morph = function () {
+    delete doc.getElementById("mid").value;
+    return savedMorph.apply(this, arguments);
+  };
   try {
     await applyKeepMorph(win, trio);
     check(
@@ -1856,8 +1755,7 @@ async function runSurvivorCases(win, doc, check, warns, path) {
   } finally {
     var mid = doc.getElementById("mid");
     if (mid) delete mid.value;
-    if (savedMorph && win.Idiomorph) win.Idiomorph.morph = savedMorph;
-    win.Element.prototype.replaceWith = savedReplace;
+    win.Idiomorph.morph = savedMorph;
   }
 
   warns.length = 0;
@@ -1877,19 +1775,11 @@ async function runSurvivorCases(win, doc, check, warns, path) {
       },
     });
   }
-  if (savedMorph && win.Idiomorph) {
-    win.Idiomorph.morph = function () {
-      var result = savedMorph.apply(this, arguments);
-      poisonMatch();
-      return result;
-    };
-  } else {
-    win.Element.prototype.replaceWith = function () {
-      var result = savedReplace.apply(this, arguments);
-      poisonMatch();
-      return result;
-    };
-  }
+  win.Idiomorph.morph = function () {
+    var result = savedMorph.apply(this, arguments);
+    poisonMatch();
+    return result;
+  };
   try {
     await applyKeepMorph(win, trio);
     check(
@@ -1901,8 +1791,7 @@ async function runSurvivorCases(win, doc, check, warns, path) {
       "survivor match right " + JSON.stringify(doc.getElementById("right").value) + " reads " + matchReads
     );
   } finally {
-    if (savedMorph && win.Idiomorph) win.Idiomorph.morph = savedMorph;
-    win.Element.prototype.replaceWith = savedReplace;
+    win.Idiomorph.morph = savedMorph;
     var node = doc.getElementById("mid");
     if (node) delete node.type;
   }
@@ -1933,27 +1822,25 @@ async function runSurvivorCases(win, doc, check, warns, path) {
     Object.defineProperty(proto, "value", desc);
   }
 
-  if (path === "idiomorph") {
-    var before = keepWrap(
-      '<input id="safe" name="safe" type="text" data-ux-keep-value value="">' +
-        '<input id="plain" name="plain" type="text" value="x">'
+  var before = keepWrap(
+    '<input id="safe" name="safe" type="text" data-ux-keep-value value="">' +
+      '<input id="plain" name="plain" type="text" value="x">'
+  );
+  doc.body.innerHTML = before;
+  doc.getElementById("safe").value = "kept-safe";
+  doc.getElementById("plain").getAttribute = function (name) {
+    if (name === "value") throw new Error("morph rejected");
+    return win.Element.prototype.getAttribute.call(this, name);
+  };
+  try {
+    await applyKeepMorph(win, before);
+    check(
+      doc.getElementById("safe").value === "kept-safe",
+      "survivor morph throw " + JSON.stringify(doc.getElementById("safe").value)
     );
-    doc.body.innerHTML = before;
-    doc.getElementById("safe").value = "kept-safe";
-    doc.getElementById("plain").getAttribute = function (name) {
-      if (name === "value") throw new Error("morph rejected");
-      return win.Element.prototype.getAttribute.call(this, name);
-    };
-    try {
-      await applyKeepMorph(win, before);
-      check(
-        doc.getElementById("safe").value === "kept-safe",
-        "survivor morph throw " + JSON.stringify(doc.getElementById("safe").value)
-      );
-    } finally {
-      var plain = doc.getElementById("plain");
-      if (plain) delete plain.getAttribute;
-    }
+  } finally {
+    var plain = doc.getElementById("plain");
+    if (plain) delete plain.getAttribute;
   }
 }
 
@@ -1964,24 +1851,16 @@ async function runWarnNameCase(win, doc, check, warns) {
       '<input id="b" name="b" type="text" data-ux-keep-value value="">'
   );
   var savedMorph = win.Idiomorph && win.Idiomorph.morph;
-  var savedReplace = win.Element.prototype.replaceWith;
   function disarm() {
     ["a", "keep", "b"].forEach(function (id) {
       var el = doc.getElementById(id);
       if (el) delete el.value;
     });
   }
-  if (savedMorph && win.Idiomorph) {
-    win.Idiomorph.morph = function () {
-      disarm();
-      return savedMorph.apply(this, arguments);
-    };
-  } else {
-    win.Element.prototype.replaceWith = function () {
-      disarm();
-      return savedReplace.apply(this, arguments);
-    };
-  }
+  win.Idiomorph.morph = function () {
+    disarm();
+    return savedMorph.apply(this, arguments);
+  };
   function poison(id, thrown) {
     Object.defineProperty(doc.getElementById(id), "value", {
       configurable: true,
@@ -2117,8 +1996,7 @@ async function runWarnNameCase(win, doc, check, warns) {
     );
   } finally {
     disarm();
-    if (savedMorph && win.Idiomorph) win.Idiomorph.morph = savedMorph;
-    win.Element.prototype.replaceWith = savedReplace;
+    win.Idiomorph.morph = savedMorph;
   }
 }
 
@@ -2134,7 +2012,6 @@ async function runTypeGuardCase(win, doc, check, warns) {
   doc.getElementById("mid").value = "kept-mid";
   doc.getElementById("right").value = "kept-right";
   var savedMorph = win.Idiomorph && win.Idiomorph.morph;
-  var savedReplace = win.Element.prototype.replaceWith;
   function poison() {
     var mid = doc.getElementById("mid");
     var reads = 0;
@@ -2147,19 +2024,11 @@ async function runTypeGuardCase(win, doc, check, warns) {
       },
     });
   }
-  if (savedMorph && win.Idiomorph) {
-    win.Idiomorph.morph = function () {
-      var result = savedMorph.apply(this, arguments);
-      poison();
-      return result;
-    };
-  } else {
-    win.Element.prototype.replaceWith = function () {
-      var result = savedReplace.apply(this, arguments);
-      poison();
-      return result;
-    };
-  }
+  win.Idiomorph.morph = function () {
+    var result = savedMorph.apply(this, arguments);
+    poison();
+    return result;
+  };
   try {
     await applyKeepMorph(win, html);
     check(
@@ -2171,8 +2040,7 @@ async function runTypeGuardCase(win, doc, check, warns) {
       "type right " + JSON.stringify(doc.getElementById("right").value)
     );
   } finally {
-    if (savedMorph && win.Idiomorph) win.Idiomorph.morph = savedMorph;
-    win.Element.prototype.replaceWith = savedReplace;
+    win.Idiomorph.morph = savedMorph;
     var mid = doc.getElementById("mid");
     if (mid) delete mid.type;
   }
@@ -2206,26 +2074,17 @@ async function runSharedKeyCase(win, doc, check) {
   doc.getElementById("y").value = "kept-y";
   var after = both;
   var savedMorph = win.Idiomorph && win.Idiomorph.morph;
-  var savedReplace = win.Element.prototype.replaceWith;
   function poison() {
     var x = doc.getElementById("x");
     if (x) {
       x.getAttribute = function () { throw new Error("shared keepKey"); };
     }
   }
-  if (savedMorph && typeof savedMorph === "function" && win.Idiomorph) {
-    win.Idiomorph.morph = function () {
-      var result = savedMorph.apply(this, arguments);
-      poison();
-      return result;
-    };
-  } else {
-    win.Element.prototype.replaceWith = function () {
-      var result = savedReplace.apply(this, arguments);
-      poison();
-      return result;
-    };
-  }
+  win.Idiomorph.morph = function () {
+    var result = savedMorph.apply(this, arguments);
+    poison();
+    return result;
+  };
   try {
     await applyKeepMorph(win, after);
     check(
@@ -2233,8 +2092,7 @@ async function runSharedKeyCase(win, doc, check) {
       "shared keepKey y " + JSON.stringify(doc.getElementById("y") && doc.getElementById("y").value)
     );
   } finally {
-    if (savedMorph && win.Idiomorph) win.Idiomorph.morph = savedMorph;
-    win.Element.prototype.replaceWith = savedReplace;
+    win.Idiomorph.morph = savedMorph;
   }
 }
 
@@ -2291,11 +2149,7 @@ function rawUnmarkedMorph(win, doc) {
   var next = tpl.content.firstElementChild;
   var engineError = null;
   try {
-    if (win.Idiomorph && typeof win.Idiomorph.morph === "function") {
-      win.Idiomorph.morph(target, next);
-    } else {
-      target.replaceWith(next);
-    }
+    win.Idiomorph.morph(target, next);
   } catch (e) {
     engineError = e;
   }

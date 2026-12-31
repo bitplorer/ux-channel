@@ -1,4 +1,4 @@
-// node js_browser.mjs <browser> <client.js> <idiomorph.js> <cases.mjs>: real keys and clicks in a real browser.
+// node js_browser.mjs <browser> <client.js> <cases.mjs>: real keys and clicks in a real browser.
 // Prints {case: result}. The page's calls wait in `calls` until the case answers them.
 import { spawn } from "node:child_process";
 import fs from "node:fs";
@@ -6,7 +6,7 @@ import os from "node:os";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const [binary, client, idiomorph, casesFile] = process.argv.slice(2);
+const [binary, client, casesFile] = process.argv.slice(2);
 const { cases } = await import(pathToFileURL(casesFile));
 const profile = fs.mkdtempSync(path.join(os.tmpdir(), "ux-browser-"));
 const browser = spawn(binary, ["--headless=new", "--disable-gpu", "--no-sandbox", "--disable-dev-shm-usage",
@@ -46,7 +46,7 @@ const STUB = `
         json: async () => ({ v: "1", ok: true, ops: ops || [], ...result }) }); } });
   });`;
 
-async function page(html, { idio, script = true }) {
+async function page(html, script = true) {
   const { targetId } = await send("Target.createTarget", { url: "about:blank" });
   const { sessionId } = await send("Target.attachToTarget", { targetId, flatten: true });
   const call = (method, params) => send(method, params, sessionId);
@@ -58,7 +58,7 @@ async function page(html, { idio, script = true }) {
       if (msg.method === "Page.loadEventFired") resolve();
       if (msg.method !== "Fetch.requestPaused") return;
       if (msg.params.request.url.endsWith("/held.js")) return held.resolve(msg.params.requestId);
-      const code = [STUB, idio && fs.readFileSync(idiomorph, "utf8"), script && fs.readFileSync(client, "utf8")]
+      const code = [STUB, script && fs.readFileSync(client, "utf8")]
         .map((s) => "<script>" + (s || "").replace(/<\/script/gi, "<\\/script") + "</script>").join("");
       call("Fetch.fulfillRequest", { requestId: msg.params.requestId, responseCode: 200,
         responseHeaders: [{ name: "content-type", value: "text/html; charset=utf-8" }],
@@ -131,12 +131,10 @@ const out = {};
 let failed = null;
 try {
   for (const [name, { html, script, run }] of Object.entries(cases)) {
-    for (const idio of [false, true]) {
-      console.error(name, idio ? "idiomorph" : "plain"); // how far it came, if the run does not end
-      const { t, close } = await page(html, { idio, script });
-      try { out[`${name} ${idio ? "idiomorph" : "plain"}`] = await run(t); } catch (err) { out[`${name} ${idio ? "idiomorph" : "plain"}`] = String(err); }
-      await close();
-    }
+    console.error(name); // how far it came, if the run does not end
+    const { t, close } = await page(html, script);
+    try { out[name] = await run(t); } catch (err) { out[name] = String(err); }
+    await close();
   }
 } catch (err) { failed = err; }
 const ended = new Promise((resolve) => browser.once("exit", resolve));

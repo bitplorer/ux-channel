@@ -31,8 +31,7 @@ def seen() -> dict:
 
 
 @pytest.mark.browser
-@pytest.mark.parametrize("morph", ["plain", "idiomorph"])
 @pytest.mark.parametrize("case", ["from the server", "stored"])
-def test_the_browser_refuses_such_a_path(seen, case, morph):
-    other_objects, signals = seen[f"{case} {morph}"]
+def test_the_browser_refuses_such_a_path(seen, case):
+    other_objects, signals = seen[case]
     assert (other_objects, signals) == ([False, False], {"a": {"b": 1}})

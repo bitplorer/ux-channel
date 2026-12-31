@@ -24,7 +24,6 @@ pytestmark = pytest.mark.browser
 HERE = Path(__file__).resolve().parent
 CLIENT = HERE.parents[1] / "src" / "ux_channel" / "static" / "ux-channel.js"
 LIMIT_S = 300  # a run takes up to a minute on a laptop
-IDIOMORPH = HERE / "js_keep_value" / "node_modules" / "idiomorph" / "dist" / "idiomorph.js"
 
 ASK = 'close {}'
 TOGGLE = "toggle {}"
@@ -47,7 +46,7 @@ WANT = {
     "blur: a push is no leaving": [[], "f"],
     "blur: a push that takes typed text": 1,
     "blur: saved text does not go out again": [1, "xyz"],
-    "blur: a failed save goes out again": {"plain": 2, "idiomorph": 1},  # there the field is not replaced
+    "blur: a failed save goes out again": 1,  # the field was not replaced
     "blur: a field in a dialog": [["d"], "live", []],
     "without the script": True,
     "painted open with the page": [["d"], "x"],
@@ -89,12 +88,11 @@ WANT = {
 
 def run_cases(cases: str) -> dict:
     browser = os.environ.get("CHROME_PATH") or shutil.which("google-chrome-stable") or shutil.which("google-chrome")
-    idiomorph = Path(os.environ.get("IDIOMORPH_PATH") or IDIOMORPH)
     node = shutil.which("node")
-    if not (browser and node and idiomorph.is_file()):
-        assert os.environ.get("UX_KEEP_VALUE_REQUIRE_BROWSER") != "1", "a browser, node and idiomorph are needed"
-        pytest.skip("no browser, node or idiomorph")
-    return json.loads(run_limited([node, str(HERE / "js_browser.mjs"), browser, str(CLIENT), str(idiomorph), str(HERE / cases)]))
+    if not (browser and node):
+        assert os.environ.get("UX_KEEP_VALUE_REQUIRE_BROWSER") != "1", "a browser and node are needed"
+        pytest.skip("no browser or node")
+    return json.loads(run_limited([node, str(HERE / "js_browser.mjs"), browser, str(CLIENT), str(HERE / cases)]))
 
 
 def run_limited(command: list[str]) -> str:
@@ -151,8 +149,7 @@ def seen() -> dict:
     return run_cases("js_dialog_cases.mjs")
 
 
-@pytest.mark.parametrize("morph", ["plain", "idiomorph"])
 @pytest.mark.parametrize("case", WANT)
-def test_dialog(seen, case, morph):
+def test_dialog(seen, case):
     want = WANT[case]
-    assert seen[f"{case} {morph}"] == (want[morph] if isinstance(want, dict) else want)
+    assert seen[case] == (want[morph] if isinstance(want, dict) else want)

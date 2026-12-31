@@ -1,0 +1,3 @@
+- **Breaking:** a paint changes the elements that are there, on every page. `ux-channel.js` has Idiomorph 0.7.3 inside; do not load it yourself. Before, a page without it got new elements with each answer, so scroll, focus, media and `aria-live` started again. An entry animation no longer runs again for an element that stays. Give each row of a list the `id` of its record; in development the console warns if there is none.
+- A `<details>` that the visitor opened or closed stays so until the server's own `open` changes.
+- Text typed in a row with an `id` stays in that row when another row goes.

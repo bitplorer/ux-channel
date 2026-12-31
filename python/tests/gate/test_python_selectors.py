@@ -50,7 +50,7 @@ def test_a_selector_finds_its_own_element_only(monkeypatch):
     asked = [[name, attr, uid, build(uid)] for name, (attr, build) in BUILDS.items() for uid in IDS]
     monkeypatch.setenv("SELECTOR_CASES", json.dumps({"html": page, "asked": asked}))
     seen = run_cases("js_python_selectors_cases.mjs")
-    assert seen == {"wrong plain": [], "wrong idiomorph": []}
+    assert seen == {"wrong": []}
 
 
 def test_an_agent_is_told_the_id_itself():

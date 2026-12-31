@@ -27,7 +27,6 @@ def seen() -> dict:
     return run_cases("js_field_error_cases.mjs")
 
 
-@pytest.mark.parametrize("morph", ["plain", "idiomorph"])
 @pytest.mark.parametrize("case", WANT)
-def test_field_errors(seen, case, morph):
-    assert seen[f"{case} {morph}"] == WANT[case]
+def test_field_errors(seen, case):
+    assert seen[case] == WANT[case]

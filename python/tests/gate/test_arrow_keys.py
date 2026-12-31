@@ -106,7 +106,6 @@ def seen() -> dict:
     return run_cases("js_arrow_cases.mjs")
 
 
-@pytest.mark.parametrize("morph", ["plain", "idiomorph"])
 @pytest.mark.parametrize("case", WANT)
-def test_arrow_keys(seen, case, morph):
-    assert seen[f"{case} {morph}"] == WANT[case]
+def test_arrow_keys(seen, case):
+    assert seen[case] == WANT[case]
