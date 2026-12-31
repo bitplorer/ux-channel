@@ -158,6 +158,8 @@ contradicts `config=` raises `ValueError`; one that cannot be used raises `TypeE
 `environment` is `development` or `production`; any other name raises, also in
 `UX_CHANNEL_ENV`. What you write in the code wins: `config=`, then `environment=`. Without
 both, `UX_CHANNEL_ENV` decides, and without that they start as `development`.
+A start that fails adds no routes to the app. One app can have more than one Channel, each with its own
+`path`; a second one at the same path raises `ValueError`.
 
 **Action URL is always** `{path}/action` — e.g. `/ux-channel/action`, not bare `/ux-channel`.
 

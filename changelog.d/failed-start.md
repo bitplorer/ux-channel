@@ -1,0 +1,2 @@
+- A start that fails adds no routes to the app, so it can be tried again. Before, the routes of the failed one stayed and answered first.
+- **Breaking:** a second Channel at the same path of one app raises a `ValueError`. Before, only the first one got calls. Give each its own `path=`.

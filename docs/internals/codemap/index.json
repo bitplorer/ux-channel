@@ -528,6 +528,9 @@
     "POST {path}/action",
     "POST {path}/upload"
    ],
+   "ux_channel.host.channel": [
+    "MOUNT {mount_path}"
+   ],
    "ux_channel.host.factory": [
     "MOUNT {path}"
    ]

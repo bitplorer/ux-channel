@@ -237,6 +237,14 @@ async def form_response(request: Request, registry: ActionRegistry, intent: Inte
     return answer
 
 
+def paths_with(app: Any, path: str) -> tuple[str, ...]:
+    """The paths of this app's Channels, with ``path``. ``ValueError`` if one is there: it would get every call."""
+    taken = getattr(app.state, "ux_channel_paths", ())
+    if path in taken:
+        raise ValueError(f"another Channel answers at {path} of this app: give this one its own path")
+    return (*taken, path)
+
+
 class StarletteHostAdapter:
     name = "starlette"
 
@@ -410,11 +418,12 @@ def mount_channel_starlette(
     config: Any = None,
     trusted_proxy: bool = False,
 ) -> None:
-    app.routes.extend(
-        channel_routes(registry, path=path, config=config, trusted_proxy=trusted_proxy)
-    )
+    routes = channel_routes(registry, path=path, config=config, trusted_proxy=trusted_proxy)
+    paths = paths_with(app, mount_path(path, registry.config))
+    app.routes.extend(routes)
     close_channel_at_shutdown(app, registry)
     app.state.ux_channel_registry = registry  # type: ignore[attr-defined]
+    app.state.ux_channel_paths = paths
     app.state.ux_channel_trusted_proxy = trusted_proxy  # for add_route
 
 

@@ -39,6 +39,7 @@ from ux_channel.asgi.starlette import (
     form_body,
     form_response,
     html_response,
+    paths_with,
     ready_response,
     refused_form,
     trace_authorized,
@@ -138,6 +139,7 @@ def mount_channel(
         ``config.mount_agent_mcp``; True or False here wins over it.
     """
     path = mount_path(path, registry.config or config)
+    paths = paths_with(app, path)
     config = connect_stores(registry, config)
     if mount_agent_mcp is None:
         mount_agent_mcp = bool(getattr(config, "mount_agent_mcp", False))
@@ -163,7 +165,6 @@ def mount_channel(
         registry.rtc_limiter = rtc_limiter_from_config(config, redis_url=registry.redis_url)
 
     registry_push_bus(registry)
-    close_channel_at_shutdown(app, registry)
     router = APIRouter(prefix=path, tags=["ux-channel"])
 
     async def is_revoked(ticket: str) -> bool:
@@ -1767,12 +1768,14 @@ def mount_channel(
     room_route("/sfu/token", uid_sfu_token, _early_ticket)
 
     app.include_router(router)
+    close_channel_at_shutdown(app, registry)
     app.mount(
         static_path,
         StaticFiles(directory=str(static_dir())),
         name="ux_channel-static",
     )
     app.state.ux_channel_registry = registry  # type: ignore[attr-defined]
+    app.state.ux_channel_paths = paths
     app.state.ux_channel_trusted_proxy = trusted_proxy  # for add_route
     return router
 
