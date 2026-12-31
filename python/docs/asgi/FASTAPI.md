@@ -177,10 +177,13 @@ def index():
 </head>
 <body {ch.body_attrs()}>
   {ch.html(my_region)}
-  <!-- controls: ch.control(...).as_dict() → HTML attributes -->
+  <button {ch.control(my_action)}>Go</button>
 </body>
 </html>"""
 ```
+
+Write more attributes next to `{ch.body_attrs()}`. `ch.body_attrs() | {"class": "shop"}` is a plain dict, and an f-string
+prints it as one.
 
 `ch.body_attrs()` sets at least:
 

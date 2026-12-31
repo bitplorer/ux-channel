@@ -55,7 +55,8 @@ def add(sku: str = "tee"):
     return ch.done()  # handlers return Result; prefer ch.done() / ch.fail()
 
 # Caps: minted into button attrs
-attrs = ch.control(add, trust_sku="tee").as_dict()
+attrs = ch.control(add, trust_sku="tee")
+html = f"<button {attrs}>Add</button>"  # in ux-dom: button("Add", **attrs)
 ```
 
 Folder map (3 minutes): [python/src/ux_channel/LAYERS.md](python/src/ux_channel/LAYERS.md).
