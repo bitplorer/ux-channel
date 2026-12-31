@@ -237,6 +237,9 @@ the script: nothing is sent, and the browser shows what is wrong at the first wr
 is the same for a click, for Enter, for an action on the form and for one on its submit button.
 `novalidate` on the form or `formnovalidate` on the button turns it off. A `type="button"` is not
 checked, so use it for "Cancel" or "Add a row". A `<button>` without a `type` is a submit button.
+A wrong field in a closed part of the page, such as a hidden tab, stops the call too, and the
+browser can show nothing. Chrome writes the name of the field to the console. Give the button of
+such a form `formnovalidate` and let the action check, or put only the open part on the page.
 The server still decides: a call can come without this check.
 
 **Enter in a form without a submit button:** if the form has no `action`, its method is
