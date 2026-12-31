@@ -202,6 +202,7 @@ OPS = {
     "bridge_destroy": ops.bridge_destroy("c", meta=M),
     "navigate": ops.navigate("/a", replace=True, meta=M),
     "reload": ops.reload(meta=M),
+    "refresh": ops.refresh("#a", "#b", meta=M),
     "push_url": ops.push_url("/a", replace=True, meta=M),
     "focus": ops.focus("#a", select=True, meta=M),
     "scroll": ops.scroll(target="#a", top=1, left=2.5, behavior="smooth", meta=M),

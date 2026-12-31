@@ -95,6 +95,19 @@ def test_an_action_under_way_that_ends_first_is_not_painted_over(steps):
     assert out == [["cart 2", "total 9"], ["cart 2", "total 10"], 2]
 
 
+@pytest.mark.parametrize("gone", ['{ op: "remove", target: "#f" }', '{ op: "swap", target: "#f", html: "", swap: "delete" }'])
+def test_what_another_answer_takes_away_does_not_come_back(steps, gone):
+    out = steps(f"""
+      const without = (n) => now(n).replace(/<form id="f">[^]*<\\/form>/, "");
+      await press(); await press("#f button");
+      await answer(posts[0], ask("#cart")); await answer(posts[1], {gone});
+      await gets[0].html(now(2)); const first = [text("#cart"), !!$("#f")];
+      await gets[1].html(without(3));
+      return [first, text("#cart"), !!$("#f"), gets.length, told];
+    """)
+    assert out == [["cart 1", False], "cart 3", False, 2, []]
+
+
 def test_an_action_under_way_that_ends_later_paints_last(steps):
     out = steps("""
       await press(); await press("#f button");
@@ -133,6 +146,37 @@ def test_a_push_a_timer_and_a_failed_action_ask_for_no_page(steps):
     assert out == [0, ["cart 1", "total 1"]]
 
 
+def test_the_answer_to_a_script_can_ask_too(steps):
+    out = steps("""
+      win.uxChannel.runAction("add", {}, "cap"); await settle();
+      await answer(posts[0], ask("#cart")); await gets[0].html(now(2));
+      return [both(), gets.length];
+    """)
+    assert out == [["cart 2", "total 1"], 1]
+
+
+def test_the_page_of_an_address_that_a_script_has_left_is_not_painted(steps):
+    out = steps("""
+      await press(); await answer(posts[0], ask("#cart"));
+      win.history.pushState(null, "", "/other");
+      await gets[0].html(now(2)); const first = text("#cart");
+      await gets[1].html(now(3));
+      return [first, text("#cart"), gets.length, told];
+    """)
+    assert out == ["cart 1", "cart 3", 2, []]
+
+
+@pytest.mark.parametrize("ticket", ["tickets.eve", "null"])
+def test_after_another_sign_in_the_whole_page_loads(steps, ticket):
+    out = steps(f"""
+      const says = []; console.error = (e) => says.push(String(e && e.message || e)); // jsdom cannot load a page, and says so
+      await press(); await answer(posts[0], ask("#cart"));
+      await gets[0].html(page(2, {ticket}).replace("</body>", parts(2) + "</body>"));
+      return [text("#cart"), says.filter((s) => /navigation/.test(s)).length, told];
+    """)
+    assert out == ["cart 1", 1, []]
+
+
 def test_a_push_that_the_page_itself_causes_does_not_go_round(steps):
     out = steps("""
       await press(); await answer(posts[0], ask("#cart"));
@@ -155,7 +199,7 @@ def test_a_part_that_pushes_paint_all_the_time_does_not_go_round(steps):
     assert out == [["cart 2", "live 4"], 3, ["refresh_failed"]]
 
 
-@pytest.mark.parametrize("reply", ["fail()", "reply(503, '')", "reply(0, '')", "reply(403, '')", "html(page(7, tickets.eve))"])
+@pytest.mark.parametrize("reply", ["fail()", "reply(503, '')", "reply(0, '')", "reply(403, '')"])
 def test_the_visitor_hears_that_the_page_may_be_old(steps, reply):
     out = steps(f"""
       await press(); await answer(posts[0], ask("#cart")); await gets[0].{reply};
@@ -169,9 +213,18 @@ def test_the_visitor_hears_that_the_page_may_be_old(steps, reply):
 def test_a_target_that_is_not_there_leaves_the_others_alone(steps):
     out = steps("""
       await press(); await answer(posts[0], ask("#gone", "#total")); await gets[0].html(now(2));
-      return [both(), gets.length];
+      return [both(), gets.length, told];
     """)
-    assert out == [["cart 1", "total 2"], 1]
+    assert out == [["cart 1", "total 2"], 1, []]
+
+
+def test_the_visitor_hears_that_the_page_has_no_such_part_any_more(steps):
+    out = steps("""
+      await press(); await answer(posts[0], ask("#cart", "#total", "body"));
+      await gets[0].html(page(2, tickets.ann1).replace("</body>", '<p id="total">total 2</p></body>'));
+      return [both(), gets.length, told];
+    """)
+    assert out == [["cart 1", "total 2"], 1, ["refresh_failed"]]
 
 
 def test_the_op_on_the_server():

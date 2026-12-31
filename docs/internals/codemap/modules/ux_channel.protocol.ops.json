@@ -182,7 +182,7 @@
     "doc": "The page fetches itself and paints these elements as it shows them now.",
     "kind": "function",
     "public": true,
-    "signature": "(*targets: str) -> Op"
+    "signature": "(*targets: str, meta: Optional[Mapping[str, Any]]=None) -> Op"
    },
    "reload": {
     "doc": "",
