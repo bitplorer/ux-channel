@@ -529,7 +529,7 @@ class ActionRegistry:
         from ux_channel.devtools.ticket_revoke import TicketRevocationList
 
         # Revoked tickets, in this process until connect_stores (Redis) or
-        # Channel.boot (shared state store) gives the list a shared store.
+        # Channel(app) (shared state store) gives the list a shared store.
         self.revocations = TicketRevocationList()
         # A call waits this long for its turn, then SyncLockTimeout: in general, and for a component's action.
         self.sync_lock_timeout_s = SYNC_LOCK_TIMEOUT_S

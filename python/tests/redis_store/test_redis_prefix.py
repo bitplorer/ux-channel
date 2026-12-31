@@ -39,7 +39,7 @@ def redis_at(monkeypatch):
 
 
 def _app(url, app=None, **config):
-    return Channel.boot(app or FastAPI(), config=ChannelConfig.production(
+    return Channel(app or FastAPI(), config=ChannelConfig.production(
         SECRET, redis_url=url, mount_agent_mcp=True, agent_token="t" * 32,
         agent_principal=Principal(id="agent"), require_cap=False, **config,
     ))
@@ -143,9 +143,9 @@ def test_closing_one_channel_leaves_the_bus_of_the_other(redis_at):
 def _start_warnings(caplog, url, **config):
     """What the start of a second Channel on ``url`` logs about the first, which has the defaults."""
     doctor._started.clear()  # Channels of other tests that are not collected yet
-    first = Channel.boot(config=ChannelConfig.development(SECRET, redis_url="redis://:pw@one-server/0"))
+    first = Channel(config=ChannelConfig.development(SECRET, redis_url="redis://:pw@one-server/0"))
     caplog.clear()
-    second = Channel.boot(config=ChannelConfig.development(SECRET, redis_url=url, **config))
+    second = Channel(config=ChannelConfig.development(SECRET, redis_url=url, **config))
     doctor.check_start(second.registry)  # the start of another app with this registry says it only once
     assert first.push_bus is not second.push_bus
     return [r.getMessage() for r in caplog.records if "another Channel" in r.getMessage()]
@@ -164,7 +164,7 @@ def test_the_start_says_what_two_channels_share(redis_at, caplog, url, shared):
 def test_this_machine_is_one_server_under_each_of_its_names(redis_at, caplog):
     doctor._started.clear()
     for host in "localhost", "127.0.0.1", "[::1]":
-        ch = Channel.boot(config=ChannelConfig.development(SECRET, redis_url=f"redis://{host}/0"))
+        ch = Channel(config=ChannelConfig.development(SECRET, redis_url=f"redis://{host}/0"))
         doctor._started.intersection_update([ch.registry])
     assert caplog.text.count("another Channel in this process") == 2
 

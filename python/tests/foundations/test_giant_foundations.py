@@ -39,7 +39,7 @@ SECRET = "giant-foundation-secret-key-32b!!"
 
 def _ch(**kw):
     app = FastAPI()
-    return Channel.boot(
+    return Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET,

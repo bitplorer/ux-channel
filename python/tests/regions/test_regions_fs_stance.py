@@ -19,7 +19,7 @@ SECRET = "stance-regions-secret-key-32bytes!!!"
 
 def _boot(**kw):
     app = FastAPI()
-    return Channel.boot(
+    return Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET, allow_memory_stores=True, require_cap=False, **kw
@@ -141,7 +141,7 @@ def test_inspect_dev_and_schema():
 
 def test_inspect_prod_disabled():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig(
             secret=SECRET,

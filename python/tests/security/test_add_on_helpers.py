@@ -79,14 +79,14 @@ def test_the_hello_route_counts_as_the_mount_was_told(monkeypatch):
     seen = []
     monkeypatch.setattr("ux_channel.enhance.asgi_wire.handle_hello", lambda *a, address, **k: seen.append(address) or {})
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.development(SECRET, address_limit_per_minute=600), trusted_proxy=True)
+    ch = Channel(app, config=ChannelConfig.development(SECRET, address_limit_per_minute=600), trusted_proxy=True)
     mount_enhance_routes(app, ch.registry)
     headers = {"X-Forwarded-For": ANN, "X-Channel": "1"}
     assert TestClient(app).post("/ux-channel/hello", json={}, headers=headers).status_code == 200
     assert seen == [ANN]
 
 def _boot(**config):
-    return Channel.boot(FastAPI(), config=ChannelConfig.development(SECRET, **config)).registry
+    return Channel(FastAPI(), config=ChannelConfig.development(SECRET, **config)).registry
 
 
 def test_a_budget_is_shared_by_the_workers_and_kept_apart_by_name_and_path(monkeypatch):

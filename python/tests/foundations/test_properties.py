@@ -74,7 +74,7 @@ def _ch(**kw):
         "require_cap": kw.pop("require_cap", False),
         **kw,
     }
-    return Channel.boot(app, config=ChannelConfig.development(**cfg_kw))
+    return Channel(app, config=ChannelConfig.development(**cfg_kw))
 
 
 @given(seg=authority_seg, prefix=safe_seg, suffix=safe_seg)

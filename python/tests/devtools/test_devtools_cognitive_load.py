@@ -47,7 +47,7 @@ def test_cli_recipe_and_help():
 
 def test_demo_button_is_supported_path():
     """demo_button is the official string-HTML path — no deprecation noise."""
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

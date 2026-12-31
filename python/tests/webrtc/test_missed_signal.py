@@ -40,7 +40,7 @@ def store(request, monkeypatch):
 @contextmanager
 def joined():
     app = FastAPI()
-    Channel.boot(app, config=ChannelConfig.development("s" * 40, rate_limit_per_minute=0))
+    Channel(app, config=ChannelConfig.development("s" * 40, rate_limit_per_minute=0))
     with TestClient(app).websocket_connect("/ux-channel/rtc/ws?room=room&peer=b") as sock:
         assert sock.receive_json()["type"] == "hello"
         yield sock

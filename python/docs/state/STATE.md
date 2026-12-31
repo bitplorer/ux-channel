@@ -96,7 +96,7 @@ a Region's `state_get` / `state_set` are app-wide in the same way.
 
 ## Which store holds it
 
-`Channel.boot` picks `ch.state` once, in this order:
+`Channel(app)` picks `ch.state` once, in this order:
 
 1. `state=` passed to `boot`.
 2. `RedisStateStore` on the one Redis URL: `redis_url=` > `config.redis_url` >
@@ -114,7 +114,7 @@ a Region's `state_get` / `state_set` are app-wide in the same way.
 
 Every store of a Channel is on that one Redis: used once-Caps, idempotency keys,
 ticket revokes, rate limits, push, MCP sessions, WebRTC rooms and
-`attach_outbox`, however you start it (`Channel.boot`, `create_channel` or
+`attach_outbox`, however you start it (`Channel(app)`, `create_channel` or
 `mount_channel` with a registry). A store you pass yourself is kept. The URL is in
 `ch.registry.redis_url`. A set `REDIS_URL` is always used, also when it is there
 for something else such as a job queue: give the Channel its own URL then. The
@@ -138,7 +138,7 @@ URL only; pass stores made with a Redis client of your own, such as
 `ChannelConfig.from_env()` fills `config.redis_url` from `REDIS_URL` first,
 then `UX_CHANNEL_REDIS_URL`.
 
-If the Redis store cannot be built, `Channel.boot` raises `RuntimeError`, also in
+If the Redis store cannot be built, `Channel(app)` raises `RuntimeError`, also in
 development. In production it pings Redis too (2 s timeout), so an unreachable
 server fails at boot rather than on the first request. The message carries the
 error type only, never the URL.

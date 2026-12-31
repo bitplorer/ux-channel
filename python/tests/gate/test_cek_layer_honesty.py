@@ -61,7 +61,7 @@ def test_require_swaps_one_cap_machine():
         allow_memory_stores=True,
     )
     assert cfg.cek == "require"
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
     owners = second_cap_owners(ch.registry)
     assert len(owners) == 1
     assert "CekHostCapService" in owners[0]
@@ -78,7 +78,7 @@ def test_classic_ir_needs_no_hello():
 
     # Classic IR on the default Cap machine (cek=require). Pin cek=off
     # only when classic CapService is the subject.
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="classic-floor-secret-32chars-min!!",
@@ -104,7 +104,7 @@ def test_classic_capservice_pin_off():
     from ux_channel import Channel, ChannelConfig
     from ux_channel.protocol.capability import CapService
 
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="classic-cap-subject-32chars-min!!",

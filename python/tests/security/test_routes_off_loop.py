@@ -221,7 +221,7 @@ def site():
         sfu_api_secret="sfu-secret-of-the-tests-32-bytes!",
     )
     app, gate = FastAPI(), Gate()
-    ch = Channel.boot(app, config=config)
+    ch = Channel(app, config=config)
     ch.on("act")(lambda: None)
     ch.registry.register("read", agent_tool("read")(lambda: None))
     ch.registry.register("pay", agent_tool("pay", dangerous=True)(lambda: None))

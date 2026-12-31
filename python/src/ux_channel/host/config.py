@@ -137,6 +137,7 @@ _VARIABLES: dict[str, tuple[str, Callable[[str], object]]] = {
     "allow_memory_stores": ("ALLOW_MEMORY_STORES", _flag),
     "redis_url": ("REDIS_URL", str),
     "redis_prefix": ("REDIS_PREFIX", str),
+    "state_file": ("STATE_FILE", str),
     "observe": ("OBSERVE", str),
     "cek": ("CEK", str),
     "morph_html_policy": ("MORPH_HTML_POLICY", str),
@@ -342,6 +343,9 @@ class ChannelConfig:
     # starts with an empty Redis: used once-Caps and revoked tickets work again
     # None = UX_CHANNEL_REDIS_PREFIX, else "uidch"
     redis_prefix: Optional[str] = None
+    # The file that keeps ch.state when there is no Redis, for several workers of one machine.
+    # None = UX_CHANNEL_STATE_FILE, else memory
+    state_file: Optional[str] = None
     # off | dev | otel. The trace flags that are not given follow from it, see
     # production() and development().
     observe: str = "off"
@@ -573,8 +577,12 @@ class ChannelConfig:
             prefix = "UX_CHANNEL_"
         if not prefix.endswith("_"):
             prefix = prefix + "_"
-        env = environment_name(prefix=prefix) or "production"
-        secret = os.environ.get(f"{prefix}SECRET", "")
+        return cls._from_env(environment_name(prefix=prefix) or "production", prefix)
+
+    @classmethod
+    def _from_env(cls, env: str, prefix: str = "UX_CHANNEL_", secret: str | None = None) -> "ChannelConfig":
+        """``from_env`` for the environment that the caller settled; ``secret`` wins over the variable."""
+        secret = secret or os.environ.get(f"{prefix}SECRET", "")
         if not secret and env == "production":
             raise ValueError(f"{prefix}SECRET environment variable is required")
 
@@ -609,8 +617,7 @@ class ChannelConfig:
         """
         Attach Redis URL and force durable stores (allow_memory_stores=False).
 
-        ``Channel.boot`` / ``create_channel`` read ``config.redis_url`` when
-        the ``redis_url=`` argument is omitted.
+        ``Channel`` reads ``config.redis_url``.
         """
         import os
 

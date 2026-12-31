@@ -50,7 +50,7 @@ class _Tags(HTMLParser):
 @pytest.mark.parametrize("html", [
     button(EVIL, EVIL, trust={"s": EVIL}, cap=EVIL, target=EVIL, type=EVIL, class_name=EVIL, title=EVIL),
     form_open(EVIL, cap=EVIL, target=EVIL, method=EVIL, class_name=EVIL, uid_id=EVIL, title=EVIL),
-    Channel.boot(secret="html-helpers-secret-32-characters").wrap(EVIL, "", title=EVIL),
+    Channel(secret="html-helpers-secret-32-characters").wrap(EVIL, "", title=EVIL),
 ], ids=["button", "form_open", "wrap"])
 def test_no_value_leaves_its_attribute(html):
     page = _Tags(html)

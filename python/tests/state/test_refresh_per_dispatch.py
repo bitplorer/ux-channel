@@ -23,7 +23,7 @@ both_orders = pytest.mark.parametrize("first", ["alice", "bob"])
 
 
 def _boot() -> Channel:
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET))
+    ch = Channel(config=ChannelConfig.development(secret=SECRET))
 
     @ch.region("balance")
     def balance(ctx):
@@ -191,7 +191,7 @@ def test_websockets(first):
     from fastapi.testclient import TestClient
 
     app, gate = fastapi.FastAPI(), Gate()
-    ch = Channel.boot(
+    ch = Channel(
         app, config=ChannelConfig.development(secret=SECRET, push_require_auth=False)
     )
     for who in ("alice", "bob"):
@@ -223,7 +223,7 @@ def test_event_streams(first):
     from fastapi.testclient import TestClient
 
     app, gate = fastapi.FastAPI(), Gate()
-    ch = Channel.boot(app, config=ChannelConfig.development(secret=SECRET))
+    ch = Channel(app, config=ChannelConfig.development(secret=SECRET))
     ch.registry.auth_resolver = lambda request: Principal(id=request.headers["x-user"])
     ch.region("balance")(lambda ctx: _page(ctx.principal.id))
 

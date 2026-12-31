@@ -20,7 +20,7 @@ from ux_channel.bridges import (
 from ux_channel.render.kit import attr_string, builtins_script_tags, demo_button, script_tags
 
 app = FastAPI()
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="dev-fx-showcase-secret-key-32b!",

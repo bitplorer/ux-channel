@@ -16,7 +16,7 @@ def test_create_app_minimal_compiles_and_teaches():
         report = validate_scaffold(root, template="minimal")
         assert report["ok"], report.get("errors")
         main = (root / "app" / "main.py").read_text(encoding="utf-8")
-        assert "Channel.boot" in main
+        assert "Channel(app)" in main
         assert "@ch.region" in main
         assert "@ch.on" in main
         readme = (root / "README.md").read_text(encoding="utf-8")

@@ -22,7 +22,7 @@ def test_env_redis_url_reaches_state_like_nonce(tmp_path, monkeypatch):
     monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "x.sqlite"))
     cfg = ChannelConfig.development(secret=SECRET)
     assert cfg.redis_url is None
-    ch = Channel.boot(config=cfg)
+    ch = Channel(config=cfg)
     assert isinstance(ch.registry.nonce_store, RedisNonceStore)
     assert isinstance(ch.state, RedisStateStore)
     assert _port(ch.state) == _port(ch.registry.nonce_store) == 6390
@@ -31,7 +31,7 @@ def test_env_redis_url_reaches_state_like_nonce(tmp_path, monkeypatch):
 def test_file_store_used_without_any_redis_url(tmp_path, monkeypatch):
     monkeypatch.delenv("REDIS_URL", raising=False)
     monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "x.sqlite"))
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET))
+    ch = Channel(config=ChannelConfig.development(secret=SECRET))
     assert isinstance(ch.state, FileStateStore)
     ch.state.close()
 
@@ -47,15 +47,15 @@ def test_a_failed_redis_state_refuses_the_boot(environment, tmp_path, monkeypatc
     monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "x.sqlite"))  # no fallback
     monkeypatch.setattr(redis_extra, "RedisStateStore", _Broken)
     with pytest.raises(RuntimeError, match="RedisStateStore attach failed"):
-        Channel.boot(secret=SECRET, environment=environment, redis_url=URL)
+        Channel(secret=SECRET, environment=environment, redis_url=URL)
 
 
 @pytest.mark.parametrize(
     "boot",
     [
-        lambda client: Channel.boot(secret=SECRET, redis_url=client),
-        lambda client: Channel.boot(config=ChannelConfig.development(SECRET, redis_url=client)),
-        lambda client: Channel.boot(config=ChannelConfig.development(SECRET).with_redis(client)),
+        lambda client: Channel(secret=SECRET, redis_url=client),
+        lambda client: Channel(config=ChannelConfig.development(SECRET, redis_url=client)),
+        lambda client: Channel(config=ChannelConfig.development(SECRET).with_redis(client)),
     ],
     ids=["argument", "config", "with_redis"],
 )
@@ -74,7 +74,7 @@ def test_mcp_session_store_uses_the_same_env_url(monkeypatch):
     monkeypatch.setenv("REDIS_URL", URL)
     monkeypatch.delenv("UXCOMPOSE_STATE_STORE", raising=False)
     cfg = ChannelConfig.development(secret=SECRET, mount_agent_mcp=True)
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
     assert isinstance(ch.registry.mcp_sessions, sessions.RedisMcpSessionStore)
     assert isinstance(ch.state, RedisStateStore)
 
@@ -83,7 +83,7 @@ def test_production_unreachable_redis_refuses_boot_without_password(monkeypatch)
     monkeypatch.delenv("REDIS_URL", raising=False)
     cfg = ChannelConfig.production(SECRET).with_redis("redis://:hunter2pw@127.0.0.1:1/0")
     with pytest.raises(RuntimeError, match="RedisStateStore attach failed") as err:
-        Channel.boot(config=cfg)
+        Channel(config=cfg)
     assert "hunter2pw" not in str(err.value)
 
 
@@ -97,5 +97,5 @@ def test_production_refusal_message_has_no_url(monkeypatch):
     monkeypatch.setattr(redis_extra, "RedisStateStore", _BrokenWithSecret)
     cfg = ChannelConfig.production(SECRET).with_redis(URL)
     with pytest.raises(RuntimeError) as err:
-        Channel.boot(config=cfg)
+        Channel(config=cfg)
     assert "hunter2pw" not in str(err.value)

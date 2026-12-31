@@ -21,7 +21,7 @@ Signaling protocol deep-dive: [WEBRTC_SIGNALING.md](WEBRTC_SIGNALING.md) (offer/
 ## Enable (default)
 
 ```python
-ch = Channel.boot(app, config=ChannelConfig.development(
+ch = Channel(app, config=ChannelConfig.development(
     secret="…", allow_memory_stores=True,
     # webrtc_enabled=True  ← default
 ))

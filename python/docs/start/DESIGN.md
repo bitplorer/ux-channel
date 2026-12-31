@@ -13,7 +13,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 
 | Word | Meaning |
 |------|---------|
-| **Channel** | App façade (`Channel.boot`) |
+| **Channel** | App façade (`Channel(app)`) |
 | **Region** | Morphable SSR slot (`data-channel-id`) |
 | **Action** | Named server handler (`@ch.on`) |
 | **Control** | DOM wiring + capability (`ch.control`) |

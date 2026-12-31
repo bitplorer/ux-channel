@@ -203,9 +203,9 @@ from ux_channel import Channel, ChannelConfig, Region, state, agents, attach_aud
 ```
 
 ```python
-ch = Channel.boot(app, config=ChannelConfig.development(secret="…"))
+ch = Channel(app, config=ChannelConfig.development(secret="…"))
 # app may be omitted for pure in-process use:
-# ch = Channel.boot(secret="…")
+# ch = Channel(secret="…")
 
 @ch.region
 def cart_badge(ctx):

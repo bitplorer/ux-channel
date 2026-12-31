@@ -30,7 +30,7 @@ SECRET = "workplace-chaos-load-secret-key-32b!"
 
 def _boot(require_cap: bool = True):
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret=SECRET,

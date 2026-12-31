@@ -60,7 +60,7 @@ def _boot(redis_url=None, **extra):
         agent_principal=Principal(id="bot", scopes=("pos",)), **extra,
     )
     app = FastAPI()
-    return Channel.boot(app, config=cfg), app
+    return Channel(app, config=cfg), app
 
 
 @pytest.fixture(params=["redis", "file"])

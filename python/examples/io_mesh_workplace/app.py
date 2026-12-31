@@ -26,7 +26,7 @@ from ux_channel.workplace import workplace
 SECRET = "io-mesh-workplace-demo-secret-key-32b!"
 
 app = FastAPI(title="uxchannel I/O mesh workplace")
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret=SECRET,

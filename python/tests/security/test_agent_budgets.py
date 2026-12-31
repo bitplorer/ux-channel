@@ -52,7 +52,7 @@ def boot(url=None, *, per_session=50, per_minute=30, **config):
         rate_limit_per_minute=0,
         **config,
     )
-    ch = Channel.boot(app, config=config)
+    ch = Channel(app, config=config)
     ch.client, ch.ran = TestClient(app), []
     for name in ("read", "pay"):
         ch.registry.register(

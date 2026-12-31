@@ -19,7 +19,7 @@ WAIT_S = 30  # only decides when a hang fails
 
 @pytest.fixture
 def ch():
-    channel = Channel.boot(config=ChannelConfig.development(secret="one-action-after-the-other-32-chars"))
+    channel = Channel(config=ChannelConfig.development(secret="one-action-after-the-other-32-chars"))
     yield channel
     assert not channel.registry._turns._lines, "a call is still in a line"
     assert not channel.registry._waiting
@@ -496,7 +496,7 @@ def test_an_action_that_does_not_wait_for_an_inner_one_keeps_the_next_call_out(c
 
 
 def test_one_component_in_two_channels_takes_a_turn_in_each(ch):
-    other = Channel.boot(config=ChannelConfig.development(secret="another-channel-of-the-process-32-chars"))
+    other = Channel(config=ChannelConfig.development(secret="another-channel-of-the-process-32-chars"))
     tags, inner = Tags(ch), []
 
     async def quick():

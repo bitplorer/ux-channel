@@ -69,7 +69,7 @@ def _actions(registry):
 
 def _boot(app=None, config=None, **boot):
     app = app or FastAPI()
-    ch = Channel.boot(app, config=config or _config(), **boot)
+    ch = Channel(app, config=config or _config(), **boot)
     _actions(ch.registry)
     return ch, app
 
@@ -119,7 +119,7 @@ def test_a_busy_visitor_does_not_use_up_the_limit_of_another(call, store):
 
 def test_the_production_settings_count_per_visitor(clock):
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.production(SECRET, allow_memory_stores=True))
+    ch = Channel(app, config=ChannelConfig.production(SECRET, allow_memory_stores=True))
     _actions(ch.registry)
 
     def post(address):
@@ -263,7 +263,7 @@ def test_no_route_passes_for_a_call_of_the_app(route, host, clock):
     """Also without an address, as behind a unix socket: those visitors share one budget."""
     app = Starlette() if host == "starlette" else FastAPI()
     agent = {"agent_token": SECRET, "agent_principal": Principal(id="bot"), "mount_agent_mcp": host == "fastapi"}
-    ch = Channel.boot(app, host=host if host != "asgi" else "fastapi", config=_config(**agent))
+    ch = Channel(app, config=_config(**agent))
     ch.registry.register("save", agent_tool(description="Save")(lambda: None))
     app.state.uid_agent_policy = AgentPolicy(allow_actions=frozenset({"save"}))
 

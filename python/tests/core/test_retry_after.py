@@ -53,7 +53,7 @@ def test_delay_with_retry_after_overrides_fixed():
 
 
 def test_batch_uses_retry_after():
-    ch = Channel.boot(
+    ch = Channel(
         FastAPI(),
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )
@@ -84,7 +84,7 @@ def test_batch_uses_retry_after():
 @pytest.mark.parametrize("asked, sent", [(42, "42"), (0.2, "1"), (7.1, "8")])
 def test_http_retry_after_header(asked, sent):
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!"),
     )

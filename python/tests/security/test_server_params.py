@@ -51,7 +51,7 @@ def boot(require_cap=False):
     config = ChannelConfig.development(
         secret="server-params-secret-32-bytes!!!!", allow_memory_stores=True, require_cap=require_cap
     )
-    ch = Channel.boot(app, config=config, auth_resolver=resolve)
+    ch = Channel(app, config=config, auth_resolver=resolve)
     return ch, TestClient(app)
 
 

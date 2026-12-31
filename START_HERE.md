@@ -27,7 +27,7 @@ Cap HTTP door (KEEP): `from ux_channel.asgi import mount_channel`.
 ```python
 from ux_channel import Channel, ChannelConfig, Intent
 
-ch = Channel.boot(config=ChannelConfig.development(secret="dev-" + "x" * 32))
+ch = Channel(config=ChannelConfig.development(secret="dev-" + "x" * 32))
 
 @ch.on
 def ping():
@@ -44,7 +44,7 @@ from fastapi import FastAPI
 from ux_channel import Channel, ChannelConfig, morph, toast
 
 app = FastAPI()
-ch = Channel.boot(app, config=ChannelConfig.development(secret="dev-" + "x" * 32))
+ch = Channel(app, config=ChannelConfig.development(secret="dev-" + "x" * 32))
 
 @ch.on
 def ping():
@@ -74,7 +74,7 @@ token = caps.mint("cart.add", {"sku": "tee"})
 **Async:** `@ch.on async def …` is legal. Call `await ch.registry.async_dispatch(intent)`.  
 `dispatch()` refuses async handlers — it will not nest an event loop.
 
-**CEK (default decide):** `Channel.boot` uses cek-runtime Host (`cek=require`). Its packages come with ux-channel. Bare-install escape: `cek="off"` / `UX_CHANNEL_CEK=off`. Channel stays the product ([ADR 0008](SPEC/architecture/ADR/0008-cek-runtime-kernel-ssot.md) / [0009](SPEC/architecture/ADR/0009-channel-cek-runtime-host-cut2.md) / [0010](SPEC/architecture/ADR/0010-channel-cek-runtime-default-cut3.md)).
+**CEK (default decide):** `Channel(app)` uses cek-runtime Host (`cek=require`). Its packages come with ux-channel. Bare-install escape: `cek="off"` / `UX_CHANNEL_CEK=off`. Channel stays the product ([ADR 0008](SPEC/architecture/ADR/0008-cek-runtime-kernel-ssot.md) / [0009](SPEC/architecture/ADR/0009-channel-cek-runtime-host-cut2.md) / [0010](SPEC/architecture/ADR/0010-channel-cek-runtime-default-cut3.md)).
 
 | You want… | Open |
 |-----------|------|

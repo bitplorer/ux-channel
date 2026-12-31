@@ -42,7 +42,7 @@ def ch():
         agent_rooms=("desk",),
         mcp_resource_regions=OPEN,
     )
-    ch = Channel.boot(app, config=config)
+    ch = Channel(app, config=config)
     ch.client = TestClient(app, raise_server_exceptions=False)
     note = state(ch).session("note", "no note")
 

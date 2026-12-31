@@ -22,7 +22,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 def _worker(state):
     """One "worker": its own Channel and Host, the given store. Default cek=require."""
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET), state=state)
+    ch = Channel(config=ChannelConfig.development(secret=SECRET), state=state)
 
     @ch.on
     def pay():
@@ -284,6 +284,6 @@ def test_production_warns_when_custom_store_cannot_record_once(caplog, monkeypat
     monkeypatch.delenv("REDIS_URL", raising=False)
     cfg = ChannelConfig.production(SECRET, allow_memory_stores=True)
     with caplog.at_level(logging.WARNING, logger="ux_channel.boot"):
-        ch = Channel.boot(config=cfg, state=_CustomSharedStore())
+        ch = Channel(config=cfg, state=_CustomSharedStore())
     assert ch.registry._caps.host.once_label() == "memory"
     assert any("set_if_absent" in r.getMessage() for r in caplog.records)

@@ -236,7 +236,7 @@ def test_an_address_has_its_own_budget_of_hellos(proxy, status):
     app, registry = FastAPI(), ActionRegistry("test-only-0123456789-abcdefghijklm")
     mount_enhance_routes(app, registry, trusted_proxy=proxy)
     friend = "https://good.example"  # the config counts, also one that comes after the mount
-    ch = Channel(registry, config=ChannelConfig(
+    ch = Channel.from_registry(registry, config=ChannelConfig(
         secret="test-only-0123456789-abcdefghijklm", allow_memory_stores=True, allowed_origins=(friend,)
     ))
     client = TestClient(app)

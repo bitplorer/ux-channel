@@ -28,7 +28,7 @@ def _ch(**kw):
         require_cap=True,
     )
     base.update(kw)
-    ch = Channel.boot(app, config=ChannelConfig.development(**base))
+    ch = Channel(app, config=ChannelConfig.development(**base))
     return app, ch
 
 

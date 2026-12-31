@@ -65,7 +65,7 @@ Peer is **verify-only**. Product mint is Channel (`registry.mint` /
 
 ```python
 from ux_channel import Channel, ChannelConfig
-ch = Channel.boot(config=ChannelConfig.development(secret="dev-" + "x" * 32))
+ch = Channel(config=ChannelConfig.development(secret="dev-" + "x" * 32))
 cap = ch.registry.mint("Cart.add", {"sku": "abc-123", "qty": 2})
 ```
 

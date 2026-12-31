@@ -18,7 +18,7 @@ from ux_channel.render.kit import (
 )
 
 app = FastAPI(title="uxchannel Channel DX demo")
-ch = Channel.boot(app, secret="dev-secret-key-32chars-minimum!!!!")
+ch = Channel(app, secret="dev-secret-key-32chars-minimum!!!!")
 
 
 def counter_view(n: int) -> str:

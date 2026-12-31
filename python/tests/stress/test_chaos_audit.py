@@ -14,7 +14,7 @@ SECRET = "chaos-audit-secret-key-32chars!!!!!"
 
 
 def test_multi_instance_region_actions_use_uid_method():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     class Card(Region):
         def render(self, ctx):
@@ -40,7 +40,7 @@ def test_multi_instance_region_actions_use_uid_method():
 
 def test_numeric_uid_segments_valid_action_names():
     validate_action_name("card.0.tap")
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     class Card(Region):
         def render(self, ctx):
@@ -58,7 +58,7 @@ def test_numeric_uid_segments_valid_action_names():
 
 
 def test_form_cannot_override_sealed_trust_args():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on(name="F.save")
     def save(title: str = "", body: str = ""):
@@ -80,7 +80,7 @@ def test_form_cannot_override_sealed_trust_args():
 
 
 def test_once_cap_concurrent_single_success():
-    ch = Channel.boot(
+    ch = Channel(
         secret=SECRET,
         config=ChannelConfig.development(secret=SECRET, allow_memory_stores=True),
     )
@@ -103,7 +103,7 @@ def test_once_cap_concurrent_single_success():
 
 
 def test_production_internal_error_does_not_leak_exception():
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.production(secret=SECRET, allow_memory_stores=True)
     )
 
@@ -120,7 +120,7 @@ def test_production_internal_error_does_not_leak_exception():
 
 def test_fastapi_action_and_batch_smoke():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app, config=ChannelConfig.development(secret=SECRET, allow_memory_stores=True)
     )
 

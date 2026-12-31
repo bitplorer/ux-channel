@@ -30,7 +30,7 @@ from ux_channel.render.kit import (
 
 app = FastAPI(title="ux_dom-dashboard")
 SECRET = "dashboard-secret-key-32chars-min!!!!"
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(secret=SECRET, allow_memory_stores=True),
 )

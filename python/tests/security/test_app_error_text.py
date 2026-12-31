@@ -24,7 +24,7 @@ def fails(*args, **kwargs):
 
 @pytest.fixture
 def ch():
-    channel = Channel(
+    channel = Channel.from_registry(
         ActionRegistry.from_config(ChannelConfig.development(
             secret="app-error-text-secret-32-chars-min", allow_memory_stores=True,
             require_cap=False, cek="off",
@@ -67,8 +67,8 @@ def test_auth_resolver(ch, caplog, how):
 
 
 @pytest.mark.parametrize("make", [
-    lambda **kw: Channel(ActionRegistry.from_config(ChannelConfig.development(allow_memory_stores=True, **kw))),
-    lambda **kw: Channel.boot(**kw),
+    lambda **kw: Channel.from_registry(ActionRegistry.from_config(ChannelConfig.development(allow_memory_stores=True, **kw))),
+    lambda **kw: Channel(**kw),
 ])
 def test_development_keeps_the_text_of_an_action_in_the_log(make, caplog):
     ch = make(secret="app-error-text-secret-32-chars-min", require_cap=False, cek="off")

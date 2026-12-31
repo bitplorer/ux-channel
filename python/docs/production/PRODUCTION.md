@@ -36,7 +36,7 @@ from fastapi import FastAPI
 from ux_channel import Channel, ChannelConfig
 
 app = FastAPI()
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]),
 )
@@ -49,7 +49,7 @@ Or environment-driven:
 
 ```python
 cfg = ChannelConfig.from_env()  # UX_CHANNEL_*
-ch = Channel.boot(app, config=cfg)
+ch = Channel(app, config=cfg)
 ```
 
 ## Start uvicorn with `--reset-contextvars`
@@ -82,7 +82,7 @@ and changes only what a variable sets; an empty one counts as not set. Switches 
 |----------|---------|
 | `UX_CHANNEL_SECRET` | **Required** HMAC secret (≥32) |
 | `REDIS_URL` | **Required** unless you pass shared stores or set `allow_memory_stores=True` (one worker) |
-| `UX_CHANNEL_ENV` | `production` / `development`. Counts wherever the code names no environment. Not set: `from_env()` takes `production`, `Channel.boot(secret=…)` takes `development` and logs a warning. Development is open, also with a secret: no `X-Channel` header needed, no limit per address. Not for a server that strangers can reach |
+| `UX_CHANNEL_ENV` | `production` / `development`. Counts wherever the code names no environment. Not set: `from_env()` takes `production`, `Channel(secret=…)` takes `development` and logs a warning. Development is open, also with a secret: no `X-Channel` header needed, no limit per address. Not for a server that strangers can reach |
 | `UX_CHANNEL_PATH` | Control-plane mount (default **`/ux-channel`**; not `/_uid`) |
 | `UX_CHANNEL_MAX_REQUEST_BYTES` | Largest body of any POST route, forms and MCP calls included (default 256000); of `/upload` it limits the Intent, not the files. Counted while it arrives; more is a 413. It does not cover a form or stream that your own middleware or dependency reads first, nor how long a slow body may take: limit those in your proxy |
 | `UX_CHANNEL_MAX_UPLOADS`, `UX_CHANNEL_MAX_UPLOADS_PER_VISITOR`, `UX_CHANNEL_UPLOAD_MIN_BYTES_PER_S` | Uploads at once per worker (default 8) and of one visitor (2), and the lowest speed (32000). Leave room for them in the temporary folder. See [Files](../asgi/FASTAPI.md#files) |
@@ -124,7 +124,7 @@ from ux_dom import Document
 from ux_dom.runtime import XElement, Htmx, Csp, Channel as ChannelScripts
 
 document = Document(...).use(XElement(), Htmx(), Csp.auto(), ChannelScripts.optional())
-# ChannelScripts is UxChannelRuntime — tags only; Channel.boot still owns /ux-channel
+# ChannelScripts is UxChannelRuntime — tags only; Channel(app) still owns /ux-channel
 ```
 
 See [STACK.md](../start/STACK.md). CSRF: host meta optional; **`X-Channel: 1` always**.

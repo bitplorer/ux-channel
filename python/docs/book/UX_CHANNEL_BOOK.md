@@ -30,7 +30,7 @@ Golden rule: **caps carry ids; loaders re-read truth; morph only what changed.**
 See [../GOLDEN_PATH.md](../start/GOLDEN_PATH.md) and [../FASTAPI.md](../asgi/FASTAPI.md).
 
 ```python
-ch = Channel.boot(app, config=ChannelConfig.development(secret="…", allow_memory_stores=True))
+ch = Channel(app, config=ChannelConfig.development(secret="…", allow_memory_stores=True))
 
 @ch.region
 def badge(ctx): ...

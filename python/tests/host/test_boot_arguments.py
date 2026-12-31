@@ -1,4 +1,4 @@
-"""Every argument of Channel.boot / create_channel works or raises; none is dropped."""
+"""Every argument of Channel(app) / create_channel works or raises; none is dropped."""
 
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ def _cfg(**kw) -> ChannelConfig:
 
 
 def _boot(app, **kw):
-    return Channel.boot(app, **kw).registry
+    return Channel(app, **kw).registry
 
 
 def _create(app, **kw):
@@ -159,16 +159,16 @@ def test_the_removed_expose_internal_errors_raises(boot, more, value):
 
 
 def test_boot_without_secret_uses_path_and_require_cap():
-    ch = Channel.boot(path="/x", require_cap=False)
+    ch = Channel(path="/x", require_cap=False)
     assert ch.path == "/x"
     assert ch.config.require_cap is False
 
 
 def test_boot_without_a_config_takes_config_fields():
-    ch = Channel.boot(secret=SECRET, action_timeout_s=5.0, max_ops=5)
+    ch = Channel(secret=SECRET, action_timeout_s=5.0, max_ops=5)
     assert (ch.registry.action_timeout_s, ch.registry.max_ops) == (5.0, 5)
     with pytest.raises(TypeError, match="no_such_option: unknown option"):
-        Channel.boot(secret=SECRET, no_such_option=1)
+        Channel(secret=SECRET, no_such_option=1)
 
 
 @both
@@ -243,18 +243,18 @@ def test_a_start_that_fails_adds_no_routes(host, app_type):
     app = app_type()
     before, lifespan = list(app.routes), app.router.lifespan_context
     with pytest.raises(ModuleNotFoundError):
-        Channel.boot(app, host=host, config=_cfg(regions="no_such_package"))
+        Channel(app, config=_cfg(regions="no_such_package"))
     assert (app.routes, app.router.lifespan_context) == (before, lifespan)
-    ch = Channel.boot(app, host=host, config=_cfg())
+    ch = Channel(app, config=_cfg())
     assert app.state.ux_channel_registry is ch.registry
 
 
 def test_a_start_with_the_wrong_host_can_be_tried_again():
     app = Starlette()
     with pytest.raises(AttributeError):
-        Channel.boot(app, config=_cfg())
+        Channel(app, config=_cfg())
     assert app.routes == []
-    Channel.boot(app, host="starlette", config=_cfg())
+    Channel(app, config=_cfg())
     assert TestClient(app).get("/ux-channel/health").status_code == 200
 
 
@@ -263,22 +263,22 @@ def test_a_mount_with_a_wrong_path_adds_no_routes(option):
     app = FastAPI()
     before, lifespan = list(app.routes), app.router.lifespan_context
     with pytest.raises((AssertionError, ValueError)):
-        Channel.boot(app, environment="development", **option)
+        Channel(app, environment="development", **option)
     assert (app.routes, app.router.lifespan_context) == (before, lifespan)
 
 
 @hosts
 def test_two_channels_of_one_app_need_two_paths(host, app_type):
     app = app_type()
-    Channel.boot(app, host=host, config=_cfg())
+    Channel(app, config=_cfg())
     before = list(app.routes)
     with pytest.raises(ValueError, match="another Channel answers at /ux-channel"):
-        Channel.boot(app, host=host, config=_cfg())
+        Channel(app, config=_cfg())
     assert app.routes == before
-    Channel.boot(app, host=host, config=_cfg(path="/second"))
+    Channel(app, config=_cfg(path="/second"))
     assert TestClient(app).get("/second/health").status_code == 200
 
 
 def test_production_boot_without_secret_raises():
     with pytest.raises(ValueError, match="secret"):
-        Channel.boot(environment="production")
+        Channel(environment="production")

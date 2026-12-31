@@ -540,7 +540,7 @@ def render_preset_py(spec: dict[str, Any]) -> str:
         "        **mount_kwargs: Any,",
         "    ) -> None:",
         "        if ch is None:",
-        '            raise ValueError("requires Channel from Channel.boot")',
+        '            raise ValueError("requires Channel from Channel(app)")',
         "        self.ch = ch",
         "        # props = only package fields (contract mount_props + free kwargs)",
         "        base = dict(props or {})",

@@ -11,7 +11,7 @@ from ux_channel.host.state_planes import ClientSafetyError
 
 def _st(**kw):
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret="x" * 40, allow_memory_stores=True, require_cap=False

@@ -46,7 +46,7 @@ def test_every_backend_and_the_doctor_see_the_redis_of_the_channel(where, one_re
         start["redis_url"] = url
     elif where == "config":
         start["config"] = ChannelConfig.production("test-only-0123456789-abcdefghijklm", redis_url=url)
-    ch = Channel.boot(**start)
+    ch = Channel(**start)
     used = [ch.registry.nonce_store, ch.state, ch.webrtc.store(), attach_outbox(ch)]
     assert [type(x).__name__ for x in used] == [
         "RedisNonceStore", "RedisStateStore", "RedisRtcStore", "RedisIntentOutbox"
@@ -60,7 +60,7 @@ def test_doctor_goes_with_own_shared_stores(one_redis, monkeypatch):
         "nonce_store": RedisNonceStore("redis://cache"),
         "idempotency_store": RedisIdempotencyStore("redis://cache"),
     }
-    assert Channel.boot(config=ChannelConfig.production("test-only-0123456789-abcdefghijklm"), **stores).doctor()["go"]
+    assert Channel(config=ChannelConfig.production("test-only-0123456789-abcdefghijklm"), **stores).doctor()["go"]
 
 
 def test_doctor_go_with_redis_url():

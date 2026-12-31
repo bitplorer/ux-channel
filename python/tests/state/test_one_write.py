@@ -83,7 +83,7 @@ def test_a_second_revoke_keeps_an_end_and_never_a_shorter_one(store):
 @pytest.mark.parametrize("write", ["set", "add"])
 def test_a_visitor_value_is_never_kept_without_an_end(store, write):
     config = ChannelConfig.development(secret="s" * 40, allow_memory_stores=True, session_ttl_s=600)
-    ch = Channel.boot(config=config, state=store)
+    ch = Channel(config=config, state=store)
     cell = state(ch).session("n", 0)
     with as_visitor("alice"):
         with _stops_after_one_write(store):
@@ -94,7 +94,7 @@ def test_a_visitor_value_is_never_kept_without_an_end(store, write):
 
 
 def test_a_channel_without_a_config_keeps_visitor_values():
-    ch = Channel(ActionRegistry(secret="s" * 40))
+    ch = Channel.from_registry(ActionRegistry(secret="s" * 40))
     assert ch.config is None
     with as_visitor("alice"):
         assert state(ch).session("n", 0).add(5) == 5

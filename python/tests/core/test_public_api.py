@@ -21,11 +21,11 @@ class TestPublicApi(unittest.TestCase):
         self.assertEqual(Channel.public_api_names(), CHANNEL_PUBLIC_API)
         for name in CHANNEL_PUBLIC_API:
             if name == "boot":
-                self.assertTrue(callable(Channel.boot))
+                self.assertTrue(callable(Channel(app)))
             # others need instance
 
     def test_public_api_on_instance(self):
-        ch = Channel.boot(
+        ch = Channel(
             FastAPI(),
             config=ChannelConfig.development(
                 secret="dev-secret-key-32chars-minimum!!!!",

@@ -18,7 +18,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 def _boot(**kwargs):
     """Headless boot without Cap Host — these tests pin the store plane."""
     cfg = ChannelConfig.development(secret=SECRET, cek="off")
-    return Channel.boot(config=cfg, **kwargs)
+    return Channel(config=cfg, **kwargs)
 
 
 def _inc_in_child(path: str, n: int) -> None:

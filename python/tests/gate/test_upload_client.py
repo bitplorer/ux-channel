@@ -98,7 +98,7 @@ def test_the_browser_says_what_the_server_would_say():
 
 
 def test_a_control_names_the_files_that_its_action_takes():
-    ch = Channel.boot(FastAPI(), config=ChannelConfig.development(secret="upload-client-secret-32-bytes-ok!"))
+    ch = Channel(FastAPI(), config=ChannelConfig.development(secret="upload-client-secret-32-bytes-ok!"))
     ch.on("Doc.add", uploads=Uploads("files", max_bytes=20, max_files=3, types=(".PDF",)))(
         lambda files: Result.success()
     )

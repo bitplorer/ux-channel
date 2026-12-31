@@ -34,7 +34,7 @@ if os.environ.get("LIVEKIT_URL"):
     )
 
 app = FastAPI(title="media bridge")
-ch = Channel.boot(app, config=cfg)
+ch = Channel(app, config=cfg)
 
 
 @app.get("/health")

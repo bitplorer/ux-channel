@@ -66,7 +66,7 @@ from ux_channel import Channel, ChannelConfig, morph, toast
 from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI()
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(secret="dev-" + "x" * 32),
 )
@@ -195,7 +195,7 @@ from fastapi import FastAPI
 from ux_channel import Channel, ChannelConfig
 
 app = FastAPI()
-ch = Channel.boot(app, config=ChannelConfig.development(secret="dev-" + "x" * 32))
+ch = Channel(app, config=ChannelConfig.development(secret="dev-" + "x" * 32))
 
 @ch.on
 def add(sku: str = "tee"):
@@ -255,7 +255,7 @@ print(uid_attr("Cart:badge"))
 
 <a id="ch-create"></a>
 
-Returns (ActionRegistry, PluginHub). Prefer Channel.boot on day 1. Production: ChannelConfig.from_env(), never development(secret=) in prod.
+Returns (ActionRegistry, PluginHub). Prefer Channel(app) on day 1. Production: ChannelConfig.from_env(), never development(secret=) in prod.
 
 ```python
 from fastapi import FastAPI
@@ -268,7 +268,7 @@ registry, hub = create_channel(
     host="fastapi",
 )
 print(type(registry).__name__)
-# Day-1 still prefers Channel.boot. create_channel is the factory when you
+# Day-1 still prefers Channel(app). create_channel is the factory when you
 # already have a host and want ActionRegistry + PluginHub explicitly.
 ```
 
@@ -281,7 +281,7 @@ state(ch) attaches ChannelState as ch.st. Not a database. Client persist is allo
 ```python
 from ux_channel import state
 
-# After Channel.boot(...):
+# After Channel(...):
 st = state(ch, allow=["ui.theme"])
 n = st.session("n", 0)    # per visitor: keyed by the action's Cap subject
 hits = st.shared("hits", 0)  # one value for every visitor

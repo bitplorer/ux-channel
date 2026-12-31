@@ -24,7 +24,7 @@ FORGED = {
 
 
 def _channel(cek: str) -> tuple[Channel, list]:
-    ch = Channel.boot(config=ChannelConfig.development(secret=SECRET, cek=cek))
+    ch = Channel(config=ChannelConfig.development(secret=SECRET, cek=cek))
     seen: list = []
 
     @ch.registry.action("Doc.edit")
@@ -91,7 +91,7 @@ def test_client_principal_or_subject_in_args_never_reaches_verified(cek):
 
 
 def test_no_cap_means_no_verified_context():
-    ch = Channel.boot(
+    ch = Channel(
         config=ChannelConfig.development(secret=SECRET, cek="off", require_cap=False)
     )
     seen: list = []

@@ -17,7 +17,7 @@ cfg = ChannelConfig.development(
     observe="otel",
     require_cap=False,
 )
-ch = Channel.boot(app, config=cfg)
+ch = Channel(app, config=cfg)
 
 get_tracer().configure(TraceConfig(enabled=True, retain=200, capture_payloads=False))
 setup_otel(service_name="ux_channel_live_full")

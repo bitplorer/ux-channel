@@ -35,7 +35,7 @@ def boot(secret, token, redis_url=None, path="/ux-channel"):
         agent_rooms=("desk",),
         rate_limit_per_minute=0,
     )
-    Channel.boot(app, config=config)
+    Channel(app, config=config)
     return TestClient(app, base_url=f"http://testserver{path}")
 
 

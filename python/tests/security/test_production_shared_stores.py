@@ -38,7 +38,7 @@ def _one_redis(monkeypatch):
 
 
 def _boot(cfg, **kw):
-    return Channel.boot(config=cfg, **kw).registry
+    return Channel(config=cfg, **kw).registry
 
 
 def _create(cfg, **kw):
@@ -60,7 +60,7 @@ def _mount_only(cfg):
 def _assign_later(cfg):
     reg = ActionRegistry(SECRET)
     reg.nonce_store, reg.idempotency_store = RedisNonceStore(URL), RedisIdempotencyStore(URL)
-    return Channel(reg, config=cfg).registry
+    return Channel.from_registry(reg, config=cfg).registry
 
 
 def _nonce():
@@ -154,8 +154,8 @@ def test_mounting_a_registry_without_a_config_is_checked_too(cfg, mount, app):
 def test_a_channel_checks_a_registry_without_a_config(cfg):
     """``Channel`` gives a registry without stores memory ones, so it has to ask first."""
     with pytest.raises(ValueError, match=f"missing: {both}"):
-        Channel(ActionRegistry(SECRET), config=cfg)
-    Channel(ActionRegistry(SECRET, **_nonce(), **_idem()), config=cfg)
+        Channel.from_registry(ActionRegistry(SECRET), config=cfg)
+    Channel.from_registry(ActionRegistry(SECRET, **_nonce(), **_idem()), config=cfg)
 
 
 def test_the_message_names_the_store_that_a_shared_state_can_give(tmp_path):
@@ -175,10 +175,10 @@ def test_the_message_names_the_store_that_a_shared_state_can_give(tmp_path):
     _from_config,
     lambda cfg: mount_channel(FastAPI(), ActionRegistry(SECRET), config=cfg),
     lambda cfg: mount_channel(
-        FastAPI(), Channel(ActionRegistry(SECRET), config=cfg).registry, config=cfg
+        FastAPI(), Channel.from_registry(ActionRegistry(SECRET), config=cfg).registry, config=cfg
     ),
     lambda cfg: mount_channel(
-        FastAPI(), Channel(ActionRegistry.from_config(cfg)).registry, config=cfg
+        FastAPI(), Channel.from_registry(ActionRegistry.from_config(cfg)).registry, config=cfg
     ),
 ], ids=["boot", "create_channel", "from_config", "mount only", "Channel", "Channel without config"])
 def test_one_worker_may_opt_in_to_memory_and_the_log_says_so_once(cfg, setup, caplog):

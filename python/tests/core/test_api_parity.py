@@ -107,7 +107,7 @@ class TestLayerImports(unittest.TestCase):
         from ux_channel import Channel, ChannelConfig
 
         app = FastAPI()
-        ch = Channel.boot(
+        ch = Channel(
             app,
             config=ChannelConfig.development(
                 secret="dev-secret-key-32chars-minimum!!!!",

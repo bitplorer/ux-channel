@@ -32,7 +32,7 @@ STATIC = Path(__file__).resolve().parent / "static"
 app = FastAPI(title="ux-dom + uxchannel · Chart.js")
 app.mount("/demo-static", StaticFiles(directory=str(STATIC)), name="demo-static")
 
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",

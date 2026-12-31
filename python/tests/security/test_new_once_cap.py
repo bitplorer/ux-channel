@@ -25,7 +25,7 @@ def app():
 def ch(request, app):
     if request.param == "require":
         pytest.importorskip("cek_host")
-    return Channel.boot(app, config=ChannelConfig.development("s" * 40, cek=request.param))
+    return Channel(app, config=ChannelConfig.development("s" * 40, cek=request.param))
 
 
 @pytest.fixture(params=["sync", "async"])

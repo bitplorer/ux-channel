@@ -67,7 +67,7 @@ def pattern_raise_action_error(reg: ActionRegistry) -> Result:
 def _boot_channel() -> Channel:
     from fastapi import FastAPI
 
-    return Channel.boot(
+    return Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="error-examples-secret-key-32chars!!!",

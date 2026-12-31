@@ -32,7 +32,7 @@ def _boot(policy: str):
         observe="off",
         allow_memory_stores=True,
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     fake = fakeredis.FakeRedis(decode_responses=True)
     bus = RedisPushBus(fake)
     bus.morph_html_policy = policy

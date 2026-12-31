@@ -55,7 +55,7 @@ def _boot(redis_url=None, path="/ux-channel", secret=SECRET, **extra):
         webrtc_enabled=True, webrtc_require_ticket=True, **extra,
     )
     app = FastAPI()
-    return Channel.boot(app, config=cfg), app
+    return Channel(app, config=cfg), app
 
 
 def _ws(ch, app, query):
@@ -251,11 +251,11 @@ def test_production_boot_warns_when_revokes_stay_in_the_process(
     server, caplog, monkeypatch, tmp_path
 ):
     prod = {"secret": SECRET, "allow_memory_stores": True}
-    Channel.boot(config=ChannelConfig.production(**prod))
+    Channel(config=ChannelConfig.production(**prod))
     assert "a ticket or subject revoked on one worker still works on the others" in caplog.text
     caplog.clear()
     monkeypatch.setenv("UXCOMPOSE_STATE_STORE", str(tmp_path / "state.sqlite"))
-    Channel.boot(config=ChannelConfig.production(**prod))
+    Channel(config=ChannelConfig.production(**prod))
     assert "revoked" not in caplog.text
 
 
@@ -568,4 +568,4 @@ def test_a_state_store_that_cannot_keep_a_revoke_is_refused_at_the_start(change)
 
     Shared.change = change
     with pytest.raises(TypeError, match=r"^Shared\.change must take ttl_s="):
-        Channel.boot(config=ChannelConfig.development(SECRET), state=Shared())
+        Channel(config=ChannelConfig.development(SECRET), state=Shared())

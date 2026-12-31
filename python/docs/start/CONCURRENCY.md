@@ -18,7 +18,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 Write normal code:
 
 ```python
-ch = Channel.boot(app, config=ChannelConfig.development(secret="…"))
+ch = Channel(app, config=ChannelConfig.development(secret="…"))
 result = ch.registry.dispatch(intent)
 # or HTTP / regions / controls as usual
 ```

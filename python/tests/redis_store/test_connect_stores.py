@@ -35,7 +35,7 @@ STORES = {
     "RedisRevocationStore": lambda reg: reg.revocations.store,
     "RedisRateLimiter": lambda reg: reg.action_limiter,
     "RedisRtcStore": get_rtc_store,
-    "RedisIntentOutbox": lambda reg: attach_outbox(Channel(reg, config=reg.config)),
+    "RedisIntentOutbox": lambda reg: attach_outbox(Channel.from_registry(reg, config=reg.config)),
 }
 FASTAPI_ONLY = {  # the Starlette host has no live routes
     "RedisPushBackend": lambda reg: reg.push_bus.backend,
@@ -72,7 +72,7 @@ def _starlette_bare(cfg):
 
 # create_channel without a config takes another branch; it has no MCP routes.
 STARTS = {
-    "boot": lambda cfg, **kw: Channel.boot(FastAPI(), config=cfg, **kw).registry,
+    "boot": lambda cfg, **kw: Channel(FastAPI(), config=cfg, **kw).registry,
     "create_channel": lambda cfg, **kw: create_channel(config=cfg, app=FastAPI(), **kw)[0],
     "create_channel, no config": lambda cfg, **kw: create_channel(SECRET, app=FastAPI(), **kw)[0],
     "from_config + mount": _from_config,
@@ -140,7 +140,7 @@ def test_what_own_stores_without_a_url_leave_in_each_worker(shared_state, tmp_pa
         SECRET, mount_agent_mcp=True, agent_token="t" * 32, agent_principal=Principal(id="agent")
     )
     app = FastAPI()
-    ch = Channel.boot(app, config=cfg, state=state, **own)
+    ch = Channel(app, config=cfg, state=state, **own)
     try:
         per_worker = {
             name for name, get in [*STORES.items(), *FASTAPI_ONLY.items(), ("state", lambda _: ch.state)]
@@ -168,7 +168,7 @@ def test_what_own_stores_without_a_url_leave_in_each_worker(shared_state, tmp_pa
 
 def test_the_doctor_has_no_such_hint_with_a_redis(monkeypatch):
     monkeypatch.setattr("ux_channel.host.channel._ping_redis", lambda url: None)
-    ch = Channel.boot(FastAPI(), config=ChannelConfig.production(SECRET, redis_url=URL))
+    ch = Channel(FastAPI(), config=ChannelConfig.production(SECRET, redis_url=URL))
     get_rtc_store(ch.registry), attach_outbox(ch)
     assert [r["ok"] for r in ch.doctor()["checks"] if r["name"] == "one_process"] == [True]
 
@@ -190,18 +190,18 @@ def test_the_doctor_sees_a_memory_store_behind_a_class_of_the_app(production):
     class Carts(MemoryStateStore):
         pass
 
-    ch = Channel.boot(FastAPI(), config=production, state=Carts())
+    ch = Channel(FastAPI(), config=production, state=Carts())
     assert _kept_here(ch) == {"state"}
     ch.registry.revocations.store = StateRevocationStore(ch.state)
     assert _kept_here(ch) == {"state", "revoked tickets"}
 
 
 def test_the_doctor_judges_each_channel_by_its_own_state(production):
-    first = Channel.boot(FastAPI(), config=production)
-    second = Channel(first.registry, state=MemoryStateStore())
+    first = Channel(FastAPI(), config=production)
+    second = Channel.from_registry(first.registry, state=MemoryStateStore())
     assert _kept_here(first) == set()
     assert _kept_here(second) == {"state"}
-    third = Channel(Channel.boot(config=production, state=MemoryStateStore()).registry, state=first.state)
+    third = Channel.from_registry(Channel(config=production, state=MemoryStateStore()).registry, state=first.state)
     assert _kept_here(third) == set()
 
 
@@ -220,7 +220,7 @@ def test_no_redis_class_is_missing_in_the_table():
 @pytest.mark.parametrize("again", [
     lambda reg, cfg: mount_channel(FastAPI(), reg, config=cfg),
     lambda reg, cfg: starlette_host.mount_channel(Starlette(), reg, config=cfg),
-    lambda reg, cfg: Channel(reg, config=cfg),
+    lambda reg, cfg: Channel.from_registry(reg, config=cfg),
 ], ids=["FastAPI", "Starlette", "Channel"])
 def test_a_second_url_for_one_registry_is_an_error_without_the_urls(again, monkeypatch):
     other = ChannelConfig.development(SECRET, redis_url=OTHER)

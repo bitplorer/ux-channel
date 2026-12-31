@@ -54,7 +54,7 @@ The product is Intent → Result. HTTP is optional.
 ```python
 from ux_channel import Channel, ChannelConfig, Intent
 
-ch = Channel.boot(config=ChannelConfig.development(secret="dev-" + "x" * 32))
+ch = Channel(config=ChannelConfig.development(secret="dev-" + "x" * 32))
 
 @ch.on
 def ping():
@@ -70,7 +70,7 @@ from fastapi import FastAPI
 from ux_channel import Channel, ChannelConfig
 
 app = FastAPI()
-ch = Channel.boot(app, config=ChannelConfig.development(secret="dev-" + "x" * 32))
+ch = Channel(app, config=ChannelConfig.development(secret="dev-" + "x" * 32))
 
 @ch.on
 def ping():

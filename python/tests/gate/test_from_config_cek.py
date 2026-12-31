@@ -1,4 +1,4 @@
-"""from_config is the Cap door — same machine as Channel.boot."""
+"""from_config is the Cap door — same machine as Channel(app)."""
 
 from __future__ import annotations
 

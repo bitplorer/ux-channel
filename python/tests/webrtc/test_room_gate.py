@@ -78,7 +78,7 @@ def _fresh_store(request, monkeypatch):
 
 def _boot(client="testclient", trusted_proxy=False, **extra):
     app = FastAPI()
-    ch = Channel.boot(config=ChannelConfig.production(
+    ch = Channel(config=ChannelConfig.production(
         secret="prod-secret-key-at-least-32-chars!!", allow_memory_stores=True,
         whip_enabled=True, sfu_provider="livekit", sfu_url="wss://sfu.example",
         sfu_api_key="key", sfu_api_secret="secret-secret-secret-secret-1234", **extra,
@@ -122,7 +122,7 @@ def test_every_room_route_refuses_what_the_ticket_does_not_cover(route):
 def test_another_site_needs_an_allowed_origin_also_in_development(route):
     for allowed, status in (((), {403}), (("https://evil.example",), {200, 202, 404})):
         app = FastAPI()
-        ch = Channel.boot(app, config=ChannelConfig.development(
+        ch = Channel(app, config=ChannelConfig.development(
             "dev-secret-key-at-least-32-chars!!!", webrtc_require_ticket=True, allowed_origins=allowed,
             whip_enabled=True, sfu_provider="livekit", sfu_url="wss://sfu.example",
             sfu_api_key="key", sfu_api_secret="secret-secret-secret-secret-1234",
@@ -493,7 +493,7 @@ def test_workers_share_the_room_limit_and_a_dead_redis_refuses(monkeypatch):
         secret="dev-secret-key-32chars-minimum!!!!", webrtc_rate_per_minute=1, webrtc_rate_burst=2
     )
     one, two = (
-        Channel.boot(FastAPI(), config=cfg, redis_url="redis://cache").registry.rtc_limiter
+        Channel(FastAPI(), config=cfg, redis_url="redis://cache").registry.rtc_limiter
         for _ in range(2)
     )
     allowed = [webrtc.allow_rtc_traffic(w, client_key="ip")[0] for w in (one, two, one)]

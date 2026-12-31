@@ -7,7 +7,7 @@ from ux_channel.bridge.bridge_style import merge_host_style
 
 
 def _ch():
-    return Channel.boot(
+    return Channel(
         FastAPI(),
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

@@ -62,7 +62,7 @@ def test_an_agent_is_told_the_id_itself():
 
 @pytest.mark.parametrize("uid", IDS)
 def test_a_region_that_is_there_is_not_wrapped_again(uid):
-    ch = Channel.boot(secret="s" * 32)
+    ch = Channel(secret="s" * 32)
     own, bare = html("data-channel-id", uid), "<i>data-channel-id=&quot;x&quot;</i>"
     assert ch.patch({uid: own}).ops[0]["html"] == own
     assert ch.patch({uid: bare}).ops[0]["html"] == ch.wrap(uid, bare)

@@ -40,7 +40,7 @@ def _boot(policy: str | None = "off", hosts: tuple[str, ...] = ()):
     if policy is not None:
         kwargs["morph_html_policy"] = policy
     cfg = ChannelConfig.development(**kwargs)  # type: ignore[arg-type]
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     return app, ch
 
 

@@ -95,7 +95,7 @@ _SCAFFOLD = "\n".join(
         "from ux_channel.render.kit import demo_button, demo_page",
         "",
         'app = FastAPI(title="uxchannel app")',
-        'ch = Channel.boot(app, config=ChannelConfig.development(secret="{secret}", allow_memory_stores=True))',
+        'ch = Channel(app, config=ChannelConfig.development(secret="{secret}", allow_memory_stores=True))',
         "",
         "",
         "@ch.region",
@@ -232,7 +232,7 @@ def cmd_doctor(args: argparse.Namespace) -> int:
             allow_memory_stores=True,
             webrtc_enabled=True,
         )
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
     import json
 
     report = ch.doctor()

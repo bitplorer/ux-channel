@@ -155,7 +155,7 @@ def test_a_failed_sfu_token_is_logged(monkeypatch, caplog, error):
 @pytest.mark.parametrize("error", [PermissionError, ValueError])
 def test_mcp_session_store_error_text_never_reaches_the_client(monkeypatch, error):
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.development(
+    ch = Channel(app, config=ChannelConfig.development(
         secret=SECRET, allow_memory_stores=True, mount_agent_mcp=True, agent_token="tok",
         agent_principal=Principal(id="bot"),
     ))
@@ -239,7 +239,7 @@ def test_rtc_room_full_still_tells_the_peer():
 def _boot(**limits):
     app = FastAPI()
     cfg = ChannelConfig.development(secret=SECRET, enforce_same_origin=False, **limits)
-    Channel.boot(app, config=cfg)
+    Channel(app, config=cfg)
     return TestClient(app)
 
 
@@ -260,7 +260,7 @@ def _create_then_mount(app, cfg):
 
 
 STARTS = {
-    "boot": lambda app, cfg: Channel.boot(app, config=cfg),
+    "boot": lambda app, cfg: Channel(app, config=cfg),
     "create_channel": lambda app, cfg: create_channel(config=cfg, app=app),
     "create_channel, mounted later": _create_then_mount,
     "from_config": lambda app, cfg: mount_channel(
@@ -314,7 +314,7 @@ def test_visitors_behind_a_proxy_count_apart_only_when_it_is_trusted(trusted_pro
     cfg = ChannelConfig.development(
         secret=SECRET, enforce_same_origin=False, ws_connect_per_minute=2, ws_messages_per_minute=1
     )
-    Channel.boot(app, config=cfg, trusted_proxy=trusted_proxy)
+    Channel(app, config=cfg, trusted_proxy=trusted_proxy)
     client = TestClient(app)
 
     def visit(address):

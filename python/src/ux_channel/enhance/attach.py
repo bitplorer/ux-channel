@@ -1,6 +1,6 @@
 """Attach the enhancement plane onto a Channel instance.
 
-Does **not** grow root public API. ``Channel.boot`` calls it; so can you.
+Does **not** grow root public API. ``Channel(app)`` calls it; so can you.
 
 Provides:
   - ch.enhance.handshake  — HandshakeRegistry

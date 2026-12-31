@@ -30,7 +30,7 @@ def _boot(**kw: Any) -> tuple[FastAPI, Channel, TestClient]:
         require_channel_header=False,
     )
     base.update(kw)
-    ch = Channel.boot(app, config=ChannelConfig.development(**base))
+    ch = Channel(app, config=ChannelConfig.development(**base))
     return app, ch, TestClient(app)
 
 

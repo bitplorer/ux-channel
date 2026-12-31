@@ -10,7 +10,7 @@ from ux_channel.bridges import ConfettiBridge, CountUpBridge
 from ux_channel.render.kit import attr_string, demo_scripts
 
 app = FastAPI(title="js-enterprise-live")
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="enterprise-live-dom-secret-key-32b!",

@@ -19,7 +19,7 @@ def test_diagnose_security_posture():
         webrtc_require_ticket=True,
     )
 
-    d = Channel.boot(config=cfg).webrtc.diagnose()
+    d = Channel(config=cfg).webrtc.diagnose()
     assert d["dtls_pinning"] is False
     assert d["security"]["dtls_cert_pinning"] == "unsupported_in_browser_webrtc"
     assert d["security"]["tickets"] is True

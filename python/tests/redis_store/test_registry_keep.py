@@ -105,7 +105,7 @@ def test_an_async_close_and_a_name_twice_are_errors():
 def test_the_doctor_names_what_each_worker_has_for_itself(monkeypatch, shared):
     monkeypatch.setattr("ux_channel.host.channel._ping_redis", lambda url: None)
     config = ChannelConfig.production(SECRET, redis_url="redis://127.0.0.1:6390/3")
-    ch = Channel.boot(FastAPI(), config=config)
+    ch = Channel(FastAPI(), config=config)
     ch.registry.keep("chat rooms", object(), shared=shared)
     (row,) = [r for r in ch.doctor()["checks"] if r["name"] == "one_process"]
     assert (row["ok"], "chat rooms" in row["detail"]) == (shared, not shared)
@@ -113,7 +113,7 @@ def test_the_doctor_names_what_each_worker_has_for_itself(monkeypatch, shared):
 
 
 def test_the_doctor_tells_what_redis_shares_from_what_an_add_on_keeps():
-    ch = Channel.boot(FastAPI(), config=ChannelConfig.production(SECRET, allow_memory_stores=True))
+    ch = Channel(FastAPI(), config=ChannelConfig.production(SECRET, allow_memory_stores=True))
     ch.registry.keep("chat rooms", object(), shared=False)
     (row,) = [r for r in ch.doctor()["checks"] if r["name"] == "one_process"]
     assert "set REDIS_URL; a shared state= covers" in row["detail"]

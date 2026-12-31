@@ -14,8 +14,8 @@ from ux_channel.host.registry import ActionRegistry
 SECRET = "Zr8-kQ2vX_1mB7tLw5cN9pYd3hJf6gSA"
 MEMORY = {"allow_memory_stores": True}
 WAYS = {
-    "boot": lambda **kw: Channel.boot(FastAPI(), secret=SECRET, **MEMORY, **kw).registry.config,
-    "boot without an app": lambda **kw: Channel.boot(secret=SECRET, **MEMORY, **kw).registry.config,
+    "boot": lambda **kw: Channel(FastAPI(), secret=SECRET, **MEMORY, **kw).registry.config,
+    "boot without an app": lambda **kw: Channel(secret=SECRET, **MEMORY, **kw).registry.config,
     "create_channel": lambda **kw: create_channel(app=FastAPI(), secret=SECRET, **MEMORY, **kw)[0].config,
 }
 every_way = pytest.mark.parametrize("build", WAYS.values(), ids=WAYS)
@@ -35,7 +35,7 @@ def test_an_argument_wins_over_the_variable(monkeypatch, build):
     assert build(environment="production").environment == "production"
 
 
-@pytest.mark.parametrize("build", [Channel.boot, create_channel])
+@pytest.mark.parametrize("build", [Channel(app), create_channel])
 def test_the_log_says_so_when_nobody_chose_development(monkeypatch, caplog, build):
     monkeypatch.delenv("UX_CHANNEL_ENV", raising=False)
     build(secret=SECRET, environment="development")
@@ -63,7 +63,7 @@ def test_a_config_wins_over_the_variable(monkeypatch):
     monkeypatch.setenv("UX_CHANNEL_ENV", "production")
     config = ChannelConfig.development(SECRET)
     for reg in (
-        Channel.boot(config=config).registry,
+        Channel(config=config).registry,
         create_channel(config=config)[0],
         ActionRegistry.from_config(config),
     ):

@@ -16,7 +16,7 @@ from ux_channel.transport.intent_sync import attach_intent_sync
 
 @pytest.fixture
 def ch():
-    ch = Channel.boot(FastAPI(), config=ChannelConfig.development("s" * 40, require_cap=False))
+    ch = Channel(FastAPI(), config=ChannelConfig.development("s" * 40, require_cap=False))
     attach_audit(ch)
     ch.ran = []
     return ch

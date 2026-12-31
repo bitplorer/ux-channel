@@ -27,7 +27,7 @@ def server(monkeypatch):
 
 def boot(path, max_peers, redis_url=None):
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.development(
+    ch = Channel(app, config=ChannelConfig.development(
         "dev-secret-key-32chars-minimum!!!!", path=path, webrtc_max_peers=max_peers, redis_url=redis_url
     ))
     return ch, TestClient(app)

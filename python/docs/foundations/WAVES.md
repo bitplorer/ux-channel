@@ -56,7 +56,7 @@ cfg = (
     .with_navigate_hosts("myapp.com")
     .with_redis(os.environ["REDIS_URL"])  # multi-worker
 )
-ch = Channel.boot(app, config=cfg)  # uses config.redis_url
+ch = Channel(app, config=cfg)  # uses config.redis_url
 
 ch.live.bind("public.rates", "ticker")
 # feeder:

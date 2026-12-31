@@ -6,7 +6,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 
 
 def test_control_trust_dict():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on
     def add(product_id: str = ""):
@@ -20,7 +20,7 @@ def test_control_trust_dict():
 
 
 def test_control_trust_field():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on
     def add_item(sku: str = ""):
@@ -31,7 +31,7 @@ def test_control_trust_field():
 
 
 def test_control_no_trust():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on
     def reset():
@@ -41,7 +41,7 @@ def test_control_no_trust():
 
 
 def test_control_surface_from_surface():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     assert not hasattr(ch, "bind")
     assert not hasattr(ch, "do")
     assert hasattr(ch, "control") and hasattr(ch, "on")

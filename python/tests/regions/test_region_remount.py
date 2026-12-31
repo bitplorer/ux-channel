@@ -12,7 +12,7 @@ from ux_channel.host import region_component
 
 @pytest.fixture
 def ch():
-    return Channel.boot(
+    return Channel(
         config=ChannelConfig.development(
             secret="region-remount-secret-32-bytes!!!!", allow_memory_stores=True
         )

@@ -349,7 +349,7 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="uxchannel WebSocket demo", lifespan=lifespan)
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret=SECRET,

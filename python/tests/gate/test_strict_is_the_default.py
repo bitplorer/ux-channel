@@ -38,7 +38,7 @@ def _same(left, right):
 @pytest.mark.parametrize("make", [ChannelConfig.development, ChannelConfig.production])
 def test_an_app_that_sets_nothing_is_strict_in_every_environment(make):
     config = make("test-only-0123456789-abcdefghijklm", allow_memory_stores=True, require_cap=False)
-    ch = Channel.boot(config=config)
+    ch = Channel(config=config)
 
     @ch.on("Probe.go")
     def go():

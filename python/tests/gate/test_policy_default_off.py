@@ -50,7 +50,7 @@ def _no_config() -> tuple[FastAPI, Channel]:
         environment="development",
         require_cap=False,
     )
-    return app, Channel(reg, hub=hub)
+    return app, Channel.from_registry(reg, hub=hub)
 
 
 def _off_channel() -> tuple[FastAPI, Channel]:
@@ -68,7 +68,7 @@ def _off_channel() -> tuple[FastAPI, Channel]:
         agent_principal=Principal(id="agent", scopes=()),
         agent_rooms=("board",),
     )
-    return app, Channel.boot(app, config=cfg)
+    return app, Channel(app, config=cfg)
 
 
 def _handler(ch: Channel, op: dict) -> None:
@@ -174,7 +174,7 @@ def test_explicit_off_matches_strict_across_json_and_sse() -> None:
         allow_memory_stores=True,
         require_cap=False,
     )
-    ch_s = Channel.boot(app_s, config=cfg)
+    ch_s = Channel(app_s, config=cfg)
     _handler(ch_s, swap("#t", _CLICK))
     client_s = TestClient(app_s)
     json_s = client_s.post("/ux-channel/action", json=body).text

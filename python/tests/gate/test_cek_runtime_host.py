@@ -45,7 +45,7 @@ def _boot(mode: str, **cfg_kw):
         cek=mode,
         **cfg_kw,
     )
-    return Channel.boot(FastAPI(), config=cfg)
+    return Channel(FastAPI(), config=cfg)
 
 
 def test_arch_package_is_gone():
@@ -73,7 +73,7 @@ def test_require_cap_machine_is_cek_runtime_host():
 
 
 def test_default_boot_cap_authority_is_cek_runtime_host():
-    """Channel.boot default decide is the cek-runtime Host façade (ADR 0010/0011)."""
+    """Channel(app) default decide is the cek-runtime Host façade (ADR 0010/0011)."""
     from fastapi import FastAPI
 
     from ux_channel import Channel, ChannelConfig
@@ -84,7 +84,7 @@ def test_default_boot_cap_authority_is_cek_runtime_host():
         require_cap=True,
     )
     assert cfg.cek == "require"
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
     caps = ch.registry._caps
     assert type(caps).__name__ == "CekHostCapService"
     assert caps.kernel_ssot == "cek-runtime"
@@ -194,7 +194,7 @@ def test_effect_graph_refused_without_cap_on_require():
         require_cap=False,
         cek="require",
     )
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
 
     @ch.registry.action("paint")
     def paint():
@@ -219,7 +219,7 @@ def test_effect_graph_projects_after_cap_on_require():
         require_cap=True,
         cek="require",
     )
-    ch = Channel.boot(FastAPI(), config=cfg)
+    ch = Channel(FastAPI(), config=cfg)
 
     @ch.registry.action("paint")
     def paint():
@@ -362,7 +362,7 @@ def test_classic_off_previous_secrets_still_rotates():
         require_cap=True,
         cek="off",
     )
-    old = Channel.boot(FastAPI(), config=old_cfg)
+    old = Channel(FastAPI(), config=old_cfg)
 
     @old.on
     def hi():
@@ -377,7 +377,7 @@ def test_classic_off_previous_secrets_still_rotates():
         cek="off",
         previous_secrets=(PREVIOUS,),
     )
-    ch = Channel.boot(FastAPI(), config=new_cfg)
+    ch = Channel(FastAPI(), config=new_cfg)
     assert type(ch.registry._caps) is CapService
     ch.registry.replace("hi", hi)
     r = ch.registry.dispatch(Intent(action="hi", args={}, cap=cap))

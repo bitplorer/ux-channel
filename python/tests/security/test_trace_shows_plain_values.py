@@ -170,7 +170,7 @@ def test_hide_tokens_takes_every_token_and_leaves_the_text(cek):
     from ux_channel import Channel
     from ux_channel.devtools.trace import hide_tokens
 
-    cap = Channel.boot(secret="hide-tokens-secret-32-characters-min", cek=cek).registry.mint("cart.add", {"n": 1})
+    cap = Channel(secret="hide-tokens-secret-32-characters-min", cek=cek).registry.mint("cart.add", {"n": 1})
     text = "cart.add of routes/shop.py failed: {}"
     hidden = hide_tokens(f"{text} {cap}, {cap}")
     assert hidden.startswith(text) and hidden.count("***") == 2

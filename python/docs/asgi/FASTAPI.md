@@ -17,15 +17,15 @@ from fastapi import FastAPI
 from ux_channel import Channel, ChannelConfig
 
 app = FastAPI()
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(secret="…", allow_memory_stores=True),
 )
 # production, with REDIS_URL set:
-# ch = Channel.boot(app, config=ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]))
+# ch = Channel(app, config=ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]))
 ```
 
-`Channel.boot` creates the registry, mounts the HTTP surface, and returns the `Channel` façade.
+`Channel(app)` creates the registry, mounts the HTTP surface, and returns the `Channel` façade.
 
 ### Lower-level (same mount)
 
@@ -45,7 +45,7 @@ call or signed a Cap. Another config later is a `ValueError` that names the
 settings that differ. The same settings again are fine, and so is a mount without a
 config: it has the rules of the registry.
 
-`cfg.redis_url` or env `REDIS_URL` puts its stores on Redis, as `Channel.boot`
+`cfg.redis_url` or env `REDIS_URL` puts its stores on Redis, as `Channel(app)`
 does (all but `ch.state`, which `boot` sets up). Stores you pass are kept:
 
 ```python
@@ -70,7 +70,7 @@ It uses the same stores as the two ways above.
 ### Production needs shared stores
 
 A used once-Cap and a used `idempotency_key` must be known to every worker and
-after a restart. In production `Channel.boot`, `create_channel`, `mount_channel` and
+after a restart. In production `Channel(app)`, `create_channel`, `mount_channel` and
 `ActionRegistry.from_config` raise `ValueError` when the nonce store or the
 idempotency store is missing or lives in one process. The message names the
 store. `allow_memory_stores=True` accepts that for a single worker. With a nonce store of
@@ -105,10 +105,10 @@ an object or nested more than 32 levels, `NaN`, a whole number over 64 bits, and
 a surrogate pair. So is a field of the wrong type, also an empty one (`"args": []`). In a
 batch, one entry that is not an Intent refuses the whole batch.
 
-Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel.boot(app, path=...)` when you pass no config.
+Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel(app, path=...)` when you pass no config.
 
 Behind a reverse proxy that **overwrites** `X-Forwarded-For`, pass
-`Channel.boot(app, config=cfg, trusted_proxy=True)`. Without it all visitors who are not
+`Channel(app, config=cfg, trusted_proxy=True)`. Without it all visitors who are not
 signed in have the address of the proxy and share one limit. A proxy that only appends to the
 header is not enough: the first address counts, and the client can write that one. It
 would then get a new rate limit with every request. The option covers every limit that
@@ -153,7 +153,7 @@ answer gives the one for the whole batch. The limit per visitor refuses single e
 `static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.
 `mount_agent_mcp=False` turns the routes off even if the config turns them on.
 
-`Channel.boot`, `create_channel` and `mount_channel` drop no argument. One that
+`Channel(app)`, `create_channel` and `mount_channel` drop no argument. One that
 contradicts `config=` raises `ValueError`; one that cannot be used raises `TypeError`.
 `environment` is `development` or `production`; any other name raises, also in
 `UX_CHANNEL_ENV`. What you write in the code wins: `config=`, then `environment=`. Without

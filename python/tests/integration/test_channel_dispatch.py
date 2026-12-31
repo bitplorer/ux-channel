@@ -9,7 +9,7 @@ SECRET = "integration-test-secret-32chars!!!"
 
 
 def _boot(**kw):
-    return Channel.boot(
+    return Channel(
         config=ChannelConfig.development(
             secret=SECRET,
             allow_memory_stores=True,

@@ -66,7 +66,7 @@ Peer dispatch implementation: `ux_channel.agent_runtime.peer` (**internal** — 
 
 | API | Role |
 |-----|------|
-| `Channel.boot(app, config=…, secret=…, host="fastapi")` | Registry + mount + façade |
+| `Channel(app, config=…, secret=…, host="fastapi")` | Registry + mount + façade |
 | `Channel.from_registry(reg)` | Wrap existing registry |
 | `ch.diagnose()` | Health snapshot (no secrets) |
 | `ch.path` | Mount prefix (`/ux-channel`) |

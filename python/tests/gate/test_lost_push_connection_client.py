@@ -98,7 +98,7 @@ const env = { win, $, page, board, tickets, lines, gets, posts, told, settle, tu
 
 @pytest.fixture(scope="module")
 def ch():
-    channel = Channel.boot(
+    channel = Channel(
         config=ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!", allow_memory_stores=True)
     )
     channel.live.bind("board", "board")

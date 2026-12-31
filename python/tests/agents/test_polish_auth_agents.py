@@ -11,7 +11,7 @@ SECRET = "polish-auth-agents-secret-key-32b!!"
 
 def test_args_user_id_does_not_satisfy_auth_true():
     """Intent.args user_id is client data: it never satisfies auth=True (#72)."""
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on("Secure.ping", auth=True)
     def ping(ctx):
@@ -25,7 +25,7 @@ def test_args_user_id_does_not_satisfy_auth_true():
 
 def test_principal_roles_and_once_cap_replay():
     """Roles must come from server-side principal — never Intent.args."""
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on(
         "Order.refund",
@@ -70,7 +70,7 @@ def test_principal_roles_and_once_cap_replay():
 
 def test_region_command_preserves_principal_on_ctx():
     """book.command must not drop ActionContext.principal when rebuilding RegionContext."""
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     seen = {}
 
     @ch.on("Cart.add", auth=True)
@@ -99,7 +99,7 @@ def test_agents_facade_callable_after_agents_package_import():
     assert isinstance(ux_channel.agent_runtime, types.ModuleType)
     assert not callable(ux_channel.agent_runtime)
     assert callable(ux_channel.agents)
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
     # Prefer re-import style callers use
     from ux_channel import agents as agents_fn
 
@@ -112,7 +112,7 @@ def test_agents_facade_callable_after_agents_package_import():
 
 
 def test_dispatch_principal_override_still_wins():
-    ch = Channel.boot(secret=SECRET)
+    ch = Channel(secret=SECRET)
 
     @ch.on("Who.ami", auth=True)
     def who(ctx):

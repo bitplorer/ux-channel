@@ -11,7 +11,7 @@ Read [../../../START_HERE.md](../../../START_HERE.md) first if you are new. This
 ChannelConfig.development(secret="...", regions="app.regions")
 ```
 
-A `Channel` loads the package: `Channel.boot(app, config=...)`, or `Channel(registry)` next to a
+A `Channel` loads the package: `Channel(app, config=...)`, or `Channel(registry)` next to a
 `mount_channel`. An app without one does not start.
 
 ```bash

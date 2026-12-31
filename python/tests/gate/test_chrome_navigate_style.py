@@ -111,7 +111,7 @@ def _boot():
         require_cap=False,
         push_require_auth=False,
     )
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     holder = {"href": "/ok", "html": _STYLE}
 
     @ch.on("Go.there")

@@ -13,7 +13,7 @@ SECRET = "dev-secret-key-32chars-minimum!!!!"
 @pytest.fixture
 def page():
     app = FastAPI()
-    ch = Channel.boot(app, config=ChannelConfig.development(secret=SECRET, allow_memory_stores=True))
+    ch = Channel(app, config=ChannelConfig.development(secret=SECRET, allow_memory_stores=True))
     ch.bridge.register("test-list", methods=("update",), events=("change",))
     calls = []
 

@@ -148,7 +148,7 @@ def boot(way):
         push_require_auth=False,
         rate_limit_per_minute=0,
     )
-    ch = Channel.boot(app, config=config)
+    ch = Channel(app, config=config)
     WAYS[way](ch)
     SEEN.clear()
     return ch, TestClient(app)

@@ -31,7 +31,7 @@ class TestP0ProductionTickets(unittest.TestCase):
             enforce_same_origin=False,
             require_channel_header=False,
         )
-        ch = Channel.boot(app, config=cfg)
+        ch = Channel(app, config=cfg)
         c = TestClient(app)
         self.assertEqual(
             c.get("/ux-channel/rtc", params={"room": "p", "peer": "a", "since": 0}).status_code,
@@ -67,7 +67,7 @@ class TestP1Metrics(unittest.TestCase):
 class TestP2WhipAndSfu(unittest.TestCase):
     def test_whip_disabled_by_default(self):
         app = FastAPI()
-        Channel.boot(
+        Channel(
             app,
             config=ChannelConfig.development(
                 secret="dev-secret-key-32chars-minimum!!!!",
@@ -81,7 +81,7 @@ class TestP2WhipAndSfu(unittest.TestCase):
 
     def test_whip_enabled(self):
         app = FastAPI()
-        Channel.boot(
+        Channel(
             app,
             config=ChannelConfig.development(
                 secret="dev-secret-key-32chars-minimum!!!!",
@@ -99,7 +99,7 @@ class TestP2WhipAndSfu(unittest.TestCase):
     def test_sfu_null_and_token_route(self):
         self.assertIsInstance(get_sfu(None), NullSfu)
         app = FastAPI()
-        Channel.boot(
+        Channel(
             app,
             config=ChannelConfig.development(
                 secret="dev-secret-key-32chars-minimum!!!!",

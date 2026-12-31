@@ -82,6 +82,6 @@ This library is step 2 of the walk.
 
 ## Notes
 
-- Channel.boot is the Cap door.
+- Channel(app) is the Cap door.
 - Redis wins when REDIS_URL is set. Otherwise one sqlite file.
 - Do not pin cek-host before 0.2.0. Those wheels teach cek_host.legal.

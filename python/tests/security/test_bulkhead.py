@@ -27,8 +27,8 @@ def _mounted(mount, app):
 STARTS = {
     "FastAPI": _mounted(mount_channel, FastAPI),
     "Starlette": _mounted(starlette_host.mount_channel, Starlette),
-    "Channel": lambda cfg: Channel(ActionRegistry(SECRET), config=cfg).registry,
-    "boot": lambda cfg: Channel.boot(FastAPI(), config=cfg).registry,
+    "Channel": lambda cfg: Channel.from_registry(ActionRegistry(SECRET), config=cfg).registry,
+    "boot": lambda cfg: Channel(FastAPI(), config=cfg).registry,
 }
 
 

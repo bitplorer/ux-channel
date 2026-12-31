@@ -83,7 +83,7 @@ def test_root_import_weight():
 
 
 def test_headless_boot_does_not_load_l4_planes():
-    """Channel.boot() without touching media/webrtc/bridge must not import L4.
+    """Channel() without touching media/webrtc/bridge must not import L4.
 
     Compose's wire/boot headless path depends on this staying cheap.
     Accessing ch.webrtc / ch.media / ch.bridge still attaches (public API).
@@ -97,7 +97,7 @@ def test_headless_boot_does_not_load_l4_planes():
         import sys
         from ux_channel import Channel, ChannelConfig, Intent
 
-        ch = Channel.boot(config=ChannelConfig.development(secret="dev-" + "x" * 32))
+        ch = Channel(config=ChannelConfig.development(secret="dev-" + "x" * 32))
 
         @ch.on
         def ping():
@@ -130,7 +130,7 @@ def test_headless_boot_does_not_load_l4_planes():
 def test_lazy_planes_are_idempotent():
     from ux_channel import Channel, ChannelConfig
 
-    ch = Channel.boot(config=ChannelConfig.development(secret="dev-" + "x" * 32))
+    ch = Channel(config=ChannelConfig.development(secret="dev-" + "x" * 32))
     a = ch.media
     b = ch.media
     assert a is b
@@ -154,7 +154,7 @@ def test_compose_frozen_import_paths():
     assert Intent is not None
     assert hasattr(Channel, "boot")
     cfg = ChannelConfig.development(secret="dev-" + "x" * 32)
-    ch = Channel.boot(config=cfg)
+    ch = Channel(config=cfg)
     assert hasattr(ch, "mint") and hasattr(ch, "done") and hasattr(ch, "registry")
 
     # Lower-level compose path: from_config applies the same adapter.

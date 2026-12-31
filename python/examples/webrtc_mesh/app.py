@@ -21,7 +21,7 @@ from ux_channel.render.kit import (
 )
 
 app = FastAPI(title="uxchannel WebRTC mesh + A/V")
-ch = Channel.boot(
+ch = Channel(
     app,
     config=ChannelConfig.development(
         secret="dev-secret-key-32chars-minimum!!!!",

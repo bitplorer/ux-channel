@@ -31,7 +31,7 @@ def test_webrtc_public_api_is_plugin_not_ui():
 
 def test_core_and_webrtc_capabilities_together():
     app = FastAPI()
-    ch = Channel.boot(
+    ch = Channel(
         app,
         config=ChannelConfig.development(
             secret="dev-secret-key-32chars-minimum!!!!",

@@ -231,7 +231,7 @@ def test_channel_once_cap_with_redis_nonce(r):
     app = FastAPI()
     from ux_channel.redis_extra import RedisNonceStore
     cfg = ChannelConfig.development(secret="dev-secret-key-32chars-minimum!!!!")
-    ch = Channel.boot(app, config=cfg)
+    ch = Channel(app, config=cfg)
     # replace nonce store
     ch.registry.nonce_store = RedisNonceStore(r)
 

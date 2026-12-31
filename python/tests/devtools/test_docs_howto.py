@@ -85,7 +85,7 @@ def test_howto_covers_core_topics():
     text = (DOCS / "start" / "HOW_TO.md").read_text()
     for needle in [
         "Install",
-        "Channel.boot",
+        "Channel(app)",
         "region",
         "control",
         "draft",
@@ -100,7 +100,7 @@ def test_howto_covers_core_topics():
 def test_fastapi_doc_lists_action_route():
     text = (DOCS / "asgi" / "FASTAPI.md").read_text()
     assert "/ux-channel/action" in text
-    assert "Channel.boot" in text
+    assert "Channel(app)" in text
     assert "X-Channel" in text
 
 

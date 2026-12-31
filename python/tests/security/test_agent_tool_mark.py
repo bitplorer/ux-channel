@@ -166,7 +166,7 @@ def boot(allow, **config):
         rate_limit_per_minute=0,
         **config,
     )
-    ch = Channel.boot(app, config=config)
+    ch = Channel(app, config=config)
     ch.client = TestClient(app)
     ch.agent_policy = app.state.uid_agent_policy = AgentPolicy.production(allow=allow)
     return ch

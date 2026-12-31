@@ -38,7 +38,7 @@ def server(monkeypatch):
 
 
 def boot(*, secret=SECRET, max_age=300, **config):
-    ch = Channel.boot(app := FastAPI(), config=ChannelConfig.development(secret=secret, **config))
+    ch = Channel(app := FastAPI(), config=ChannelConfig.development(secret=secret, **config))
     return ch, ch.registry.revocations.add_kind(SEAT, max_age=max_age), app
 
 
