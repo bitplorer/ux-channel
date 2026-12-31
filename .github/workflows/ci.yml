@@ -112,7 +112,7 @@ jobs:
         # Without ux-dom these tests skip, so the import comes first.
         run: |
           python3 -c "import ux_dom"
-          python3 -m pytest tests/devtools/test_example_apps.py tests/ux_dom_glue tests/gate/test_ui_attr_names.py -q --tb=line -ra
+          python3 -m pytest tests/devtools/test_example_apps.py tests/ux_dom_glue tests/gate/test_ui_attr_names.py tests/host/test_names_for_a_framework.py -q --tb=line -ra
 
   browser:
     name: browser tests
