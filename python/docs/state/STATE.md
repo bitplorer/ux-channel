@@ -98,10 +98,9 @@ a Region's `state_get` / `state_set` are app-wide in the same way.
 
 `Channel(app)` picks `ch.state` once, in this order:
 
-1. `state=` passed to `boot`.
-2. `RedisStateStore` on the one Redis URL: `redis_url=` > `config.redis_url` >
-   env `REDIS_URL`.
-3. `FileStateStore` on env `UX_CHANNEL_STATE_FILE` (serve-dev's shared sqlite), for the
+1. `state=` passed to `Channel`.
+2. `RedisStateStore` on the one Redis URL: `config.redis_url` > env `REDIS_URL`.
+3. `FileStateStore` on `config.state_file` or env `UX_CHANNEL_STATE_FILE` (serve-dev's shared sqlite), for the
    processes of one machine. A write waits up to 8 seconds while another one writes.
    After a power cut the last writes of the app's state (`ch.draft`, `st.shared`,
    `st.session`) can be missing. The records of used Caps, used nonces and revoked
@@ -114,7 +113,7 @@ a Region's `state_get` / `state_set` are app-wide in the same way.
 
 Every store of a Channel is on that one Redis: used once-Caps, idempotency keys,
 ticket revokes, rate limits, push, MCP sessions, WebRTC rooms and
-`attach_outbox`, however you start it (`Channel(app)`, `create_channel` or
+`attach_outbox`, however you start it (`Channel(app)` or
 `mount_channel` with a registry). A store you pass yourself is kept. The URL is in
 `ch.registry.redis_url`. A set `REDIS_URL` is always used, also when it is there
 for something else such as a job queue: give the Channel its own URL then. The

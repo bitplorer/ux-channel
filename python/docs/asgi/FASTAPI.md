@@ -21,11 +21,21 @@ ch = Channel(
     app,
     config=ChannelConfig.development(secret="…", allow_memory_stores=True),
 )
-# production, with REDIS_URL set:
-# ch = Channel(app, config=ChannelConfig.production(secret=os.environ["UX_CHANNEL_SECRET"]))
 ```
 
-`Channel(app)` creates the registry, mounts the HTTP surface, and returns the `Channel` façade.
+`Channel` creates the registry and mounts the HTTP surface on your FastAPI or Starlette app.
+
+In production leave `config=` out and set the variables, `UX_CHANNEL_ENV=production`,
+`UX_CHANNEL_SECRET` and `REDIS_URL`:
+
+```python
+ch = Channel(app)
+```
+
+Without `config=`, each field of `ChannelConfig` that has a `UX_CHANNEL_*` variable is read from it. With
+`config=` only the config counts, except for `REDIS_URL` and `UX_CHANNEL_STATE_FILE`, which fill an empty field.
+`secret=` replaces `UX_CHANNEL_SECRET`; next to `config=` it raises. Everything else is a field of the config,
+such as `path`, `cek` or `require_cap`.
 
 ### Lower-level (same mount)
 
@@ -46,7 +56,7 @@ settings that differ. The same settings again are fine, and so is a mount withou
 config: it has the rules of the registry.
 
 `cfg.redis_url` or env `REDIS_URL` puts its stores on Redis, as `Channel(app)`
-does (all but `ch.state`, which `boot` sets up). Stores you pass are kept:
+does (all but `ch.state`, which only a `Channel` has). Stores you pass are kept:
 
 ```python
 from ux_channel.redis_extra import RedisIdempotencyStore, RedisNonceStore
@@ -58,19 +68,10 @@ reg = ActionRegistry.from_config(
 )
 ```
 
-### Factory
-
-```python
-from ux_channel.host.factory import create_channel
-reg, hub = create_channel(config=cfg, app=app, host="fastapi")
-```
-
-It uses the same stores as the two ways above.
-
 ### Production needs shared stores
 
 A used once-Cap and a used `idempotency_key` must be known to every worker and
-after a restart. In production `Channel(app)`, `create_channel`, `mount_channel` and
+after a restart. In production `Channel(app)`, `mount_channel` and
 `ActionRegistry.from_config` raise `ValueError` when the nonce store or the
 idempotency store is missing or lives in one process. The message names the
 store. `allow_memory_stores=True` accepts that for a single worker. With a nonce store of
@@ -105,7 +106,7 @@ an object or nested more than 32 levels, `NaN`, a whole number over 64 bits, and
 a surrogate pair. So is a field of the wrong type, also an empty one (`"args": []`). In a
 batch, one entry that is not an Intent refuses the whole batch.
 
-Change prefix with `ChannelConfig(path="/ux-channel")`, or with `Channel(app, path=...)` when you pass no config.
+Change the prefix with the field `path` of the config or with `UX_CHANNEL_PATH`.
 
 Behind a reverse proxy that **overwrites** `X-Forwarded-For`, pass
 `Channel(app, config=cfg, trusted_proxy=True)`. Without it all visitors who are not
@@ -150,14 +151,13 @@ When its budget runs out during the retries, the entry keeps its last error. An 
 refused before the body is read, so `Retry-After` is then the wait for one call; the next
 answer gives the one for the whole batch. The limit per visitor refuses single entries.
 
-`static_path=` and `mount_agent_mcp=` go to the FastAPI mount the same way.
-`mount_agent_mcp=False` turns the routes off even if the config turns them on.
+`static_path=` goes to the FastAPI mount the same way.
 
-`Channel(app)`, `create_channel` and `mount_channel` drop no argument. One that
+`Channel` and `mount_channel` drop no argument. One that
 contradicts `config=` raises `ValueError`; one that cannot be used raises `TypeError`.
 `environment` is `development` or `production`; any other name raises, also in
-`UX_CHANNEL_ENV`. What you write in the code wins: `config=`, then `environment=`. Without
-both, `UX_CHANNEL_ENV` decides, and without that they start as `development`.
+`UX_CHANNEL_ENV`. What `config=` says wins. Without it
+`UX_CHANNEL_ENV` decides, and without that they start as `development` and log a warning that says so.
 A start that fails adds no routes to the app. One app can have more than one Channel, each with its own
 `path`; a second one at the same path raises `ValueError`.
 

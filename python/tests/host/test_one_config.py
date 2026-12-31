@@ -259,7 +259,8 @@ def _readers():
 def test_every_setting_is_read_where_each_way_to_start_applies_it():
     """What only these read is ignored by a mount, or by all (#276)."""
     boot = {"Channel", "state_file", "diagnose", "build_sections"}
-    assert not {name for name, where in _readers().items() if where <= boot}
+    # The file holds `ch.state`, and only a Channel has that.
+    assert {name for name, where in _readers().items() if where <= boot} == {"state_file"}
 
 
 @every_way

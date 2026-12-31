@@ -110,7 +110,7 @@ make sync-map    # opt-in: packages ← disk inventory
 | Package | Primary exports |
 |---------|-----------------|
 | `protocol` | `CapService`, `Intent`, `Result`, `morph`, `toast`, … |
-| `host` | `Channel`, `Region`, `RegionBook`, `create_channel` |
+| `host` | `Channel`, `Region`, `RegionBook` |
 | `render` | `morph_ir`, `esc`, `renderers`, … |
 | `security` | `intent_headers`, `attenuate`, `safe_href` |
 | `wire` | `encode`, `decode`, `encode_cxb`, `MEDIA_TYPES` |

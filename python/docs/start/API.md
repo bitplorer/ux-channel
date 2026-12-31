@@ -40,7 +40,6 @@ Optional:
 ```python
 from ux_channel.asgi.fastapi import mount_channel
 from ux_channel.asgi.starlette import mount_channel_starlette
-from ux_channel.host.factory import create_channel
 from ux_channel.host.stores import MemoryStateStore, StateConflict
 from ux_channel.protocol.ops import morph, toast, navigate
 from ux_channel.bridge.bridge_api import mount_html  # npm bridge host element only
@@ -66,7 +65,10 @@ Peer dispatch implementation: `ux_channel.agent_runtime.peer` (**internal** — 
 
 | API | Role |
 |-----|------|
-| `Channel(app, config=…, secret=…, host="fastapi")` | Registry + mount + façade |
+| `Channel(app)` | Registry + mount + façade. FastAPI or Starlette. Settings from the `UX_CHANNEL_*` variables |
+| `Channel(app, secret="…")` | The same with a secret from the code |
+| `Channel(app, config=ChannelConfig…)` | Settings only from this config |
+| `Channel()` | No routes, such as for a job or a test |
 | `Channel.from_registry(reg)` | Wrap existing registry |
 | `ch.diagnose()` | Health snapshot (no secrets) |
 | `ch.path` | Mount prefix (`/ux-channel`) |

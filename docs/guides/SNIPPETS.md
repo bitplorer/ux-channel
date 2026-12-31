@@ -11,7 +11,7 @@ Every block is meant to run (or to be the exact fragment you drop into a running
 
 ### Public names in this cookbook
 
-`FastAPI`, `HTMLResponse`, `Channel`, `ChannelConfig`, `morph`, `toast`, `navigate`, `swap`, `remove`, `set_text`, `set_attr`, `focus`, `scroll`, `http_status_for`, `Intent`, `Result`, `CapService`, `CapError`, `esc`, `mark_safe`, `user_content`, `SafeHtml`, `sel`, `uid_attr`, `create_channel`, `state`, `ERROR_HTTP_STATUS`
+`FastAPI`, `HTMLResponse`, `Channel`, `ChannelConfig`, `morph`, `toast`, `navigate`, `swap`, `remove`, `set_text`, `set_attr`, `focus`, `scroll`, `http_status_for`, `Intent`, `Result`, `CapService`, `CapError`, `esc`, `mark_safe`, `user_content`, `SafeHtml`, `sel`, `uid_attr`, `state`, `ERROR_HTTP_STATUS`
 
 ## Contents
 
@@ -25,7 +25,6 @@ Every block is meant to run (or to be the exact fragment you drop into a running
 - [control() → ControlAttrs](#ch-control-attrs)
 - [Result ops catalog](#ch-ops-full)
 - [sel() / uid_attr() region helpers](#ch-sel)
-- [create_channel factory](#ch-create)
 - [state(ch) session / client / db](#ch-state)
 - [ch.fail and error mapping](#ch-fail)
 - [user_content / mark_safe / SafeHtml](#ch-user-content)
@@ -249,27 +248,6 @@ from ux_channel.host.channel import sel, uid_attr
 
 print(sel("Cart:badge"))     # [data-channel-id="Cart:badge"]
 print(uid_attr("Cart:badge"))
-```
-
-### create_channel factory
-
-<a id="ch-create"></a>
-
-Returns (ActionRegistry, PluginHub). Prefer Channel(app) on day 1. Production: ChannelConfig.from_env(), never development(secret=) in prod.
-
-```python
-from fastapi import FastAPI
-from ux_channel import create_channel, ChannelConfig
-
-app = FastAPI()
-registry, hub = create_channel(
-    config=ChannelConfig.development(secret="dev-" + "x" * 32),
-    app=app,
-    host="fastapi",
-)
-print(type(registry).__name__)
-# Day-1 still prefers Channel(app). create_channel is the factory when you
-# already have a host and want ActionRegistry + PluginHub explicitly.
 ```
 
 ### state(ch) session / client / db

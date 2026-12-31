@@ -128,7 +128,7 @@ Family contract: [docs/DOCUMENTATION.md](docs/DOCUMENTATION.md). Map: [docs/INDE
 
 ## API
 
-Root `ux_channel.__all__`: `Channel`, `ChannelConfig`, `create_channel`, `Intent`, `Result`, `Op`, `CapService`, `morph`, `toast`, `navigate`, `ActionRegistry`, `Region`, `action_attrs`, `esc`, and the rest of the freeze. CLI: `uxchannel`. Frozen names: [PUBLIC_API_FREEZE.md](PUBLIC_API_FREEZE.md).
+Root `ux_channel.__all__`: `Channel`, `ChannelConfig`, `Intent`, `Result`, `Op`, `CapService`, `morph`, `toast`, `navigate`, `ActionRegistry`, `Region`, `action_attrs`, `esc`, and the rest of the freeze. CLI: `uxchannel`. Frozen names: [PUBLIC_API_FREEZE.md](PUBLIC_API_FREEZE.md).
 
 ## Verify
 
