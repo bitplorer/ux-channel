@@ -3543,6 +3543,18 @@
     return a.key === b.key && JSON.stringify(a.form) === JSON.stringify(b.form) && fileKeys(a.files) === fileKeys(b.files);
   }
 
+  function isSubmitButton(el) {
+    return el.matches("button, input") && /^(submit|image)$/.test(el.type);
+  }
+
+  // The browser checks a form before its submit event. A submit button with an action of its own
+  // brings no such event, so the same check runs here: it shows what is wrong, at the first wrong field.
+  function passesCheck(ctrl) {
+    var form = isForm(ctrl) ? null : ctrl.closest("form");
+    return !form || !isSubmitButton(ctrl) || ctrl.formNoValidate || nativeRead(HTMLFormElement, "noValidate", form)
+      || HTMLFormElement.prototype.reportValidity.call(form);
+  }
+
   // `item`: values taken earlier, by a call that had to wait. `waiting`: the ones after it.
   // `press`: of a call that starts later than its press.
   function fireControl(el, signal, item, waiting, event, press) {
@@ -3569,6 +3581,7 @@
         else if (inflight.passed || !sameSubmit(item, inflight.item)) inflight.next = item;
         else inflight.item.event = event; // the widget may be another one by now
       } else if (!sameSubmit(item, inflight.waiting[inflight.waiting.length - 1] || inflight.item)) {
+        if (!passesCheck(ctrl)) return Promise.resolve();
         if (inflight.waiting.length < WAITING_MAX) {
           dropPending(ctrl);
           inflight.waiting.push(item);
@@ -3589,6 +3602,7 @@
       else if (isDev()) console.info("[ux-channel] second " + signal + " right after the answer dropped:", action);
       return Promise.resolve();
     }
+    if (!item && !replace && signal !== "blur" && !passesCheck(ctrl)) return Promise.resolve();
     if (!item || signal === "blur") dropPending(ctrl, true); // this call has the latest text
     item = item || takeForm(ctrl, event);
     item.isChange = replace;
@@ -4128,7 +4142,7 @@
   // Its submit comes next, and decides.
   function submitsAction(el) {
     var button = el.closest("button, input");
-    return !!button && /^(submit|image)$/.test(button.type) && !!button.form && button.form.hasAttribute("data-channel-action");
+    return !!button && isSubmitButton(button) && !!button.form && button.form.hasAttribute("data-channel-action");
   }
 
   function onClick(ev) {

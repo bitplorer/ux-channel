@@ -27,7 +27,7 @@
     "nextElementSibling", "nextSibling",
     "nodeType", "nodeValue", "outerHTML", "parentElement", "parentNode", "previousSibling", "querySelector", "querySelectorAll",
     "releasePointerCapture", "removeAttribute", "removeChild", "removeEventListener", "replaceChildren",
-    "replaceWith", "scrollIntoView", "scrollLeft", "scrollTo", "scrollTop", "setAttribute", "setAttributeNode",
+    "replaceWith", "reportValidity", "scrollIntoView", "scrollLeft", "scrollTo", "scrollTop", "setAttribute", "setAttributeNode",
     "setPointerCapture", "showPopover", "textContent", "toString", "toggleAttribute"
   ]
 }

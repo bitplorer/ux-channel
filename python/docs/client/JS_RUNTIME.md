@@ -232,6 +232,13 @@ change not kept (`channel:error` with the code `stale`). So put the id of the re
 the args of its control. Two records without args, whose forms show the same values,
 cannot be told apart. If the args hold a revision number, a second quick save is not sent.
 
+**The browser checks a form first,** such as `required` and `type="email"`, as it does without
+the script: nothing is sent, and the browser shows what is wrong at the first wrong field. This
+is the same for a click, for Enter, for an action on the form and for one on its submit button.
+`novalidate` on the form or `formnovalidate` on the button turns it off. A `type="button"` is not
+checked, so use it for "Cancel" or "Add a row". A `<button>` without a `type` is a submit button.
+The server still decides: a call can come without this check.
+
 **Enter in a form without a submit button:** if the form has no `action`, its method is
 `get` and it holds a control with `data-channel-action`, the browser does not load the
 page with the values in its address. With one control to click, Enter runs that one, also
