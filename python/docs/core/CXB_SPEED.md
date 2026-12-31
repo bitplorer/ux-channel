@@ -74,7 +74,7 @@ ux_channel._cxb_native.decode(bytes) -> dict
 
 - Same magic, tags, intern, CXBZ gate semantics  
 - Property tests + fuzz must pass against Python oracle  
-- Install optional: `pip install ux-channel[cxb-native]` (future)
+- Install optional: an extra `cxb-native` (future)
 
 ### L3 columnar ops (domain innovation vs protobuf)
 
