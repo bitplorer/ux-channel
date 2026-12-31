@@ -5,7 +5,9 @@
   "exported_as": [],
   "features": [],
   "imported_by": {
-   "function_level": [],
+   "function_level": [
+    "ux_channel.host.channel"
+   ],
    "module_level": [],
    "type_checking": []
   },
