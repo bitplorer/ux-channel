@@ -623,7 +623,7 @@ the same `id`, or, without an `id`, the same tag in the same place.
   address or button value, another action or other args, and, in a form whose controls
   have no args, another painted value of a field (hidden ones too, not CSRF tokens) that the visitor did not send. Two records that are the
   same in all that cannot be told apart: put the key of the record in the args, or in a hidden field.
-  A button whose args change with each click keeps the focus only with an `id`.
+  A button or link whose args, address or value change keeps the focus only with an `id`.
 - **Scroll stays**, down and sideways, of the page and of every box in it. Media goes on playing and a CSS transition runs on.
 - **`<details>` stays as the visitor left it** until the server's own `open` changes. So does a `<dialog>` without `data-channel-modal`.
 - **A field shows what the server painted**, except for what the visitor changed after the request had left. That
